@@ -1,0 +1,30 @@
+# PR을 올리거나 PR에 커밋을 추가할 때마다 서버를 켜서 검사한다
+name: ci
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  servers:
+    name: 서버 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+
+      - name: 이미지를 만들고 서버, PostgreSQL, Redis 켜기
+        run: docker compose up -d --build
+
+      - name: 연결 확인하기
+        run: |
+          for path in 8001/health/db 8002/health/db 8002/health/redis; do
+            echo "확인: $path"
+            curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors "http://localhost:$path"
+          done
+
+      - name: 실패했을 때 서버 로그 보기
+        if: failure()
+        run: docker compose logs
