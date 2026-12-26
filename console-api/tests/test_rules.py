@@ -117,7 +117,7 @@ def test_프리즘_디폴트_모델이_난이도별로_쓰이고_예비는_다�
     assert pairs == {
         "easy": ("claude-haiku-5-5", "gpt-6-luna"),
         "normal": ("claude-sonnet-5-6", "gpt-6.2-sol"),
-        "hard": ("claude-opus-5-6", "gpt-6.3-astra"),
+        "hard": ("claude-opus-5-6", "gemini-4-carbon"),
         "hardest": ("claude-fable-5-2", "gpt-6.3-astra"),
     }
     # 업무가 달라도 난이도가 같으면 같은 모델을 쓴다.

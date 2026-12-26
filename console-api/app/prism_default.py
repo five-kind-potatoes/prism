@@ -16,6 +16,7 @@ MODELS = [
     ("anthropic", "claude-fable-5-2", "Claude Fable 5.2", "top"),
     ("openai", "gpt-6-luna", "GPT-6 Luna", "basic"),
     ("openai", "gpt-6.2-sol", "GPT-6.2 Sol", "standard"),
+    ("gemini", "gemini-4-carbon", "Gemini 4 Carbon", "high"),
     ("openai", "gpt-6.3-astra", "GPT-6.3 Astra", "top"),
 ]
 
@@ -24,7 +25,7 @@ MODELS = [
 BACKUPS = {
     "claude-haiku-5-5": "gpt-6-luna",
     "claude-sonnet-5-6": "gpt-6.2-sol",
-    "claude-opus-5-6": "gpt-6.3-astra",
+    "claude-opus-5-6": "gemini-4-carbon",
     "claude-fable-5-2": "gpt-6.3-astra",
 }
 
