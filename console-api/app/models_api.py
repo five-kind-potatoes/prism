@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.model_store import Model, store
 from app.providers import PROVIDERS
+from app.work_types import WORK_TYPES
 
 router = APIRouter(prefix="/api", tags=["AI 모델"])
 
@@ -104,10 +105,12 @@ def check(model: Model) -> None:
     if not model.is_enabled:
         if model.is_default:
             raise HTTPException(409, "기본 모델은 켜져 있어야 합니다. 끄려면 다른 모델을 기본으로 정하세요")
-        # 라우팅 규칙을 만들면 이 모델을 쓰는 규칙도 여기서 찾아 막는다.
         users = [m.display_name for m in store.all() if m.backup_model_id == model.id]
         if users:
             raise HTTPException(409, f"예비 모델로 쓰이고 있어 끌 수 없습니다. 쓰는 모델: {', '.join(users)}")
+        works = dict.fromkeys(WORK_TYPES[work_id][1] for (work_id, _), id in store.rules.items() if id == model.id)
+        if works:
+            raise HTTPException(409, f"라우팅 규칙이 쓰고 있어 끌 수 없습니다. 쓰는 업무: {', '.join(works)}")
 
     if model.backup_model_id is not None:
         if model.backup_model_id == model.id:

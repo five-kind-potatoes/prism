@@ -1,4 +1,4 @@
-"""등록한 모델을 보관하는 곳.
+"""등록한 모델과 라우팅 규칙을 보관하는 곳.
 
 지금은 서버 메모리에 두므로 서버를 다시 켜면 지워진다.
 DB 표가 정해지면 이 파일만 DB를 읽고 쓰는 코드로 바꾼다.
@@ -27,6 +27,9 @@ class ModelStore:
         # 부르는 쪽에서 with store.lock: 안에 넣어 쓴다.
         self.lock = Lock()
         self._models: dict[int, Model] = {}
+        # 회사가 직접 정한 라우팅 규칙. (업무 번호, 난이도)마다 모델 번호 하나를 둔다.
+        # 여기 없는 칸은 프리즘 기본값을 쓴다(app/routing.py).
+        self.rules: dict[tuple[int, str], int] = {}
 
     def all(self) -> list[Model]:
         return list(self._models.values())
