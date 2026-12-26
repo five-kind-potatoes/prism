@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from app.model_store import Model, store
+from app.model_store import Model, Tier, store
 from app.providers import PROVIDERS
 from app.work_types import WORK_TYPES
 
@@ -34,7 +34,7 @@ class ModelCreate(BaseModel):
     provider_id: str
     name: Name
     display_name: Name
-    tier: Literal["basic", "standard", "high", "top"]
+    tier: Tier
 
 
 class ModelUpdate(BaseModel):

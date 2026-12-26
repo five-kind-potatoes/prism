@@ -1,18 +1,15 @@
-"""업무와 난이도를 보고 쓸 모델을 고르는 규칙.
+"""업무와 등급을 보고 쓸 모델을 고르는 규칙.
 
 1. 회사가 그 칸에 정한 모델이 있으면 그 모델 (custom)
-2. 없으면 프리즘 디폴트에 적힌 등급의 모델 (prism)
-3. 그 등급에 켜진 모델이 없으면 기본 모델 (default_model)
+2. 없으면 그 등급의 켜진 모델 (prism)
+3. 그 등급에 켜진 모델도 없으면 기본 모델 (default_model)
 """
 
 from app.model_store import Model
 
 
 def pick(models: list[Model], custom: Model | None, tier: str) -> tuple[Model | None, str]:
-    """고른 모델과 고른 이유를 돌려준다. 쓸 모델이 하나도 없으면 모델 자리가 None이다.
-
-    tier는 프리즘 디폴트가 이 칸에 정한 등급이다.
-    """
+    """고른 모델과 고른 이유를 돌려준다. 쓸 모델이 하나도 없으면 모델 자리가 None이다."""
     if custom is not None:
         return custom, "custom"
 
