@@ -30,7 +30,7 @@ var Models = []string{
 }
 
 // Handler는 가짜 AI 회사의 주소를 만든다.
-// mux는 주소마다 할 일을 정해 두는 안내판이다. GET /models와 POST /chat/completions 두 주소만 있다.
+// 주소는 GET /models와 POST /chat/completions 두 개다. mux가 주소에 맞는 함수를 부른다.
 func Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /models", func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +47,7 @@ func Handler() http.Handler {
 	return mux
 }
 
-// w는 답을 적어 보내는 곳이고, r은 들어온 요청이다. 키가 맞으면 true, 틀리면 401을 보내고 false를 준다.
+// allowed는 키를 확인한다. 틀리면 401을 보내고 false를 돌려준다. r이 들어온 요청, w가 나갈 응답이다.
 func allowed(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("Authorization") == "Bearer "+Key {
 		return true
@@ -56,12 +56,12 @@ func allowed(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// 요청에 적힌 모델 이름을 보고 정상 답변을 줄지, 어떤 오류를 낼지 정한다.
+// chat은 모델 이름에 따라 정상 답변을 주거나 오류를 낸다.
 func chat(w http.ResponseWriter, r *http.Request) {
 	if !allowed(w, r) {
 		return
 	}
-	// 들어온 JSON에서 필요한 칸만 읽는다.
+	// 요청에서 필요한 칸만 읽는다.
 	var in struct {
 		Model    string
 		Messages []struct{ Role, Content string }
@@ -74,7 +74,7 @@ func chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_request_error", "messages is required")
 		return
 	}
-	// 모델 이름별로 일부러 오류를 낸다. 여기에 없는 이름(mock-ok 등)은 그대로 아래로 내려간다.
+	// 일부러 오류를 내는 모델들. 여기 없는 이름(mock-ok 등)은 아래로 내려간다.
 	switch in.Model {
 	case "mock-401":
 		fail(w, 401, "invalid_api_key", "Incorrect API key")
@@ -92,7 +92,7 @@ func chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "server_error", "boom")
 		return
 	case "mock-slow":
-		// <-는 신호가 올 때까지 기다린다는 뜻이다. 부른 쪽이 포기할 때까지 아무 답도 하지 않는다.
+		// 부른 쪽이 포기할 때까지 답하지 않는다. <-가 신호를 기다리는 표시다.
 		<-r.Context().Done()
 		return
 	case "mock-error-200":
@@ -102,10 +102,10 @@ func chat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 여기부터 정상 답변이다. 실제 AI처럼 보이도록 답변을 두 조각으로 나눠 둔다.
+	// 정상 답변. 실시간으로 보낼 때 쓰려고 두 조각으로 나눠 둔다.
 	pieces := []string{"가짜 답변: ", in.Messages[len(in.Messages)-1].Content}
 	usage := map[string]int{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-	// 실시간이 아니면 두 조각을 합쳐 한 번에 보내고 끝낸다.
+	// 실시간 요청이 아니면 합쳐서 한 번에 보낸다.
 	if !in.Stream {
 		var text any = strings.Join(pieces, "")
 		if in.Model == "mock-parts" {
@@ -119,14 +119,14 @@ func chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 여기부터는 실시간 답변이다. event는 조각 하나를 "data: ..." 줄로 보내고, Flush로 바로 내보낸다.
+	// 실시간 답변. event가 조각 하나를 data: 줄로 쓰고 Flush로 바로 내보낸다.
 	w.Header().Set("Content-Type", "text/event-stream")
 	event := func(v any) {
 		b, _ := json.Marshal(v)
 		fmt.Fprintf(w, "data: %s\n\n", b)
 		w.(http.Flusher).Flush()
 	}
-	// delta는 진짜 AI 회사가 보내는 것과 같은 모양의 답변 조각을 만든다.
+	// 답변 조각을 OpenAI와 같은 모양으로 만든다.
 	delta := func(text string, finish any) map[string]any {
 		return map[string]any{"object": "chat.completion.chunk", "usage": nil,
 			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": text}, "finish_reason": finish}}}
@@ -136,7 +136,7 @@ func chat(w http.ResponseWriter, r *http.Request) {
 		event(map[string]any{"error": map[string]string{"message": "boom"}})
 		return
 	}
-	// 첫 조각을 보낸 뒤, 시험할 상황이면 여기서 끊거나(mock-cut) 멈춘다(mock-stall).
+	// 첫 조각만 보내고 mock-cut은 끊고 mock-stall은 멈춘다.
 	event(delta(pieces[0], nil))
 	switch in.Model {
 	case "mock-cut":
@@ -156,12 +156,12 @@ func chat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// OpenAI와 같은 모양으로 오류를 보낸다.
+// fail은 OpenAI와 같은 모양으로 오류를 보낸다.
 func fail(w http.ResponseWriter, status int, code, message string) {
 	send(w, status, map[string]any{"error": map[string]string{"code": code, "type": code, "message": message}})
 }
 
-// 상태 번호와 JSON 내용을 보낸다.
+// send는 상태 번호와 JSON을 보낸다.
 func send(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

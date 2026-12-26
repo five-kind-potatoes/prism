@@ -14,10 +14,10 @@ import (
 	"github.com/five-kind-potatoes/prism/gateway-api/internal/mockprovider"
 )
 
-// Go는 이름이 Test로 시작하는 함수를 시험으로 보고 하나씩 실행한다.
-// 실행하는 명령은 go test ./... 이다. t.Error는 틀렸다고 적고 계속하고, t.Fatal은 그 시험을 바로 멈춘다.
+// go test ./... 를 치면 이름이 Test로 시작하는 함수가 하나씩 실행된다.
+// t.Error는 틀렸다고 적고 계속 가고, t.Fatal은 그 시험을 멈춘다.
 //
-// want는 가짜 AI 회사가 돌려줘야 하는 정답이다.
+// want는 가짜 AI 회사가 돌려줘야 하는 답이다.
 const want = "가짜 답변: 안녕"
 
 // ask는 시험용 질문을 만든다.
@@ -25,14 +25,14 @@ func ask(model string) Request {
 	return Request{Model: model, Messages: []Message{{Role: "user", Content: "안녕"}}, MaxTokens: 100}
 }
 
-// mock은 가짜 AI 회사를 켜고, 시험이 끝나면 자동으로 끈다. 오래 기다리지 않도록 0.3초만 기다리게 했다.
+// mock은 가짜 AI 회사를 켜고 시험이 끝나면 끈다. 시험이 늘어지지 않게 0.3초만 기다린다.
 func mock(t *testing.T) (*Client, Provider) {
 	server := httptest.NewServer(mockprovider.Handler())
 	t.Cleanup(server.Close)
 	return NewClient(300 * time.Millisecond), Provider{ID: "mock", BaseURL: server.URL, MaxTokensField: "max_tokens", StreamUsage: true}
 }
 
-// kind는 받은 오류가 우리가 정리한 오류(provider.Error)인지 확인하고 꺼내 준다.
+// kind는 받은 오류를 provider.Error로 꺼낸다. 아니면 시험을 멈춘다.
 func kind(t *testing.T, err error) *Error {
 	t.Helper()
 	var e *Error
@@ -77,8 +77,8 @@ func TestStream(t *testing.T) {
 	}
 }
 
-// 상황마다 오류 이름과 예비 모델로 바꿔도 되는지가 맞는지 본다.
-// cases는 "모델, 나와야 할 오류, 예비 모델 가능 여부"를 적은 표다.
+// 상황별로 오류 이름이 맞는지, 예비 모델로 바꿔도 되는지 본다.
+// cases에는 모델, 나와야 할 오류, 예비 모델 가능 여부를 차례로 적었다.
 func TestErrors(t *testing.T) {
 	c, p := mock(t)
 	cases := []struct {
@@ -116,7 +116,7 @@ func TestStreamBreaks(t *testing.T) {
 	}
 }
 
-// 요청한 쪽이 멈추면 AI 회사 오류가 아니라 canceled로 기록되는지 본다.
+// 요청한 쪽이 멈추면 canceled로 남는지 본다.
 func TestCallerStops(t *testing.T) {
 	c, p := mock(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -130,7 +130,7 @@ func TestCallerStops(t *testing.T) {
 	}
 }
 
-// 모델 목록을 받는지, 틀린 키는 오류에 그대로 드러나지 않는지 본다.
+// 모델 목록이 오는지, 틀린 키가 오류 내용에 그대로 찍히지 않는지 본다.
 func TestModelsAndWrongKey(t *testing.T) {
 	c, p := mock(t)
 	names, err := c.Models(context.Background(), p, mockprovider.Key)

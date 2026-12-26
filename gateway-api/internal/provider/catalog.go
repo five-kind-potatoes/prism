@@ -2,27 +2,27 @@
 //
 // # 읽는 순서
 //
-//  1. catalog.json: AI 회사 목록. 코드가 아니라 자료라서 가장 읽기 쉽다.
+//  1. catalog.json: AI 회사 이름과 주소를 적은 목록. 여기부터 보면 편하다.
 //  2. catalog.go(이 파일): 그 목록을 읽어 온다.
-//  3. errors.go: 회사마다 다른 오류를 같은 이름으로 정리한다.
-//  4. client.go: 실제로 AI 회사를 부른다. Chat → Stream → do 순서로 보면 된다.
-//  5. client_test.go: 위 코드가 맞게 움직이는지 가짜 AI 회사로 시험한다.
+//  3. errors.go: 회사마다 다른 오류에 같은 이름을 붙인다.
+//  4. client.go: AI 회사를 부르는 코드. Chat, Stream, do 순서로 본다.
+//  5. client_test.go: 가짜 AI 회사로 돌려 보는 시험.
 //
 // # 자주 나오는 Go 문법
 //
-//   - x := 값: 변수 x를 새로 만들고 값을 넣는다. 이미 있는 변수에 넣을 때는 = 를 쓴다.
-//   - func 이름(받는 것) (돌려주는 것): 함수. Go는 값을 여러 개 돌려줄 수 있다.
-//   - 값, err := 함수(): 결과와 오류를 함께 받는다. 바로 뒤의 if err != nil은
-//     "오류가 있으면"이라는 뜻이다. nil은 "없음"이고 Python의 None과 같다.
-//   - type 이름 struct { ... }: 여러 칸을 묶은 자료 모양. Python의 dataclass와 비슷하다.
-//   - func (c *Client) Chat(...): Client에 딸린 함수(메서드). c는 Python의 self와 같다.
-//   - *Client의 *: 복사본이 아니라 원본을 가리킨다. &값은 "이 값의 원본 위치"다.
-//   - []string: 글자 목록. map[string]string: 이름표와 값의 짝(Python의 dict).
-//   - defer 할일: 지금이 아니라 이 함수가 끝날 때 한다. 주로 뒷정리에 쓴다.
-//   - 대문자로 시작하는 이름은 다른 폴더에서도 쓸 수 있고, 소문자는 이 폴더에서만 쓴다.
+//   - x := 값: 변수 x를 새로 만든다. 이미 있는 변수에 넣을 때는 = 만 쓴다.
+//   - func 이름(받는 것) (돌려주는 것): 함수. 값을 여러 개 돌려주기도 한다.
+//   - 값, err := 함수(): 결과와 오류를 같이 받는다. 바로 뒤에 나오는
+//     if err != nil은 오류가 났는지 보는 줄이다. nil은 Python의 None.
+//   - type 이름 struct { ... }: 칸 여러 개를 묶은 자료형. Python의 dataclass와 비슷하다.
+//   - func (c *Client) Chat(...): Client의 메서드. c가 Python의 self 자리다.
+//   - *Client의 *: 복사하지 않고 원본을 가리킨다. &값은 그 원본의 위치.
+//   - []string: 문자열 목록. map[string]string은 Python의 dict.
+//   - defer 할일: 함수가 끝날 때 실행한다. 연결 닫기 같은 뒷정리에 쓴다.
+//   - 이름이 대문자로 시작하면 다른 폴더에서도 쓰고, 소문자면 이 폴더 안에서만 쓴다.
 package provider
 
-// 다른 곳에서 가져다 쓰는 도구들이다. 앞에 _가 붙은 embed는 아래 //go:embed를 쓰려고 켜 두는 것이다.
+// 가져다 쓰는 도구. _가 붙은 embed는 아래 //go:embed 때문에 넣었다.
 import (
 	_ "embed"
 	"encoding/json"
@@ -30,7 +30,7 @@ import (
 
 // Provider는 AI 회사 하나의 연결 정보다. 회사마다 다른 점은 모두 여기에 적고, 부르는 코드는 하나만 둔다.
 type Provider struct {
-	// 오른쪽의 `json:"id"`는 "catalog.json의 id 칸을 여기에 넣어라"라는 이름표다.
+	// 오른쪽 `json:"id"`는 catalog.json의 어느 칸을 읽을지 적은 것이다.
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	BaseURL string `json:"base_url"`
@@ -45,18 +45,18 @@ type Provider struct {
 	Docs string `json:"docs"`
 }
 
-// 아래 줄은 설명이 아니라 명령이다. 프로그램을 만들 때 catalog.json 내용을 catalogJSON에 넣어 준다.
-// 그래서 서버에 catalog.json 파일을 따로 올리지 않아도 된다.
+// 빌드할 때 catalog.json 내용을 catalogJSON에 넣는다. 서버에 파일을 따로 올리지 않아도 된다.
+// 바로 아래 //go:embed 줄은 주석처럼 보여도 Go가 읽는 명령이라 지우면 안 된다.
 //
 //go:embed catalog.json
 var catalogJSON []byte
 
-// catalog는 위에서 받은 글자를 Provider 목록으로 바꾼 것이다. 프로그램이 켜질 때 한 번만 만든다.
-// 맨 끝의 ()는 "만든 함수를 바로 실행하라"는 뜻이다.
+// catalog는 catalogJSON을 읽어 만든 회사 목록이다. 프로그램이 켜질 때 한 번 만든다.
+// 끝에 붙은 ()는 앞의 함수를 바로 실행한다.
 var catalog = func() []Provider {
 	var list []Provider
-	// Unmarshal은 JSON 글자를 Go 자료로 바꾼다. 목록이 잘못됐으면 panic으로 프로그램을 바로 멈춘다.
-	// 잘못된 목록으로 서버가 켜지는 것보다 안전하기 때문이다.
+	// Unmarshal은 JSON을 Go 자료로 바꾼다.
+	// 목록이 깨졌으면 panic으로 멈춘다. 틀린 목록을 들고 서버가 켜지면 더 곤란하다.
 	if err := json.Unmarshal(catalogJSON, &list); err != nil {
 		panic("catalog.json 형식이 잘못되었습니다: " + err.Error())
 	}
@@ -64,13 +64,13 @@ var catalog = func() []Provider {
 }()
 
 // Catalog는 연결할 수 있는 AI 회사 목록을 돌려준다.
-// 원본이 아니라 복사본을 준다. 받은 쪽이 고쳐도 원본 목록은 그대로다.
+// 복사본을 주므로 받은 쪽에서 고쳐도 원본 목록은 그대로다.
 func Catalog() []Provider { return append([]Provider(nil), catalog...) }
 
 // Find는 목록에서 AI 회사를 찾는다.
-// 값을 2개 돌려준다. 앞은 찾은 회사, 뒤는 찾았는지 여부(true/false)다.
+// 찾은 회사와 찾았는지 여부(true/false)를 같이 돌려준다.
 func Find(id string) (Provider, bool) {
-	// 목록을 하나씩 꺼내 p에 담는다. _ 자리는 순번인데 쓰지 않아서 버린다.
+	// 하나씩 꺼내 p에 담는다. _ 자리에는 순번이 오는데 쓸 일이 없어 버린다.
 	for _, p := range catalog {
 		if p.ID == id {
 			return p, true
