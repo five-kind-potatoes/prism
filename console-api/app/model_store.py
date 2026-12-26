@@ -15,7 +15,7 @@ class Model:
     provider_id: str  # AI 회사 번호. 예: openai
     name: str  # AI 회사가 부르는 모델 이름
     display_name: str  # 화면에 보일 이름
-    tier: str  # basic(기본), high(고성능), top(최고 성능)
+    tier: str  # 낮은 순서로 basic, standard, high, top
     is_enabled: bool = False  # 새로 등록한 모델은 꺼져 있다
     is_default: bool = False  # 맞는 라우팅 규칙이 없을 때 쓰는 모델. 하나만 둔다
     backup_model_id: int | None = None  # 이 모델이 응답하지 않을 때 대신 쓸 모델

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.model_store import store
 from app.models_api import ModelOut
-from app.prism_default import TIER_BY_DIFFICULTY, tier_for
+from app.prism_default import TIER_BY_DIFFICULTY
 from app.routing import pick
 from app.work_types import WORK_TYPES
 
@@ -36,7 +36,7 @@ def to_rule(work_type_id: int, difficulty: Difficulty) -> dict:
     field, name = WORK_TYPES[work_type_id]
     custom_id = store.rules.get((work_type_id, difficulty))
     custom = None if custom_id is None else store.get(custom_id)
-    model, source = pick(store.all(), custom, tier_for(field, difficulty))
+    model, source = pick(store.all(), custom, TIER_BY_DIFFICULTY[difficulty])
     return {
         "work_type_id": work_type_id,
         "field": field,

@@ -34,7 +34,7 @@ class ModelCreate(BaseModel):
     provider_id: str
     name: Name
     display_name: Name
-    tier: Literal["basic", "high", "top"]
+    tier: Literal["basic", "standard", "high", "top"]
 
 
 class ModelUpdate(BaseModel):

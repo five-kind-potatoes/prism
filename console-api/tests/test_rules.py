@@ -12,7 +12,6 @@ from app.providers import PROVIDERS
 client = TestClient(app)
 DIFFICULTIES = ("easy", "normal", "hard", "hardest")
 WORK = 4  # 번역
-CODE = 5  # 코드 작성
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +51,7 @@ def test_프리즘_디폴트은_난이도로_등급을_고른다():
     basic = add("basic", "basic", is_default=True)
     assert table()[WORK, "hard"] == (basic, "default_model")  # 고성능 모델이 아직 없다
     high = add("high", "high")
-    assert table()[WORK, "easy"] == table()[WORK, "normal"] == (basic, "prism")
+    assert table()[WORK, "easy"] == (basic, "prism")
     assert table()[WORK, "hard"] == (high, "prism")
 
 
@@ -117,12 +116,12 @@ def test_프리즘_디폴트_모델이_난이도별로_쓰이고_예비는_다�
     pairs = {d: (m["name"], models[m["backup_model_id"]]["name"]) for d, m in used.items()}
     assert pairs == {
         "easy": ("claude-haiku-5-5", "gpt-6-luna"),
-        "normal": ("claude-haiku-5-5", "gpt-6-luna"),
-        "hard": ("claude-sonnet-5-6", "gpt-6.2-sol"),
-        "hardest": ("claude-opus-5-6", "gpt-6.3-astra"),
+        "normal": ("claude-sonnet-5-6", "gpt-6.2-sol"),
+        "hard": ("claude-opus-5-6", "gpt-6.3-astra"),
+        "hardest": ("claude-fable-5-2", "gpt-6.3-astra"),
     }
-    # 코딩 업무는 난이도와 상관없이 최고 성능 모델을 쓴다.
-    assert {models[table()[CODE, d][0]]["name"] for d in DIFFICULTIES} == {"claude-opus-5-6"}
+    # 업무가 달라도 난이도가 같으면 같은 모델을 쓴다.
+    assert all(rule == table()[WORK, difficulty] for (_, difficulty), rule in table().items())
     assert {source for _, source in table().values()} == {"prism"}
     assert [m["name"] for m in models.values() if m["is_default"]] == ["claude-haiku-5-5"]
     for m in models.values():
