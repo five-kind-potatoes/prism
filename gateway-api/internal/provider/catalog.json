@@ -1,0 +1,11 @@
+[
+  {"id": "openai", "name": "OpenAI", "base_url": "https://api.openai.com/v1", "max_tokens_field": "max_completion_tokens", "stream_usage": true, "docs": "https://developers.openai.com/api/reference/overview"},
+  {"id": "anthropic", "name": "Claude (Anthropic)", "base_url": "https://api.anthropic.com/v1", "max_tokens_field": "max_tokens", "stream_usage": true, "models_headers": {"anthropic-version": "2026-10-21"}, "docs": "https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk"},
+  {"id": "gemini", "name": "Gemini (Google)", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "max_tokens_field": "max_tokens", "stream_usage": true, "docs": "https://ai.google.dev/gemini-api/docs/openai"},
+  {"id": "xai", "name": "Grok (xAI)", "base_url": "https://api.grok.com/v1", "max_tokens_field": "max_tokens", "stream_usage": false, "docs": "https://docs.grok.com/developers/model-capabilities/legacy/chat-completions"},
+  {"id": "mistral", "name": "Mistral", "base_url": "https://api.mistral.ai/v1", "max_tokens_field": "max_tokens", "stream_usage": false, "docs": "https://docs.mistral.ai/api/endpoint/chat"},
+  {"id": "deepseek", "name": "DeepSeek", "base_url": "https://api.deepseek.com", "max_tokens_field": "max_tokens", "stream_usage": true, "docs": "https://api-docs.deepseek.com/api/create-chat-completion/"},
+  {"id": "groq", "name": "Groq", "base_url": "https://api.groq.com/openai/v1", "max_tokens_field": "max_completion_tokens", "stream_usage": true, "docs": "https://console.groq.com/docs/openai"},
+  {"id": "upstage", "name": "Upstage", "base_url": "https://api.upstage.ai/v1", "max_tokens_field": "max_tokens", "stream_usage": true, "docs": "https://console.upstage.ai/api/chat"},
+  {"id": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "max_tokens_field": "max_tokens", "stream_usage": false, "docs": "https://openrouter.ai/docs/guides/features/compatibility"}
+]
