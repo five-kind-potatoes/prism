@@ -41,6 +41,8 @@ type Provider struct {
 	StreamUsage bool `json:"stream_usage"`
 	// ModelsHeaders는 모델 목록을 볼 때 더 필요한 헤더다(Claude의 버전 헤더).
 	ModelsHeaders map[string]string `json:"models_headers"`
+	// NoModelList가 true이면 모델 목록을 주지 않는 회사다(Bedrock). Models를 부르면 404가 온다.
+	NoModelList bool `json:"no_model_list"`
 	// Docs는 위 값을 확인한 공식 문서다.
 	Docs string `json:"docs"`
 }

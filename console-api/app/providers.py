@@ -14,4 +14,6 @@ PROVIDERS = {
     "groq": "Groq",
     "upstage": "Upstage",
     "openrouter": "OpenRouter",
+    # OpenAI 채팅 형식을 받는 모델만 된다. Bedrock의 Claude는 이 형식을 받지 않는다.
+    "bedrock": "Amazon Bedrock",
 }

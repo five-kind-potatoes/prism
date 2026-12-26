@@ -7,5 +7,6 @@
   {"id": "deepseek", "name": "DeepSeek", "base_url": "https://api.deepseek.com", "max_tokens_field": "max_tokens", "stream_usage": true, "docs": "https://api-docs.deepseek.com/api/create-chat-completion/"},
   {"id": "groq", "name": "Groq", "base_url": "https://api.groq.com/openai/v1", "max_tokens_field": "max_completion_tokens", "stream_usage": true, "docs": "https://console.groq.com/docs/openai"},
   {"id": "upstage", "name": "Upstage", "base_url": "https://api.upstage.ai/v1", "max_tokens_field": "max_tokens", "stream_usage": true, "docs": "https://console.upstage.ai/api/chat"},
-  {"id": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "max_tokens_field": "max_tokens", "stream_usage": false, "docs": "https://openrouter.ai/docs/guides/features/compatibility"}
+  {"id": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "max_tokens_field": "max_tokens", "stream_usage": false, "docs": "https://openrouter.ai/docs/guides/features/compatibility"},
+  {"id": "bedrock", "name": "Amazon Bedrock", "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1", "max_tokens_field": "max_completion_tokens", "stream_usage": false, "no_model_list": true, "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html"}
 ]

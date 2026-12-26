@@ -184,7 +184,7 @@ func (c *Client) Stream(ctx context.Context, p Provider, key string, req Request
 }
 
 // Models는 그 키로 쓸 수 있는 모델 이름을 돌려준다. 관리자가 키를 넣을 때 하는 연결 시험에도 쓴다.
-// 키가 틀리면 bad_key 오류가 난다.
+// 키가 틀리면 bad_key 오류가 난다. NoModelList인 회사는 쓸 수 없어 Chat으로 짧게 물어 확인한다.
 func (c *Client) Models(ctx context.Context, p Provider, key string) ([]string, error) {
 	cl, err := c.do(ctx, p, key, http.MethodGet, "/models", nil)
 	if err != nil {

@@ -51,17 +51,24 @@ func main() {
 
 	// 30초 동안 아무것도 안 오면 포기한다.
 	ctx, client := context.Background(), provider.NewClient(30*time.Second)
-	// 1번: 키가 맞는지 본다.
-	names, err := client.Models(ctx, p, key)
-	if err != nil {
-		exit("1. 키 확인 실패: " + err.Error())
-	}
-	fmt.Printf("1. 키 확인 통과: 모델 %d개\n", len(names))
-	if *model == "" {
-		for _, name := range names {
-			fmt.Println("  ", name)
+	// 1번: 키가 맞는지 본다. 모델 목록을 주지 않는 회사는 건너뛰고 2번에서 키까지 확인한다.
+	if p.NoModelList {
+		if *model == "" {
+			exit(p.Name + "은(는) 모델 목록을 주지 않습니다. -model에 모델 이름을 적어 주세요")
 		}
-		return
+		fmt.Println("1. 키 확인 건너뜀: 모델 목록을 주지 않는 회사")
+	} else {
+		names, err := client.Models(ctx, p, key)
+		if err != nil {
+			exit("1. 키 확인 실패: " + err.Error())
+		}
+		fmt.Printf("1. 키 확인 통과: 모델 %d개\n", len(names))
+		if *model == "" {
+			for _, name := range names {
+				fmt.Println("  ", name)
+			}
+			return
+		}
 	}
 
 	// 2번: 짧은 질문을 보내고 답변을 한 번에 받는다.
