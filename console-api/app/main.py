@@ -3,7 +3,10 @@ import os
 import psycopg
 from fastapi import FastAPI, HTTPException
 
+from app.models_api import router as models_router
+
 app = FastAPI(title="Prism console API")
+app.include_router(models_router)
 
 
 @app.get("/health")
