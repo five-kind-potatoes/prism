@@ -17,11 +17,14 @@ import (
 	"github.com/five-kind-potatoes/prism/gateway-api/internal/provider"
 )
 
+// 프로그램은 main에서 시작한다. 위에서 아래로 차례대로 실행되므로 어댑터 쓰는 법을 보기에 좋다.
 func main() {
+	// 명령 뒤에 붙인 -provider, -model 값을 읽는다. *id처럼 *를 붙여야 그 안의 값을 꺼낸다.
 	id := flag.String("provider", "", "AI 회사")
 	model := flag.String("model", "", "모델 이름. 비우면 쓸 수 있는 모델만 보여준다")
 	flag.Parse()
 
+	// 회사를 적지 않았으면 목록만 보여주고 끝낸다.
 	if *id == "" {
 		for _, p := range provider.Catalog() {
 			fmt.Printf("%-11s %-20s %s\n", p.ID, p.Name, p.BaseURL)
@@ -29,8 +32,10 @@ func main() {
 		return
 	}
 
+	// 키는 명령에 직접 적지 않고 환경변수에서 읽는다. 명령 기록에 키가 남지 않게 하기 위해서다.
 	key := os.Getenv("PROVIDER_API_KEY")
 	p, ok := provider.Find(*id)
+	// mock이면 이 프로그램 안에서 가짜 AI 회사를 잠깐 켜고 그 주소로 부른다.
 	if *id == "mock" {
 		server := httptest.NewServer(mockprovider.Handler())
 		defer server.Close()
@@ -44,7 +49,9 @@ func main() {
 		exit("환경변수 PROVIDER_API_KEY에 키를 넣어 주세요")
 	}
 
+	// 어댑터를 준비한다. AI 회사가 30초 동안 아무것도 보내지 않으면 포기한다.
 	ctx, client := context.Background(), provider.NewClient(30*time.Second)
+	// 1번 시험: 키가 맞는지 확인한다.
 	names, err := client.Models(ctx, p, key)
 	if err != nil {
 		exit("1. 키 확인 실패: " + err.Error())
@@ -57,6 +64,7 @@ func main() {
 		return
 	}
 
+	// 2번 시험: 짧은 질문을 보내 답변을 한 번에 받는다.
 	req := provider.Request{Model: *model, MaxTokens: 1000, Messages: []provider.Message{{Role: "user", Content: "한 문장으로 인사해 줘"}}}
 	res, err := client.Chat(ctx, p, key, req)
 	if err != nil {
@@ -64,6 +72,7 @@ func main() {
 	}
 	show("2. 한 번에 받기", res)
 
+	// 3번 시험: 같은 질문의 답변을 실시간으로 받는다. 조각이 올 때마다 pieces를 1씩 올린다(++).
 	pieces := 0
 	res, err = client.Stream(ctx, p, key, req, func(string) error { pieces++; return nil })
 	if err != nil {
@@ -72,6 +81,7 @@ func main() {
 	show(fmt.Sprintf("3. 실시간으로 받기(조각 %d개)", pieces), res)
 }
 
+// show는 시험 결과를 한 줄로 보여준다. 토큰 수가 없으면 금액을 계산할 수 없으므로 따로 알린다.
 func show(title string, res *provider.Result) {
 	tokens := "토큰 수를 주지 않음(금액 계산 불가)"
 	if res.Usage != nil {
@@ -80,6 +90,7 @@ func show(title string, res *provider.Result) {
 	fmt.Printf("%s 통과: %q, 끝난 이유 %s, %s\n", title, res.Content, res.FinishReason, tokens)
 }
 
+// exit는 이유를 보여주고 프로그램을 끝낸다. 1은 "실패로 끝남"이라는 뜻이다.
 func exit(message string) {
 	fmt.Fprintln(os.Stderr, message)
 	os.Exit(1)
