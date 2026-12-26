@@ -7,12 +7,13 @@ from pydantic import BaseModel, ConfigDict
 
 from app.model_store import store
 from app.models_api import ModelOut
-from app.routing import PRISM_DEFAULT, pick
+from app.prism_default import TIER_BY_DIFFICULTY, tier_for
+from app.routing import pick
 from app.work_types import WORK_TYPES
 
 router = APIRouter(prefix="/api/rules", tags=["라우팅 규칙"])
 
-Difficulty = Literal["easy", "normal", "hard"]
+Difficulty = Literal["easy", "normal", "hard", "hardest"]
 
 
 class RuleUpdate(BaseModel):
@@ -26,7 +27,7 @@ class RuleOut(BaseModel):
     field: str
     work_type: str
     difficulty: Difficulty
-    # custom: 회사가 정함, prism: 프리즘 기본값, default_model: 맞는 등급이 없어 기본 모델을 씀
+    # custom: 회사가 정함, prism: 프리즘 디폴트, default_model: 맞는 등급이 없어 기본 모델을 씀
     source: Literal["custom", "prism", "default_model"]
     model: ModelOut | None  # 켜진 모델이 없으면 null
 
@@ -35,7 +36,7 @@ def to_rule(work_type_id: int, difficulty: Difficulty) -> dict:
     field, name = WORK_TYPES[work_type_id]
     custom_id = store.rules.get((work_type_id, difficulty))
     custom = None if custom_id is None else store.get(custom_id)
-    model, source = pick(store.all(), custom, difficulty)
+    model, source = pick(store.all(), custom, tier_for(field, difficulty))
     return {
         "work_type_id": work_type_id,
         "field": field,
@@ -53,9 +54,9 @@ def check_work_type(work_type_id: int) -> None:
 
 @router.get("", summary="라우팅 규칙표 보기", response_model=list[RuleOut])
 def list_rules():
-    """업무 19개와 난이도 3개를 곱한 57칸을 모두 돌려준다. 회사가 정하지 않은 칸은 프리즘 기본값으로 채운다."""
+    """업무 19개와 난이도 4개를 곱한 76칸을 모두 돌려준다. 회사가 정하지 않은 칸은 프리즘 디폴트으로 채운다."""
     with store.lock:
-        return [to_rule(id, difficulty) for id in WORK_TYPES for difficulty in PRISM_DEFAULT]
+        return [to_rule(id, difficulty) for id in WORK_TYPES for difficulty in TIER_BY_DIFFICULTY]
 
 
 @router.put("/{work_type_id}/{difficulty}", summary="한 칸의 모델을 회사가 정하기", response_model=RuleOut)
@@ -72,7 +73,7 @@ def set_rule(work_type_id: int, difficulty: Difficulty, body: RuleUpdate):
         return to_rule(work_type_id, difficulty)
 
 
-@router.delete("/{work_type_id}/{difficulty}", summary="한 칸을 프리즘 기본값으로 되돌리기", response_model=RuleOut)
+@router.delete("/{work_type_id}/{difficulty}", summary="한 칸을 프리즘 디폴트으로 되돌리기", response_model=RuleOut)
 def reset_rule(work_type_id: int, difficulty: Difficulty):
     check_work_type(work_type_id)
     with store.lock:

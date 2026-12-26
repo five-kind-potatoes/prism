@@ -3,8 +3,12 @@ import os
 import psycopg
 from fastapi import FastAPI, HTTPException
 
+from app.model_store import store
 from app.models_api import router as models_router
+from app.prism_default import add_prism_models
 from app.rules_api import router as rules_router
+
+add_prism_models(store)
 
 app = FastAPI(title="Prism console API")
 app.include_router(models_router)
