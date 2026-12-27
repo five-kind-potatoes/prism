@@ -99,14 +99,18 @@ function Summary({ organizations, onSelect }: { organizations: Organization[]; o
   return (
     <dl className="card summary">
       <div>
-        <dt>{monthLabel(nextMonths()[0])} 전체 사용 금액</dt>
+        <dt>{monthLabel(nextMonths()[0])} 실제로 쓴 금액</dt>
         <dd>
           {won(top.used_krw)}
           {top.usage_percent !== null && <span className="muted"> / {won(top.monthly_limit_krw)} ({top.usage_percent}%)</span>}
         </dd>
       </div>
       <div>
-        <dt>{top.unallocated_krw !== null && top.unallocated_krw < 0 ? '한도보다 더 나눠 준 금액' : '아직 안 나눠 준 금액'}</dt>
+        <dt>팀에 나눠 준 한도</dt>
+        <dd>{won(top.allocated_krw)}</dd>
+      </div>
+      <div>
+        <dt>{top.unallocated_krw !== null && top.unallocated_krw < 0 ? '한도보다 더 나눠 준 금액' : '안 나눠 준 한도'}</dt>
         <dd className={top.unallocated_krw !== null && top.unallocated_krw < 0 ? 'over' : ''}>
           {top.unallocated_krw === null ? '-' : won(Math.abs(top.unallocated_krw))}
         </dd>
@@ -190,13 +194,14 @@ function OrganizationCard(props: {
         </button>
       </div>
 
+      <div className="muted small">이번 달 실제로 쓴 금액{children.length > 0 && ' (아래 조직이 쓴 금액 포함)'}</div>
       <div className="figures">
         <p>
           <strong>{won(o.used_krw)}</strong> <span className="muted">{o.monthly_limit_krw === null ? '사용, 한도 없음' : `/ ${won(o.monthly_limit_krw)}`}</span>
         </p>
         {left !== null && (
           <p className={left < 0 ? 'over' : 'muted'}>
-            {won(Math.abs(left))} {left < 0 ? '넘음' : '남음'}
+            {won(Math.abs(left))} {left < 0 ? '넘게 썼어요' : '더 쓸 수 있어요'}
           </p>
         )}
       </div>
@@ -230,7 +235,8 @@ function Allocation({ organization: o, items, onSelect }: { organization: Organi
   const share = (amount: number) => (amount / total) * 100
   return (
     <div className="allocation">
-      <h3>아래 조직에 나눠 준 한도</h3>
+      <h3>아래 조직에 나눠 준 한도 {won(o.allocated_krw)}</h3>
+      <p className="muted small">각 조직이 쓸 수 있는 최대 금액이에요. 아직 쓴 금액이 아니에요.</p>
       {items.map((child) => (
         <button key={child.organization_id} className="share" onClick={() => onSelect(child.organization_id)}>
           <span>{child.name}</span>
@@ -245,7 +251,7 @@ function Allocation({ organization: o, items, onSelect }: { organization: Organi
       ))}
       {o.unallocated_krw !== null && (
         <div className="share rest">
-          <span>{o.unallocated_krw < 0 ? '넘게 나눠 준 금액' : '안 나눠 준 금액'}</span>
+          <span>{o.unallocated_krw < 0 ? '넘게 나눠 준 한도' : '안 나눠 준 한도'}</span>
           <span className="track">{o.unallocated_krw > 0 && <span style={{ width: `${share(o.unallocated_krw)}%` }} />}</span>
           <span className={`number ${o.unallocated_krw < 0 ? 'over' : ''}`}>
             {won(Math.abs(o.unallocated_krw))}
