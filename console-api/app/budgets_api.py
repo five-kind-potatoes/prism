@@ -260,16 +260,17 @@ def lock_path(conn: psycopg.Connection, organization_id: int) -> None:
     store.lock_organizations(conn, path_up(store.organizations(conn), organization_id))
 
 
-def add_limit(
-    conn: psycopg.Connection, budget_type: str, target_id: int, limit: int | None, start: date, me: int, organization: dict
+def add_limits(
+    conn: psycopg.Connection, budget_type: str, target_id: int, limits: dict[date, int | None], me: int, organization: dict
 ) -> None:
-    """한도를 저장한다. 합계가 한도를 새로 넘거나 더 많이 넘게 되면 오류를 내고, 넣은 줄은 되돌려진다.
+    """시작 달마다 한도를 저장한다. 합계가 한도를 새로 넘거나 더 많이 넘게 되면 오류를 내고, 넣은 줄은 되돌려진다.
 
     인사이동으로 이미 넘어 있을 수 있다. 그때 넘은 금액을 줄이는 변경은 받아야 하므로 저장 전과 비교한다.
     """
-    before = find_overs(conn, organization, start)
-    store.add(conn, budget_type, target_id, limit, start, me)
-    for key, (over, error) in find_overs(conn, organization, start).items():
+    before = find_overs(conn, organization, min(limits))
+    for start, limit in limits.items():
+        store.add(conn, budget_type, target_id, limit, start, me)
+    for key, (over, error) in find_overs(conn, organization, min(limits)).items():
         if key not in before or over > before[key][0]:
             raise error
 
@@ -360,7 +361,7 @@ def set_organization_limit(organization_id: int, body: OrganizationLimitUpdate, 
         organization = find_organization(conn, organization_id)
         lock_path(conn, organization_id)
         before = store.amounts(conn, "organization", now, [organization_id]).get(organization_id)
-        add_limit(conn, "organization", organization_id, body.monthly_limit_krw, start, me.id, organization)
+        add_limits(conn, "organization", organization_id, {start: body.monthly_limit_krw}, me.id, organization)
         result = next(o for o in organization_list(conn, now) if o.organization_id == organization_id)
         if start == now:
             check_used(result.used_krw, body.monthly_limit_krw, before, body.is_confirmed)
@@ -376,7 +377,7 @@ def set_member_default(organization_id: int, body: LimitUpdate, user_id: UserId)
         organization = find_organization(conn, organization_id)
         lock_path(conn, organization_id)
         before = store.amounts(conn, "member_default", now, [organization_id]).get(organization_id)
-        add_limit(conn, "member_default", organization_id, body.monthly_limit_krw, now, me.id, organization)
+        add_limits(conn, "member_default", organization_id, {now: body.monthly_limit_krw}, me.id, organization)
         result = organization_users(conn, organization_id, now)
         most_used = max((u.used_krw for u in result.users if u.source == "member_default"), default=0)
         check_used(most_used, body.monthly_limit_krw, before, body.is_confirmed)
@@ -406,7 +407,9 @@ def change_user_limit(user_id: int | None, target_id: int, limit: int | None, is
         before = find()
         if limit is None and before.source != "user":
             return before  # 지울 개인 한도가 없다
-        add_limit(conn, "user", target_id, limit, now, me.id, organization)
+        # "이번 달만" 증액이 다음 달에 되돌릴 한도도 새 값으로 바꾼다. 그대로 두면 다음 달에 옛 한도로 돌아간다.
+        months = [now, *store.later_user_months(conn, target_id, now)]
+        add_limits(conn, "user", target_id, dict.fromkeys(months, limit), me.id, organization)
         result = find()
         check_used(result.used_krw, result.monthly_limit_krw, before.monthly_limit_krw, is_confirmed)
         return result

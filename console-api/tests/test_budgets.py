@@ -34,6 +34,7 @@ def database():
             "dev/temp_organizations_users.sql",
             "migrations/create_budgets.sql",
             "migrations/create_monthly_usages.sql",
+            "migrations/create_budget_requests.sql",
         ):
             conn.execute((SQL / file).read_text(encoding="utf-8"))
 
@@ -45,7 +46,7 @@ def clean(monkeypatch):
     monkeypatch.setenv("FAKE_LOGIN", "1")
     monkeypatch.setattr(budgets_api, "this_month", lambda: date(2026, 12, 1))
     with psycopg.connect(f"{SERVER}/prism_test") as conn:
-        conn.execute("TRUNCATE budgets, monthly_usages")
+        conn.execute("TRUNCATE budgets, monthly_usages, approval_requests, budget_requests, approval_steps")
 
 
 def call(method, path, body=None, user=ADMIN):

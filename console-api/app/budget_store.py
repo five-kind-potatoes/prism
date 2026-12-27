@@ -76,6 +76,16 @@ def later_months(conn: psycopg.Connection, month: date) -> set[date]:
     return {row["start_month"] for row in rows}
 
 
+def later_user_months(conn: psycopg.Connection, user_id: int, month: date) -> list[date]:
+    """그 달보다 뒤에 개인 한도가 바뀌는 달. "이번 달만" 증액을 승인하면 생긴다."""
+    rows = conn.execute(
+        """SELECT DISTINCT start_month FROM budgets
+           WHERE budget_type = 'user' AND user_id = %s AND start_month > %s ORDER BY start_month""",
+        [user_id, month],
+    )
+    return [row["start_month"] for row in rows]
+
+
 def organization_budgets(conn: psycopg.Connection, month: date) -> dict[int, dict]:
     """모든 조직의 한도, 예약된 한도, 쓴 금액을 쿼리 하나로 읽는다. used_krw는 하위 조직까지 더한 값이다."""
     rows = conn.execute(
