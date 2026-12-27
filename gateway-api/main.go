@@ -54,6 +54,7 @@ func main() {
 	g := &gateway{
 		providers: providersFromEnv(),
 		client:    newLLMClient(),
+		findModel: findModelInDB(db),
 		save:      saveLogInDB(db),
 		timeout:   maxRequestTime,
 	}

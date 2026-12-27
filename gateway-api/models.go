@@ -1,6 +1,13 @@
 package main
 
-import "strconv"
+import (
+	"context"
+	"errors"
+	"strconv"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
 
 // model은 서비스가 부르는 별칭이 실제로 어떤 모델인지와 그 요금을 담는다.
 type model struct {
@@ -18,16 +25,29 @@ type price struct {
 	LongInput, LongOutput float64
 }
 
-// models는 서비스가 쓸 수 있는 별칭이다. 2단계에서 DB로 옮겨 콘솔에서 바꿀 수 있게 한다.
-var models = map[string]model{
-	// 가짜 LLM. 요금은 비용 계산을 확인하기 위해 지어낸 값이다
-	"prism-fake": {Provider: "fake", Name: "fake-model", Price: price{Input: 1, CachedInput: 1, CacheWrite: 1, Output: 2}},
+var errModelNotFound = errors.New("등록되지 않은 별칭")
 
-	// 요금 출처: https://developers.openai.com/api/docs/models/gpt-6-luna (2026-12-28 확인)
-	"prism-fast": {Provider: "openai", Name: "gpt-6-luna", Price: price{
-		Input: 0.10, CachedInput: 0.01, CacheWrite: 0.125, Output: 0.50,
-		LongOver: 272_000, LongInput: 2, LongOutput: 1.5,
-	}},
+// findModel은 별칭으로 실제 모델을 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
+type findModel func(ctx context.Context, alias string) (model, error)
+
+// findModelInDB는 요청마다 DB에서 찾는다. 그래서 별칭을 바꾸면 다음 요청부터 적용된다.
+func findModelInDB(db *pgxpool.Pool) findModel {
+	return func(ctx context.Context, alias string) (model, error) {
+		var m model
+		p := &m.Price
+		err := db.QueryRow(ctx, `
+			SELECT m.provider, m.name,
+			       m.input_price::float8, m.cached_price::float8, m.cache_write_price::float8, m.output_price::float8,
+			       COALESCE(m.long_over, 0), m.long_input_rate::float8, m.long_output_rate::float8
+			FROM model_aliases a
+			JOIN models m ON m.id = a.model_id
+			WHERE a.alias = $1`, alias,
+		).Scan(&m.Provider, &m.Name, &p.Input, &p.CachedInput, &p.CacheWrite, &p.Output, &p.LongOver, &p.LongInput, &p.LongOutput)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model{}, errModelNotFound
+		}
+		return m, err
+	}
 }
 
 // usage는 LLM 공급사가 알려준 토큰 사용량이다.

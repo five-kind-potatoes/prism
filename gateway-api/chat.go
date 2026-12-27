@@ -28,6 +28,7 @@ type provider struct {
 type gateway struct {
 	providers map[string]provider // 설정된 공급사만 들어 있다
 	client    *http.Client
+	findModel findModel
 	save      saveLog
 	timeout   time.Duration // 요청 하나에 허용하는 최대 시간
 }
@@ -56,9 +57,17 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. 별칭으로 실제 모델과 공급사를 찾는다
-	m, ok := models[req.Alias]
-	if !ok {
+	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancelFind()
+	m, err := g.findModel(findCtx, req.Alias)
+	if errors.Is(err, errModelNotFound) {
 		writeError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
+		return
+	}
+	if err != nil {
+		// 별칭이 없는 것이 아니라 확인하지 못한 것이므로 404가 아닌 503을 보낸다
+		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
+		writeError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
 		return
 	}
 	p, ok := g.providers[m.Provider]

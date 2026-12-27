@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,26 @@ import (
 const question = `{"model":"prism-fake","messages":[{"role":"user","content":"안녕"}]}`
 const streamQuestion = `{"model":"prism-fake","stream":true,"messages":[{"role":"user","content":"안녕"}]}`
 
+// testModels는 테스트에서 DB 대신 쓰는 별칭이다.
+var testModels = map[string]model{
+	"prism-fake": {Provider: "fake", Name: "fake-model", Price: price{Input: 1, CachedInput: 1, CacheWrite: 1, Output: 2}},
+	"prism-fast": {Provider: "openai", Name: "gpt-6-luna", Price: price{
+		Input: 0.10, CachedInput: 0.01, CacheWrite: 0.125, Output: 0.50,
+		LongOver: 272_000, LongInput: 2, LongOutput: 1.5,
+	}},
+}
+
+func findTestModel(_ context.Context, alias string) (model, error) {
+	if alias == "db-down" {
+		return model{}, errors.New("DB 장애")
+	}
+	m, ok := testModels[alias]
+	if !ok {
+		return model{}, errModelNotFound
+	}
+	return m, nil
+}
+
 // startGateway는 정해진 대로 답하는 LLM에 연결된 Gateway를 켠다. 저장된 기록은 logs로 나온다.
 func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration) (url string, logs chan requestLog) {
 	t.Helper()
@@ -24,6 +45,7 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration) (ur
 	g := &gateway{
 		providers: map[string]provider{"fake": {BaseURL: upstream.URL + "/v1", APIKey: "provider-key"}},
 		client:    upstream.Client(),
+		findModel: findTestModel,
 		save:      func(_ context.Context, e requestLog) error { logs <- e; return nil },
 		timeout:   timeout,
 	}
@@ -101,6 +123,7 @@ func TestChatRejectsBadRequest(t *testing.T) {
 		{"prism 항목 오타", `{"model":"prism-fake",` + messages + `,"prism":{"tsak":"a"}}`, "invalid_request", 400},
 		{"DB에 저장할 수 없는 글자", `{"model":"prism-fake",` + messages + `,"prism":{"task":"a\u0000"}}`, "invalid_request", 400},
 		{"없는 모델", `{"model":"unknown",` + messages + `}`, "model_not_found", 404},
+		{"별칭 확인 실패", `{"model":"db-down",` + messages + `}`, "model_check_unavailable", 503},
 		{"설정되지 않은 공급사", `{"model":"prism-fast",` + messages + `}`, "provider_not_configured", 503},
 		{"너무 큰 요청", `{"model":"` + strings.Repeat("a", maxRequestBytes) + `"}`, "request_too_large", 413},
 	}
@@ -263,7 +286,7 @@ func TestCost(t *testing.T) {
 		u.PromptTokensDetails.CachedTokens, u.PromptTokensDetails.CacheWriteTokens = cached, written
 		return
 	}
-	p := models["prism-fast"].Price
+	p := testModels["prism-fast"].Price
 	tests := []struct {
 		name string
 		u    usage

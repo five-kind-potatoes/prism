@@ -1,4 +1,4 @@
-"""켜져 있는 서버로 1단계 전체 흐름을 확인한다. 가짜 LLM만 써서 비용이 들지 않는다.
+"""켜져 있는 서버로 전체 흐름을 확인한다. 가짜 LLM만 써서 비용이 들지 않는다.
 
 실행: python3 e2e/check.py
 """
@@ -70,6 +70,9 @@ key = json.loads(body)["key"]
 
 status, _, body, _ = ask("wrong-key", "안녕하세요")
 check("틀린 키 거부", status == 401, body)
+
+status, _, body, _ = ask(key, "안녕하세요", model="no-such-alias")
+check("없는 별칭 거부", status == 404 and "model_not_found" in body, body)
 
 status, request_id, body, _ = ask(key, "연차는 며칠인가요?")
 check("일반 답변", status == 200 and "연차는 며칠인가요?" in body, body)
