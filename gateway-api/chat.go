@@ -1,0 +1,187 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	maxRequestBytes  = 10 << 20 // 10MB
+	maxResponseBytes = 50 << 20 // 50MB
+	statusClientGone = 499      // 서비스가 답변을 다 받기 전에 연결을 끊음
+)
+
+// provider는 LLM 공급사의 주소와 키다.
+type provider struct {
+	BaseURL string
+	APIKey  string
+}
+
+// gateway는 질문을 LLM에 전달하는 데 필요한 것을 모아 둔다.
+type gateway struct {
+	providers map[string]provider // 설정된 공급사만 들어 있다
+	client    *http.Client
+	save      saveLog
+	timeout   time.Duration // 요청 하나에 허용하는 최대 시간
+}
+
+// chat은 질문을 받아 LLM에 전달하고 답변을 돌려준다. requireKey 뒤에서 실행된다.
+func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	id := newRequestID()
+	w.Header().Set("X-Request-ID", id)
+
+	// 1. 요청이 올바른지 확인한다
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "request_too_large", "요청은 10MB를 넘을 수 없습니다")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "요청 본문을 읽지 못했습니다")
+		return
+	}
+	req, err := parseChat(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
+		return
+	}
+
+	// 2. 별칭으로 실제 모델과 공급사를 찾는다
+	m, ok := models[req.Alias]
+	if !ok {
+		writeError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
+		return
+	}
+	p, ok := g.providers[m.Provider]
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "server_error", "provider_not_configured", "이 모델의 공급사가 아직 설정되지 않았습니다")
+		return
+	}
+
+	// 3. 여기부터는 성공하든 실패하든 기록을 남긴다
+	entry := requestLog{ID: id, Caller: callerFrom(r.Context()), Prism: req.Prism, Alias: req.Alias, Model: m, Stream: req.Stream}
+	defer func() {
+		entry.LatencyMS = time.Since(start).Milliseconds()
+		g.record(r.Context(), entry)
+	}()
+
+	// 4. LLM을 호출하고 답변을 돌려준다
+	ctx, cancel := context.WithTimeout(r.Context(), g.timeout)
+	defer cancel()
+	resp, err := g.call(ctx, p, m, req)
+	if err != nil {
+		entry.failCall(ctx, w, r, err)
+		return
+	}
+	defer resp.Body.Close()
+
+	switch {
+	case resp.StatusCode != http.StatusOK:
+		entry.relayError(w, resp)
+	case req.Stream:
+		entry.relayStream(ctx, w, r, resp.Body, req.WantUsage, start)
+	default:
+		entry.relayAnswer(ctx, w, r, resp.Body)
+	}
+}
+
+// call은 LLM 공급사에 요청을 보낸다. 서비스의 Prism 키 대신 공급사의 키를 쓴다.
+func (g *gateway) call(ctx context.Context, p provider, m model, req chatRequest) (*http.Response, error) {
+	body, err := req.bodyFor(m)
+	if err != nil {
+		return nil, err
+	}
+	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	out.Header.Set("Content-Type", "application/json")
+	if p.APIKey != "" {
+		out.Header.Set("Authorization", "Bearer "+p.APIKey)
+	}
+	return g.client.Do(out)
+}
+
+// relayAnswer는 완성된 답변을 한 번에 전달한다.
+func (e *requestLog) relayAnswer(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader) {
+	answer, err := io.ReadAll(io.LimitReader(body, maxResponseBytes))
+	if err != nil {
+		e.failCall(ctx, w, r, err)
+		return
+	}
+	var parsed struct {
+		Usage *usage `json:"usage"`
+	}
+	if err := json.Unmarshal(answer, &parsed); err != nil {
+		e.fail(w, http.StatusBadGateway, "provider_invalid_response", "LLM 공급사의 답변 형식이 올바르지 않습니다")
+		return
+	}
+	e.Usage = parsed.Usage
+	e.Status = http.StatusOK
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(answer)
+}
+
+// relayError는 LLM 공급사가 보낸 오류를 전달한다.
+func (e *requestLog) relayError(w http.ResponseWriter, resp *http.Response) {
+	// 오류 내용에는 질문이나 키 일부가 있을 수 있어 로그에는 번호만 남긴다
+	log.Printf("LLM 공급사 오류: id=%s provider=%s status=%d", e.ID, e.Model.Provider, resp.StatusCode)
+
+	code := ""
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		code = "provider_rejected_request"
+	case http.StatusTooManyRequests:
+		code = "provider_rate_limited"
+		if after := resp.Header.Get("Retry-After"); after != "" {
+			w.Header().Set("Retry-After", after)
+		}
+	default:
+		// 401 등은 Prism의 설정 문제다. 그대로 보내면 서비스가 자기 키가 틀렸다고 오해한다
+		e.fail(w, http.StatusBadGateway, "provider_error", "LLM 공급사에서 오류가 발생했습니다")
+		return
+	}
+
+	// 서비스가 고칠 수 있는 오류는 공급사의 설명을 그대로 보여준다
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &parsed) != nil || parsed.Error.Message == "" {
+		e.fail(w, resp.StatusCode, code, "LLM 공급사가 요청을 거부했습니다")
+		return
+	}
+	e.Status, e.ErrorCode = resp.StatusCode, code
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	w.Write(body)
+}
+
+// failCall은 LLM과 통신하다 실패했을 때 원인을 구분한다.
+func (e *requestLog) failCall(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case r.Context().Err() != nil:
+		e.Status, e.ErrorCode = statusClientGone, "client_disconnected"
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		e.fail(w, http.StatusGatewayTimeout, "provider_timeout", "LLM 공급사가 제한 시간 안에 답하지 않았습니다")
+	default:
+		log.Printf("LLM 호출 실패: id=%s provider=%s: %v", e.ID, e.Model.Provider, err)
+		e.fail(w, http.StatusBadGateway, "provider_unreachable", "LLM 공급사에 연결할 수 없습니다")
+	}
+}
+
+func (e *requestLog) fail(w http.ResponseWriter, status int, code, message string) {
+	e.Status, e.ErrorCode = status, code
+	writeError(w, status, "server_error", code, message)
+}

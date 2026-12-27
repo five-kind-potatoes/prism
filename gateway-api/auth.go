@@ -93,9 +93,13 @@ func rejectKey(w http.ResponseWriter, message string) {
 
 // writeError는 OpenAI API와 같은 모양으로 오류를 보낸다.
 func writeError(w http.ResponseWriter, status int, kind, code, message string) {
-	writeJSON(w, status, map[string]any{
+	writeJSON(w, status, errorBody(kind, code, message))
+}
+
+func errorBody(kind, code, message string) map[string]any {
+	return map[string]any{
 		"error": map[string]any{"message": message, "type": kind, "param": nil, "code": code},
-	})
+	}
 }
 
 // showKey는 요청에 쓴 키가 어느 팀과 서비스의 것인지 보여준다.

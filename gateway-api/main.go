@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,10 +16,12 @@ import (
 )
 
 func main() {
-	ctx := context.Background()
+	// 종료 신호(SIGTERM, Ctrl+C)를 받으면 ctx가 취소된다
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 
 	// 여기서는 주소 형식만 확인한다. 실제 연결은 /health/db, /health/redis에서 확인한다.
-	db, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	db, err := pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal("DATABASE_URL 형식이 잘못되었습니다")
 	}
@@ -45,11 +50,54 @@ func main() {
 	}))
 
 	// 여기부터는 Prism 키가 있어야 한다.
-	mux.HandleFunc("GET /v1/key", requireKey(findCallerInDB(db), showKey))
+	find := findCallerInDB(db)
+	g := &gateway{
+		providers: providersFromEnv(),
+		client:    newLLMClient(),
+		save:      saveLogInDB(db),
+		timeout:   maxRequestTime,
+	}
+	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
+	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
 
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	log.Println("gateway-api 시작: 8000번 포트")
-	log.Fatal(server.ListenAndServe())
+	go func() {
+		log.Println("gateway-api 시작: 8000번 포트")
+		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	// 종료할 때는 새 요청을 받지 않고, 진행 중인 답변을 마친 뒤 끝낸다
+	<-ctx.Done()
+	log.Println("gateway-api 종료 중: 진행 중인 답변을 기다립니다")
+	wait, cancel := context.WithTimeout(context.Background(), maxRequestTime)
+	defer cancel()
+	if err := server.Shutdown(wait); err != nil {
+		log.Printf("답변을 다 마치지 못하고 종료합니다: %v", err)
+	}
+}
+
+// maxRequestTime은 요청 하나에 허용하는 최대 시간이다.
+const maxRequestTime = 5 * time.Minute
+
+// providersFromEnv는 환경 변수에 설정된 LLM 공급사만 모은다.
+func providersFromEnv() map[string]provider {
+	providers := map[string]provider{}
+	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
+		providers["fake"] = provider{BaseURL: url}
+	}
+	if key := os.Getenv("OPENAI_API_KEY"); key != "" {
+		providers["openai"] = provider{BaseURL: "https://api.openai.com/v1", APIKey: key}
+	}
+	return providers
+}
+
+// newLLMClient는 LLM 공급사와의 연결을 여러 요청이 다시 쓰게 한다. 기본값은 공급사마다 2개뿐이다.
+func newLLMClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = 100
+	return &http.Client{Transport: transport}
 }
 
 // check는 3초 안에 연결되는지 확인하는 주소를 만든다.

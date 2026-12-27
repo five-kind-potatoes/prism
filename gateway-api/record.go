@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// requestLog는 request_logs 테이블의 한 줄이다. 질문과 답변 원문은 담지 않는다.
+type requestLog struct {
+	ID           string
+	Caller       caller
+	Prism        prismInfo
+	Alias        string
+	Model        model
+	Stream       bool
+	Status       int
+	ErrorCode    string
+	Usage        *usage // 공급사가 알려주지 않으면 nil
+	FirstTokenMS *int64
+	LatencyMS    int64
+}
+
+type saveLog func(ctx context.Context, entry requestLog) error
+
+func saveLogInDB(db *pgxpool.Pool) saveLog {
+	return func(ctx context.Context, e requestLog) error {
+		// 사용량을 모르면 0이 아니라 빈칸(NULL)으로 둔다. 0이면 무료로 오해할 수 있다
+		var input, output *int
+		var cost *string
+		if e.Usage != nil {
+			amount := e.Model.Price.cost(*e.Usage)
+			input, output, cost = &e.Usage.PromptTokens, &e.Usage.CompletionTokens, &amount
+		}
+		_, err := db.Exec(ctx, `
+			INSERT INTO request_logs (
+				id, team_id, api_key_id, task_name, prompt_version,
+				model_alias, provider, provider_model, is_streaming,
+				status_code, error_code, input_tokens, output_tokens, cost_usd,
+				first_token_ms, latency_ms
+			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16)`,
+			e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
+			e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
+			e.Status, e.ErrorCode, input, output, cost,
+			e.FirstTokenMS, e.LatencyMS)
+		return err
+	}
+}
+
+// record는 요청이 끝난 뒤 기록을 저장한다. 저장에 실패해도 답변에는 영향을 주지 않는다.
+func (g *gateway) record(ctx context.Context, entry requestLog) {
+	// 서비스가 연결을 끊어도 기록은 남기도록 요청의 취소와 분리한다
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := g.save(ctx, entry); err != nil {
+		log.Printf("요청 기록 저장 실패: id=%s team=%d status=%d usage=%+v: %v", entry.ID, entry.Caller.TeamID, entry.Status, entry.Usage, err)
+	}
+}
+
+// newRequestID는 무작위 UUID(버전 4)를 만든다.
+func newRequestID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
