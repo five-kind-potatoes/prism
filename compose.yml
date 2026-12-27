@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: prism
       POSTGRES_PASSWORD: local-only   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
     ports: ["127.0.0.1:5432:5432"]
-    volumes: ["db-data:/var/lib/postgresql/data"]
+    volumes: ["db-data:/var/lib/postgresql/data", "./db:/db:ro"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
       interval: 2s
@@ -25,6 +25,7 @@ services:
     build: ./console-api
     environment:
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
+      FAKE_LOGIN: "1"   # 노트북과 CI 전용 임시 로그인. AWS에는 넣지 않는다
     ports: ["127.0.0.1:8001:8000"]
     depends_on:
       db: {condition: service_healthy}

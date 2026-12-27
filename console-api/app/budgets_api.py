@@ -1,0 +1,341 @@
+"""예산 한도 API. 조직 월 한도, 조직의 기본 한도, 개인 한도를 보고 바꾼다.
+
+규칙과 응답 설명은 docs/budget-limits.md에 있다.
+"""
+
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Annotated, Literal
+
+import psycopg
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field
+
+from app import budget_store as store
+from app import budget_temp as temp
+
+KST = timezone(timedelta(hours=9))
+
+
+class BudgetError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code, self.message = status, code, message
+
+
+class BudgetRoute(APIRoute):
+    """이 파일의 API가 내는 오류를 {"error": {"code", "message"}} 모양으로 바꾼다. 다른 API에는 영향이 없다."""
+
+    def get_route_handler(self) -> Callable:
+        handle = super().get_route_handler()
+
+        async def handle_with_error(request: Request):
+            try:
+                return await handle(request)
+            except BudgetError as error:
+                status, code, message = error.status, error.code, error.message
+            except RequestValidationError as error:
+                first = error.errors()[0]
+                place = ".".join(str(part) for part in first["loc"])
+                status, code, message = 422, "invalid_request", f"입력이 올바르지 않습니다: {place}"
+            return JSONResponse({"error": {"code": code, "message": message}}, status)
+
+        return handle_with_error
+
+
+router = APIRouter(prefix="/api/admin/budgets", tags=["예산 한도"], route_class=BudgetRoute)
+
+Month = Annotated[str, Field(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$", examples=["2026-12"])]
+MonthQuery = Annotated[Month | None, Query(description="보내지 않으면 이번 달")]
+# 표의 칸이 numeric(12,2)라서 정수 10자리까지 들어간다. 원 단위 정수만 받는다.
+Krw = Annotated[int, Field(strict=True, gt=0, le=9_999_999_999)]
+UserId = Annotated[int | None, Depends(temp.current_user_id)]
+
+
+class LimitUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    monthly_limit_krw: Krw
+    is_confirmed: bool = False  # 이미 쓴 금액보다 낮춰도 되는지 화면에서 물어본 뒤 true로 보낸다
+
+
+class OrganizationLimitUpdate(LimitUpdate):
+    start_month: Month
+
+
+class ScheduledOut(BaseModel):
+    start_month: str
+    monthly_limit_krw: int
+
+
+class OrganizationOut(BaseModel):
+    organization_id: int
+    parent_id: int | None
+    name: str
+    monthly_limit_krw: int | None
+    start_month: str | None
+    used_krw: int
+    usage_percent: int | None
+    limit_step: Literal[0, 80, 90, 100]
+    allocated_krw: int
+    unallocated_krw: int | None
+    scheduled: list[ScheduledOut]
+
+
+class OrganizationSummaryOut(BaseModel):
+    organization_id: int
+    name: str
+    monthly_limit_krw: int | None
+    member_default_krw: int | None
+
+
+class UserOut(BaseModel):
+    user_id: int
+    name: str
+    monthly_limit_krw: int | None
+    source: Literal["user", "member_default"] | None
+    used_krw: int
+    usage_percent: int | None
+    limit_step: Literal[0, 80, 90, 100]
+
+
+class OrganizationUsersOut(BaseModel):
+    organization: OrganizationSummaryOut
+    users: list[UserOut]
+
+
+# 달 계산
+
+
+def this_month() -> date:
+    return datetime.now(KST).date().replace(day=1)
+
+
+def to_date(month: str | None) -> date:
+    return date.fromisoformat(f"{month}-01") if month else this_month()
+
+
+def to_month(day: date) -> str:
+    return day.strftime("%Y-%m")
+
+
+# 권한과 대상 확인
+
+
+def login(conn: psycopg.Connection, user_id: int | None, *roles: str) -> temp.CurrentUser:
+    user = temp.find_user(conn, user_id) if user_id is not None else None
+    if user is None:
+        raise BudgetError(401, "login_required", "로그인이 필요합니다.")
+    if user.role not in roles:
+        raise BudgetError(403, "permission_denied", "이 작업을 할 권한이 없습니다.")
+    return user
+
+
+def find_organization(conn: psycopg.Connection, organization_id: int) -> dict:
+    organization = store.organizations(conn).get(organization_id)
+    if organization is None:
+        raise BudgetError(404, "not_found", "조직을 찾을 수 없습니다.")
+    return organization
+
+
+def find_member(conn: psycopg.Connection, me: temp.CurrentUser, user_id: int) -> dict:
+    """한도를 바꿀 직원을 찾는다. 팀장은 자기 팀의 다른 직원만 바꿀 수 있다."""
+    member = conn.execute("SELECT id, organization_id, name FROM users WHERE id = %s", [user_id]).fetchone()
+    # 다른 팀 직원은 없는 직원과 똑같이 답해서 있는지 없는지 알리지 않는다.
+    if member is None or (me.role == "team_lead" and member["organization_id"] != me.organization_id):
+        raise BudgetError(404, "not_found", "직원을 찾을 수 없습니다.")
+    if me.role == "team_lead" and member["id"] == me.id:
+        raise BudgetError(403, "permission_denied", "본인의 한도는 바꿀 수 없습니다.")
+    return member
+
+
+# 저장하기 전 검사
+
+
+def check_sums(conn: psycopg.Connection, organization: dict, first_month: date) -> None:
+    """새 한도를 넣은 상태에서 합계가 한도를 넘는 달이 있는지 본다. 넘으면 오류를 내고, 넣은 줄은 되돌려진다.
+
+    예약된 한도 때문에 나중 달에만 넘을 수도 있어서, 한도가 바뀌는 달을 모두 본다.
+    """
+    organizations = store.organizations(conn)
+    members = {
+        row["id"]
+        for row in conn.execute("SELECT id FROM users WHERE organization_id = %s", [organization["id"]])
+    }
+    for month in sorted({first_month} | store.later_months(conn, first_month)):
+        when = "" if month == this_month() else f"{month.year}년 {month.month}월에 "
+        by_organization = store.amounts(conn, "organization", month)
+
+        for parent_id in (organization["parent_id"], organization["id"]):
+            if parent_id not in by_organization:
+                continue  # 상위 조직이 없거나 한도가 없으면 검사할 것이 없다
+            total = sum(by_organization.get(id, 0) for id, o in organizations.items() if o["parent_id"] == parent_id)
+            over = total - by_organization[parent_id]
+            if over > 0:
+                name = organizations[parent_id]["name"]
+                raise BudgetError(
+                    409, "parent_limit_exceeded", f"{when}하위 조직 한도의 합이 {name} 한도보다 {over:,.0f}원 많습니다."
+                )
+
+        limit = by_organization.get(organization["id"])
+        if limit is None:
+            continue
+        total = sum(amount for id, amount in store.amounts(conn, "user", month).items() if id in members)
+        default = store.amounts(conn, "member_default", month).get(organization["id"], 0)
+        for label, amount in (("개인 한도의 합이", total), ("기본 한도가", default)):
+            if amount > limit:
+                raise BudgetError(
+                    409,
+                    "organization_limit_exceeded",
+                    f"{when}{label} {organization['name']} 한도보다 {amount - limit:,.0f}원 많습니다.",
+                )
+
+
+def check_used(used: Decimal | int, limit: Decimal | int, is_confirmed: bool) -> None:
+    if used > limit and not is_confirmed:
+        raise BudgetError(
+            409, "confirmation_required", f"이미 {used:,.0f}원을 썼습니다. 저장하면 바로 막힙니다. 계속할까요?"
+        )
+
+
+# 응답 만들기
+
+
+def usage(used: Decimal | int, limit: Decimal | None) -> dict:
+    percent = None if limit is None else int(used * 100 / limit)
+    step = next((step for step in (100, 90, 80) if percent is not None and percent >= step), 0)
+    return {"used_krw": int(used), "usage_percent": percent, "limit_step": step}
+
+
+def organization_list(conn: psycopg.Connection, month: date) -> list[OrganizationOut]:
+    rows = store.organization_budgets(conn, month)
+    allocated = dict.fromkeys(rows, 0)
+    for row in rows.values():
+        if row["parent_id"] is not None:
+            allocated[row["parent_id"]] += row["monthly_limit_krw"] or 0
+    return [
+        OrganizationOut(
+            organization_id=id,
+            parent_id=row["parent_id"],
+            name=row["name"],
+            monthly_limit_krw=row["monthly_limit_krw"],
+            start_month=row["start_month"] and to_month(row["start_month"]),
+            allocated_krw=allocated[id],
+            unallocated_krw=None if row["monthly_limit_krw"] is None else row["monthly_limit_krw"] - allocated[id],
+            scheduled=row["scheduled"],
+            **usage(row["used_krw"], row["monthly_limit_krw"]),
+        )
+        for id, row in rows.items()
+    ]
+
+
+def organization_users(conn: psycopg.Connection, organization_id: int, month: date) -> OrganizationUsersOut:
+    rows = store.user_budgets(conn, organization_id, month)
+    if not rows:
+        raise BudgetError(404, "not_found", "조직을 찾을 수 없습니다.")
+    default = rows[0]["member_default_krw"]
+    users = []
+    for row in rows:
+        if row["user_id"] is None:
+            continue  # 직원이 없는 조직
+        own = row["own_limit_krw"]
+        limit = default if own is None else own
+        users.append(
+            UserOut(
+                user_id=row["user_id"],
+                name=row["user_name"],
+                monthly_limit_krw=limit,
+                source="user" if own is not None else "member_default" if default is not None else None,
+                **usage(row["used_krw"], limit),
+            )
+        )
+    organization = OrganizationSummaryOut(
+        organization_id=organization_id,
+        name=rows[0]["organization_name"],
+        monthly_limit_krw=rows[0]["organization_limit_krw"],
+        member_default_krw=default,
+    )
+    return OrganizationUsersOut(organization=organization, users=users)
+
+
+# API
+
+
+@router.get("/organizations", summary="조직별 한도 목록 보기")
+def list_organizations(user_id: UserId, month: MonthQuery = None) -> list[OrganizationOut]:
+    with store.connect() as conn:
+        login(conn, user_id, "admin")
+        return organization_list(conn, to_date(month))
+
+
+@router.put("/organizations/{organization_id}", summary="조직 월 한도 정하기")
+def set_organization_limit(organization_id: int, body: OrganizationLimitUpdate, user_id: UserId) -> OrganizationOut:
+    """다음 달부터 적용할 한도를 미리 넣을 수도 있다. 응답은 이번 달 기준이고, 미리 넣은 한도는 scheduled에 나온다."""
+    start, now = to_date(body.start_month), this_month()
+    with store.connect() as conn:
+        me = login(conn, user_id, "admin")
+        organization = find_organization(conn, organization_id)
+        if start < now:
+            raise BudgetError(422, "invalid_request", "지난달은 시작 달로 고를 수 없습니다.")
+        store.lock_organizations(conn, [id for id in (organization_id, organization["parent_id"]) if id is not None])
+        store.add(conn, "organization", organization_id, body.monthly_limit_krw, start, me.id)
+        check_sums(conn, organization, start)
+        result = next(o for o in organization_list(conn, now) if o.organization_id == organization_id)
+        if start == now:
+            check_used(result.used_krw, body.monthly_limit_krw, body.is_confirmed)
+        return result
+
+
+@router.put("/organizations/{organization_id}/member-default", summary="조직의 기본 한도 정하기")
+def set_member_default(organization_id: int, body: LimitUpdate, user_id: UserId) -> OrganizationSummaryOut:
+    """개인 한도가 없는 직원에게 이번 달부터 적용한다."""
+    now = this_month()
+    with store.connect() as conn:
+        me = login(conn, user_id, "admin")
+        organization = find_organization(conn, organization_id)
+        store.lock_organizations(conn, [organization_id])
+        store.add(conn, "member_default", organization_id, body.monthly_limit_krw, now, me.id)
+        check_sums(conn, organization, now)
+        result = organization_users(conn, organization_id, now)
+        most_used = max((u.used_krw for u in result.users if u.source == "member_default"), default=0)
+        check_used(most_used, body.monthly_limit_krw, body.is_confirmed)
+        return result.organization
+
+
+@router.get("/users", summary="한 조직의 직원별 한도 보기")
+def list_users(organization_id: int, user_id: UserId, month: MonthQuery = None) -> OrganizationUsersOut:
+    with store.connect() as conn:
+        me = login(conn, user_id, "admin", "team_lead")
+        if me.role == "team_lead" and organization_id != me.organization_id:
+            raise BudgetError(404, "not_found", "조직을 찾을 수 없습니다.")
+        return organization_users(conn, organization_id, to_date(month))
+
+
+def change_user_limit(user_id: int | None, target_id: int, limit: int | None, is_confirmed: bool) -> UserOut:
+    now = this_month()
+    with store.connect() as conn:
+        me = login(conn, user_id, "admin", "team_lead")
+        member = find_member(conn, me, target_id)
+        organization = find_organization(conn, member["organization_id"])
+        store.lock_organizations(conn, [organization["id"]])
+        # 없는 개인 한도를 또 지울 때는 줄을 더하지 않는다.
+        if limit is not None or target_id in store.amounts(conn, "user", now):
+            store.add(conn, "user", target_id, limit, now, me.id)
+            check_sums(conn, organization, now)
+        result = next(u for u in organization_users(conn, organization["id"], now).users if u.user_id == target_id)
+        if result.monthly_limit_krw is not None:
+            check_used(result.used_krw, result.monthly_limit_krw, is_confirmed)
+        return result
+
+
+@router.put("/users/{target_id}", summary="개인 한도 정하기")
+def set_user_limit(target_id: int, body: LimitUpdate, user_id: UserId) -> UserOut:
+    return change_user_limit(user_id, target_id, body.monthly_limit_krw, body.is_confirmed)
+
+
+@router.delete("/users/{target_id}", summary="개인 한도를 지우고 기본 한도로 되돌리기")
+def reset_user_limit(target_id: int, user_id: UserId, is_confirmed: bool = False) -> UserOut:
+    return change_user_limit(user_id, target_id, None, is_confirmed)

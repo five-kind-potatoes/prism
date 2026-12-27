@@ -1,0 +1,269 @@
+"""예산 한도 API 시험.
+
+docker compose up으로 DB를 켠 뒤 console-api 폴더에서 python -m pytest로 돌린다.
+prism_test라는 시험용 DB를 새로 만들어 쓰므로 prism DB의 자료는 건드리지 않는다.
+"""
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from pathlib import Path
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from app import budgets_api
+from app.main import app
+
+SERVER = os.environ.get("TEST_DATABASE_SERVER", "postgresql://prism:local-only@127.0.0.1:5432")
+SQL = Path(__file__).parents[2] / "db"
+ADMIN, LEAD, OTHER_LEAD, KIM, LEE, PARK = 1, 2, 3, 7, 8, 9
+HQ, DEV, MARKETING = 1, 2, 3
+client = TestClient(app)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def database():
+    with psycopg.connect(f"{SERVER}/prism", autocommit=True) as conn:
+        conn.execute("DROP DATABASE IF EXISTS prism_test WITH (FORCE)")
+        conn.execute("CREATE DATABASE prism_test")
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:
+        for file in (
+            "dev/temp_organizations_users.sql",
+            "migrations/create_budgets.sql",
+            "migrations/create_monthly_usages.sql",
+        ):
+            conn.execute((SQL / file).read_text(encoding="utf-8"))
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    """시험마다 빈 한도 표에서 시작하고, 오늘을 2026년 12월로 고정한다."""
+    monkeypatch.setenv("DATABASE_URL", f"{SERVER}/prism_test")
+    monkeypatch.setenv("FAKE_LOGIN", "1")
+    monkeypatch.setattr(budgets_api, "this_month", lambda: date(2026, 12, 1))
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:
+        conn.execute("TRUNCATE budgets, monthly_usages")
+
+
+def call(method, path, body=None, user=ADMIN):
+    headers = {} if user is None else {"X-User-Id": str(user)}
+    return client.request(method, f"/api/admin/budgets{path}", json=body, headers=headers)
+
+
+def set_org(id, amount, month="2026-12", **options):
+    body = {"monthly_limit_krw": amount, "start_month": month}
+    return call("PUT", f"/organizations/{id}", body | {k: v for k, v in options.items() if k != "user"}, options.get("user", ADMIN))
+
+
+def set_default(id, amount, user=ADMIN, **body):
+    return call("PUT", f"/organizations/{id}/member-default", {"monthly_limit_krw": amount} | body, user)
+
+
+def set_user(id, amount, user=ADMIN, **body):
+    return call("PUT", f"/users/{id}", {"monthly_limit_krw": amount} | body, user)
+
+
+def orgs(month="2026-12"):
+    return {o["organization_id"]: o for o in call("GET", f"/organizations?month={month}").json()}
+
+
+def users(organization=DEV, user=ADMIN):
+    return {u["user_id"]: u for u in call("GET", f"/users?organization_id={organization}", user=user).json()["users"]}
+
+
+def assert_error(response, status, code):
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+    assert response.json()["error"]["message"]
+
+
+def use(user, organization, amount, month="2026-12-01"):
+    """게이트웨이가 쓴 금액을 더한 것처럼 넣는다."""
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:
+        conn.execute("INSERT INTO monthly_usages VALUES (%s, %s, %s, %s)", [month, organization, user, amount])
+
+
+def row_count():
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:
+        return conn.execute("SELECT count(*) FROM budgets").fetchone()[0]
+
+
+def test_조직_한도를_정하면_목록에_나눠_준_금액까지_나온다():
+    assert orgs()[HQ]["monthly_limit_krw"] is None
+    assert orgs()[HQ]["unallocated_krw"] is None
+    assert set_org(HQ, 1_000_000).status_code == 200
+    changed = set_org(DEV, 800_000)
+    assert changed.status_code == 200
+    assert changed.json() == {
+        "organization_id": DEV,
+        "parent_id": HQ,
+        "name": "개발팀",
+        "monthly_limit_krw": 800_000,
+        "start_month": "2026-12",
+        "used_krw": 0,
+        "usage_percent": 0,
+        "limit_step": 0,
+        "allocated_krw": 0,
+        "unallocated_krw": 800_000,
+        "scheduled": [],
+    }
+    assert (orgs()[HQ]["allocated_krw"], orgs()[HQ]["unallocated_krw"]) == (800_000, 200_000)
+
+
+def test_예약한_한도는_그_달부터_적용되고_같은_달은_나중_값을_쓴다():
+    set_org(DEV, 500_000)
+    set_org(DEV, 700_000, "2027-01")
+    changed = set_org(DEV, 600_000, "2027-01").json()
+    assert changed["monthly_limit_krw"] == 500_000
+    assert changed["scheduled"] == [{"start_month": "2027-01", "monthly_limit_krw": 600_000}]
+    assert orgs("2027-01")[DEV]["monthly_limit_krw"] == 600_000
+    assert orgs("2027-05")[DEV]["start_month"] == "2027-01"
+    assert orgs("2026-11")[DEV]["monthly_limit_krw"] is None
+
+
+def test_하위_조직_합이_상위_한도를_넘으면_저장하지_않는다():
+    set_org(HQ, 1_000_000)
+    set_org(DEV, 800_000)
+    refused = set_org(MARKETING, 300_000)
+    assert_error(refused, 409, "parent_limit_exceeded")
+    assert "100,000원" in refused.json()["error"]["message"]
+    assert_error(set_org(HQ, 700_000), 409, "parent_limit_exceeded")  # 상위를 낮출 때도 본다
+    assert row_count() == 2
+    assert set_org(MARKETING, 200_000).status_code == 200  # 딱 맞으면 된다
+
+
+def test_이번_달은_괜찮아도_예약된_달에_넘으면_저장하지_않는다():
+    set_org(HQ, 1_000_000)
+    set_org(HQ, 500_000, "2027-01")
+    refused = set_org(DEV, 600_000)
+    assert_error(refused, 409, "parent_limit_exceeded")
+    assert "2027년 1월" in refused.json()["error"]["message"]
+    assert set_org(DEV, 500_000).status_code == 200
+
+
+def test_개인_한도가_없으면_기본_한도를_쓰고_지우면_되돌아간다():
+    assert (users()[KIM]["monthly_limit_krw"], users()[KIM]["source"]) == (None, None)
+    assert set_default(DEV, 30_000).json()["member_default_krw"] == 30_000
+    assert set_user(KIM, 50_000).json()["source"] == "user"
+    assert {id: (u["monthly_limit_krw"], u["source"]) for id, u in users().items()} == {
+        LEAD: (30_000, "member_default"),
+        KIM: (50_000, "user"),
+        LEE: (30_000, "member_default"),
+    }
+    assert users(MARKETING)[PARK]["source"] is None
+    for _ in range(2):  # 이미 지운 한도를 또 지워도 괜찮다
+        reset = call("DELETE", f"/users/{KIM}")
+        assert reset.status_code == 200
+        assert (reset.json()["monthly_limit_krw"], reset.json()["source"]) == (30_000, "member_default")
+    assert row_count() == 3
+
+
+def test_개인_한도_합과_기본_한도는_조직_한도를_넘을_수_없다():
+    set_org(DEV, 100_000)
+    assert_error(set_default(DEV, 100_001), 409, "organization_limit_exceeded")
+    assert set_user(KIM, 60_000).status_code == 200
+    assert_error(set_user(LEE, 40_001), 409, "organization_limit_exceeded")
+    assert set_user(LEE, 40_000).status_code == 200
+    assert_error(set_org(DEV, 90_000), 409, "organization_limit_exceeded")
+    assert set_org(MARKETING, 10_000).status_code == 200  # 다른 팀은 상관없다
+    assert set_user(PARK, 10_000).status_code == 200
+
+
+def test_이미_쓴_금액보다_낮추면_한_번_더_묻는다():
+    use(ADMIN, HQ, 1_000)
+    use(KIM, DEV, "41000.7500")
+    use(LEE, DEV, 41_000)
+    use(KIM, DEV, 999_999, "2026-11-01")  # 지난달 금액은 세지 않는다
+    set_org(HQ, 100_000)
+    assert (orgs()[HQ]["used_krw"], orgs()[HQ]["usage_percent"], orgs()[HQ]["limit_step"]) == (83_000, 83, 80)
+
+    assert_error(set_org(DEV, 80_000), 409, "confirmation_required")
+    assert orgs()[DEV]["monthly_limit_krw"] is None
+    assert set_org(DEV, 80_000, is_confirmed=True).json()["limit_step"] == 100
+    assert set_org(DEV, 70_000, "2027-01").status_code == 200  # 다음 달에는 아직 쓴 금액이 없다
+
+    assert_error(set_default(DEV, 40_000), 409, "confirmation_required")
+    assert set_default(DEV, 40_000, is_confirmed=True).status_code == 200
+    assert set_user(KIM, 45_000).json()["limit_step"] == 90
+    assert_error(call("DELETE", f"/users/{KIM}"), 409, "confirmation_required")
+    assert users()[KIM]["source"] == "user"
+    assert call("DELETE", f"/users/{KIM}?is_confirmed=true").json()["source"] == "member_default"
+
+
+def test_인사이동한_직원의_금액은_옛_조직에_남고_개인_한도에는_모두_더한다():
+    use(KIM, MARKETING, 30_000)
+    use(KIM, DEV, 10_000)
+    assert (orgs()[MARKETING]["used_krw"], orgs()[DEV]["used_krw"], orgs()[HQ]["used_krw"]) == (30_000, 10_000, 40_000)
+    assert users()[KIM]["used_krw"] == 40_000
+
+
+def test_로그인과_역할을_확인한다(monkeypatch):
+    for user in (None, 99):
+        assert_error(call("GET", "/organizations", user=user), 401, "login_required")
+    for user in (LEAD, KIM):
+        assert_error(call("GET", "/organizations", user=user), 403, "permission_denied")
+        assert_error(set_org(DEV, 1, user=user), 403, "permission_denied")
+        assert_error(set_default(DEV, 1, user), 403, "permission_denied")
+    assert_error(call("GET", f"/users?organization_id={DEV}", user=KIM), 403, "permission_denied")
+    assert_error(set_user(LEE, 1, KIM), 403, "permission_denied")
+    monkeypatch.delenv("FAKE_LOGIN")  # 임시 로그인을 켜지 않은 서버에서는 아무도 못 들어온다
+    assert_error(call("GET", "/organizations"), 401, "login_required")
+
+
+def test_팀장은_자기_팀의_다른_직원만_바꾼다():
+    assert set(users(DEV, LEAD)) == {LEAD, KIM, LEE}
+    assert set_user(KIM, 50_000, LEAD).status_code == 200
+    assert call("DELETE", f"/users/{KIM}", user=LEAD).status_code == 200
+    assert_error(set_user(LEAD, 50_000, LEAD), 403, "permission_denied")
+    assert_error(call("DELETE", f"/users/{LEAD}", user=LEAD), 403, "permission_denied")
+    assert_error(set_user(KIM, 50_000, OTHER_LEAD), 404, "not_found")
+    assert_error(call("GET", f"/users?organization_id={DEV}", user=OTHER_LEAD), 404, "not_found")
+
+
+def test_없는_대상과_잘못된_입력은_거절한다():
+    assert_error(set_org(99, 1), 404, "not_found")
+    assert_error(set_default(99, 1), 404, "not_found")
+    assert_error(set_user(99, 1), 404, "not_found")
+    assert_error(call("GET", "/users?organization_id=99"), 404, "not_found")
+    for amount in (0, -1, 1.5, "1000", None, True, 10_000_000_000):
+        assert_error(set_org(DEV, amount), 422, "invalid_request")
+        assert_error(set_user(KIM, amount), 422, "invalid_request")
+    for month in ("2026-11", "2026-13", "2026-1", "12월", None):
+        assert_error(set_org(DEV, 1, month), 422, "invalid_request")
+    assert_error(set_org(DEV, 1, wrong_name=1), 422, "invalid_request")
+    assert_error(call("GET", "/organizations?month=abc"), 422, "invalid_request")
+    assert row_count() == 0
+
+
+def test_동시에_저장해도_합이_한도를_넘지_않는다():
+    set_org(HQ, 100_000)
+    set_org(DEV, 100_000)
+    with ThreadPoolExecutor(8) as pool:
+        saved = list(pool.map(lambda i: set_user((KIM, LEE)[i % 2], 60_000).status_code, range(8)))
+        assert set(saved) == {200, 409}
+        assert sum(u["monthly_limit_krw"] or 0 for u in users().values()) == 60_000
+        # 상위와 하위를 섞어 동시에 바꿔도 서로 기다리며 멈추지 않는다.
+        mixed = list(pool.map(lambda i: set_org((HQ, DEV, MARKETING)[i % 3], 100_000).status_code, range(12)))
+    assert set(mixed) <= {200, 409}
+    assert orgs()[HQ]["unallocated_krw"] >= 0
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        "('organization', 2, NULL, NULL, '2026-12-01', 1)",
+        "('member_default', 2, NULL, NULL, '2026-12-01', 1)",
+        "('organization', 2, NULL, 0, '2026-12-01', 1)",
+        "('user', NULL, 7, -1, '2026-12-01', 1)",
+        "('organization', NULL, 7, 1, '2026-12-01', 1)",
+        "('user', 2, 7, 1, '2026-12-01', 1)",
+        "('other', 2, NULL, 1, '2026-12-01', 1)",
+        "('organization', 2, NULL, 1, '2026-12-02', 1)",
+        "('organization', 99, NULL, 1, '2026-12-01', 1)",
+    ],
+)
+def test_표가_잘못된_줄을_거절한다(values):
+    columns = "budget_type, organization_id, user_id, monthly_limit_krw, start_month, created_by"
+    with pytest.raises(psycopg.errors.IntegrityError), psycopg.connect(f"{SERVER}/prism_test") as conn:
+        conn.execute(f"INSERT INTO budgets ({columns}) VALUES {values}")
