@@ -6,12 +6,20 @@ services:
       POSTGRES_DB: prism
       POSTGRES_USER: prism
       POSTGRES_PASSWORD: local-only   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]   # 5432를 이미 쓰고 있으면 .env에 DB_PORT=5433을 적는다
     volumes: ["db-data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
       interval: 2s
       retries: 15
+
+  # DB 테이블을 최신 상태로 만들고 종료한다. 성공해야 두 서버가 켜진다
+  migrate:
+    build: ./db
+    environment:
+      GOOSE_DBSTRING: postgresql://prism:local-only@db:5432/prism
+    depends_on:
+      db: {condition: service_healthy}
 
   redis:
     image: redis:7.0-alpine   # AWS ElastiCache가 지원하는 Redis 7에 맞춘다
@@ -28,6 +36,7 @@ services:
     ports: ["127.0.0.1:8001:8000"]
     depends_on:
       db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
 
   gateway-api:
     build: ./gateway-api
@@ -37,6 +46,7 @@ services:
     ports: ["127.0.0.1:8002:8000"]
     depends_on:
       db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
 
 volumes:

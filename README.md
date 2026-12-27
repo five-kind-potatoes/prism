@@ -10,6 +10,7 @@
 |---|---|---|
 | `gateway-api` | AI 요청 처리 | Go |
 | `console-api` | 설정 관리와 분석 | Python, FastAPI |
+| `db` | DB 테이블 변경 관리 | SQL, goose |
 | `docs` | 기획과 설계 문서 | Markdown |
 
 데이터는 PostgreSQL과 Redis에 저장합니다.
@@ -21,6 +22,8 @@ Docker가 필요합니다. 저장소 최상위 폴더에서 실행하세요.
 ```bash
 docker compose up -d --build
 ```
+
+DB 테이블은 자동으로 만들어집니다. 5432 포트를 이미 쓰고 있다면 저장소 최상위에 `.env` 파일을 만들고 `DB_PORT=5433`을 적은 뒤 다시 실행하세요.
 
 서버가 켜지면 연결을 확인합니다. 모두 `{"status":"ok"}`가 나오면 정상입니다.
 
@@ -34,6 +37,20 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 |---|---|
 | 콘솔 API | http://localhost:8001 (API 문서: http://localhost:8001/docs) |
 | Gateway API | http://localhost:8002 |
+
+### 테스트용 키 만들기
+
+테스트용 팀과 Prism 키(`prism-local-only-key`)를 DB에 넣습니다. 로컬에서만 사용하세요.
+
+```bash
+docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
+```
+
+### DB 테이블 바꾸기
+
+`db/migrations`에 다음 번호의 SQL 파일을 추가하고 `docker compose up -d --build`를 실행합니다. `dev`에 합친 파일은 고치지 말고 새 파일을 추가하세요.
+
+### 종료하기
 
 문제가 있으면 `docker compose logs`로 로그를 보고, 끝나면 `docker compose down`으로 종료합니다.
 

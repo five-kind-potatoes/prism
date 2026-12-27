@@ -15,7 +15,7 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 | 콘솔 화면 | React, TypeScript, Vite | 제안 |
 | DB | PostgreSQL | 사용 중 |
 | 한도·상태 공유, 캐시 | Redis 7 | 사용 중 |
-| DB 테이블 변경 관리 | goose | 제안 |
+| DB 테이블 변경 관리 | goose | 사용 중 |
 | 로컬 실행 | Docker Compose | 사용 중 |
 | CI | GitHub Actions | 사용 중 |
 
@@ -97,7 +97,7 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 두 서버가 같은 DB를 쓰므로 테이블 변경은 한곳에서만 관리해야 합니다. goose는 변경 내용을 순서가 있는 SQL 파일로 관리하므로, Go와 Python 개발자가 같은 파일을 보고 검토할 수 있습니다.
 
 - 변경 파일은 저장소 최상위의 `db/migrations`에 둡니다.
-- 서버가 시작할 때 실행하지 않고, 배포 과정에서 한 번만 실행합니다.
+- 서버 프로그램 안에서 실행하지 않습니다. 로컬과 CI에서는 `compose.yml`의 `migrate`가 서버보다 먼저 실행하고, AWS에서는 배포 과정에서 한 번만 실행합니다.
 
 **검토한 대안:** Alembic은 Python에서 널리 쓰이지만, 변경 파일을 Python으로 작성하고 SQLAlchemy에 의존합니다.
 
@@ -111,7 +111,7 @@ prism/
 ├── console-api/        Python. 관리 API, 평가 워커(예정)
 ├── console-web/        (예정) React. 콘솔 화면
 ├── fake-llm/           (예정) Go. 테스트용 가짜 LLM 서버
-├── db/migrations/      (예정) DB 테이블 변경 SQL
+├── db/migrations/      DB 테이블 변경 SQL
 ├── docs/               문서
 └── compose.yml         로컬과 CI 실행 설정
 ```
@@ -130,7 +130,6 @@ prism/
 
 | 항목 | 결정 시점 | 제안 |
 |---|---|---|
-| DB 테이블 변경 관리 도구 | 개발 1단계 전 | goose |
 | 테스트와 코드 검사 도구 | 개발 1단계 전 | Go 표준 도구, pytest, Ruff |
 | 콘솔 화면 프레임워크 | 화면 개발 전 | React, TypeScript, Vite |
 | Vector DB | 시맨틱 캐시 개발 전 | pgvector |
