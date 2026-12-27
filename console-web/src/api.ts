@@ -61,6 +61,7 @@ export type BudgetRequest = {
   average_used_krw: number | null
   team_limit_name: string | null
   team_left_krw: number | null
+  max_increase_krw: number | null
   steps: {
     approver_role: ApproverRole
     status: 'pending' | 'approved' | 'rejected' | 'handed_over'

@@ -150,26 +150,43 @@ header { display: flex; align-items: center; gap: 12px; padding: 24px 32px 0; }
 .tabs button:hover { background: #eef0f3; }
 .tabs button[aria-pressed='true'] { background: var(--blue-soft); color: var(--blue-dark); font-weight: var(--strong); }
 .wide-list { grid-template-columns: 320px minmax(0, 1fr); }
+.tree:has(.group) { padding-block: 12px; }
+.group + .group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tree .group h2 { padding: 8px 12px; }
+.count { margin-left: 4px; color: var(--blue-dark); font-size: var(--size-m); }
+.row-status { flex: none; }
 .list-empty { padding: 0 12px 12px; }
+.intro { margin: -12px 0 16px; }
 .no-requests { padding-block: 32px; text-align: center; }
-.my-turn { flex: none; color: var(--blue-dark); font-weight: var(--strong); }
 .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card:focus { outline: none; } /* 결과로 초점을 옮길 때만 쓴다 */
-.request-pending { background: var(--blue-soft); color: var(--blue-dark); }
 .request-approved { background: var(--green-soft); color: var(--green); }
 .request-rejected { background: var(--red-soft); color: var(--red); }
 .request-canceled { background: #eef0f3; color: var(--muted); }
-.change { display: flex; align-items: center; gap: 8px; }
-.gap { margin-top: 16px; }
-.reason { white-space: pre-line; }
-.facts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px 24px; margin-top: 8px; }
-section:has(> .facts) { container-type: inline-size; }
-@container (max-width: 480px) {
-  .facts { grid-template-columns: 1fr; }
-}
+.request-text-approved { color: var(--green); }
+.request-text-rejected { color: var(--red); }
+blockquote { margin: 12px 0 0; padding: 12px 16px; border-radius: 8px; background: var(--ground); white-space: pre-line; }
+.limit-change { display: grid; gap: 12px; }
+.limit-change > div { display: grid; gap: 4px; }
+h2 + .limit-change, h2 + .notice { margin-top: 12px; }
+.limit-change .meter { background: #c5d8fc; }
+.quote-label { margin-top: 16px; }
+.quote-label + blockquote { margin-top: 4px; }
+.facts + .notice { margin-top: 16px; }
+.notice a { color: inherit; }
+.why { display: block; margin-top: 4px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin-top: 24px; }
 .facts > div { display: grid; align-content: start; gap: 4px; }
 .facts dt { color: var(--muted); font-size: var(--size-s); }
-.steps { display: grid; gap: 12px; margin: 8px 0 0; padding: 0; list-style: none; }
+.steps { margin: 12px 0 0; padding: 0; list-style: none; }
+.steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; position: relative; padding-bottom: 16px; }
+.steps li:last-child { padding-bottom: 0; }
+.steps li:not(:last-child)::before { content: ''; position: absolute; top: 20px; bottom: 0; left: 9px; width: 2px; background: var(--line); }
+.steps svg, .steps i { width: 20px; height: 20px; padding: 2px; border: 2px solid var(--line); border-radius: 50%; }
+.steps .done svg { border-color: var(--blue); background: var(--blue); color: #fff; }
+.steps .stopped svg { border-color: var(--red); background: var(--red); color: #fff; }
+.steps .current { font-weight: var(--strong); }
+.steps .current i { border: 6px solid var(--blue); }
 section > .actions { grid-template-columns: repeat(2, 120px); justify-content: end; margin-top: 24px; }
 
 /* 버튼, 알림, 입력 창 */

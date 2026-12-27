@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError, type BudgetRequest, budgetApi } from './api'
-import { won } from './format'
-import { Meter, stepOf } from './Meter'
+import { dayLabel, monthEnd, won } from './format'
 import type { Login } from './tempLogin'
 
 const STALE = ['already_closed', 'permission_denied', 'not_found'] // 그사이 다른 사람이 처리했거나 넘겼다
@@ -23,13 +22,12 @@ export function DecisionDialog(props: {
   const [comment, setComment] = useState('')
   const [error, setError] = useState<ApiError | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const isClosed = error !== null && STALE.includes(error.code)
   // 마지막 단계에서만 한도가 바뀌므로 그때만 팀 한도를 확인한다
   const isLastStep = r.steps.filter((step) => step.status === 'pending').length === 1
-  const isShort = isApproval && isLastStep && r.team_left_krw !== null && Number(amount) > r.team_left_krw
-  const willHandOver = isApproval && login.role === 'team_lead' && (isShort || error?.code === 'handover_required')
   const isTooMuch = Number(amount) > highest
-  const after = (r.monthly_limit_krw ?? 0) + Number(amount)
-  const percent = r.monthly_limit_krw === null ? null : Math.floor((r.used_krw / after) * 100)
+  const isShort = isApproval && isLastStep && !isTooMuch && r.max_increase_krw !== null && Number(amount) > r.max_increase_krw
+  const willHandOver = isApproval && login.role === 'team_lead' && (isShort || error?.code === 'handover_required')
 
   useEffect(() => {
     dialog.current?.showModal()
@@ -54,19 +52,42 @@ export function DecisionDialog(props: {
     }
   }
 
-  const isClosed = error !== null && STALE.includes(error.code)
+  const message = error && (
+    <p role="alert" className={willHandOver ? 'notice warn' : 'notice danger'}>
+      {error.message}
+    </p>
+  )
+  if (isClosed) {
+    return (
+      <dialog ref={dialog} onClose={onClose} aria-labelledby="dialog-title">
+        <form onSubmit={(event) => event.preventDefault()}>
+          <h2 id="dialog-title">{r.user_name} 신청</h2>
+          {message}
+          <button type="button" autoFocus onClick={cancel}>
+            결과 보기
+          </button>
+        </form>
+      </dialog>
+    )
+  }
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="dialog-title">
       <form onSubmit={submit}>
         <h2 id="dialog-title">
-          {r.user_name} 증액 {isApproval ? '승인' : '반려'}
+          {r.user_name} {!isApproval ? '신청 반려' : willHandOver ? '신청 넘기기' : '신청 승인'}
         </h2>
-        <p className="muted">
-          {isApproval ? (r.period === 'this_month' ? '이번 달만 늘리고 다음 달 1일에 원래 한도로 돌아가요.' : '이번 달부터 계속 늘어나요.') : '한도는 그대로 두고 신청을 끝내요.'}
-        </p>
-        {isApproval && (
+        {!willHandOver && (
+          <p className="muted">
+            {!isApproval
+              ? '한도는 그대로 두고 신청을 끝내요.'
+              : r.period === 'this_month'
+                ? `${dayLabel(monthEnd())}까지만 늘고, 다음 날 원래 한도로 돌아가요.`
+                : '이번 달부터 계속 늘어나요.'}
+          </p>
+        )}
+        {isApproval && !(willHandOver && r.max_increase_krw === 0) && (
           <label>
-            승인 금액 (원)
+            {willHandOver ? '금액 (원)' : '승인할 금액 (원)'}
             <input
               autoFocus
               required
@@ -79,55 +100,49 @@ export function DecisionDialog(props: {
                 setError(null) // 금액을 바꾸면 처음부터 다시 확인한다
               }}
             />
-            <span id="amount-help" className={`small ${isTooMuch ? 'over' : 'muted'}`}>
-              {won(highest)}까지 승인할 수 있어요. 줄여도 돼요.
-            </span>
+            {!isShort && (
+              <span id="amount-help" className={`small ${isTooMuch || !Number(amount) ? 'over' : 'muted'}`}>
+                {isTooMuch
+                  ? `${won(highest)}보다 많이 승인할 수 없어요.`
+                  : !Number(amount)
+                    ? '승인할 금액을 입력해 주세요.'
+                    : r.monthly_limit_krw === null || willHandOver
+                      ? ''
+                      : `월 한도가 ${won(r.monthly_limit_krw)}에서 ${won(r.monthly_limit_krw + Number(amount))}으로 늘어나요.`}
+              </span>
+            )}
           </label>
         )}
-        {isApproval && percent !== null && Number(amount) > 0 && !isTooMuch && (
-          <div className="preview">
-            <span className="row">
-              <span className="muted">바뀐 월 한도 {won(after)}</span>
-              <span>{percent}% 사용</span>
-            </span>
-            <Meter percent={percent} step={stepOf(percent)} label="바뀐 한도 사용률" />
-          </div>
+        {isShort && (
+          <p id="amount-help" className="notice warn">
+            {`팀 한도가 모자라서 ${r.max_increase_krw! > 0 ? `${won(r.max_increase_krw)}까지만` : '지금은'} 승인할 수 ${r.max_increase_krw! > 0 ? '있' : '없'}어요.`}
+            {willHandOver ? ` 넘기면 신청 금액 ${won(highest)} 그대로 전해지고, 승인할 금액은 AX 관리자가 정해요.` : ' 더 필요하면 예산 배분에서 조직 한도를 먼저 올려 주세요.'}
+          </p>
         )}
+        {willHandOver && message}
         <label>
-          {isApproval ? '의견 (선택)' : '반려 사유'}
+          {!isApproval ? '반려 사유 (필수)' : willHandOver ? '전할 말 (선택)' : '의견 (선택)'}
           <textarea
             autoFocus={!isApproval}
             required={!isApproval}
             maxLength={500}
             rows={3}
-            placeholder={isApproval ? '' : '신청한 직원이 보고 고쳐서 다시 신청할 수 있게 적어 주세요'}
+            placeholder={isApproval ? '' : '직원이 보고 고쳐서 다시 신청할 수 있게 적어 주세요'}
             value={comment}
             onChange={(event) => setComment(event.target.value)}
           />
         </label>
-        {isShort && !error && (
-          <p className="notice warn">
-            {r.team_limit_name}에 남은 한도가 {won(r.team_left_krw)}
-            {willHandOver
-              ? '이라 직접 승인할 수 없어요. 넘기면 승인 금액은 AX 관리자가 정해요.'
-              : '이에요. 금액을 줄이거나 예산 배분에서 조직 한도를 먼저 올려 주세요.'}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className={willHandOver ? 'notice warn' : 'notice danger'}>
-            {error.message}
-          </p>
-        )}
+        {!willHandOver && message}
         <div className="actions">
           <button type="button" onClick={cancel}>
-            {isClosed ? '닫기' : '취소'}
+            취소
           </button>
           <button
             type="submit"
             className={isApproval ? 'primary' : 'primary reject'}
-            disabled={isSaving || isClosed || (isApproval ? !Number(amount) || isTooMuch : !comment.trim())}
+            disabled={isSaving || (isApproval ? !Number(amount) || isTooMuch || (isShort && !willHandOver) : !comment.trim())}
           >
-            {!isApproval ? '반려' : willHandOver ? 'AX 관리자에게 넘기기' : '승인'}
+            {!isApproval ? '반려' : willHandOver ? '넘기기' : '승인'}
           </button>
         </div>
       </form>
