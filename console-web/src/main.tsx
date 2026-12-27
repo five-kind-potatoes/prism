@@ -3,15 +3,24 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BudgetPage } from './BudgetPage'
+import { BUDGET_REQUESTS } from './budgetRequests'
+import { HIGH_TIER_REQUESTS } from './highTierRequests'
 import { FIRST_PAGE, MENU } from './menu'
-import { RequestPage } from './RequestPage'
+import { RequestBoard } from './RequestBoard'
 import './style.css'
 import { type Login, LOGINS } from './tempLogin'
 
 // 만든 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
 const READY: Record<string, (login: Login) => ReactNode> = {
   '예산/예산 배분': (login) => <BudgetPage key={login.id} login={login} />,
-  '예산/예산 신청': (login) => <RequestPage key={login.id} login={login} />,
+  '예산/예산 신청': (login) => <RequestBoard key={`budget-${login.id}`} login={login} view={BUDGET_REQUESTS} />,
+  // 사용자 목록(A3-6~11)은 아직 없어서 고성능 업무 신청(A3-12)만 보인다
+  '조직/사용자관리': (login) => (
+    <>
+      <h2 className="part">고성능 업무 신청</h2>
+      <RequestBoard key={`high-tier-${login.id}`} login={login} view={HIGH_TIER_REQUESTS} />
+    </>
+  ),
 }
 
 const ICONS: Record<string, LucideIcon> = {

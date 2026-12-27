@@ -1,4 +1,4 @@
-// 예산 한도와 증액 신청 API. 응답 설명은 docs/budget-limits.md와 docs/budget-requests.md에 있다.
+// 예산 한도, 증액 신청, 고성능 업무 신청 API. 응답 설명은 docs/의 budget-limits.md, budget-requests.md, high-tier-requests.md에 있다.
 export type LimitStep = 0 | 80 | 90 | 100
 
 export type Organization = {
@@ -38,16 +38,13 @@ export type OrganizationUsers = {
 export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'canceled'
 type ApproverRole = 'team_lead' | 'admin'
 
-export type BudgetRequest = {
+/** 모든 신청에 있는 것 */
+export type ApprovalRequest = {
   request_id: number
   user_id: number
   user_name: string
   organization_id: number
   organization_name: string
-  requested_amount_krw: number
-  approved_amount_krw: number | null
-  period: 'this_month' | 'permanent'
-  ends_on: string | null
   reason: string
   status: RequestStatus
   created_at: string
@@ -55,13 +52,7 @@ export type BudgetRequest = {
   approver_role: ApproverRole | null
   is_my_turn: boolean
   monthly_limit_krw: number | null
-  used_krw: number
-  usage_percent: number | null
-  limit_step: LimitStep
   average_used_krw: number | null
-  team_limit_name: string | null
-  team_left_krw: number | null
-  max_increase_krw: number | null
   steps: {
     approver_role: ApproverRole
     status: 'pending' | 'approved' | 'rejected' | 'handed_over'
@@ -69,6 +60,29 @@ export type BudgetRequest = {
     comment: string | null
     decided_at: string | null
   }[]
+}
+
+export type BudgetRequest = ApprovalRequest & {
+  requested_amount_krw: number
+  approved_amount_krw: number | null
+  period: 'this_month' | 'permanent'
+  ends_on: string | null
+  used_krw: number
+  usage_percent: number | null
+  limit_step: LimitStep
+  team_limit_name: string | null
+  team_left_krw: number | null
+  max_increase_krw: number | null
+}
+
+export type HighTierRequest = ApprovalRequest & {
+  work_category: string
+  work_name: string
+  requested_ends_on: string
+  previous_ends_on: string | null
+  ends_on: string | null
+  extra_cost_krw: number | null
+  is_high_tier_on: boolean
 }
 
 export class ApiError extends Error {
@@ -98,6 +112,9 @@ async function call<T>(loginId: number, method: string, path: string, body?: obj
   return data as T
 }
 
+const filters = (status: string, organizationId: string) =>
+  new URLSearchParams({ ...(status && { status }), ...(organizationId && { organization_id: organizationId }) })
+
 export const budgetApi = (loginId: number) => ({
   organizations: () => call<Organization[]>(loginId, 'GET', '/budgets/organizations'),
   users: (organizationId: number) => call<OrganizationUsers>(loginId, 'GET', `/budgets/users?organization_id=${organizationId}`),
@@ -113,11 +130,15 @@ export const budgetApi = (loginId: number) => ({
     call(loginId, 'PUT', `/budgets/users/${id}`, { monthly_limit_krw: amount, is_confirmed: isConfirmed }),
   resetUser: (id: number, isConfirmed: boolean) =>
     call(loginId, 'DELETE', `/budgets/users/${id}?is_confirmed=${isConfirmed}`),
-  requests: (status: string, organizationId: string) => {
-    const query = new URLSearchParams({ ...(status && { status }), ...(organizationId && { organization_id: organizationId }) })
-    return call<BudgetRequest[]>(loginId, 'GET', `/budget-requests?${query}`)
-  },
+  requests: (status: string, organizationId: string) => call<BudgetRequest[]>(loginId, 'GET', `/budget-requests?${filters(status, organizationId)}`),
   approve: (id: number, amount: number, comment: string, isHandover: boolean) =>
     call<BudgetRequest>(loginId, 'POST', `/budget-requests/${id}/approve`, { approved_amount_krw: amount, comment, is_handover: isHandover }),
   reject: (id: number, reason: string) => call<BudgetRequest>(loginId, 'POST', `/budget-requests/${id}/reject`, { reason }),
+})
+
+export const highTierApi = (loginId: number) => ({
+  requests: (status: string, organizationId: string) => call<HighTierRequest[]>(loginId, 'GET', `/high-tier-requests?${filters(status, organizationId)}`),
+  approve: (id: number, endsOn: string, comment: string) =>
+    call<HighTierRequest>(loginId, 'POST', `/high-tier-requests/${id}/approve`, { ends_on: endsOn, comment }),
+  reject: (id: number, reason: string) => call<HighTierRequest>(loginId, 'POST', `/high-tier-requests/${id}/reject`, { reason }),
 })

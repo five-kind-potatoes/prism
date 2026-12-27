@@ -1,10 +1,27 @@
 import { Check, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { type BudgetRequest, budgetApi, type Organization, type RequestStatus } from './api'
-import { DecisionDialog } from './DecisionDialog'
-import { dayLabel, monthEnd, won } from './format'
-import { LimitChange } from './LimitChange'
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ApprovalRequest, budgetApi, type Organization, type RequestStatus } from './api'
+import type { DecisionProps } from './DecisionFrame'
+import { dayLabel } from './format'
 import type { Login } from './tempLogin'
+
+type Decision = DecisionProps<never>['kind']
+
+/** 신청 종류마다 다른 것 */
+export type RequestView<T> = {
+  intro: string
+  load: (loginId: number, status: string, organizationId: string) => Promise<T[]>
+  /** 목록 한 줄. warning은 승인하기 전에 알아야 할 문제다 */
+  row: (request: T) => { value: string; meta: string[]; warning?: string }
+  /** 상세 맨 위의 큰 글자와 그 아래 한 줄 */
+  headline: (request: T) => ReactNode
+  summary: (request: T) => string
+  /** 승인하면 무엇이 바뀌는지. 대기 중인 신청에만 보인다 */
+  changeTitle: string
+  Change: ComponentType<{ request: T }>
+  approveButton: (request: T) => { label: string; isDisabled: boolean }
+  Dialog: ComponentType<DecisionProps<T>>
+}
 
 const TABS: [RequestStatus | '', string][] = [
   ['pending', '승인 대기'],
@@ -15,44 +32,20 @@ const TABS: [RequestStatus | '', string][] = [
 ]
 const STATUS = { pending: '승인 대기', approved: '승인', rejected: '반려', canceled: '취소' }
 const STEP = { pending: '승인 대기', approved: '승인', rejected: '반려', handed_over: '넘김 (팀 한도 부족)' }
-const BUDGET_PAGE = `#${encodeURI('예산/예산 배분')}`
 
 /** 지금 처리할 사람. 예: 개발팀 팀장 */
-const approver = (request: BudgetRequest, role: BudgetRequest['approver_role']) => (role === 'admin' ? 'AX 관리자' : `${request.organization_name} 팀장`)
+const approver = (request: ApprovalRequest, role: ApprovalRequest['approver_role']) => (role === 'admin' ? 'AX 관리자' : `${request.organization_name} 팀장`)
 
-const amountOf = (r: BudgetRequest) => r.approved_amount_krw ?? r.requested_amount_krw
-
-/** 팀 한도가 모자라 신청 금액 그대로는 승인할 수 없는지. 한도는 마지막 단계에서만 바뀌므로 그때만 본다. */
-function isShort(r: BudgetRequest): boolean {
-  const isLastStep = r.steps.filter((step) => step.status === 'pending').length === 1
-  return r.status === 'pending' && isLastStep && r.max_increase_krw !== null && amountOf(r) > r.max_increase_krw
-}
-
-/** 끝난 신청에 "이번 달만"이라고 쓰면 오늘이 든 달로 읽힌다. 그래서 11월만처럼 달을 적는다. */
-function periodLabel(r: BudgetRequest): string {
-  if (r.period === 'permanent') return '계속'
-  return r.status === 'pending' ? '이번 달만' : `${dayLabel(r.closed_at!).split('월')[0]}월만`
-}
-
-/** 금액 아래 한 줄. 언제까지 늘어나는지, 처리한 결과가 어떤지 */
-function summary(r: BudgetRequest): string {
-  if (r.status === 'pending') return r.period === 'this_month' ? `${dayLabel(monthEnd())}까지만 늘려 달라는 신청이에요.` : '이번 달부터 계속 늘려 달라는 신청이에요.'
-  if (r.status !== 'approved') return `${periodLabel(r)} 늘려 달라고 신청한 금액이에요.`
-  const cut = amountOf(r) < r.requested_amount_krw ? `신청한 ${won(r.requested_amount_krw)}에서 줄여서 승인했어요. ` : ''
-  if (!r.ends_on) return `${cut}계속 적용돼요.`
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
-  return `${cut}${dayLabel(r.ends_on)}${r.ends_on < today ? '에 끝났어요.' : '까지 적용돼요.'}`
-}
-
-export function RequestPage({ login }: { login: Login }) {
+/** 신청 목록과 상세 화면. 증액과 고성능 업무 신청이 함께 쓴다. 신청마다 다른 내용은 view로 받는다. */
+export function RequestBoard<T extends ApprovalRequest>({ login, view }: { login: Login; view: RequestView<T> }) {
   const isAdmin = login.role === 'admin'
   const [status, setStatus] = useState<RequestStatus | ''>('pending')
   const [organizationId, setOrganizationId] = useState('')
   const [organizations, setOrganizations] = useState<Organization[]>([])
-  const [requests, setRequests] = useState<BudgetRequest[] | null>(null)
+  const [requests, setRequests] = useState<T[] | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [closed, setClosed] = useState<BudgetRequest | null>(null) // 방금 처리한 신청. 대기 목록에서 빠져도 결과를 보여준다
-  const [decision, setDecision] = useState<'approve' | 'reject' | null>(null)
+  const [closed, setClosed] = useState<T | null>(null) // 방금 처리한 신청. 대기 목록에서 빠져도 결과를 보여준다
+  const [decision, setDecision] = useState<Decision | null>(null)
   const [version, setVersion] = useState(0)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
@@ -64,8 +57,8 @@ export function RequestPage({ login }: { login: Login }) {
 
   useEffect(() => {
     let isOld = false // 거르는 조건을 빠르게 바꿨을 때 늦게 온 옛 응답을 버린다
-    budgetApi(login.id)
-      .requests(status, organizationId)
+    view
+      .load(login.id, status, organizationId)
       .then((list) => {
         if (isOld) return
         setRequests(list)
@@ -75,7 +68,7 @@ export function RequestPage({ login }: { login: Login }) {
     return () => {
       isOld = true
     }
-  }, [login.id, status, organizationId, version])
+  }, [view, login.id, status, organizationId, version])
 
   useEffect(() => {
     if (!toast) return
@@ -108,7 +101,7 @@ export function RequestPage({ login }: { login: Login }) {
 
   return (
     <>
-      <p className="muted intro">직원이 AI 사용 한도를 늘려 달라고 보낸 신청이에요. 승인하거나 반려해 주세요.</p>
+      <p className="muted intro">{view.intro}</p>
       <div className="filters">
         <div className="tabs" role="group" aria-label="상태">
           {TABS.map(([value, label]) => (
@@ -142,15 +135,15 @@ export function RequestPage({ login }: { login: Login }) {
 
       {requests && selected && (
         <div className="split wide-list">
-          <RequestList requests={requests} status={status} isAdmin={isAdmin} selectedId={selected.request_id} onSelect={select} />
+          <RequestList view={view} requests={requests} status={status} isAdmin={isAdmin} selectedId={selected.request_id} onSelect={select} />
           <div className="card" ref={detailArea} tabIndex={-1} role="region" aria-label="신청 상세">
-            <Detail key={selected.request_id} request={selected} onDecide={setDecision} />
+            <Detail key={selected.request_id} view={view} request={selected} onDecide={setDecision} />
           </div>
         </div>
       )}
 
       {decision && selected && (
-        <DecisionDialog
+        <view.Dialog
           kind={decision}
           request={selected}
           login={login}
@@ -158,8 +151,8 @@ export function RequestPage({ login }: { login: Login }) {
           onStale={() => {
             // 그사이 다른 사람이 처리했다. 그 결과를 다시 읽어서 보여준다
             setClosed(selected)
-            budgetApi(login.id)
-              .requests('', '')
+            view
+              .load(login.id, '', '')
               .then((list) => setClosed(list.find((r) => r.request_id === selected.request_id) ?? selected))
               .catch(() => {})
             setVersion(version + 1)
@@ -168,9 +161,9 @@ export function RequestPage({ login }: { login: Login }) {
             setDecision(null)
             setClosed(result)
             setVersion(version + 1)
-            const isHandedOver = result.status === 'pending' && result.steps.at(-2)?.status === 'handed_over'
+            const isHandedOver = result.steps.at(-2)?.status === 'handed_over'
             setToast(
-              result.status === 'rejected' ? '반려했어요' : isHandedOver ? 'AX 관리자에게 넘겼어요' : result.status === 'pending' ? '승인했어요. 다음 승인자가 확인해요' : '승인했어요',
+              result.status === 'rejected' ? '반려했어요' : result.status === 'approved' ? '승인했어요' : isHandedOver ? 'AX 관리자에게 넘겼어요' : '승인했어요. 다음 승인자가 확인해요',
             )
           }}
         />
@@ -187,14 +180,15 @@ export function RequestPage({ login }: { login: Login }) {
 }
 
 /** 신청을 내가 처리할 것, 다른 사람을 기다리는 것, 끝난 것으로 나눠 보여준다. */
-function RequestList(props: {
-  requests: BudgetRequest[]
+function RequestList<T extends ApprovalRequest>(props: {
+  view: RequestView<T>
+  requests: T[]
   status: RequestStatus | ''
   isAdmin: boolean
   selectedId: number
   onSelect: (id: number) => void
 }) {
-  const { requests, status, isAdmin, selectedId, onSelect } = props
+  const { view, requests, status, isAdmin, selectedId, onSelect } = props
   const groups = [
     { title: '내가 처리할 신청', isMine: true, items: requests.filter((r) => r.is_my_turn) },
     { title: '다른 사람 승인 대기', items: requests.filter((r) => r.status === 'pending' && !r.is_my_turn) },
@@ -210,24 +204,24 @@ function RequestList(props: {
                 {title} <span className={isMine ? 'count' : 'muted'}>{items.length}</span>
               </h2>
               {items.length === 0 && <p className="muted list-empty">모두 처리했어요.</p>}
-              {items.map((r) => (
-                <button key={r.request_id} className="node" aria-pressed={r.request_id === selectedId} onClick={() => onSelect(r.request_id)}>
-                  <span className="row">
-                    <span>{r.user_name}</span>
-                    <span>
-                      {(r.status === 'pending' || r.status === 'approved') && '+'}
-                      {won(amountOf(r))}
+              {items.map((r) => {
+                const { value, meta, warning } = view.row(r)
+                return (
+                  <button key={r.request_id} className="node" aria-pressed={r.request_id === selectedId} onClick={() => onSelect(r.request_id)}>
+                    <span className="row">
+                      <span className="fixed">{r.user_name}</span>
+                      <span className="one-line">{value}</span>
                     </span>
-                  </span>
-                  <span className="row small muted">
-                    <span>{[isAdmin && r.organization_name, periodLabel(r), dayLabel(r.created_at)].filter(Boolean).join(' · ')}</span>
-                    {r.status === 'pending' && !r.is_my_turn && <span className="row-status">{r.approver_role === 'admin' ? 'AX 관리자' : '팀장'} 승인 대기</span>}
-                    {r.status !== 'pending' && status === '' && <span className={`row-status request-text-${r.status}`}>{STATUS[r.status]}</span>}
-                  </span>
-                  <span className="small muted one-line">{r.reason}</span>
-                  {r.is_my_turn && isShort(r) && <span className="small over">팀 한도 부족</span>}
-                </button>
-              ))}
+                    <span className="row small muted">
+                      <span>{(isAdmin ? [r.organization_name, ...meta] : meta).join(' · ')}</span>
+                      {r.status === 'pending' && !r.is_my_turn && <span className="fixed">{r.approver_role === 'admin' ? 'AX 관리자' : '팀장'} 승인 대기</span>}
+                      {r.status !== 'pending' && status === '' && <span className={`fixed request-text-${r.status}`}>{STATUS[r.status]}</span>}
+                    </span>
+                    <span className="small muted one-line">{r.reason}</span>
+                    {r.is_my_turn && warning && <span className="small over">{warning}</span>}
+                  </button>
+                )
+              })}
             </div>
           ),
       )}
@@ -235,9 +229,10 @@ function RequestList(props: {
   )
 }
 
-function Detail({ request: r, onDecide }: { request: BudgetRequest; onDecide: (kind: 'approve' | 'reject') => void }) {
+function Detail<T extends ApprovalRequest>(props: { view: RequestView<T>; request: T; onDecide: (kind: Decision) => void }) {
+  const { view, request: r, onDecide } = props
   const isPending = r.status === 'pending'
-  const amount = amountOf(r)
+  const { label, isDisabled } = view.approveButton(r)
   return (
     <>
       <section>
@@ -248,60 +243,21 @@ function Detail({ request: r, onDecide }: { request: BudgetRequest; onDecide: (k
           </h2>
           {!isPending && <span className={`status request-${r.status}`}>{STATUS[r.status]}</span>}
         </div>
-        <p>
-          <strong>{isPending || r.status === 'approved' ? `+${won(amount)}` : won(amount)}</strong>
-        </p>
-        <p className="muted">{summary(r)}</p>
+        <p>{view.headline(r)}</p>
+        <p className="muted">{view.summary(r)}</p>
         <p className="muted small quote-label">신청 이유</p>
         <blockquote>{r.reason}</blockquote>
       </section>
 
       {isPending && (
         <section>
-          <h2>한도 변화</h2>
-          {r.monthly_limit_krw === null ? (
-            <p className="notice warn">
-              <span>
-                지금 한도가 없는 직원이에요. <a href={BUDGET_PAGE}>예산 배분</a>에서 한도를 먼저 정해 주세요.
-              </span>
-            </p>
-          ) : (
-            <LimitChange used={r.used_krw} limit={r.monthly_limit_krw} after={r.monthly_limit_krw + amount} />
-          )}
-          <dl className="facts">
-            <div>
-              <dt>{r.user_name} 평소 한 달에 쓴 금액</dt>
-              <dd>{r.average_used_krw === null ? '기록 없음' : won(r.average_used_krw)}</dd>
-            </div>
-            <div>
-              <dt>{r.team_limit_name ?? r.organization_name} 이번 달 남은 한도</dt>
-              <dd>{won(r.team_left_krw)}</dd>
-            </div>
-          </dl>
-          {r.is_my_turn && isShort(r) && (
-            <p className="notice warn">
-              <span>
-                팀 한도가 모자라서 {r.max_increase_krw! > 0 ? `${won(r.max_increase_krw)}까지만 승인할 수 있어요.` : '지금은 승인할 수 없어요.'}{' '}
-                {r.approver_role === 'admin' ? (
-                  <>
-                    <a href={BUDGET_PAGE}>예산 배분</a>에서 조직 한도를 먼저 올려 주세요.
-                  </>
-                ) : (
-                  '전체 예산을 맡은 AX 관리자에게 넘길 수 있어요.'
-                )}
-                {r.max_increase_krw! < r.team_left_krw! && <span className="small why">직원들에게 정해 준 한도를 모두 더한 금액도 팀 한도를 넘을 수 없어요.</span>}
-              </span>
-            </p>
-          )}
+          <h2>{view.changeTitle}</h2>
+          <view.Change request={r} />
           {r.is_my_turn && (
             <div className="actions">
               <button onClick={() => onDecide('reject')}>반려하기</button>
-              <button
-                className="primary"
-                disabled={r.monthly_limit_krw === null || (r.approver_role === 'admin' && isShort(r) && r.max_increase_krw === 0)}
-                onClick={() => onDecide('approve')}
-              >
-                {r.approver_role === 'team_lead' && isShort(r) && r.max_increase_krw === 0 ? '관리자에게 넘기기' : '승인하기'}
+              <button className="primary" disabled={isDisabled} onClick={() => onDecide('approve')}>
+                {label}
               </button>
             </div>
           )}
@@ -314,7 +270,7 @@ function Detail({ request: r, onDecide }: { request: BudgetRequest; onDecide: (k
   )
 }
 
-function Progress({ request: r }: { request: BudgetRequest }) {
+function Progress({ request: r }: { request: ApprovalRequest }) {
   const current = r.status === 'pending' ? r.steps.findIndex((step) => step.status === 'pending') : -1
   return (
     <section>

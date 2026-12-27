@@ -9,6 +9,11 @@ export function dayLabel(time: string): string {
   return format(new Date()).startsWith(year) ? rest.join(' ') : [year, ...rest].join(' ')
 }
 
+/** 오늘(한국 시각). 예: 2026-12-27 */
+export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+
+export const addDays = (day: string, count: number) => new Date(Date.parse(day) + count * 86_400_000).toISOString().slice(0, 10)
+
 /** 이번 달(한국 시각)의 마지막 날. 예: 2026-12-31 */
 export function monthEnd(): string {
   const [year, month] = nextMonths()[0].split('-').map(Number)
@@ -17,6 +22,6 @@ export function monthEnd(): string {
 
 /** 이번 달(한국 시각)부터 12개월. 예: 2026-12 */
 export function nextMonths(): string[] {
-  const [year, month] = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).split('-').map(Number)
+  const [year, month] = today().split('-').map(Number)
   return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(year, month - 1 + i, 1)).toISOString().slice(0, 7))
 }

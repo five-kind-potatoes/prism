@@ -154,9 +154,10 @@ header { display: flex; align-items: center; gap: 12px; padding: 24px 32px 0; }
 .group + .group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .tree .group h2 { padding: 8px 12px; }
 .count { margin-left: 4px; color: var(--blue-dark); font-size: var(--size-m); }
-.row-status { flex: none; }
+.fixed { flex: none; }
 .list-empty { padding: 0 12px 12px; }
 .intro { margin: -12px 0 16px; }
+.part + .intro { margin-top: 4px; }
 .no-requests { padding-block: 32px; text-align: center; }
 .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card:focus { outline: none; } /* 결과로 초점을 옮길 때만 쓴다 */
@@ -168,11 +169,11 @@ header { display: flex; align-items: center; gap: 12px; padding: 24px 32px 0; }
 blockquote { margin: 12px 0 0; padding: 12px 16px; border-radius: 8px; background: var(--ground); white-space: pre-line; }
 .limit-change { display: grid; gap: 12px; }
 .limit-change > div { display: grid; gap: 4px; }
-h2 + .limit-change, h2 + .notice { margin-top: 12px; }
+section > h2 + :is(.limit-change, .notice, .muted) { margin-top: 12px; }
 .limit-change .meter { background: #c5d8fc; }
 .quote-label { margin-top: 16px; }
 .quote-label + blockquote { margin-top: 4px; }
-.facts + .notice { margin-top: 16px; }
+.facts + :is(.notice, .muted), .facts + .muted + .notice { margin-top: 16px; }
 .notice a { color: inherit; }
 .why { display: block; margin-top: 4px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin-top: 24px; }
