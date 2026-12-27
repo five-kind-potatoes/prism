@@ -2,7 +2,7 @@
 
 **회사의 모든 AI 요청을 한곳으로 모아 비용, 보안, 장애, 답변 품질을 관리하는 LLM Gateway입니다.**
 
-지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하며, 별칭 설정만으로 OpenAI와 Claude 모델을 바꾸는 기능까지 구현되어 있습니다.
+지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하며, 별칭 설정만으로 OpenAI와 Claude 모델을 바꾸고, 개인정보 번호를 차단하거나 가려서 보내는 기능까지 구현되어 있습니다.
 
 ## 구성
 
@@ -39,6 +39,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 |---|---|
 | 콘솔 API | http://localhost:8001 (API 문서: http://localhost:8001/docs) |
 | Gateway API | http://localhost:8002 |
+| 가짜 LLM이 받은 요청 보기 | http://localhost:8003/received |
 
 ### 테스트용 키 만들기
 
@@ -57,7 +58,12 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
   -d '{"model":"prism-fake","messages":[{"role":"user","content":"안녕하세요"}]}'
 ```
 
-`prism-fake`는 비용이 들지 않는 가짜 LLM입니다. 실제 LLM을 쓰려면 `.env`에 `OPENAI_API_KEY`나 `ANTHROPIC_API_KEY`를 적고 `docker compose up -d`를 실행한 뒤 `prism-fast`로 바꾸세요. `prism-fast`는 처음에 OpenAI에 연결되어 있고, http://localhost:8001/docs 의 별칭 메뉴에서 Claude로 옮길 수 있습니다.
+`prism-fake`는 비용이 들지 않는 가짜 LLM입니다. 실제 LLM을 쓰려면 다음 순서로 공급사 키를 등록하고 `prism-fast`로 바꾸세요.
+
+1. `openssl rand -base64 32`로 마스터 키를 만들어 `.env`에 `PROVIDER_KEY_SECRET=만든_값`으로 적고 `docker compose up -d`를 실행합니다.
+2. http://localhost:8001/docs 의 **공급사 키 등록**에서 `openai`나 `anthropic`의 키를 등록합니다. 키는 마스터 키로 암호화되어 DB에 저장됩니다.
+
+`prism-fast`는 처음에 OpenAI에 연결되어 있고, http://localhost:8001/docs 의 별칭 메뉴에서 Claude로 옮길 수 있습니다.
 
 ### 테스트하기
 
@@ -82,7 +88,8 @@ docker compose run --rm --build console-test                                   #
 - [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
 - [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
 - [1단계 진행 문서](<docs/steps/01-기본-요청-경로.md>): 기본 요청 경로의 설명과 확인 방법
-- [2단계 진행 문서](<docs/steps/02-모델-통합.md>): 지금 만드는 모델 통합의 설명과 확인 방법
+- [2단계 진행 문서](<docs/steps/02-모델-통합.md>): 모델 통합의 설명과 확인 방법
+- [3단계 진행 문서](<docs/steps/03-보안.md>): 보안의 설명과 확인 방법
 
 ## 브랜치와 PR 규칙
 
