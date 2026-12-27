@@ -48,7 +48,7 @@ func openAIChat(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(question, "[도구]") && len(results) == 0 {
 		for i, tool := range req.Tools {
 			calls = append(calls, object{"index": i, "id": fmt.Sprintf("call_%d", i+1), "type": "function",
-				"function": object{"name": tool.Function.Name, "arguments": strings.Join(toolArguments, "")}})
+				"function": object{"name": tool.Function.Name, "arguments": strings.Join(toolArguments(question), "")}})
 		}
 		answer, finish = "", "tool_calls"
 	}
@@ -83,7 +83,7 @@ func openAIChat(w http.ResponseWriter, r *http.Request) {
 		for i, call := range calls {
 			call["function"].(object)["arguments"] = ""
 			delta(object{"tool_calls": []object{call}}, nil)
-			for _, part := range toolArguments {
+			for _, part := range toolArguments(question) {
 				delta(object{"tool_calls": []object{{"index": i, "function": object{"arguments": part}}}}, nil)
 			}
 		}

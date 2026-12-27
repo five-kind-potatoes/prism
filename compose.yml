@@ -34,6 +34,8 @@ services:
     environment: &console-env
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
       ADMIN_TOKEN: local-admin-token   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
+      # 공급사 키를 암호화하는 마스터 키. .env에 적는다. 비어 있으면 가짜 LLM만 쓸 수 있다
+      PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}
     ports: ["127.0.0.1:8001:8000"]
     depends_on: &console-needs
       db: {condition: service_healthy}
@@ -52,9 +54,7 @@ services:
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
       REDIS_URL: redis://redis:6379
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. AWS에서는 설정하지 않는다
-      # 실제 LLM의 키는 .env에 적는다. 비어 있는 공급사는 쓸 수 없다
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}   # console-api와 같은 값이어야 한다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     ports: ["127.0.0.1:8002:8000"]
     depends_on:
@@ -65,6 +65,7 @@ services:
   # 비용 없이 시험하기 위한 가짜 LLM
   fake-llm:
     build: ./fake-llm
+    ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
 
 volumes:
   db-data:

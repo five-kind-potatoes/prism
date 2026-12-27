@@ -4,12 +4,13 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app import models, requests, teams
+from app import models, providers, requests, teams
 from app.db import connect
 
 app = FastAPI(title="Prism console API")
 app.include_router(teams.router)
 app.include_router(models.router)
+app.include_router(providers.router)
 app.include_router(requests.router)
 
 

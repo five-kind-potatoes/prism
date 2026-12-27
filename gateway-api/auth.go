@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,25 +20,41 @@ type caller struct {
 	TeamID  int64
 	Team    string
 	Service string
+	Aliases []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
 }
 
-var errKeyNotFound = errors.New("등록되지 않은 키")
+func (c caller) canUse(alias string) bool {
+	return len(c.Aliases) == 0 || slices.Contains(c.Aliases, alias)
+}
+
+var (
+	errKeyNotFound = errors.New("등록되지 않은 키")
+	errKeyRevoked  = errors.New("폐기된 키")
+	errKeyExpired  = errors.New("만료된 키")
+)
 
 // findCaller는 키의 해시로 팀과 서비스를 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
 type findCaller func(ctx context.Context, keyHash []byte) (caller, error)
 
-// findCallerInDB는 DB에서 키를 찾는다.
+// findCallerInDB는 요청마다 DB에서 키를 찾는다. 그래서 키를 폐기하면 다음 요청부터 거부한다.
 func findCallerInDB(db *pgxpool.Pool) findCaller {
 	return func(ctx context.Context, keyHash []byte) (caller, error) {
 		var c caller
+		var revoked, expired bool
 		err := db.QueryRow(ctx, `
-			SELECT api_keys.id, teams.id, teams.name, api_keys.name
+			SELECT api_keys.id, teams.id, teams.name, api_keys.name, api_keys.allowed_aliases,
+			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false)
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
 			WHERE api_keys.key_hash = $1`, keyHash,
-		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.Service)
-		if errors.Is(err, pgx.ErrNoRows) {
+		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.Service, &c.Aliases, &revoked, &expired)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
 			return caller{}, errKeyNotFound
+		case err == nil && revoked:
+			return caller{}, errKeyRevoked
+		case err == nil && expired:
+			return caller{}, errKeyExpired
 		}
 		return c, err
 	}
@@ -63,8 +80,15 @@ func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
 		defer cancel()
 		hash := sha256.Sum256([]byte(key))
 		c, err := find(ctx, hash[:])
-		if errors.Is(err, errKeyNotFound) {
+		switch {
+		case errors.Is(err, errKeyNotFound):
 			rejectKey(w, "Prism 키가 올바르지 않습니다")
+			return
+		case errors.Is(err, errKeyRevoked):
+			rejectKey(w, "폐기된 Prism 키입니다. 관리자에게 새 키를 받으세요")
+			return
+		case errors.Is(err, errKeyExpired):
+			rejectKey(w, "만료된 Prism 키입니다. 관리자에게 키 교체를 요청하세요")
 			return
 		}
 		if err != nil {

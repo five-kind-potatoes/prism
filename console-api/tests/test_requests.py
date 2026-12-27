@@ -20,8 +20,10 @@ def request_log():
         conn.execute(
             """
             INSERT INTO request_logs (id, team_id, api_key_id, model_alias,
-                is_streaming, status_code, latency_ms, cost_usd)
-            VALUES (%s, %s, %s, 'prism-fake', false, 200, 10, 0.00001234)
+                is_streaming, status_code, latency_ms, cost_usd,
+                user_id, personal_info)
+            VALUES (%s, %s, %s, 'prism-fake', false, 200, 10, 0.00001234,
+                'emp-1', '{"전화번호": 2}')
             """,
             (request_id, team["id"], key["id"]),
         )
@@ -38,6 +40,8 @@ def test_요청_ID로_기록을_찾는다(request_log):
     assert found["service"] == "챗봇"
     assert found["cost_usd"] == "0.00001234"
     assert found["input_tokens"] is None
+    assert found["user_id"] == "emp-1"
+    assert found["personal_info"] == {"전화번호": 2}
 
 
 def test_팀별로_목록을_본다(request_log):

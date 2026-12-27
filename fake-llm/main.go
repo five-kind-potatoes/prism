@@ -6,15 +6,23 @@
 //	[한도초과]  429 오류
 //	[지연]      3초 뒤에 답변
 //	[끊김]      스트리밍 답변을 도중에 끊음
-//	[도구]      요청에 담긴 도구를 모두 호출
+//	[도구]      요청에 담긴 도구를 모두 호출. 질문에 [전화번호_1] 같은 이름표가 있으면 인자에 넣음
+//	[조각]      스트리밍 답변을 두 글자씩 보냄
+//
+// GET /received는 최근에 받은 요청을 그대로 보여준다. Prism이 번호를 가렸는지 확인할 때 쓴다.
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -22,8 +30,9 @@ import (
 type object = map[string]any
 
 func main() {
-	http.HandleFunc("POST /v1/chat/completions", openAIChat)
-	http.HandleFunc("POST /v1/messages", claudeChat)
+	http.HandleFunc("POST /v1/chat/completions", remember(openAIChat))
+	http.HandleFunc("POST /v1/messages", remember(claudeChat))
+	http.HandleFunc("GET /received", showReceived)
 	log.Println("fake-llm 시작: 8000번 포트")
 	log.Fatal(http.ListenAndServe(":8000", nil))
 }
@@ -55,25 +64,84 @@ func answerTo(question string, results []string) string {
 	return "가짜 LLM의 답변입니다. 받은 질문은 다음과 같습니다: " + question
 }
 
-// toolArguments는 도구를 호출할 때 쓰는 정해진 인자다. 스트리밍에서는 두 조각으로 나눠 보낸다.
-var toolArguments = []string{`{"employee":`, `"kim"}`}
+var labelPattern = regexp.MustCompile(`\[[^\[\]]+_\d+\]`)
+
+// toolArguments는 도구를 호출할 때 쓰는 인자다. 스트리밍에서는 조각으로 나눠 보낸다.
+func toolArguments(question string) []string {
+	label := labelPattern.FindString(question)
+	if label == "" {
+		return []string{`{"employee":`, `"kim"}`}
+	}
+	return inPairs(`{"employee":"kim","number":"` + label + `"}`)
+}
+
+// inPairs는 글을 두 글자씩 나눈다.
+func inPairs(text string) (pairs []string) {
+	for part := range slices.Chunk([]rune(text), 2) {
+		pairs = append(pairs, string(part))
+	}
+	return pairs
+}
 
 // tokens는 실제 토큰 대신 글자 수를 센다. 같은 내용이면 항상 같은 값이 나온다.
 func tokens(text string) int { return utf8.RuneCountInString(text) }
 
 // streamWords는 답변을 0.1초마다 한 단어씩 보낸다. [끊김]이면 도중에 연결을 끊는다.
 func streamWords(r *http.Request, question, answer string, send func(word string)) {
-	for i, word := range strings.SplitAfter(answer, " ") {
+	words, wait := strings.SplitAfter(answer, " "), 100*time.Millisecond
+	if strings.Contains(question, "[조각]") {
+		words, wait = inPairs(answer), 10*time.Millisecond
+	}
+	for i, word := range words {
 		if i == 3 && strings.Contains(question, "[끊김]") {
 			panic(http.ErrAbortHandler)
 		}
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(wait):
 		}
 		send(word)
 	}
+}
+
+// received는 최근에 받은 요청이다. 오래된 것부터 버린다.
+var received struct {
+	sync.Mutex
+	list []object
+}
+
+// remember는 받은 요청을 남겨 둔 뒤 next로 넘긴다.
+func remember(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			return
+		}
+		var body any = string(data)
+		if json.Valid(data) {
+			body = json.RawMessage(data)
+		}
+		received.Lock()
+		received.list = append(received.list, object{"path": r.URL.Path, "body": body})
+		received.list = received.list[max(0, len(received.list)-20):]
+		received.Unlock()
+		r.Body = io.NopCloser(bytes.NewReader(data))
+		next(w, r)
+	}
+}
+
+// showReceived는 최근 요청부터 보여준다.
+func showReceived(w http.ResponseWriter, _ *http.Request) {
+	received.Lock()
+	list := slices.Clone(received.list)
+	received.Unlock()
+	slices.Reverse(list)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	encoder.Encode(append([]object{}, list...))
 }
 
 // textOf는 문자열 또는 조각 목록으로 온 내용에서 글자만 모은다.

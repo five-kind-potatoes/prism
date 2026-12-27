@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"log"
 	"time"
@@ -20,7 +21,8 @@ type requestLog struct {
 	Stream       bool
 	Status       int
 	ErrorCode    string
-	Usage        *usage // 공급사가 알려주지 않으면 nil
+	PersonalInfo map[string]int // 찾은 번호의 종류와 개수. 번호 자체는 담지 않는다
+	Usage        *usage         // 공급사가 알려주지 않으면 nil
 	FirstTokenMS *int64
 	LatencyMS    int64
 }
@@ -36,17 +38,27 @@ func saveLogInDB(db *pgxpool.Pool) saveLog {
 			amount := e.Model.Price.cost(*e.Usage)
 			input, output, cost = &e.Usage.PromptTokens, &e.Usage.CompletionTokens, &amount
 		}
+		var personal *string
+		if len(e.PersonalInfo) > 0 {
+			data, err := json.Marshal(e.PersonalInfo)
+			if err != nil {
+				return err
+			}
+			text := string(data)
+			personal = &text
+		}
 		_, err := db.Exec(ctx, `
 			INSERT INTO request_logs (
 				id, team_id, api_key_id, task_name, prompt_version,
 				model_alias, provider, provider_model, is_streaming,
 				status_code, error_code, input_tokens, output_tokens, cost_usd,
-				first_token_ms, latency_ms
-			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16)`,
+				first_token_ms, latency_ms, user_id, personal_info
+			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
+				NULLIF($17, ''), $18::jsonb)`,
 			e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
 			e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
 			e.Status, e.ErrorCode, input, output, cost,
-			e.FirstTokenMS, e.LatencyMS)
+			e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal)
 		return err
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"log"
@@ -50,11 +51,21 @@ func main() {
 	}))
 
 	// 여기부터는 Prism 키가 있어야 한다.
+	var box cipher.AEAD
+	if secret := os.Getenv("PROVIDER_KEY_SECRET"); secret != "" {
+		if box, err = newBox(secret); err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		log.Println("PROVIDER_KEY_SECRET이 없어 실제 LLM은 쓸 수 없습니다")
+	}
 	find := findCallerInDB(db)
 	g := &gateway{
-		providers: providersFromEnv(),
+		providers: knownProviders(),
 		client:    newLLMClient(),
 		findModel: findModelInDB(db),
+		findKey:   findProviderKeyInDB(db, box),
+		check:     maskRequest,
 		save:      saveLogInDB(db),
 		timeout:   maxRequestTime,
 	}
@@ -82,18 +93,15 @@ func main() {
 // maxRequestTime은 요청 하나에 허용하는 최대 시간이다.
 const maxRequestTime = 5 * time.Minute
 
-// providersFromEnv는 환경 변수에 설정된 LLM 공급사만 모은다.
-func providersFromEnv() map[string]provider {
-	providers := map[string]provider{}
+// knownProviders는 Prism이 연결할 수 있는 LLM 공급사다. 키는 DB에 암호화해 두고 요청마다 찾는다.
+func knownProviders() map[string]provider {
+	providers := map[string]provider{
+		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true},
+		"anthropic": {BaseURL: "https://api.anthropic.com/v1", NeedsKey: true, Claude: true},
+	}
 	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
 		providers["fake"] = provider{BaseURL: url}
 		providers["fake-claude"] = provider{BaseURL: url, Claude: true}
-	}
-	if key := os.Getenv("OPENAI_API_KEY"); key != "" {
-		providers["openai"] = provider{BaseURL: "https://api.openai.com/v1", APIKey: key}
-	}
-	if key := os.Getenv("ANTHROPIC_API_KEY"); key != "" {
-		providers["anthropic"] = provider{BaseURL: "https://api.anthropic.com/v1", APIKey: key, Claude: true}
 	}
 	return providers
 }

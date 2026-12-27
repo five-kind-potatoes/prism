@@ -1,4 +1,4 @@
-"""별칭 하나로 일반 답변, 스트리밍, 도구 호출, 비용 기록을 확인한다.
+"""별칭 하나로 일반 답변, 스트리밍, 도구 호출, 번호 복원, 비용 기록을 확인한다.
 
 실제 LLM에 연결된 별칭이면 아주 적은 비용이 든다. CI에서는 실행하지 않는다.
 먼저 db/dev-seed.sql의 테스트용 키를 넣어야 한다.
@@ -70,6 +70,29 @@ check("도구 호출", bool(calls), [c["function"] for c in calls])
 results = [{"role": "tool", "tool_call_id": c["id"], "content": "7일"} for c in calls]
 answer = json.loads(ask([question, message, *results], tools=[TOOL]))["choices"][0]
 check("도구 결과를 받은 답변", "7" in (answer["message"]["content"] or ""), answer["message"]["content"])
+
+# 실제 모델이 이름표를 바꾸지 않고 그대로 써야 번호가 복원된다. 번호는 지어낸 것이다
+phone = "010-1234-5678"
+note = [{"role": "user", "content": f"문의 전화 {phone}를 넣어 고객 안내 문자를 한 문장으로 써 주세요."}]
+text = json.loads(ask(note))["choices"][0]["message"]["content"]
+check("번호 복원", phone in text, text)
+body = ask(note, stream=True)
+chunks = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: {")]
+text = "".join(c["delta"].get("content") or "" for chunk in chunks for c in chunk["choices"])
+check("번호 복원 (스트리밍)", phone in text, text)
+question = {"role": "user", "content": f"[도구] send_text로 {phone}에 '안녕하세요'를 보내 주세요."}
+tool = {"type": "function", "function": {
+    "name": "send_text",
+    "description": "문자를 보낸다",
+    "parameters": {
+        "type": "object",
+        "properties": {"number": {"type": "string"}, "text": {"type": "string"}},
+        "required": ["number", "text"],
+    },
+}}
+message = json.loads(ask([question], tools=[tool]))["choices"][0]["message"]
+calls = [c["function"] for c in message.get("tool_calls") or []]
+check("도구 인자의 번호 복원", bool(calls) and json.loads(calls[0]["arguments"])["number"] == phone, calls)
 
 time.sleep(1)  # 기록은 답변을 보낸 직후에 저장된다
 logs = [json.loads(call(f"http://localhost:8001/requests/{i}", "local-admin-token")[0]) for i in ids]

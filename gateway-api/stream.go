@@ -38,9 +38,10 @@ func (c chunk) hasContent() bool {
 // passThrough는 조각을 그대로 전달한다. OpenAI는 서비스가 쓰는 형식과 같기 때문이다.
 func passThrough(data []byte) ([][]byte, error) { return [][]byte{data}, nil }
 
-// relayStream은 답변 조각을 받는 즉시 하나씩 전달한다. translate는 공급사의 조각을 OpenAI 조각으로 바꾼다.
+// relayStream은 답변 조각을 받는 즉시 하나씩 전달한다. translate는 공급사의 조각을 OpenAI 조각으로 바꾸고,
+// restore는 가린 번호를 되돌린다. 이름표가 나뉘어 오면 완성될 때까지 보관하므로 조각 수가 달라질 수 있다.
 // 조각은 "data: {JSON}" 한 줄로 오고, 마지막에 "data: [DONE]"이 온다.
-func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader, translate func([]byte) ([][]byte, error), wantUsage bool, start time.Time) {
+func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader, translate, restore func([]byte) ([][]byte, error), wantUsage bool, start time.Time) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -80,10 +81,15 @@ func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *
 			ms := time.Since(start).Milliseconds()
 			e.FirstTokenMS = &ms
 		}
-		// 3단계의 마스킹 복원은 여기서 조각을 보내기 전에 처리한다
-		if !send(data) {
-			e.ErrorCode = "client_disconnected"
-			return true, nil
+		restored, err := restore(data)
+		if err != nil {
+			return false, err
+		}
+		for _, piece := range restored {
+			if !send(piece) {
+				e.ErrorCode = "client_disconnected"
+				return true, nil
+			}
 		}
 		return false, nil
 	}

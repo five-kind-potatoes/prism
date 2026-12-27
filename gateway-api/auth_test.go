@@ -23,6 +23,10 @@ func TestRequireKey(t *testing.T) {
 		return caller{}, errors.New("DB 연결 실패")
 	}
 
+	fail := func(err error) findCaller {
+		return func(context.Context, []byte) (caller, error) { return caller{}, err }
+	}
+
 	tests := []struct {
 		name       string
 		header     string
@@ -36,6 +40,8 @@ func TestRequireKey(t *testing.T) {
 		{"Bearer만 있음", "Bearer ", find, 401, "invalid_api_key"},
 		{"다른 인증 방식", "Basic valid-key", find, 401, "invalid_api_key"},
 		{"등록되지 않은 키", "Bearer wrong-key", find, 401, "invalid_api_key"},
+		{"폐기된 키", "Bearer valid-key", fail(errKeyRevoked), 401, "폐기된"},
+		{"만료된 키", "Bearer valid-key", fail(errKeyExpired), 401, "만료된"},
 		{"DB 장애", "Bearer valid-key", dbDown, 503, "key_check_unavailable"},
 	}
 	for _, tt := range tests {

@@ -64,7 +64,7 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 		answer, stop = "", "tool_use"
 		for i, tool := range req.Tools {
 			content = append(content, object{"type": "tool_use", "id": fmt.Sprintf("toolu_%d", i+1), "name": tool.Name,
-				"input": json.RawMessage(strings.Join(toolArguments, ""))})
+				"input": json.RawMessage(strings.Join(toolArguments(question), ""))})
 		}
 	} else {
 		content = append(content, object{"type": "text", "text": answer})
@@ -102,7 +102,7 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 		case "tool_use":
 			block["input"] = object{}
 			send("content_block_start", object{"index": i, "content_block": block})
-			for _, part := range toolArguments {
+			for _, part := range toolArguments(question) {
 				delta(object{"type": "input_json_delta", "partial_json": part})
 			}
 		}

@@ -10,6 +10,7 @@ import urllib.request
 
 CONSOLE = "http://localhost:8001"
 GATEWAY = "http://localhost:8002"
+FAKE_LLM = "http://localhost:8003"
 ADMIN_TOKEN = "local-admin-token"
 
 
@@ -70,6 +71,11 @@ def find_log(request_id):
             return json.loads(body)
         time.sleep(0.1)
     raise AssertionError(f"요청 기록이 없습니다: {request_id}")
+
+
+def received():
+    """가짜 LLM이 최근에 받은 요청. 새 것부터 최대 20개다."""
+    return call(f"{FAKE_LLM}/received", "")[2]
 
 
 def check(name, ok, detail=""):
@@ -192,11 +198,101 @@ def check_provider(key, provider, model):
     status, request_id, body, _ = ask(key, "[끊김] 스트리밍", stream=True, **use)
     check("LLM [끊김] 처리", "stream_interrupted" in body and "[DONE]" not in body, body)
     check("끊긴 답변 기록", find_log(request_id)["error_code"] == "stream_interrupted")
+    check_personal_info(key, use)
     return cost
+
+
+PHONE, ACCOUNT = "010-1234-5678", "110-123-456789"  # 지어낸 번호
+
+
+def check_personal_info(key, use):
+    """LLM은 이름표만 받고, 서비스는 진짜 번호를 받는지 확인한다."""
+    question = f"[조각] {PHONE}로 연락하고 {ACCOUNT}로 입금해 주세요"
+    masked = "[조각] [전화번호_1]로 연락하고 [계좌번호_1]로 입금해 주세요"
+    for stream in (False, True):
+        status, request_id, body, _ = ask(
+            key, question, stream=stream, prism={"task": "전체 점검", "user": "emp-001"}, **use
+        )
+        text = join_stream(body)[0] if stream else json.loads(body)["choices"][0]["message"]["content"]
+        got = received()
+        check(
+            f"번호 마스킹과 복원{' (스트리밍)' if stream else ''}",
+            status == 200
+            and text.endswith(question)
+            and masked in json.dumps(json.loads(got)[0], ensure_ascii=False)
+            and PHONE not in got
+            and ACCOUNT not in got,
+            f"{body}\nLLM이 받은 요청: {got}",
+        )
+        _, _, body, _ = ask(key, f"[도구] {PHONE}로 보내 주세요", tools=TOOLS, stream=stream, **use)
+        calls = join_stream(body)[1] if stream else json.loads(body)["choices"][0]["message"]["tool_calls"]
+        check(
+            f"도구 인자 복원{' (스트리밍)' if stream else ''}",
+            len(calls) == 2
+            and all(json.loads(c["function"]["arguments"])["number"] == PHONE for c in calls),
+            body,
+        )
+    log = find_log(request_id)
+    check(
+        "감사 로그에 사용자와 번호 개수만 기록",
+        log["user_id"] == "emp-001"
+        and log["personal_info"] == {"전화번호": 1, "계좌번호": 1}
+        and PHONE not in json.dumps(log),
+        log,
+    )
+
+    before = received()
+    for number, kind in [("900101-1234567", "주민등록번호"), ("4111 1111 1111 1111", "카드번호")]:
+        status, request_id, body, _ = ask(key, f"{number} 고객", **use)
+        log = find_log(request_id)
+        check(
+            f"{kind} 차단",
+            status == 400
+            and json.loads(body)["error"]["code"] == log["error_code"] == "personal_info_blocked"
+            and kind in body
+            and number not in body
+            and log["personal_info"] == {kind: 1}
+            and log["provider"] is None,
+            (body, log),
+        )
+    check("차단한 요청은 LLM에 보내지 않음", received() == before)
 
 
 openai_cost = check_provider(key, "fake", "fake-model")
 claude_cost = check_provider(key, "fake-claude", "fake-claude-model")
 check("별칭을 옮기면 요금도 바뀜", claude_cost > openai_cost, (openai_cost, claude_cost))
+
+
+print("\n[Prism 키]")
+keys_url = f"{CONSOLE}/teams/{team['id']}/keys"
+
+
+def issue(**extra):
+    body = {"name": f"run-{time.time_ns()}"} | extra
+    return json.loads(call(keys_url, ADMIN_TOKEN, body)[2])
+
+
+def works(key):
+    return call(f"{GATEWAY}/v1/key", key)[0] == 200
+
+
+old = issue()
+status, _, body, _ = call(f"{keys_url}/{old['id']}/rotate", ADMIN_TOKEN, {"overlap_hours": 1})
+new = json.loads(body)
+check("교체하면 두 키가 함께 동작", status == 201 and works(old["key"]) and works(new["key"]), body)
+call(f"{keys_url}/{old['id']}/revoke", ADMIN_TOKEN, method="POST")
+check("폐기한 키만 바로 거부", not works(old["key"]) and works(new["key"]))
+now = issue()
+call(f"{keys_url}/{now['id']}/rotate", ADMIN_TOKEN, {"overlap_hours": 0})
+check("만료된 키 거부", "만료된" in call(f"{GATEWAY}/v1/key", now["key"])[2])
+
+limited = issue(allowed_aliases=["prism-fake"])["key"]
+status, request_id, body, _ = ask(limited, "안녕하세요", model="e2e-swap")
+check(
+    "허용하지 않은 모델 거부와 기록",
+    status == 403 and find_log(request_id)["error_code"] == "model_not_allowed",
+    body,
+)
+check("허용한 모델 사용", ask(limited, "안녕하세요")[0] == 200)
 
 print("\n모두 정상입니다")

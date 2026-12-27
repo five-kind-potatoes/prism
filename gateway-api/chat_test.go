@@ -45,13 +45,17 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration) (ur
 	logs = make(chan requestLog, 10)
 	g := &gateway{
 		providers: map[string]provider{
-			"fake":        {BaseURL: upstream.URL + "/v1", APIKey: "provider-key"},
-			"fake-claude": {BaseURL: upstream.URL + "/v1", APIKey: "claude-key", Claude: true},
+			"fake":        {BaseURL: upstream.URL + "/v1", NeedsKey: true},
+			"fake-claude": {BaseURL: upstream.URL + "/v1", NeedsKey: true, Claude: true},
 		},
 		client:    upstream.Client(),
 		findModel: findTestModel,
-		save:      func(_ context.Context, e requestLog) error { logs <- e; return nil },
-		timeout:   timeout,
+		findKey: func(_ context.Context, provider string) (string, error) {
+			return map[string]string{"fake": "provider-key", "fake-claude": "claude-key"}[provider], nil
+		},
+		check:   maskRequest,
+		save:    func(_ context.Context, e requestLog) error { logs <- e; return nil },
+		timeout: timeout,
 	}
 	find := func(context.Context, []byte) (caller, error) { return caller{KeyID: 1, TeamID: 2}, nil }
 	server := httptest.NewServer(requireKey(find, g.chat))
