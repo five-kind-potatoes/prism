@@ -5,6 +5,7 @@ prism_test라는 시험용 DB를 새로 만들어 쓰므로 prism DB의 자료�
 """
 
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -13,7 +14,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app import budgets_api
+from app import budget_store, budgets_api
 from app.main import app
 
 SERVER = os.environ.get("TEST_DATABASE_SERVER", "postgresql://prism:local-only@127.0.0.1:5432")
@@ -119,7 +120,6 @@ def test_예약한_한도는_그_달부터_적용되고_같은_달은_나중_값
     assert changed["scheduled"] == [{"start_month": "2027-01", "monthly_limit_krw": 600_000}]
     assert orgs("2027-01")[DEV]["monthly_limit_krw"] == 600_000
     assert orgs("2027-05")[DEV]["start_month"] == "2027-01"
-    assert orgs("2026-11")[DEV]["monthly_limit_krw"] is None
 
 
 def test_하위_조직_합이_상위_한도를_넘으면_저장하지_않는다():
@@ -176,7 +176,7 @@ def test_이미_쓴_금액보다_낮추면_한_번_더_묻는다():
     use(LEE, DEV, 41_000)
     use(KIM, DEV, 999_999, "2026-11-01")  # 지난달 금액은 세지 않는다
     set_org(HQ, 100_000)
-    assert (orgs()[HQ]["used_krw"], orgs()[HQ]["usage_percent"], orgs()[HQ]["limit_step"]) == (83_000, 83, 80)
+    assert (orgs()[HQ]["used_krw"], orgs()[HQ]["usage_percent"], orgs()[HQ]["limit_step"]) == (83_001, 83, 80)  # 원 아래는 올린다
 
     assert_error(set_org(DEV, 80_000), 409, "confirmation_required")
     assert orgs()[DEV]["monthly_limit_krw"] is None
@@ -189,6 +189,36 @@ def test_이미_쓴_금액보다_낮추면_한_번_더_묻는다():
     assert_error(call("DELETE", f"/users/{KIM}"), 409, "confirmation_required")
     assert users()[KIM]["source"] == "user"
     assert call("DELETE", f"/users/{KIM}?is_confirmed=true").json()["source"] == "member_default"
+    assert call("DELETE", f"/users/{KIM}").status_code == 200  # 바뀌는 것이 없으면 묻지 않는다
+    assert set_user(KIM, 40_500).status_code == 200  # 쓴 금액보다 적어도 올릴 때는 묻지 않는다
+    assert_error(set_user(KIM, 40_400), 409, "confirmation_required")
+
+
+def test_소수점까지_비교해서_묻는다():
+    use(KIM, DEV, "41000.7500")
+    assert_error(set_user(KIM, 41_000), 409, "confirmation_required")
+    assert set_user(KIM, 41_001).status_code == 200
+
+
+def test_이미_합이_넘은_팀에서도_넘은_금액을_줄일_수_있다():
+    set_org(HQ, 200_000)
+    set_org(DEV, 100_000)
+    set_org(MARKETING, 90_000)
+    set_user(KIM, 60_000)
+    set_user(LEE, 40_000)
+    set_user(PARK, 50_000)
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:  # 인사이동으로 개인 한도의 합이 150,000원이 됐다
+        conn.execute("UPDATE users SET organization_id = %s WHERE id = %s", [DEV, PARK])
+    try:
+        assert_error(set_user(KIM, 60_001), 409, "organization_limit_exceeded")
+        assert set_user(KIM, 55_000).status_code == 200
+        assert set_default(DEV, 1_000).status_code == 200
+        assert set_org(DEV, 110_000).status_code == 200
+        assert_error(set_org(DEV, 105_000), 409, "organization_limit_exceeded")
+        assert call("DELETE", f"/users/{PARK}").status_code == 200
+    finally:
+        with psycopg.connect(f"{SERVER}/prism_test") as conn:
+            conn.execute("UPDATE users SET organization_id = %s WHERE id = %s", [MARKETING, PARK])
 
 
 def test_인사이동한_직원의_금액은_옛_조직에_남고_개인_한도에는_모두_더한다():
@@ -229,10 +259,12 @@ def test_없는_대상과_잘못된_입력은_거절한다():
     for amount in (0, -1, 1.5, "1000", None, True, 10_000_000_000):
         assert_error(set_org(DEV, amount), 422, "invalid_request")
         assert_error(set_user(KIM, amount), 422, "invalid_request")
-    for month in ("2026-11", "2026-13", "2026-1", "12월", None):
+    for month in ("2026-11", "2026-13", "2026-1", "20２6-12", "12월", None):
         assert_error(set_org(DEV, 1, month), 422, "invalid_request")
     assert_error(set_org(DEV, 1, wrong_name=1), 422, "invalid_request")
-    assert_error(call("GET", "/organizations?month=abc"), 422, "invalid_request")
+    for month in ("abc", "2026-11"):
+        assert_error(call("GET", f"/organizations?month={month}"), 422, "invalid_request")
+        assert_error(call("GET", f"/users?organization_id={DEV}&month={month}"), 422, "invalid_request")
     assert row_count() == 0
 
 
@@ -240,13 +272,33 @@ def test_동시에_저장해도_합이_한도를_넘지_않는다():
     set_org(HQ, 100_000)
     set_org(DEV, 100_000)
     with ThreadPoolExecutor(8) as pool:
-        saved = list(pool.map(lambda i: set_user((KIM, LEE)[i % 2], 60_000).status_code, range(8)))
-        assert set(saved) == {200, 409}
-        assert sum(u["monthly_limit_krw"] or 0 for u in users().values()) == 60_000
+        for _ in range(20):  # 잠금이 없으면 거의 매번 둘 다 저장된다
+            saved = pool.map(lambda id: set_user(id, 60_000).status_code, (KIM, LEE))
+            assert sorted(saved) == [200, 409]
+            for id in (KIM, LEE):
+                call("DELETE", f"/users/{id}")
         # 상위와 하위를 섞어 동시에 바꿔도 서로 기다리며 멈추지 않는다.
         mixed = list(pool.map(lambda i: set_org((HQ, DEV, MARKETING)[i % 3], 100_000).status_code, range(12)))
     assert set(mixed) <= {200, 409}
     assert orgs()[HQ]["unallocated_krw"] >= 0
+
+
+def test_DB_연결이_끊겨도_바로_다시_연결한다():
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: orgs(), range(24)))
+    with psycopg.connect(f"{SERVER}/prism") as conn:
+        conn.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'prism_test'")
+    start = time.monotonic()
+    assert call("GET", "/organizations").status_code == 200
+    assert time.monotonic() - start < 2
+
+
+def test_DB를_쓸_수_없으면_503으로_답한다(monkeypatch):
+    def fail():
+        raise psycopg.OperationalError("DB가 꺼졌다")
+
+    monkeypatch.setattr(budget_store, "connect", fail)
+    assert_error(call("GET", "/organizations"), 503, "database_unavailable")
 
 
 @pytest.mark.parametrize(
@@ -256,6 +308,9 @@ def test_동시에_저장해도_합이_한도를_넘지_않는다():
         "('member_default', 2, NULL, NULL, '2026-12-01', 1)",
         "('organization', 2, NULL, 0, '2026-12-01', 1)",
         "('user', NULL, 7, -1, '2026-12-01', 1)",
+        "('user', NULL, 7, 1000.5, '2026-12-01', 1)",
+        "('user', NULL, 7, 'NaN', '2026-12-01', 1)",
+        "('user', NULL, 7, 1, 'infinity', 1)",
         "('organization', NULL, 7, 1, '2026-12-01', 1)",
         "('user', 2, 7, 1, '2026-12-01', 1)",
         "('other', 2, NULL, 1, '2026-12-01', 1)",

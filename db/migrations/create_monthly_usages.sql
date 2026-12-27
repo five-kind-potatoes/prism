@@ -7,7 +7,10 @@ create table monthly_usages (
   organization_id bigint not null references organizations (id),
   user_id bigint not null references users (id),
   used_krw numeric(14,4) not null default 0,
-  primary key (month, organization_id, user_id)
+  primary key (month, organization_id, user_id),
+
+  constraint monthly_usages_month_check check (isfinite(month) and extract(day from month) = 1),
+  constraint monthly_usages_used_check check (used_krw >= 0 and used_krw <> 'NaN')
 );
 
 create index monthly_usages_user_idx on monthly_usages (user_id, month);

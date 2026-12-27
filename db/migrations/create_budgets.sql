@@ -21,9 +21,9 @@ create table budgets (
       and user_id is not null and organization_id is null)
   ),
   constraint budgets_limit_check check (
-    case when monthly_limit_krw is null then budget_type = 'user' else monthly_limit_krw > 0 end
+    case when monthly_limit_krw is null then budget_type = 'user' else monthly_limit_krw > 0 and monthly_limit_krw <> 'NaN' and monthly_limit_krw = trunc(monthly_limit_krw) end
   ),
-  constraint budgets_start_month_check check (extract(day from start_month) = 1)
+  constraint budgets_start_month_check check (isfinite(start_month) and extract(day from start_month) = 1)
 );
 
 -- 지금 적용되는 한도 한 줄을 빨리 찾기 위한 색인

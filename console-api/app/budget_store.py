@@ -14,6 +14,18 @@ from psycopg_pool import ConnectionPool
 TARGET = {"organization": "organization_id", "member_default": "organization_id", "user": "user_id"}
 
 
+def check_connection(pool: ConnectionPool, conn: psycopg.Connection) -> None:
+    """끊긴 연결을 만나면 놀고 있는 연결도 한 번에 확인해서 버린다.
+
+    하나씩 버리면 DB가 다시 켜진 뒤 첫 요청이 몇 초씩 기다린다.
+    """
+    try:
+        ConnectionPool.check_connection(conn)
+    except psycopg.OperationalError:
+        pool.check()
+        raise
+
+
 @cache
 def pool(url: str) -> ConnectionPool:
     """DB 연결을 닫지 않고 다시 쓴다. 요청마다 새로 여는 것보다 빠르다."""
@@ -23,8 +35,9 @@ def pool(url: str) -> ConnectionPool:
         max_size=10,
         timeout=5,
         open=True,
-        check=ConnectionPool.check_connection,  # DB가 다시 켜졌을 때 끊긴 연결을 걸러 낸다
-        kwargs={"row_factory": dict_row, "connect_timeout": 3},
+        check=lambda conn: check_connection(new, conn),
+        # 잠긴 줄을 3초 넘게 기다리면 포기한다. 기다리는 요청이 연결을 모두 차지하지 않게 한다.
+        kwargs={"row_factory": dict_row, "connect_timeout": 3, "options": "-c lock_timeout=3000"},
     )
     atexit.register(new.close)
     return new
@@ -35,21 +48,23 @@ def connect():
     return pool(os.environ["DATABASE_URL"]).connection()
 
 
-def current(budget_type: str) -> str:
+def current(budget_type: str, only_targets: bool = False) -> str:
     """%(month)s에 적용되는 한도를 대상마다 한 줄씩 찾는 SQL.
 
     시작 달이 가장 늦은 줄을 쓰고, 시작 달이 같으면 나중에 더한 줄을 쓴다.
+    only_targets면 %(targets)s에 있는 대상만 본다.
     """
     target = TARGET[budget_type]
+    only = f"AND {target} = ANY(%(targets)s)" if only_targets else ""
     return f"""SELECT DISTINCT ON ({target}) {target} AS target_id, monthly_limit_krw, start_month
                FROM budgets
-               WHERE budget_type = '{budget_type}' AND start_month <= %(month)s
+               WHERE budget_type = '{budget_type}' AND start_month <= %(month)s {only}
                ORDER BY {target}, start_month DESC, id DESC"""
 
 
-def amounts(conn: psycopg.Connection, budget_type: str, month: date) -> dict[int, Decimal]:
-    """그 달의 한도를 대상 번호마다 하나씩 돌려준다. 지운 개인 한도는 넣지 않는다."""
-    rows = conn.execute(current(budget_type), {"month": month})
+def amounts(conn: psycopg.Connection, budget_type: str, month: date, targets: list[int]) -> dict[int, Decimal]:
+    """대상들의 그 달 한도를 대상 번호마다 하나씩 돌려준다. 지운 개인 한도는 넣지 않는다."""
+    rows = conn.execute(current(budget_type, only_targets=True), {"month": month, "targets": targets})
     return {row["target_id"]: row["monthly_limit_krw"] for row in rows if row["monthly_limit_krw"] is not None}
 
 
