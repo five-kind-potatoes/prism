@@ -2,7 +2,7 @@
 
 **회사의 모든 AI 요청을 한곳으로 모아 비용, 보안, 장애, 답변 품질을 관리하는 LLM Gateway입니다.**
 
-지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하는 기본 요청 경로까지 구현되어 있습니다.
+지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하며, 별칭 설정만으로 OpenAI와 Claude 모델을 바꾸는 기능까지 구현되어 있습니다.
 
 ## 구성
 
@@ -57,7 +57,7 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
   -d '{"model":"prism-fake","messages":[{"role":"user","content":"안녕하세요"}]}'
 ```
 
-`prism-fake`는 비용이 들지 않는 가짜 LLM입니다. 실제 LLM을 쓰려면 `.env`에 `OPENAI_API_KEY`를 적고 `docker compose up -d`를 실행한 뒤 `prism-fast`로 바꾸세요.
+`prism-fake`는 비용이 들지 않는 가짜 LLM입니다. 실제 LLM을 쓰려면 `.env`에 `OPENAI_API_KEY`나 `ANTHROPIC_API_KEY`를 적고 `docker compose up -d`를 실행한 뒤 `prism-fast`로 바꾸세요. `prism-fast`는 처음에 OpenAI에 연결되어 있고, http://localhost:8001/docs 의 별칭 메뉴에서 Claude로 옮길 수 있습니다.
 
 ### 테스트하기
 
