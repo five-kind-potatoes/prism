@@ -1,3 +1,5 @@
+import { Building2, ChartColumn, Cpu, FileClock, House, type LucideIcon, Menu, Scale, ShieldCheck, Wallet } from 'lucide-react'
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BudgetPage } from './BudgetPage'
@@ -8,6 +10,17 @@ import { type Login, LOGINS } from './tempLogin'
 // 만든 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
 const READY: Record<string, (login: Login) => ReactNode> = {
   '예산/예산 배분': (login) => <BudgetPage key={login.id} login={login} />,
+}
+
+const ICONS: Record<string, LucideIcon> = {
+  홈: House,
+  예산: Wallet,
+  조직: Building2,
+  'AI 모델관리': Cpu,
+  감사: FileClock,
+  보안: ShieldCheck,
+  정책: Scale,
+  통계: ChartColumn,
 }
 
 const ALL_PAGES = MENU.flatMap((menu) => menu.pages.map((page) => `${menu.name}/${page}`))
@@ -24,10 +37,11 @@ function usePage(): string {
   return page
 }
 
-function MenuLink({ page, current, label }: { page: string; current: string; label: string }) {
+function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
   return (
     <a href={`#${encodeURI(page)}`} aria-current={page === current ? 'page' : undefined}>
-      {label}
+      {Icon && <Icon size={17} aria-hidden />}
+      <span>{label}</span>
       {!READY[page] && <span className="soon">준비 중</span>}
     </a>
   )
@@ -36,25 +50,36 @@ function MenuLink({ page, current, label }: { page: string; current: string; lab
 function App() {
   const [login, setLogin] = useState(LOGINS[0])
   const page = usePage()
+  const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
+  useEffect(() => setIsMenuOpen(false), [page])
   const [menuName, pageName] = page.split('/')
   return (
     <div className="layout">
-      <aside>
-        <div className="logo">Prism</div>
-        <span className="tag">관리자 콘솔</span>
+      <aside className={isMenuOpen ? 'open' : ''}>
+        <div className="brand">
+          <div className="logo">Prism</div>
+          <span className="tag">관리자 콘솔</span>
+          <button className="icon menu-button" aria-label="메뉴" aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen(!isMenuOpen)}>
+            <Menu size={20} aria-hidden />
+          </button>
+        </div>
         <nav>
-          {MENU.map(({ name, pages }) =>
-            pages.length === 1 ? (
-              <MenuLink key={name} page={`${name}/${pages[0]}`} current={page} label={name} />
+          {MENU.map(({ name, pages }) => {
+            const Icon = ICONS[name]
+            return pages.length === 1 ? (
+              <MenuLink key={name} page={`${name}/${pages[0]}`} current={page} label={name} icon={ICONS[name]} />
             ) : (
               <details key={name} open={name === menuName}>
-                <summary>{name}</summary>
+                <summary>
+                  <Icon size={17} aria-hidden />
+                  <span>{name}</span>
+                </summary>
                 {pages.map((child) => (
                   <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} />
                 ))}
               </details>
-            ),
-          )}
+            )
+          })}
         </nav>
         <label className="login">
           임시 로그인
@@ -73,7 +98,7 @@ function App() {
             {menuName !== pageName && <div className="muted small">{menuName}</div>}
             <h1>{pageName}</h1>
           </div>
-          {READY[page] && <span className="muted small">가짜 자료</span>}
+          {READY[page] && <span className="tag gray">가짜 자료</span>}
         </header>
         <div className="content">{READY[page]?.(login) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>

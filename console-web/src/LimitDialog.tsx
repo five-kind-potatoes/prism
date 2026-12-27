@@ -1,11 +1,13 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
-import { monthLabel, nextMonths } from './format'
+import { monthLabel, nextMonths, won } from './format'
+import { Meter } from './Meter'
 
 export type Edit = {
   title: string
   description?: string
   amount: number | null
+  used?: number // 있으면 새 한도에서 몇 %가 되는지 미리 보여준다
   hasStartMonth?: boolean // 조직 월 한도만 시작 달을 고른다
   isReset?: boolean // 개인 한도를 지울 때는 금액을 받지 않는다
   save: (amount: number, startMonth: string, isConfirmed: boolean) => Promise<unknown>
@@ -19,11 +21,17 @@ export function LimitDialog({ edit, onClose, onSaved }: { edit: Edit; onClose: (
   const [error, setError] = useState<ApiError | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   // 이미 쓴 금액보다 낮추면 서버가 한 번 더 물어보라고 답한다
+  const percent = edit.used !== undefined && Number(amount) > 0 ? Math.floor((edit.used / Number(amount)) * 100) : null
   const needsConfirm = error?.code === 'confirmation_required'
 
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
+
+  function changeAmount(next: string) {
+    setAmount(next.replace(/\D/g, '').slice(0, 10))
+    setError(null) // 금액을 바꾸면 처음부터 다시 확인한다
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -51,12 +59,27 @@ export function LimitDialog({ edit, onClose, onSaved }: { edit: Edit; onClose: (
               inputMode="numeric"
               placeholder="예: 500,000"
               value={amount && Number(amount).toLocaleString('ko-KR')}
-              onChange={(event) => {
-                setAmount(event.target.value.replace(/\D/g, '').slice(0, 10))
-                setError(null) // 금액을 바꾸면 처음부터 다시 확인한다
-              }}
+              onChange={(event) => changeAmount(event.target.value)}
             />
           </label>
+        )}
+        {!edit.isReset && (
+          <div className="chips">
+            {[10_000, 100_000, 1_000_000].map((step) => (
+              <button key={step} type="button" onClick={() => changeAmount(String(Number(amount) + step))}>
+                +{step / 10_000}만
+              </button>
+            ))}
+          </div>
+        )}
+        {percent !== null && (
+          <div className="preview small">
+            <span className="row">
+              <span className="muted">이번 달 쓴 금액 {won(edit.used!)}</span>
+              <b>이 한도의 {percent}%</b>
+            </span>
+            <Meter percent={percent} step={percent >= 100 ? 100 : percent >= 90 ? 90 : percent >= 80 ? 80 : 0} label="새 한도 사용률" />
+          </div>
         )}
         {edit.hasStartMonth && (
           <label>
