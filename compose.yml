@@ -14,7 +14,7 @@ services:
       retries: 15
 
   redis:
-    image: redis:8-alpine
+    image: redis:7.0-alpine   # AWS ElastiCache가 지원하는 Redis 7에 맞춘다
     ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
