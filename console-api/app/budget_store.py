@@ -160,6 +160,11 @@ def organizations(conn: psycopg.Connection) -> dict[int, dict]:
     return {row["id"]: row for row in rows}
 
 
+def member_ids(conn: psycopg.Connection, organization_ids: list[int]) -> list[int]:
+    rows = conn.execute("SELECT id FROM users WHERE organization_id = ANY(%s)", [organization_ids])
+    return [row["id"] for row in rows]
+
+
 def lock_organizations(conn: psycopg.Connection, ids: list[int]) -> None:
     """한도 합계를 검사하고 저장하는 사이에 다른 요청이 끼어들지 못하게 조직 줄을 잠근다.
 

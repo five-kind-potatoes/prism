@@ -200,6 +200,60 @@ def test_소수점까지_비교해서_묻는다():
     assert set_user(KIM, 41_001).status_code == 200
 
 
+@pytest.fixture
+def teams():
+    """본사 → A본부(4) → B팀(5), C팀(6). 직원 10은 B팀, 11은 C팀이다."""
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:
+        conn.execute("INSERT INTO organizations VALUES (4, 1, 'A본부'), (5, 4, 'B팀'), (6, 4, 'C팀')")
+        conn.execute("INSERT INTO users VALUES (10, 5, '비직원', 'member'), (11, 6, '씨직원', 'member')")
+    yield 4, 5, 6
+    with psycopg.connect(f"{SERVER}/prism_test") as conn:
+        conn.execute("TRUNCATE budgets, monthly_usages")
+        conn.execute("DELETE FROM users WHERE id IN (10, 11)")
+        conn.execute("DELETE FROM organizations WHERE id IN (5, 6)")
+        conn.execute("DELETE FROM organizations WHERE id = 4")
+
+
+def test_가운데_조직에_한도가_없으면_그_위_조직과_비교한다(teams):
+    a, b, c = teams
+    set_org(HQ, 1_000_000)
+    refused = set_org(b, 5_000_000)
+    assert_error(refused, 409, "parent_limit_exceeded")
+    assert "본사 한도보다 4,000,000원" in refused.json()["error"]["message"]
+    assert set_org(b, 600_000).status_code == 200
+    assert_error(set_org(c, 400_001), 409, "parent_limit_exceeded")  # 옆 팀과 더해서 본다
+    assert_error(set_org(DEV, 400_001), 409, "parent_limit_exceeded")
+    assert (orgs()[HQ]["allocated_krw"], orgs()[HQ]["unallocated_krw"]) == (600_000, 400_000)
+
+    assert_error(set_org(a, 500_000), 409, "parent_limit_exceeded")  # 이미 B팀에 준 금액보다 적다
+    assert set_org(a, 900_000).status_code == 200
+    assert orgs()[HQ]["allocated_krw"] == 900_000  # 이제 B팀은 A본부 안에서 센다
+    assert set_org(c, 300_000).status_code == 200
+    assert_error(set_org(c, 300_001), 409, "parent_limit_exceeded")
+
+
+def test_팀에_한도가_없으면_개인과_기본_한도도_위_조직과_비교한다(teams):
+    a, b, c = teams
+    set_org(HQ, 100_000)
+    assert_error(set_default(b, 100_001), 409, "organization_limit_exceeded")
+    assert_error(set_user(10, 100_001), 409, "organization_limit_exceeded")
+    assert set_user(10, 60_000).status_code == 200
+    assert_error(set_user(11, 40_001), 409, "organization_limit_exceeded")
+    assert set_user(11, 40_000).status_code == 200
+
+
+def test_다른_팀의_한도를_동시에_정해도_먼_상위_한도를_넘지_않는다(teams):
+    a, b, c = teams
+    set_org(HQ, 100_000)
+    with ThreadPoolExecutor(2) as pool:
+        for i in range(10):
+            month = f"{2027 + i}-01"
+            saved = pool.map(lambda id: set_org(id, 60_000, month).status_code, (b, c))
+            assert sorted(saved) == [200, 409]
+            for id in (b, c):
+                set_org(id, 1, f"{2027 + i}-02")
+
+
 def test_이미_합이_넘은_팀에서도_넘은_금액을_줄일_수_있다():
     set_org(HQ, 200_000)
     set_org(DEV, 100_000)

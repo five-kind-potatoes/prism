@@ -195,42 +195,69 @@ def find_member(conn: psycopg.Connection, me: temp.CurrentUser, user_id: int) ->
 # 저장하기 전 검사
 
 
+def path_up(organizations: dict[int, dict], id: int | None) -> list[int]:
+    """자기 자신부터 맨 위 조직까지의 번호."""
+    path = []
+    while id is not None:
+        path.append(id)
+        id = organizations[id]["parent_id"]
+    return path
+
+
+def allocated(organizations: dict[int, dict], limits: dict[int, Decimal]) -> dict[int, Decimal | int]:
+    """조직마다 아래에 나눠 준 금액.
+
+    가운데 조직에 한도가 없으면 그 아래 조직의 한도를 위로 올려 더한다. 한도가 있는 조직을 만나면 멈춘다.
+    """
+    result = dict.fromkeys(organizations, 0)
+    for id, limit in limits.items():
+        for upper in path_up(organizations, id)[1:]:
+            result[upper] += limit
+            if upper in limits:
+                break
+    return result
+
+
 def find_overs(conn: psycopg.Connection, organization: dict, first_month: date) -> dict[tuple, tuple]:
     """합계가 한도를 넘은 곳을 모두 찾아 (넘은 금액, 오류)로 돌려준다.
 
+    조직에 한도가 없으면 한도가 있는 가장 가까운 상위 조직과 비교한다.
     예약된 한도 때문에 나중 달에만 넘을 수도 있어서, 한도가 바뀌는 달을 모두 본다.
     """
     organizations = store.organizations(conn)
-    members = [
-        row["id"] for row in conn.execute("SELECT id FROM users WHERE organization_id = %s", [organization["id"]])
-    ]
+    path = path_up(organizations, organization["id"])
     overs = {}
     for month in sorted({first_month} | store.later_months(conn, first_month)):
         when = "" if month == this_month() else f"{month.year}년 {month.month}월에 "
         limits = store.amounts(conn, "organization", month, list(organizations))
+        given = allocated(organizations, limits)
 
-        for parent_id in (organization["parent_id"], organization["id"]):
-            if parent_id not in limits:
-                continue  # 상위 조직이 없거나 한도가 없으면 검사할 것이 없다
-            over = sum(limits.get(id, 0) for id, o in organizations.items() if o["parent_id"] == parent_id)
-            over -= limits[parent_id]
+        def nearest(path: list[int]) -> int | None:
+            return next((id for id in path if id in limits), None)
+
+        # 이 조직의 한도를 바꾸면 위쪽의 합과 이 조직 아래의 합이 함께 달라진다.
+        for upper in {nearest(path[1:]), nearest(path)} - {None}:
+            over = given[upper] - limits[upper]
             if over > 0:
-                message = f"{when}하위 조직 한도의 합이 {organizations[parent_id]['name']} 한도보다 {over:,.0f}원 많습니다."
-                overs[month, "children", parent_id] = over, BudgetError(409, "parent_limit_exceeded", message)
+                message = f"{when}하위 조직 한도의 합이 {organizations[upper]['name']} 한도보다 {over:,.0f}원 많습니다."
+                overs[month, "children", upper] = over, BudgetError(409, "parent_limit_exceeded", message)
 
-        limit = limits.get(organization["id"])
-        if limit is None:
-            continue
-        total = sum(store.amounts(conn, "user", month, members).values())
-        default = store.amounts(conn, "member_default", month, [organization["id"]]).get(organization["id"], 0)
-        for label, amount in (("개인 한도의 합이", total), ("기본 한도가", default)):
-            if amount > limit:
-                message = f"{when}{label} {organization['name']} 한도보다 {amount - limit:,.0f}원 많습니다."
-                overs[month, label, organization["id"]] = (
-                    amount - limit,
-                    BudgetError(409, "organization_limit_exceeded", message),
-                )
+            # upper의 한도를 함께 쓰는 조직: upper와, 그 아래에서 한도가 없는 조직
+            sharing = [id for id in organizations if nearest(path_up(organizations, id)) == upper]
+            members = store.member_ids(conn, sharing)
+            total = sum(store.amounts(conn, "user", month, members).values())
+            default = max(store.amounts(conn, "member_default", month, sharing).values(), default=0)
+            for label, amount in (("개인 한도의 합이", total), ("기본 한도가", default)):
+                over = amount - limits[upper]
+                if over > 0:
+                    message = f"{when}{label} {organizations[upper]['name']} 한도보다 {over:,.0f}원 많습니다."
+                    overs[month, label, upper] = over, BudgetError(409, "organization_limit_exceeded", message)
     return overs
+
+
+def lock_path(conn: psycopg.Connection, organization_id: int) -> None:
+    """합계를 비교할 수 있는 상위 조직까지 모두 잠근다."""
+    store.lock_organizations(conn, path_up(store.organizations(conn), organization_id))
 
 
 def add_limit(
@@ -268,10 +295,7 @@ def usage(used: Decimal | int, limit: Decimal | None) -> dict:
 
 def organization_list(conn: psycopg.Connection, month: date) -> list[OrganizationOut]:
     rows = store.organization_budgets(conn, month)
-    allocated = dict.fromkeys(rows, 0)
-    for row in rows.values():
-        if row["parent_id"] is not None:
-            allocated[row["parent_id"]] += row["monthly_limit_krw"] or 0
+    given = allocated(rows, {id: r["monthly_limit_krw"] for id, r in rows.items() if r["monthly_limit_krw"] is not None})
     return [
         OrganizationOut(
             organization_id=id,
@@ -279,8 +303,8 @@ def organization_list(conn: psycopg.Connection, month: date) -> list[Organizatio
             name=row["name"],
             monthly_limit_krw=row["monthly_limit_krw"],
             start_month=row["start_month"] and to_month(row["start_month"]),
-            allocated_krw=allocated[id],
-            unallocated_krw=None if row["monthly_limit_krw"] is None else row["monthly_limit_krw"] - allocated[id],
+            allocated_krw=given[id],
+            unallocated_krw=None if row["monthly_limit_krw"] is None else row["monthly_limit_krw"] - given[id],
             scheduled=row["scheduled"],
             **usage(row["used_krw"], row["monthly_limit_krw"]),
         )
@@ -334,7 +358,7 @@ def set_organization_limit(organization_id: int, body: OrganizationLimitUpdate, 
     with store.connect() as conn:
         me = login(conn, user_id, "admin")
         organization = find_organization(conn, organization_id)
-        store.lock_organizations(conn, [id for id in (organization_id, organization["parent_id"]) if id is not None])
+        lock_path(conn, organization_id)
         before = store.amounts(conn, "organization", now, [organization_id]).get(organization_id)
         add_limit(conn, "organization", organization_id, body.monthly_limit_krw, start, me.id, organization)
         result = next(o for o in organization_list(conn, now) if o.organization_id == organization_id)
@@ -350,7 +374,7 @@ def set_member_default(organization_id: int, body: LimitUpdate, user_id: UserId)
     with store.connect() as conn:
         me = login(conn, user_id, "admin")
         organization = find_organization(conn, organization_id)
-        store.lock_organizations(conn, [organization_id])
+        lock_path(conn, organization_id)
         before = store.amounts(conn, "member_default", now, [organization_id]).get(organization_id)
         add_limit(conn, "member_default", organization_id, body.monthly_limit_krw, now, me.id, organization)
         result = organization_users(conn, organization_id, now)
@@ -374,7 +398,7 @@ def change_user_limit(user_id: int | None, target_id: int, limit: int | None, is
         me = login(conn, user_id, "admin", "team_lead")
         member = find_member(conn, me, target_id)
         organization = find_organization(conn, member["organization_id"])
-        store.lock_organizations(conn, [organization["id"]])
+        lock_path(conn, organization["id"])
 
         def find() -> UserOut:
             return next(u for u in organization_users(conn, organization["id"], now).users if u.user_id == target_id)
