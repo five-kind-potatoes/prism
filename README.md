@@ -1,1 +1,52 @@
-# prism
+# Prism
+
+**회사의 모든 AI 요청을 한곳으로 모아 비용, 보안, 장애, 답변 품질을 관리하는 LLM Gateway입니다.**
+
+지금은 개발 초기 단계로, 서버 실행과 DB·Redis 연결 확인까지 구현되어 있습니다.
+
+## 구성
+
+| 폴더 | 역할 | 기술 |
+|---|---|---|
+| `gateway-api` | AI 요청 처리 | Go |
+| `console-api` | 설정 관리와 분석 | Python, FastAPI |
+| `docs` | 기획과 설계 문서 | Markdown |
+
+데이터는 PostgreSQL과 Redis에 저장합니다.
+
+## 로컬에서 실행하기
+
+Docker가 필요합니다. 저장소 최상위 폴더에서 실행하세요.
+
+```bash
+docker compose up -d --build
+```
+
+서버가 켜지면 연결을 확인합니다. 모두 `{"status":"ok"}`가 나오면 정상입니다.
+
+```bash
+curl http://localhost:8001/health/db      # 콘솔 API → PostgreSQL
+curl http://localhost:8002/health/db      # Gateway API → PostgreSQL
+curl http://localhost:8002/health/redis   # Gateway API → Redis
+```
+
+| 서버 | 주소 |
+|---|---|
+| 콘솔 API | http://localhost:8001 (API 문서: http://localhost:8001/docs) |
+| Gateway API | http://localhost:8002 |
+
+문제가 있으면 `docker compose logs`로 로그를 보고, 끝나면 `docker compose down`으로 종료합니다.
+
+## 문서
+
+- [핵심 기능 정리](<docs/Prism 핵심 기능 정리.md>): 무엇을 만드는지
+- [개발 계획](<docs/Prism 개발 계획.md>): 어떤 순서로 만드는지
+- [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
+- [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
+
+## 브랜치와 PR 규칙
+
+- `dev`에서 브랜치를 만들고 `dev`로 PR을 올립니다. 이후 `dev` → `deploy` → `main` 순서로 합칩니다.
+- 브랜치 이름: `종류/작업-내용` (예: `feat/key-auth`)
+- PR 제목: `종류: 내용` (예: `feat: Prism 키 인증 추가`)
+- 종류: `feat`, `fix`, `docs`, `refactor`, `chore`
