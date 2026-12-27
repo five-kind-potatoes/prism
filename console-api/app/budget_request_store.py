@@ -4,6 +4,8 @@ from datetime import date
 
 import psycopg
 
+from app import budget_store as store
+
 # 신청 한 줄과 지금 누구 차례인지. 대기 중인 신청은 직원의 지금 조직을 따른다(인사이동하면 새 팀장에게 간다).
 # 팀장이 없거나 팀장 본인의 신청이면 AX 관리자 차례가 된다.
 REQUESTS = """
@@ -69,6 +71,17 @@ def user_usages(conn: psycopg.Connection, user_ids: list[int], month: date) -> d
         {"users": user_ids, "month": month},
     )
     return {row["user_id"]: row for row in rows}
+
+
+def personal_limit_sums(conn: psycopg.Connection, month: date) -> dict[int, int]:
+    """조직마다 바로 속한 직원의 개인 한도를 더한 값. 기본 한도를 쓰는 직원은 세지 않는다."""
+    rows = conn.execute(
+        f"""SELECT u.organization_id, sum(own.monthly_limit_krw) AS total
+            FROM ({store.current("user")}) own JOIN users u ON u.id = own.target_id
+            WHERE own.monthly_limit_krw IS NOT NULL GROUP BY u.organization_id""",
+        {"month": month},
+    )
+    return {row["organization_id"]: int(row["total"]) for row in rows}
 
 
 def decide_step(conn: psycopg.Connection, step_id: int, status: str, me: int, comment: str | None) -> None:

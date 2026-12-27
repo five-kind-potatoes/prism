@@ -111,6 +111,7 @@ def test_목록에_평소_사용량과_팀의_남은_한도와_차례가_나온�
         "average_used_krw": 15_001,
         "team_limit_name": "개발팀",
         "team_left_krw": 173_000,
+        "max_increase_krw": 170_000,
         "steps": [{"approver_role": "team_lead", "status": "pending", "decided_by_name": None, "comment": None, "decided_at": None}],
     }
 
@@ -200,6 +201,31 @@ def test_개인_한도의_합이_팀_한도를_넘어도_넘어간다(limits):
     assert "개인 한도의 합" in refused.json()["error"]["message"]
     assert limit_in("2026-12")[1] == "member_default"  # 넣었던 한도는 되돌린다
     assert approve(id, 10_000, is_handover=True).json()["status"] == "approved"  # 줄여서 맞으면 넘기지 않는다
+
+
+def test_알려_준_최대_금액까지만_승인된다(limits):
+    """목록의 max_increase_krw가 실제 승인 규칙과 같은지 본다."""
+
+    def highest(id):
+        return next(row for row in call("GET", user=ADMIN).json() if row["request_id"] == id)["max_increase_krw"]
+
+    def check(user, expected, organization=DEV, lead=LEAD):
+        id = request(user, 500_000, organization=organization)
+        assert highest(id) == expected
+        assert_error(approve(id, expected + 1, lead), 409, "handover_required")
+        if expected:
+            assert approve(id, expected, lead).status_code == 200
+        else:
+            reject(id, user=lead)
+
+    use(PARK, MARKETING, 27_000)
+    set_org(MARKETING, 30_000)
+    check(PARK, 0, MARKETING, OTHER_LEAD)  # 3,000원 남았지만 개인 한도가 팀 한도를 넘게 된다
+    set_user(LEE, 100_000)
+    check(KIM, 70_000)  # 200,000 - 100,000 - 기본 한도 30,000
+    set_org(DEV, 260_000)
+    use(LEE, DEV, 230_000)
+    check(KIM, 30_000)  # 개인 한도는 60,000원 더 되지만 팀에 30,000원만 남았다
 
 
 def test_팀에_한도가_없으면_상위_조직의_남은_한도를_본다():

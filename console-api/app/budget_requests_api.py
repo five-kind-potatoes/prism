@@ -4,6 +4,7 @@
 """
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from math import ceil
 from typing import Annotated, Literal
 
@@ -80,10 +81,15 @@ class RequestOut(BaseModel):
     average_used_krw: int | None
     team_limit_name: str | None
     team_left_krw: int | None
+    max_increase_krw: int | None
     steps: list[StepOut]
 
 
 # 신청 읽기
+
+
+def as_int(amount: Decimal | None) -> int | None:
+    return None if amount is None else int(amount)
 
 
 def is_my_turn(me: temp.CurrentUser, row: dict) -> bool:
@@ -100,6 +106,17 @@ def team_left(organizations: dict[int, dict], organization_id: int) -> tuple[dic
     return None
 
 
+def max_increase(organizations: dict[int, dict], sums: dict[int, int], organization_id: int, own: int | None, limit: int | None) -> int | None:
+    """이번 달에 이 직원의 한도를 얼마까지 늘릴 수 있는지. raise_limit이 거절하는 두 경우를 미리 계산한다."""
+    left = team_left(organizations, organization_id)
+    if left is None or limit is None:
+        return None
+    upper = left[0]
+    sharing = [id for id in organizations if (found := team_left(organizations, id)) and found[0] is upper]
+    others = sum(sums.get(id, 0) for id in sharing) - (own or 0)
+    return max(min(left[1], int(upper["monthly_limit_krw"]) - others - limit), 0)
+
+
 def to_out(conn: psycopg.Connection, me: temp.CurrentUser, rows: list[dict]) -> list[RequestOut]:
     now = budgets.this_month()
     user_ids = list({row["user_id"] for row in rows})
@@ -107,6 +124,7 @@ def to_out(conn: psycopg.Connection, me: temp.CurrentUser, rows: list[dict]) -> 
     own = store.amounts(conn, "user", now, user_ids)
     defaults = store.amounts(conn, "member_default", now, list(organizations))
     usages = request_store.user_usages(conn, user_ids, now)
+    sums = request_store.personal_limit_sums(conn, now)
     steps = request_store.steps(conn, [row["id"] for row in rows])
     result = []
     for row in rows:
@@ -122,6 +140,9 @@ def to_out(conn: psycopg.Connection, me: temp.CurrentUser, rows: list[dict]) -> 
                 average_used_krw=None if used["average_krw"] is None else ceil(used["average_krw"]),
                 team_limit_name=left and left[0]["name"],
                 team_left_krw=left and left[1],
+                max_increase_krw=max_increase(
+                    organizations, sums, row["organization_id"], as_int(own.get(row["user_id"])), as_int(limit)
+                ),
                 steps=steps[row["id"]],
                 **{key: row[key] for key in RequestOut.model_fields if key in row},
             )
@@ -142,7 +163,7 @@ def find_my_request(conn: psycopg.Connection, me: temp.CurrentUser, request_id: 
     if row["user_id"] == me.id:
         raise BudgetError(403, "permission_denied", "본인의 신청은 처리할 수 없습니다.")
     if not is_my_turn(me, row):
-        raise BudgetError(403, "permission_denied", "지금 처리할 차례가 아닙니다.")
+        raise BudgetError(403, "permission_denied", "지금은 다른 사람이 처리할 신청입니다.")
     return row
 
 
