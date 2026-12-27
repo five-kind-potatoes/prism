@@ -2,7 +2,7 @@
 
 **회사의 모든 AI 요청을 한곳으로 모아 비용, 보안, 장애, 답변 품질을 관리하는 LLM Gateway입니다.**
 
-지금은 개발 초기 단계로, 서버 실행과 DB·Redis 연결 확인까지 구현되어 있습니다.
+지금은 개발 초기 단계로, 팀과 Prism 키를 등록하고 키를 확인하는 기능까지 구현되어 있습니다. LLM 연결은 아직 없습니다.
 
 ## 구성
 
@@ -46,6 +46,15 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 ```
 
+직접 발급하려면 http://localhost:8001/docs 에서 **Authorize**를 누르고 로컬용 관리자 토큰 `local-admin-token`을 넣은 뒤, 팀 등록과 키 발급을 차례로 실행하세요.
+
+### 테스트하기
+
+```bash
+docker run --rm -v ./gateway-api:/src -w /src golang:1.27-alpine go test ./...   # gateway-api
+docker compose run --rm --build console-test                                   # console-api
+```
+
 ### DB 테이블 바꾸기
 
 `db/migrations`에 다음 번호의 SQL 파일을 추가하고 `docker compose up -d --build`를 실행합니다. `dev`에 합친 파일은 고치지 말고 새 파일을 추가하세요.
@@ -60,6 +69,7 @@ docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 - [개발 계획](<docs/Prism 개발 계획.md>): 어떤 순서로 만드는지
 - [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
 - [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
+- [1단계 진행 문서](<docs/steps/01-기본-요청-경로.md>): 지금 만드는 기능의 설명과 확인 방법
 
 ## 브랜치와 PR 규칙
 

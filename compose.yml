@@ -31,12 +31,20 @@ services:
 
   console-api:
     build: ./console-api
-    environment:
+    environment: &console-env
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
+      ADMIN_TOKEN: local-admin-token   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
     ports: ["127.0.0.1:8001:8000"]
-    depends_on:
+    depends_on: &console-needs
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
+
+  # docker compose run --rm --build console-test 로 실행할 때만 켜진다
+  console-test:
+    profiles: [test]
+    build: {context: ./console-api, target: test}
+    environment: *console-env
+    depends_on: *console-needs
 
   gateway-api:
     build: ./gateway-api
