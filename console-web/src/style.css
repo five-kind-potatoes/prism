@@ -16,12 +16,22 @@ body { margin: 0; background: #f5f6f8; }
 h1 { margin: 0; font-size: 20px; }
 h2 { margin: 0 0 4px; font-size: 17px; }
 .layout { display: flex; min-height: 100vh; }
-aside { display: flex; flex-direction: column; position: sticky; top: 0; width: 200px; height: 100vh; padding: 24px 16px; background: #fff; border-right: 1px solid var(--line); }
+aside { display: flex; flex-direction: column; position: sticky; top: 0; width: 212px; height: 100vh; padding: 24px 16px; background: #fff; border-right: 1px solid var(--line); }
 .logo { padding: 0 8px; font-size: 20px; font-weight: 700; }
 .logo::before { content: '▲ '; color: var(--blue); }
 .tag { align-self: flex-start; margin: 6px 8px 20px; padding: 2px 8px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 12px; font-weight: 600; }
-nav a { display: block; padding: 9px 12px; border-radius: 8px; background: var(--blue-soft); color: var(--blue); font-weight: 600; text-decoration: none; }
-.login { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+nav { flex: 1; min-height: 0; overflow-y: auto; }
+nav a, summary { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 8px; color: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+nav a:hover, summary:hover { background: #f5f6f8; }
+nav > a, summary { font-weight: 600; }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: '▸'; color: var(--muted); }
+details[open] > summary::after { content: '▾'; }
+details a { padding-left: 22px; }
+nav a[aria-current] { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.soon { flex: none; color: var(--muted); font-size: 11px; font-weight: 400; }
+.login { margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 main { flex: 1; min-width: 0; }
 header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; background: #fff; border-bottom: 1px solid var(--line); }
 .content { max-width: 1200px; padding: 24px 28px; }
@@ -67,7 +77,6 @@ input, select { width: 100%; padding: 9px 11px; border: 1px solid #cfd3db; borde
 @media (max-width: 760px) {
   .layout { flex-direction: column; }
   aside { position: static; width: auto; height: auto; padding: 16px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .login { margin-top: 12px; }
   .content, header { padding: 16px; }
   th, td { padding: 10px; }
 }

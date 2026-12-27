@@ -1,20 +1,60 @@
-import { StrictMode, useState } from 'react'
+import { type ReactNode, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BudgetPage } from './BudgetPage'
+import { FIRST_PAGE, MENU } from './menu'
 import './style.css'
-import { LOGINS } from './tempLogin'
+import { type Login, LOGINS } from './tempLogin'
+
+// 만든 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
+const READY: Record<string, (login: Login) => ReactNode> = {
+  '예산/예산 배분': (login) => <BudgetPage key={login.id} login={login} />,
+}
+
+const ALL_PAGES = MENU.flatMap((menu) => menu.pages.map((page) => `${menu.name}/${page}`))
+
+/** 주소의 # 뒤에 적힌 화면. 새로고침하거나 뒤로 가도 보던 화면이 나온다. */
+function usePage(): string {
+  const read = () => ALL_PAGES.find((page) => `#${encodeURI(page)}` === location.hash) ?? FIRST_PAGE
+  const [page, setPage] = useState(read)
+  useEffect(() => {
+    const update = () => setPage(read())
+    addEventListener('hashchange', update)
+    return () => removeEventListener('hashchange', update)
+  }, [])
+  return page
+}
+
+function MenuLink({ page, current, label }: { page: string; current: string; label: string }) {
+  return (
+    <a href={`#${encodeURI(page)}`} aria-current={page === current ? 'page' : undefined}>
+      {label}
+      {!READY[page] && <span className="soon">준비 중</span>}
+    </a>
+  )
+}
 
 function App() {
   const [login, setLogin] = useState(LOGINS[0])
+  const page = usePage()
+  const [menuName, pageName] = page.split('/')
   return (
     <div className="layout">
       <aside>
         <div className="logo">Prism</div>
         <span className="tag">관리자 콘솔</span>
         <nav>
-          <a href="/" aria-current="page">
-            예산
-          </a>
+          {MENU.map(({ name, pages }) =>
+            pages.length === 1 ? (
+              <MenuLink key={name} page={`${name}/${pages[0]}`} current={page} label={name} />
+            ) : (
+              <details key={name} open={name === menuName}>
+                <summary>{name}</summary>
+                {pages.map((child) => (
+                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} />
+                ))}
+              </details>
+            ),
+          )}
         </nav>
         <label className="login">
           임시 로그인
@@ -29,12 +69,13 @@ function App() {
       </aside>
       <main>
         <header>
-          <h1>예산</h1>
-          <span className="muted small">가짜 자료</span>
+          <div>
+            {menuName !== pageName && <div className="muted small">{menuName}</div>}
+            <h1>{pageName}</h1>
+          </div>
+          {READY[page] && <span className="muted small">가짜 자료</span>}
         </header>
-        <div className="content">
-          <BudgetPage key={login.id} login={login} />
-        </div>
+        <div className="content">{READY[page]?.(login) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )
