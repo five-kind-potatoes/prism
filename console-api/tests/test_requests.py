@@ -1,0 +1,56 @@
+import os
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import connect
+from app.main import app
+
+ADMIN = {"Authorization": f"Bearer {os.environ['ADMIN_TOKEN']}"}
+client = TestClient(app, headers=ADMIN)
+
+
+@pytest.fixture
+def request_log():
+    team = client.post("/teams", json={"name": f"test-{uuid.uuid4()}"}).json()
+    key = client.post(f"/teams/{team['id']}/keys", json={"name": "챗봇"}).json()
+    request_id = str(uuid.uuid4())
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO request_logs (id, team_id, api_key_id, model_alias,
+                is_streaming, status_code, latency_ms, cost_usd)
+            VALUES (%s, %s, %s, 'prism-fake', false, 200, 10, 0.00001234)
+            """,
+            (request_id, team["id"], key["id"]),
+        )
+    yield {"id": request_id, "team": team}
+    with connect() as conn:
+        conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team["id"],))
+        conn.execute("DELETE FROM api_keys WHERE team_id = %s", (team["id"],))
+        conn.execute("DELETE FROM teams WHERE id = %s", (team["id"],))
+
+
+def test_요청_ID로_기록을_찾는다(request_log):
+    found = client.get(f"/requests/{request_log['id']}").json()
+    assert found["team"] == request_log["team"]["name"]
+    assert found["service"] == "챗봇"
+    assert found["cost_usd"] == "0.00001234"
+    assert found["input_tokens"] is None
+
+
+def test_팀별로_목록을_본다(request_log):
+    team_id = request_log["team"]["id"]
+    listed = client.get("/requests", params={"team_id": team_id}).json()
+    assert [r["id"] for r in listed] == [request_log["id"]]
+    assert client.get("/requests", params={"team_id": 2**63 - 1}).json() == []
+
+
+def test_없는_요청은_404를_보낸다():
+    assert client.get(f"/requests/{uuid.uuid4()}").status_code == 404
+
+
+def test_관리자만_볼_수_있다():
+    assert TestClient(app).get("/requests").status_code == 401
+    assert TestClient(app).get(f"/requests/{uuid.uuid4()}").status_code == 401
