@@ -31,18 +31,8 @@ jobs:
       - name: console-api 테스트하기
         run: docker compose run --rm --build console-test
 
-      - name: 발급한 Prism 키로 gateway-api에 요청하기
-        run: |
-          admin="Authorization: Bearer local-admin-token"
-          json="Content-Type: application/json"
-          team_id=$(curl -fsS -H "$admin" -H "$json" -d '{"name":"ci-team"}' http://localhost:8001/teams | jq -r .id)
-          key=$(curl -fsS -H "$admin" -H "$json" -d '{"name":"ci-service"}' "http://localhost:8001/teams/$team_id/keys" | jq -r .key)
-
-          team=$(curl -fsS -H "Authorization: Bearer $key" http://localhost:8002/v1/key | jq -r .team)
-          [[ "$team" == ci-team ]] || { echo "::error::발급한 키의 팀이 ci-team이 아니라 $team"; exit 1; }
-
-          status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer wrong-key" http://localhost:8002/v1/key)
-          [[ "$status" == 401 ]] || { echo "::error::잘못된 키의 응답이 401이 아니라 $status"; exit 1; }
+      - name: 전체 흐름 확인하기
+        run: python3 e2e/check.py
 
       - name: 실패했을 때 서버 로그 보기
         if: failure()

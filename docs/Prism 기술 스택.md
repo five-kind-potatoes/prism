@@ -41,7 +41,7 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 | HTTP 서버 | 표준 `net/http` | 사용 중 | 주소 수가 적고, 스트리밍을 직접 제어하기 쉬움 |
 | DB 연결 | pgx | 사용 중 | PostgreSQL 전용 드라이버이며 연결 풀 제공 |
 | Redis 연결 | go-redis | 사용 중 | 예산 선차감에 필요한 Lua 스크립트 지원 |
-| 공급사 호출 | 표준 `net/http` | 제안 | 재시도, 시간 제한, 스트리밍을 공급사와 관계없이 같은 방식으로 제어 |
+| 공급사 호출 | 표준 `net/http` | 사용 중 | 재시도, 시간 제한, 스트리밍을 공급사와 관계없이 같은 방식으로 제어 |
 | 로그 | 표준 `log/slog` | 제안 | 요청 ID를 포함한 로그를 JSON으로 기록 |
 | 지표 | Prometheus Go 클라이언트 | 제안 | 인프라 설계의 Prometheus와 연결 |
 | 테스트 | 표준 `testing`, `httptest` | 사용 중 | 별도 도구 없이 HTTP와 스트리밍 테스트 가능 |
@@ -110,7 +110,8 @@ prism/
 ├── gateway-api/        Go. AI 요청 처리
 ├── console-api/        Python. 관리 API, 평가 워커(예정)
 ├── console-web/        (예정) React. 콘솔 화면
-├── fake-llm/           (예정) Go. 테스트용 가짜 LLM 서버
+├── fake-llm/           Go. 테스트용 가짜 LLM 서버
+├── e2e/                Python. 전체 흐름 점검
 ├── db/migrations/      DB 테이블 변경 SQL
 ├── docs/               문서
 └── compose.yml         로컬과 CI 실행 설정
@@ -122,7 +123,7 @@ prism/
 |---|---|---|---|
 | 연결 확인 | 서버가 켜지고 DB·Redis에 연결되는지 | Docker Compose, CI | 사용 중 |
 | 단위 테스트 | 마스킹, 비용 계산, 형식 변환 | Go `testing`, pytest | 사용 중 |
-| 통합 테스트 | 인증부터 스트리밍 답변과 기록까지 | Docker Compose, 가짜 LLM 서버 | 제안 |
+| 통합 테스트 | 인증부터 스트리밍 답변과 기록까지 | Docker Compose, 가짜 LLM 서버 | 사용 중 |
 
 실제 공급사 API는 CI에서 호출하지 않습니다. 비용이 들고 결과가 매번 달라질 수 있어, 필요할 때 직접 실행해 확인합니다.
 

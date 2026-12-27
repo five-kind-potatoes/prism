@@ -2,7 +2,7 @@
 
 **회사의 모든 AI 요청을 한곳으로 모아 비용, 보안, 장애, 답변 품질을 관리하는 LLM Gateway입니다.**
 
-지금은 개발 초기 단계로, 팀과 Prism 키를 등록하고 키를 확인하는 기능까지 구현되어 있습니다. LLM 연결은 아직 없습니다.
+지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하는 기본 요청 경로까지 구현되어 있습니다.
 
 ## 구성
 
@@ -11,6 +11,8 @@
 | `gateway-api` | AI 요청 처리 | Go |
 | `console-api` | 설정 관리와 분석 | Python, FastAPI |
 | `db` | DB 테이블 변경 관리 | SQL, goose |
+| `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
+| `e2e` | 전체 흐름 점검 | Python |
 | `docs` | 기획과 설계 문서 | Markdown |
 
 데이터는 PostgreSQL과 Redis에 저장합니다.
@@ -48,9 +50,19 @@ docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 
 직접 발급하려면 http://localhost:8001/docs 에서 **Authorize**를 누르고 로컬용 관리자 토큰 `local-admin-token`을 넣은 뒤, 팀 등록과 키 발급을 차례로 실행하세요.
 
+### 질문 보내기
+
+```bash
+curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-only-key" \
+  -d '{"model":"prism-fake","messages":[{"role":"user","content":"안녕하세요"}]}'
+```
+
+`prism-fake`는 비용이 들지 않는 가짜 LLM입니다. 실제 LLM을 쓰려면 `.env`에 `OPENAI_API_KEY`를 적고 `docker compose up -d`를 실행한 뒤 `prism-fast`로 바꾸세요.
+
 ### 테스트하기
 
 ```bash
+python3 e2e/check.py                                                           # 전체 흐름 (서버를 켠 상태)
 docker run --rm -v ./gateway-api:/src -w /src golang:1.27-alpine go test ./...   # gateway-api
 docker compose run --rm --build console-test                                   # console-api
 ```
