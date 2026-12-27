@@ -1,0 +1,9 @@
+export const won = (amount: number | null) => (amount === null ? '한도 없음' : `${amount.toLocaleString('ko-KR')}원`)
+
+export const monthLabel = (month: string) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`
+
+/** 이번 달(한국 시각)부터 12개월. 예: 2026-12 */
+export function nextMonths(): string[] {
+  const [year, month] = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).split('-').map(Number)
+  return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(year, month - 1 + i, 1)).toISOString().slice(0, 7))
+}

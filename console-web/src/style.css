@@ -1,0 +1,73 @@
+:root {
+  --blue: #1d4ed8;
+  --blue-soft: #e6edfd;
+  --text: #191b23;
+  --muted: #6b7080;
+  --line: #e3e5ea;
+  --amber: #b45309;
+  --amber-soft: #fef3d6;
+  --red: #c62828;
+  --red-soft: #fce8e8;
+  color: var(--text);
+  font: 15px/1.5 Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f6f8; }
+h1 { margin: 0; font-size: 20px; }
+h2 { margin: 0 0 4px; font-size: 17px; }
+.layout { display: flex; min-height: 100vh; }
+aside { display: flex; flex-direction: column; position: sticky; top: 0; width: 200px; height: 100vh; padding: 24px 16px; background: #fff; border-right: 1px solid var(--line); }
+.logo { padding: 0 8px; font-size: 20px; font-weight: 700; }
+.logo::before { content: '▲ '; color: var(--blue); }
+.tag { align-self: flex-start; margin: 6px 8px 20px; padding: 2px 8px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 12px; font-weight: 600; }
+nav a { display: block; padding: 9px 12px; border-radius: 8px; background: var(--blue-soft); color: var(--blue); font-weight: 600; text-decoration: none; }
+.login { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+main { flex: 1; min-width: 0; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; background: #fff; border-bottom: 1px solid var(--line); }
+.content { max-width: 1200px; padding: 24px 28px; }
+section { margin-bottom: 32px; }
+.card { margin-top: 12px; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.default-limit { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 12px 10px; text-align: left; white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 20px; }
+th:last-child, td:last-child { padding-right: 16px; }
+th { color: var(--muted); font-size: 13px; font-weight: 500; }
+tbody tr { border-top: 1px solid var(--line); background: #fff; }
+/* 화면이 좁아도 수정 버튼은 항상 보인다 */
+td:last-child { position: sticky; right: 0; background: inherit; }
+tr.selected { background: #f7f9ff; }
+.number { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { margin: 0; color: var(--muted); }
+.small { font-size: 13px; }
+.empty { padding: 20px; }
+button { white-space: nowrap; padding: 7px 13px; border: 1px solid #cfd3db; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+button:hover { background: #f5f6f8; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { border-color: var(--blue); background: var(--blue); color: #fff; }
+button.link { padding: 0; border: 0; background: none; color: var(--blue); font-size: 15px; font-weight: 600; }
+button.link:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.usage { min-width: 150px; font-variant-numeric: tabular-nums; }
+.bar { height: 6px; margin-top: 5px; overflow: hidden; border-radius: 3px; background: #e9ebef; }
+.bar div { height: 100%; background: var(--blue); }
+.badge { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--amber-soft); color: var(--amber); font-size: 12px; font-weight: 600; }
+.step-80 .bar div, .step-90 .bar div { background: #e0a100; }
+.step-100 .bar div { background: var(--red); }
+.step-100 .badge { background: var(--red-soft); color: var(--red); }
+.notice { margin: 0; padding: 10px 14px; border-radius: 8px; }
+.warn { background: var(--amber-soft); color: var(--amber); }
+.danger { background: var(--red-soft); color: var(--red); }
+dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 14px; box-shadow: 0 12px 40px #0003; color: inherit; }
+dialog::backdrop { background: #0006; }
+dialog form { display: grid; gap: 16px; }
+label { display: grid; gap: 6px; }
+input, select { width: 100%; padding: 9px 11px; border: 1px solid #cfd3db; border-radius: 8px; background: #fff; color: var(--text); font: inherit; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 760px) {
+  .layout { flex-direction: column; }
+  aside { position: static; width: auto; height: auto; padding: 16px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .login { margin-top: 12px; }
+  .content, header { padding: 16px; }
+  th, td { padding: 10px; }
+}

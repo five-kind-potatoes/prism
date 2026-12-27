@@ -257,3 +257,7 @@ docker compose exec db psql -U prism -d prism -f /db/dev/temp_usages.sql
 http://localhost:8001/docs 에서 API를 눌러 볼 수 있다. `x-user-id`에 1(AX 관리자), 2(개발팀장), 7(직원)을 넣는다.
 
 시험은 DB를 켠 뒤 `console-api` 폴더에서 `python -m pip install -r requirements-dev.txt`, `python -m pytest`로 돌린다.
+
+### 예산 화면
+
+`console-web` 폴더에서 `npm install`, `npm run dev`를 실행하고 http://localhost:5173 을 연다. Node.js가 있어야 하고, 콘솔 API가 켜져 있어야 한다. 로그인이 아직 없어서 왼쪽 아래 "임시 로그인"에서 관리자나 팀장을 고른다(`console-web/src/tempLogin.ts`). 화면 배치는 팀 명세에 없어 단순하게 잡은 첫 안이다.
