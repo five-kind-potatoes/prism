@@ -87,9 +87,13 @@ func providersFromEnv() map[string]provider {
 	providers := map[string]provider{}
 	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
 		providers["fake"] = provider{BaseURL: url}
+		providers["fake-claude"] = provider{BaseURL: url, Claude: true}
 	}
 	if key := os.Getenv("OPENAI_API_KEY"); key != "" {
 		providers["openai"] = provider{BaseURL: "https://api.openai.com/v1", APIKey: key}
+	}
+	if key := os.Getenv("ANTHROPIC_API_KEY"); key != "" {
+		providers["anthropic"] = provider{BaseURL: "https://api.anthropic.com/v1", APIKey: key, Claude: true}
 	}
 	return providers
 }

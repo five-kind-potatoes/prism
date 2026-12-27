@@ -1,11 +1,12 @@
-// 테스트용 가짜 LLM. OpenAI와 같은 형식으로 정해진 답변을 보낸다.
+// 테스트용 가짜 LLM. 정해진 답변을 OpenAI 형식(openai.go)과 Claude 형식(claude.go)으로 보낸다.
 //
-// 질문에 아래 표시를 넣으면 문제 상황을 흉내 낸다.
+// 질문에 아래 표시를 넣으면 특정 상황을 흉내 낸다. 두 형식에서 똑같이 동작한다.
 //
 //	[오류]      500 오류
 //	[한도초과]  429 오류
 //	[지연]      3초 뒤에 답변
 //	[끊김]      스트리밍 답변을 도중에 끊음
+//	[도구]      요청에 담긴 도구를 모두 호출
 package main
 
 import (
@@ -18,90 +19,90 @@ import (
 	"unicode/utf8"
 )
 
-type request struct {
-	Model    string `json:"model"`
-	Messages []struct {
-		Content any `json:"content"`
-	} `json:"messages"`
-	Stream        bool `json:"stream"`
-	StreamOptions struct {
-		IncludeUsage bool `json:"include_usage"`
-	} `json:"stream_options"`
-}
-
 type object = map[string]any
 
 func main() {
-	http.HandleFunc("POST /v1/chat/completions", chat)
+	http.HandleFunc("POST /v1/chat/completions", openAIChat)
+	http.HandleFunc("POST /v1/messages", claudeChat)
 	log.Println("fake-llm 시작: 8000번 포트")
 	log.Fatal(http.ListenAndServe(":8000", nil))
 }
 
-func chat(w http.ResponseWriter, r *http.Request) {
-	var req request
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) == 0 {
-		sendError(w, http.StatusBadRequest, "요청 형식이 올바르지 않습니다")
-		return
-	}
-	question, _ := req.Messages[len(req.Messages)-1].Content.(string)
+// sendError는 형식에 맞는 오류를 보내는 함수다.
+type sendError func(w http.ResponseWriter, status int, message string)
 
+// simulate는 질문에 담긴 표시대로 오류나 지연을 흉내 낸다. 이미 응답했으면 true를 돌려준다.
+func simulate(w http.ResponseWriter, question string, fail sendError) bool {
 	switch {
 	case strings.Contains(question, "[오류]"):
-		sendError(w, http.StatusInternalServerError, "가짜 서버 오류")
-		return
+		fail(w, http.StatusInternalServerError, "가짜 서버 오류")
+		return true
 	case strings.Contains(question, "[한도초과]"):
 		w.Header().Set("Retry-After", "1")
-		sendError(w, http.StatusTooManyRequests, "가짜 한도 초과")
-		return
+		fail(w, http.StatusTooManyRequests, "가짜 한도 초과")
+		return true
 	case strings.Contains(question, "[지연]"):
 		time.Sleep(3 * time.Second)
 	}
+	return false
+}
 
-	answer := "가짜 LLM의 답변입니다. 받은 질문은 다음과 같습니다: " + question
-	// 실제 토큰 대신 글자 수를 쓴다. 같은 질문이면 항상 같은 값이 나온다
-	input, output := utf8.RuneCountInString(question), utf8.RuneCountInString(answer)
-	usage := object{"prompt_tokens": input, "completion_tokens": output, "total_tokens": input + output}
-
-	if !req.Stream {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(object{
-			"id": "chatcmpl-fake", "object": "chat.completion", "created": time.Now().Unix(), "model": req.Model,
-			"choices": []object{{"index": 0, "message": object{"role": "assistant", "content": answer}, "finish_reason": "stop"}},
-			"usage":   usage,
-		})
-		return
+// answerTo는 정해진 답변을 만든다. results는 서비스가 보낸 도구 실행 결과다.
+func answerTo(question string, results []string) string {
+	if len(results) > 0 {
+		return "도구 실행 결과를 받았습니다: " + strings.Join(results, ", ")
 	}
+	return "가짜 LLM의 답변입니다. 받은 질문은 다음과 같습니다: " + question
+}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	send := func(choices []object, usage any) {
-		data, _ := json.Marshal(object{
-			"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": time.Now().Unix(), "model": req.Model,
-			"choices": choices, "usage": usage,
-		})
-		fmt.Fprintf(w, "data: %s\n\n", data)
-		w.(http.Flusher).Flush()
-	}
-	send([]object{{"index": 0, "delta": object{"role": "assistant", "content": ""}, "finish_reason": nil}}, nil)
+// toolArguments는 도구를 호출할 때 쓰는 정해진 인자다. 스트리밍에서는 두 조각으로 나눠 보낸다.
+var toolArguments = []string{`{"employee":`, `"kim"}`}
+
+// tokens는 실제 토큰 대신 글자 수를 센다. 같은 내용이면 항상 같은 값이 나온다.
+func tokens(text string) int { return utf8.RuneCountInString(text) }
+
+// streamWords는 답변을 0.1초마다 한 단어씩 보낸다. [끊김]이면 도중에 연결을 끊는다.
+func streamWords(r *http.Request, question, answer string, send func(word string)) {
 	for i, word := range strings.SplitAfter(answer, " ") {
 		if i == 3 && strings.Contains(question, "[끊김]") {
-			panic(http.ErrAbortHandler) // 연결을 갑자기 끊는다
+			panic(http.ErrAbortHandler)
 		}
 		select {
 		case <-r.Context().Done():
 			return
 		case <-time.After(100 * time.Millisecond):
 		}
-		send([]object{{"index": 0, "delta": object{"content": word}, "finish_reason": nil}}, nil)
+		send(word)
 	}
-	send([]object{{"index": 0, "delta": object{}, "finish_reason": "stop"}}, nil)
-	if req.StreamOptions.IncludeUsage {
-		send([]object{}, usage)
-	}
-	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-func sendError(w http.ResponseWriter, status int, message string) {
+// textOf는 문자열 또는 조각 목록으로 온 내용에서 글자만 모은다.
+func textOf(content any) string {
+	if text, ok := content.(string); ok {
+		return text
+	}
+	var all strings.Builder
+	parts, _ := content.([]any)
+	for _, part := range parts {
+		if p, ok := part.(object); ok {
+			text, _ := p["text"].(string)
+			all.WriteString(text)
+		}
+	}
+	return all.String()
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(object{"error": object{"message": message, "type": "fake_error", "param": nil, "code": nil}})
+	json.NewEncoder(w).Encode(body)
+}
+
+func writeEvent(w http.ResponseWriter, name string, body any) {
+	data, _ := json.Marshal(body)
+	if name != "" {
+		fmt.Fprintf(w, "event: %s\n", name)
+	}
+	fmt.Fprintf(w, "data: %s\n\n", data)
+	w.(http.Flusher).Flush()
 }

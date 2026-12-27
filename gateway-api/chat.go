@@ -22,6 +22,7 @@ const (
 type provider struct {
 	BaseURL string
 	APIKey  string
+	Claude  bool // Claude 형식으로 주고받는다. false면 OpenAI 형식이다
 }
 
 // gateway는 질문을 LLM에 전달하는 데 필요한 것을 모아 둔다.
@@ -76,17 +77,33 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. 여기부터는 성공하든 실패하든 기록을 남긴다
+	// 3. 공급사에 맞는 형식으로 요청을 만든다
+	out, ignored, err := p.newRequest(m, req)
+	if err != nil {
+		var reason errUnsupported
+		if errors.As(err, &reason) {
+			writeError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_parameter", reason.Error())
+			return
+		}
+		log.Printf("요청 만들기 실패: id=%s: %v", id, err)
+		writeError(w, http.StatusInternalServerError, "server_error", "internal_error", "요청을 처리하지 못했습니다")
+		return
+	}
+	if len(ignored) > 0 {
+		w.Header().Set("X-Prism-Ignored-Params", strings.Join(ignored, ", "))
+	}
+
+	// 4. 여기부터는 성공하든 실패하든 기록을 남긴다
 	entry := requestLog{ID: id, Caller: callerFrom(r.Context()), Prism: req.Prism, Alias: req.Alias, Model: m, Stream: req.Stream}
 	defer func() {
 		entry.LatencyMS = time.Since(start).Milliseconds()
 		g.record(r.Context(), entry)
 	}()
 
-	// 4. LLM을 호출하고 답변을 돌려준다
+	// 5. LLM을 호출하고 답변을 돌려준다
 	ctx, cancel := context.WithTimeout(r.Context(), g.timeout)
 	defer cancel()
-	resp, err := g.call(ctx, p, m, req)
+	resp, err := g.client.Do(out.WithContext(ctx))
 	if err != nil {
 		entry.failCall(ctx, w, r, err)
 		return
@@ -97,44 +114,70 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	case resp.StatusCode != http.StatusOK:
 		entry.relayError(w, resp)
 	case req.Stream:
-		entry.relayStream(ctx, w, r, resp.Body, req.WantUsage, start)
+		translate := passThrough
+		if p.Claude {
+			translate = new(claudeStream).translate
+		}
+		entry.relayStream(ctx, w, r, resp.Body, translate, req.WantUsage, start)
 	default:
-		entry.relayAnswer(ctx, w, r, resp.Body)
+		read := answerFromOpenAI
+		if p.Claude {
+			read = answerFromClaude
+		}
+		entry.relayAnswer(ctx, w, r, resp.Body, read)
 	}
 }
 
-// call은 LLM 공급사에 요청을 보낸다. 서비스의 Prism 키 대신 공급사의 키를 쓴다.
-func (g *gateway) call(ctx context.Context, p provider, m model, req chatRequest) (*http.Response, error) {
-	body, err := req.bodyFor(m)
-	if err != nil {
-		return nil, err
+// newRequest는 LLM 공급사에 보낼 요청을 만든다. 서비스의 Prism 키 대신 공급사의 키를 쓴다.
+// ignored는 이 공급사가 받지 않아 빼고 보내는 항목이다.
+func (p provider) newRequest(m model, req chatRequest) (out *http.Request, ignored []string, err error) {
+	var body []byte
+	path := "/chat/completions"
+	if p.Claude {
+		path = "/messages"
+		body, ignored, err = req.claudeBody(m)
+	} else {
+		body, err = req.bodyFor(m)
 	}
-	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	out, err = http.NewRequest(http.MethodPost, strings.TrimRight(p.BaseURL, "/")+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, nil, err
 	}
 	out.Header.Set("Content-Type", "application/json")
-	if p.APIKey != "" {
+	if p.Claude {
+		out.Header.Set("anthropic-version", "2026-10-21")
+		out.Header.Set("x-api-key", p.APIKey)
+	} else if p.APIKey != "" {
 		out.Header.Set("Authorization", "Bearer "+p.APIKey)
 	}
-	return g.client.Do(out)
+	return out, ignored, nil
 }
 
-// relayAnswer는 완성된 답변을 한 번에 전달한다.
-func (e *requestLog) relayAnswer(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader) {
+// answerFromOpenAI는 답변을 그대로 두고 사용량만 읽는다. 서비스가 쓰는 형식과 같기 때문이다.
+func answerFromOpenAI(body []byte) ([]byte, *usage, error) {
+	var parsed struct {
+		Usage *usage `json:"usage"`
+	}
+	err := json.Unmarshal(body, &parsed)
+	return body, parsed.Usage, err
+}
+
+// relayAnswer는 완성된 답변을 한 번에 전달한다. read는 공급사의 답변을 OpenAI 형식으로 바꾼다.
+func (e *requestLog) relayAnswer(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader, read func([]byte) ([]byte, *usage, error)) {
 	answer, err := io.ReadAll(io.LimitReader(body, maxResponseBytes))
 	if err != nil {
 		e.failCall(ctx, w, r, err)
 		return
 	}
-	var parsed struct {
-		Usage *usage `json:"usage"`
-	}
-	if err := json.Unmarshal(answer, &parsed); err != nil {
+	answer, e.Usage, err = read(answer)
+	if err != nil {
+		log.Printf("답변 형식 오류: id=%s provider=%s: %v", e.ID, e.Model.Provider, err)
 		e.fail(w, http.StatusBadGateway, "provider_invalid_response", "LLM 공급사의 답변 형식이 올바르지 않습니다")
 		return
 	}
-	e.Usage = parsed.Usage
 	e.Status = http.StatusOK
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(answer)
@@ -145,36 +188,33 @@ func (e *requestLog) relayError(w http.ResponseWriter, resp *http.Response) {
 	// 오류 내용에는 질문이나 키 일부가 있을 수 있어 로그에는 번호만 남긴다
 	log.Printf("LLM 공급사 오류: id=%s provider=%s status=%d", e.ID, e.Model.Provider, resp.StatusCode)
 
-	code := ""
+	// 401 등은 Prism의 설정 문제다. 그대로 보내면 서비스가 자기 키가 틀렸다고 오해한다
+	kind, code := "invalid_request_error", "provider_rejected_request"
 	switch resp.StatusCode {
 	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
-		code = "provider_rejected_request"
 	case http.StatusTooManyRequests:
-		code = "provider_rate_limited"
+		kind, code = "rate_limit_error", "provider_rate_limited"
 		if after := resp.Header.Get("Retry-After"); after != "" {
 			w.Header().Set("Retry-After", after)
 		}
 	default:
-		// 401 등은 Prism의 설정 문제다. 그대로 보내면 서비스가 자기 키가 틀렸다고 오해한다
 		e.fail(w, http.StatusBadGateway, "provider_error", "LLM 공급사에서 오류가 발생했습니다")
 		return
 	}
 
-	// 서비스가 고칠 수 있는 오류는 공급사의 설명을 그대로 보여준다
+	// 서비스가 고칠 수 있는 오류는 공급사의 설명만 옮겨 담는다. 모양과 코드는 공급사와 관계없이 같다
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var parsed struct {
 		Error struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(body, &parsed) != nil || parsed.Error.Message == "" {
-		e.fail(w, resp.StatusCode, code, "LLM 공급사가 요청을 거부했습니다")
-		return
+	message := "LLM 공급사가 요청을 거부했습니다"
+	if json.Unmarshal(body, &parsed) == nil && parsed.Error.Message != "" {
+		message = parsed.Error.Message
 	}
 	e.Status, e.ErrorCode = resp.StatusCode, code
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(resp.StatusCode)
-	w.Write(body)
+	writeError(w, resp.StatusCode, kind, code, message)
 }
 
 // failCall은 LLM과 통신하다 실패했을 때 원인을 구분한다.

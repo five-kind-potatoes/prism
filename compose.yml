@@ -52,7 +52,9 @@ services:
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
       REDIS_URL: redis://redis:6379
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. AWS에서는 설정하지 않는다
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}   # .env에 적는다. 비어 있으면 가짜 LLM만 쓸 수 있다
+      # 실제 LLM의 키는 .env에 적는다. 비어 있는 공급사는 쓸 수 없다
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     ports: ["127.0.0.1:8002:8000"]
     depends_on:

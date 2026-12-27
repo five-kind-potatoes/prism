@@ -35,9 +35,12 @@ func (c chunk) hasContent() bool {
 	return false
 }
 
-// relayStream은 답변 조각을 받는 즉시 하나씩 전달한다.
+// passThrough는 조각을 그대로 전달한다. OpenAI는 서비스가 쓰는 형식과 같기 때문이다.
+func passThrough(data []byte) ([][]byte, error) { return [][]byte{data}, nil }
+
+// relayStream은 답변 조각을 받는 즉시 하나씩 전달한다. translate는 공급사의 조각을 OpenAI 조각으로 바꾼다.
 // 조각은 "data: {JSON}" 한 줄로 오고, 마지막에 "data: [DONE]"이 온다.
-func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader, wantUsage bool, start time.Time) {
+func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body io.Reader, translate func([]byte) ([][]byte, error), wantUsage bool, start time.Time) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -49,29 +52,28 @@ func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *
 		return err == nil && out.Flush() == nil // Flush를 해야 모아 두지 않고 바로 보낸다
 	}
 
-	lines := bufio.NewScanner(body)
-	lines.Buffer(make([]byte, 64<<10), 10<<20) // 한 줄은 최대 10MB
-	for lines.Scan() {
-		data, ok := bytes.CutPrefix(lines.Bytes(), []byte("data:"))
-		if !ok {
-			continue // 조각 사이의 빈 줄 등
-		}
-		data = bytes.TrimSpace(data)
+	// relay는 OpenAI 조각 하나를 처리한다. 답변이 끝났으면 done이 true다
+	relay := func(data []byte) (done bool, err error) {
 		if string(data) == "[DONE]" {
 			if !send(data) {
 				e.ErrorCode = "client_disconnected"
 			}
-			return
+			return true, nil
 		}
-
 		var c chunk
 		if err := json.Unmarshal(data, &c); err != nil {
-			break // 아래에서 중단된 것으로 처리한다
+			return false, err
+		}
+		if len(c.Error) > 0 && string(c.Error) != "null" {
+			e.ErrorCode = "provider_error"
+			data, _ = json.Marshal(errorBody("server_error", e.ErrorCode, "LLM 공급사에서 오류가 발생했습니다"))
+			send(data)
+			return true, nil
 		}
 		if c.Usage != nil {
 			e.Usage = c.Usage
 			if len(c.Choices) == 0 && !wantUsage {
-				continue // Prism이 비용 기록용으로 요청한 조각이라 서비스에는 보내지 않는다
+				return false, nil // Prism이 비용 기록용으로 요청한 조각이라 서비스에는 보내지 않는다
 			}
 		}
 		if e.FirstTokenMS == nil && c.hasContent() {
@@ -81,11 +83,29 @@ func (e *requestLog) relayStream(ctx context.Context, w http.ResponseWriter, r *
 		// 3단계의 마스킹 복원은 여기서 조각을 보내기 전에 처리한다
 		if !send(data) {
 			e.ErrorCode = "client_disconnected"
-			return
+			return true, nil
 		}
-		if len(c.Error) > 0 && string(c.Error) != "null" {
-			e.ErrorCode = "provider_error"
-			return
+		return false, nil
+	}
+
+	lines := bufio.NewScanner(body)
+	lines.Buffer(make([]byte, 64<<10), 10<<20) // 한 줄은 최대 10MB
+	for lines.Scan() {
+		data, ok := bytes.CutPrefix(lines.Bytes(), []byte("data:"))
+		if !ok {
+			continue // 조각 사이의 빈 줄 등
+		}
+		pieces, err := translate(bytes.TrimSpace(data))
+		for _, piece := range pieces {
+			done, relayErr := relay(piece)
+			if done {
+				return
+			}
+			err = errors.Join(err, relayErr)
+		}
+		if err != nil {
+			log.Printf("답변 조각 형식 오류: id=%s provider=%s: %v", e.ID, e.Model.Provider, err)
+			break // 아래에서 중단된 것으로 처리한다
 		}
 	}
 

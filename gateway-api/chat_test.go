@@ -19,6 +19,7 @@ const streamQuestion = `{"model":"prism-fake","stream":true,"messages":[{"role":
 
 // testModels는 테스트에서 DB 대신 쓰는 별칭이다.
 var testModels = map[string]model{
+	"claude":     {Provider: "fake-claude", Name: "claude-x"},
 	"prism-fake": {Provider: "fake", Name: "fake-model", Price: price{Input: 1, CachedInput: 1, CacheWrite: 1, Output: 2}},
 	"prism-fast": {Provider: "openai", Name: "gpt-6-luna", Price: price{
 		Input: 0.10, CachedInput: 0.01, CacheWrite: 0.125, Output: 0.50,
@@ -43,7 +44,10 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration) (ur
 	upstream := httptest.NewServer(llm)
 	logs = make(chan requestLog, 10)
 	g := &gateway{
-		providers: map[string]provider{"fake": {BaseURL: upstream.URL + "/v1", APIKey: "provider-key"}},
+		providers: map[string]provider{
+			"fake":        {BaseURL: upstream.URL + "/v1", APIKey: "provider-key"},
+			"fake-claude": {BaseURL: upstream.URL + "/v1", APIKey: "claude-key", Claude: true},
+		},
 		client:    upstream.Client(),
 		findModel: findTestModel,
 		save:      func(_ context.Context, e requestLog) error { logs <- e; return nil },
@@ -156,16 +160,17 @@ func TestChatProviderErrors(t *testing.T) {
 		{"잘못된 항목", 400, `{"error":{"message":"bad temperature"}}`, 400, "provider_rejected_request", "bad temperature"},
 		{"JSON이 아닌 답변", 200, `<html>`, 502, "provider_invalid_response", "provider_invalid_response"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for i := range 2 * len(tests) { // 같은 테스트를 두 공급사에서 실행한다
+		tt, alias := tests[i/2], []string{"prism-fake", "claude"}[i%2]
+		t.Run(tt.name+"/"+alias, func(t *testing.T) {
 			url, logs := startGateway(t, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Retry-After", "7")
 				w.WriteHeader(tt.llmStatus)
 				io.WriteString(w, tt.llmBody)
 			}, time.Second)
-			resp := ask(t, t.Context(), url, question)
+			resp := ask(t, t.Context(), url, strings.Replace(question, "prism-fake", alias, 1))
 			body, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != tt.wantStatus || !strings.Contains(string(body), tt.wantInAnswer) || strings.Contains(string(body), "sk-secret") {
+			if resp.StatusCode != tt.wantStatus || !strings.Contains(string(body), `"code":"`+tt.wantCode+`"`) || !strings.Contains(string(body), tt.wantInAnswer) || strings.Contains(string(body), "sk-secret") {
 				t.Errorf("응답 = %d %s", resp.StatusCode, body)
 			}
 			if tt.llmStatus == 429 && resp.Header.Get("Retry-After") != "7" {
