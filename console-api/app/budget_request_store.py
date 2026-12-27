@@ -8,16 +8,18 @@ from app import budget_store as store
 
 # 신청 한 줄과 지금 누구 차례인지. 대기 중인 신청은 직원의 지금 조직을 따른다(인사이동하면 새 팀장에게 간다).
 # 팀장이 없거나 팀장 본인의 신청이면 AX 관리자 차례가 된다.
-REQUESTS = """
+# 증액 말고 다른 신청도 자기 표(details)와 칸(columns)만 바꿔서 함께 쓴다.
+def requests_sql(columns: str, details: str) -> str:
+    return f"""
     SELECT r.id, r.user_id, u.name AS user_name, o.id AS organization_id, o.name AS organization_name,
            r.reason, r.status, r.created_at, r.closed_at,
-           b.requested_amount_krw, b.approved_amount_krw, b.period, b.ends_on, step.id AS step_id,
+           {columns}, step.id AS step_id,
            CASE WHEN step.approver_role = 'team_lead' AND EXISTS (
                     SELECT 1 FROM users l WHERE l.organization_id = o.id AND l.role = 'team_lead' AND l.id <> r.user_id
                 ) THEN 'team_lead'
                 WHEN step.id IS NOT NULL THEN 'admin' END AS approver_role
     FROM approval_requests r
-    JOIN budget_requests b ON b.approval_request_id = r.id
+    JOIN {details} d ON d.approval_request_id = r.id
     JOIN users u ON u.id = r.user_id
     JOIN organizations o ON o.id = CASE WHEN r.status = 'pending' THEN u.organization_id ELSE r.organization_id END
     LEFT JOIN LATERAL (
@@ -27,17 +29,26 @@ REQUESTS = """
     ) step ON true"""
 
 
+REQUESTS = requests_sql("d.requested_amount_krw, d.approved_amount_krw, d.period, d.ends_on", "budget_requests")
+
+
 def find_requests(
-    conn: psycopg.Connection, request_id: int | None, organization_id: int | None, status: str | None, limit: int
+    conn: psycopg.Connection,
+    request_id: int | None,
+    organization_id: int | None,
+    status: str | None,
+    limit: int,
+    sql: str = REQUESTS,
+    **values,
 ) -> list[dict]:
     """조건에 맞는 신청을 새것부터 읽는다. None인 조건은 보지 않는다."""
     return conn.execute(
-        f"""{REQUESTS}
+        f"""{sql}
             WHERE (%(id)s::bigint IS NULL OR r.id = %(id)s)
               AND (%(organization_id)s::bigint IS NULL OR o.id = %(organization_id)s)
               AND (%(status)s::text IS NULL OR r.status = %(status)s)
             ORDER BY r.created_at DESC, r.id DESC LIMIT %(limit)s""",
-        {"id": request_id, "organization_id": organization_id, "status": status, "limit": limit},
+        {"id": request_id, "organization_id": organization_id, "status": status, "limit": limit} | values,
     ).fetchall()
 
 

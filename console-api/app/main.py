@@ -5,10 +5,12 @@ from fastapi import FastAPI, HTTPException
 
 from app.budget_requests_api import router as budget_requests_router
 from app.budgets_api import router as budgets_router
+from app.high_tier_requests_api import router as high_tier_requests_router
 
 app = FastAPI(title="Prism console API")
 app.include_router(budgets_router)
 app.include_router(budget_requests_router)
+app.include_router(high_tier_requests_router)
 
 
 @app.get("/health")

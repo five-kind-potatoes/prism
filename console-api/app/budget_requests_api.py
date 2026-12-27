@@ -150,12 +150,12 @@ def to_out(conn: psycopg.Connection, me: temp.CurrentUser, rows: list[dict]) -> 
     return result
 
 
-def find_my_request(conn: psycopg.Connection, me: temp.CurrentUser, request_id: int) -> dict:
+def find_my_request(conn: psycopg.Connection, me: temp.CurrentUser, request_id: int, find=request_store.find_requests) -> dict:
     """처리할 신청을 잠그고 찾는다. 지금 차례인 사람만 처리할 수 있다."""
     request_store.lock_request(conn, request_id)
     # 다른 팀의 신청은 없는 신청과 똑같이 답한다.
     team = me.organization_id if me.role == "team_lead" else None
-    row = next(iter(request_store.find_requests(conn, request_id, team, None, 1)), None)
+    row = next(iter(find(conn, request_id, team, None, 1)), None)
     if row is None:
         raise BudgetError(404, "not_found", "신청을 찾을 수 없습니다.")
     if row["status"] != "pending":
