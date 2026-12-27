@@ -44,6 +44,9 @@ func main() {
 		return cache.Ping(ctx).Err()
 	}))
 
+	// 여기부터는 Prism 키가 있어야 한다.
+	mux.HandleFunc("GET /v1/key", requireKey(findCallerInDB(db), showKey))
+
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	log.Println("gateway-api 시작: 8000번 포트")
 	log.Fatal(server.ListenAndServe())

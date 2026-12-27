@@ -15,6 +15,9 @@ jobs:
       - name: 코드 받기
         uses: actions/checkout@v7
 
+      - name: gateway-api 테스트하기
+        run: docker run --rm -v ./gateway-api:/src -w /src golang:1.27-alpine sh -c "go vet ./... && go test ./..."
+
       - name: 이미지를 만들고 서버, PostgreSQL, Redis 켜기
         run: docker compose up -d --build
 
@@ -24,6 +27,13 @@ jobs:
             echo "확인: $path"
             curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors "http://localhost:$path"
           done
+
+      - name: Prism 키 확인하기
+        run: |
+          docker compose exec -T db psql -U prism -d prism -v ON_ERROR_STOP=1 < db/dev-seed.sql
+          curl --fail --silent --show-error -H "Authorization: Bearer prism-local-only-key" http://localhost:8002/v1/key
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' -H "Authorization: Bearer wrong-key" http://localhost:8002/v1/key)
+          [[ "$status" == 401 ]] || { echo "::error::잘못된 키의 응답이 401이 아니라 $status"; exit 1; }
 
       - name: 실패했을 때 서버 로그 보기
         if: failure()
