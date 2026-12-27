@@ -94,11 +94,8 @@ function App() {
       </aside>
       <main>
         <header>
-          <div>
-            {menuName !== pageName && <div className="muted small">{menuName}</div>}
-            <h1>{pageName}</h1>
-          </div>
-          {READY[page] && <span className="tag gray">가짜 자료</span>}
+          <h1>{pageName}</h1>
+          {READY[page] && <span className="tag">가짜 자료</span>}
         </header>
         <div className="content">{READY[page]?.(login) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>

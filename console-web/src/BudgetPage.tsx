@@ -62,7 +62,7 @@ export function BudgetPage({ login }: { login: Login }) {
       <div className={organizations ? 'split' : ''}>
         {organizations && <OrganizationTree organizations={organizations} selectedId={selectedId} onSelect={select} />}
         {detail && (
-          <div className="stack" ref={detailArea}>
+          <div className="card" ref={detailArea}>
             {selected && <OrganizationCard organization={selected} all={organizations!} login={login} onEdit={setEdit} onSelect={select} />}
             {detail.organization.organization_id === selectedId && <Members detail={detail} login={login} onEdit={setEdit} />}
           </div>
@@ -91,43 +91,40 @@ export function BudgetPage({ login }: { login: Login }) {
   )
 }
 
-/** 맨 위 요약: 전체 사용 금액, 안 나눠 준 금액, 확인이 필요한 조직 */
+/** 맨 위 요약 한 줄: 전체 사용 금액, 안 나눠 준 금액, 한도에 가까운 조직 */
 function Summary({ organizations, onSelect }: { organizations: Organization[]; onSelect: (id: number) => void }) {
   const top = organizations.find((o) => o.parent_id === null)
   if (!top) return null
   const alerts = organizations.filter((o) => o.limit_step > 0).sort((a, b) => b.usage_percent! - a.usage_percent!)
   return (
-    <div className="summary">
-      <div className="card hero">
-        <span className="label">{monthLabel(nextMonths()[0])} 전체 사용 금액</span>
-        <strong>{won(top.used_krw)}</strong>
-        <Meter percent={top.usage_percent} step={top.limit_step} label="전체 한도 사용률" />
-        <span className="muted small">
-          {top.usage_percent === null ? '전체 한도가 없어요' : `전체 한도 ${won(top.monthly_limit_krw)}의 ${top.usage_percent}%`}
-        </span>
+    <dl className="card summary">
+      <div>
+        <dt>{monthLabel(nextMonths()[0])} 전체 사용 금액</dt>
+        <dd>
+          {won(top.used_krw)}
+          {top.usage_percent !== null && <span className="muted"> / {won(top.monthly_limit_krw)} ({top.usage_percent}%)</span>}
+        </dd>
       </div>
-      <div className="card">
-        <span className="label">아직 안 나눠 준 금액</span>
-        <strong className={top.unallocated_krw !== null && top.unallocated_krw < 0 ? 'over' : ''}>
-          {top.unallocated_krw === null ? '-' : won(top.unallocated_krw)}
-        </strong>
-        <span className="muted small">아래 조직에 {won(top.allocated_krw)}을 나눠 줬어요</span>
+      <div>
+        <dt>{top.unallocated_krw !== null && top.unallocated_krw < 0 ? '한도보다 더 나눠 준 금액' : '아직 안 나눠 준 금액'}</dt>
+        <dd className={top.unallocated_krw !== null && top.unallocated_krw < 0 ? 'over' : ''}>
+          {top.unallocated_krw === null ? '-' : won(Math.abs(top.unallocated_krw))}
+        </dd>
       </div>
-      <div className="card">
-        <span className="label">확인이 필요한 조직</span>
-        <strong>{alerts.length}곳</strong>
-        {alerts.length === 0 && <span className="muted small">한도의 80%를 넘은 조직이 없어요</span>}
-        <div className="alerts">
+      <div>
+        <dt>한도의 80% 이상 쓴 조직</dt>
+        <dd className="alerts">
+          {alerts.length === 0 && '없음'}
           {alerts.slice(0, 2).map((o) => (
-            <button key={o.organization_id} onClick={() => onSelect(o.organization_id)}>
+            <button key={o.organization_id} className={`link step-text-${o.limit_step}`} onClick={() => onSelect(o.organization_id)}>
               {o.name} {o.usage_percent}%
               <ChevronRight size={14} aria-hidden />
             </button>
           ))}
-          {alerts.length > 2 && <span className="muted small">외 {alerts.length - 2}곳</span>}
-        </div>
+          {alerts.length > 2 && <span className="muted">외 {alerts.length - 2}곳</span>}
+        </dd>
       </div>
-    </div>
+    </dl>
   )
 }
 
@@ -145,13 +142,15 @@ function OrganizationTree(props: { organizations: Organization[]; selectedId: nu
           onClick={() => onSelect(o.organization_id)}
         >
           <span className="row">
-            <b>{o.name}</b>
-            {o.usage_percent === null ? <span className="muted small">한도 없음</span> : <b className="percent">{o.usage_percent}%</b>}
+            <span>{o.name}</span>
+            <span className={o.limit_step > 0 ? `step-text-${o.limit_step}` : 'muted'}>
+              {o.usage_percent === null ? '한도 없음' : `${o.usage_percent}%`}
+            </span>
           </span>
           <Meter percent={o.usage_percent} step={o.limit_step} label={`${o.name} 한도 사용률`} />
-          <span className="row small muted">
-            <span>{won(o.used_krw)}</span>
-            {o.monthly_limit_krw !== null && <span>{won(o.monthly_limit_krw)}</span>}
+          <span className="small muted">
+            {won(o.used_krw)}
+            {o.monthly_limit_krw !== null && ` / ${won(o.monthly_limit_krw)}`}
           </span>
         </button>
       ))}
@@ -167,23 +166,14 @@ function OrganizationCard(props: {
   onSelect: (id: number) => void
 }) {
   const { organization: o, all, login, onEdit, onSelect } = props
-  const parent = all.find((p) => p.organization_id === o.parent_id)
   const children = all.filter((child) => child.parent_id === o.organization_id)
   const left = o.monthly_limit_krw === null ? null : o.monthly_limit_krw - o.used_krw
   return (
-    <section className="card">
+    <section>
       <div className="card-head">
-        <div>
-          {parent && (
-            <button className="link small" onClick={() => onSelect(parent.organization_id)}>
-              {parent.name}
-              <ChevronRight size={13} aria-hidden />
-            </button>
-          )}
-          <h2>
-            {o.name} <Status step={o.limit_step} />
-          </h2>
-        </div>
+        <h2>
+          {o.name} <Status step={o.limit_step} />
+        </h2>
         <button
           className="primary"
           onClick={() =>
@@ -201,32 +191,28 @@ function OrganizationCard(props: {
       </div>
 
       <div className="figures">
-        <div>
-          <span className="label">쓴 금액</span>
-          <strong>{won(o.used_krw)}</strong>
-        </div>
-        <div>
-          <span className="label">{left !== null && left < 0 ? '넘은 금액' : '남은 금액'}</span>
-          <strong className={left !== null && left < 0 ? 'over' : ''}>{left === null ? '-' : won(Math.abs(left))}</strong>
-        </div>
-        <div>
-          <span className="label">월 한도</span>
-          <strong>{won(o.monthly_limit_krw)}</strong>
-        </div>
+        <p>
+          <strong>{won(o.used_krw)}</strong> <span className="muted">{o.monthly_limit_krw === null ? '사용, 한도 없음' : `/ ${won(o.monthly_limit_krw)}`}</span>
+        </p>
+        {left !== null && (
+          <p className={left < 0 ? 'over' : 'muted'}>
+            {won(Math.abs(left))} {left < 0 ? '넘음' : '남음'}
+          </p>
+        )}
       </div>
       {o.usage_percent !== null && (
-        <div className="big-meter">
+        <>
           <Meter percent={o.usage_percent} step={o.limit_step} label="이번 달 한도 사용률" hasTicks />
           <div className="scale small muted" aria-hidden>
             <span>{o.usage_percent}% 사용</span>
-            <span style={{ left: '80%' }}>80</span>
-            <span style={{ left: '90%' }}>90</span>
+            <span style={{ left: '80%' }}>80%</span>
+            <span style={{ left: '90%' }}>90%</span>
           </div>
-        </div>
+        </>
       )}
 
       {o.scheduled.map((s) => (
-        <p key={s.start_month} className="notice info">
+        <p key={s.start_month} className="scheduled">
           <CalendarClock size={16} aria-hidden />
           {monthLabel(s.start_month)}부터 월 한도가 {won(s.monthly_limit_krw)}으로 바뀌어요
         </p>
@@ -253,7 +239,7 @@ function Allocation({ organization: o, items, onSelect }: { organization: Organi
           </span>
           <span className="number">
             {won(child.monthly_limit_krw)}
-            {child.monthly_limit_krw !== null && <small className="muted"> {Math.round(share(child.monthly_limit_krw))}%</small>}
+            {child.monthly_limit_krw !== null && <span className="muted"> {Math.round(share(child.monthly_limit_krw))}%</span>}
           </span>
         </button>
       ))}
@@ -263,7 +249,7 @@ function Allocation({ organization: o, items, onSelect }: { organization: Organi
           <span className="track">{o.unallocated_krw > 0 && <span style={{ width: `${share(o.unallocated_krw)}%` }} />}</span>
           <span className={`number ${o.unallocated_krw < 0 ? 'over' : ''}`}>
             {won(Math.abs(o.unallocated_krw))}
-            {o.unallocated_krw >= 0 && <small className="muted"> {Math.round(share(o.unallocated_krw))}%</small>}
+            {o.unallocated_krw >= 0 && <span className="muted"> {Math.round(share(o.unallocated_krw))}%</span>}
           </span>
         </div>
       )}
@@ -276,20 +262,23 @@ function Members({ detail, login, onEdit }: { detail: OrganizationUsers; login: 
   const { organization: o, users } = detail
   const api = budgetApi(login.id)
   return (
-    <section className="card">
+    <section>
       <div className="card-head">
         <div>
           <h2>
-            {isAdmin ? '직원별 한도' : `${o.name} 직원별 한도`} <span className="count">{users.length}명</span>
+            {isAdmin ? '직원별 한도' : `${o.name} 직원별 한도`} <span className="muted">{users.length}명</span>
           </h2>
-          {!isAdmin && <p className="muted small">팀 월 한도 {won(o.monthly_limit_krw)}</p>}
+          {!isAdmin && (
+            <p className="muted">
+              직원 사용 합계 {won(users.reduce((sum, user) => sum + user.used_krw, 0))} / 팀 월 한도 {won(o.monthly_limit_krw)}
+            </p>
+          )}
         </div>
       </div>
       <div className="default-limit">
         <div>
-          <span className="label">기본 한도</span>
-          <b>{won(o.member_default_krw)}</b>
-          <span className="muted small">개인 한도가 없는 직원에게 적용돼요</span>
+          기본 한도: {o.member_default_krw === null ? '없음' : won(o.member_default_krw)}
+          <div className="muted small">개인 한도가 없는 직원에게 적용돼요</div>
         </div>
         {isAdmin && (
           <button
@@ -327,7 +316,7 @@ function Members({ detail, login, onEdit }: { detail: OrganizationUsers; login: 
               }
               onReset={() =>
                 onEdit({
-                  title: `${user.name} 개인 한도 지우기`,
+                  title: `${user.name} 기본 한도로 되돌리기`,
                   description: `개인 한도를 지우고 기본 한도(${won(o.member_default_krw)})로 되돌려요.`,
                   amount: null,
                   isReset: true,
@@ -344,28 +333,31 @@ function Members({ detail, login, onEdit }: { detail: OrganizationUsers; login: 
 function Member({ user, isSelf, onEdit, onReset }: { user: User; isSelf: boolean; onEdit: () => void; onReset: () => void }) {
   return (
     <li>
-      <span className="avatar" aria-hidden>
-        {user.name[0]}
-      </span>
-      <div className="who">
-        <b>{user.name}</b>
-        <span className="muted small">
+      <div>
+        {user.name}
+        {isSelf && <span className="muted"> (본인)</span>}
+        <div className="muted small">
           {user.source === 'user' ? '개인 한도' : user.source === 'member_default' ? '기본 한도' : '한도 없음'}
-        </span>
+        </div>
       </div>
       <div className="use">
         <span className="row">
           <span>
-            <b>{won(user.used_krw)}</b>
+            {won(user.used_krw)}
             {user.monthly_limit_krw !== null && <span className="muted"> / {won(user.monthly_limit_krw)}</span>}
           </span>
-          {user.limit_step > 0 ? <Status step={user.limit_step} /> : user.usage_percent !== null && <span className="muted small">{user.usage_percent}%</span>}
+          <span className="rate">
+            <Status step={user.limit_step} />
+            {user.usage_percent !== null && (
+              <span className={user.limit_step > 0 ? `step-text-${user.limit_step}` : 'muted'}>{user.usage_percent}%</span>
+            )}
+          </span>
         </span>
         <Meter percent={user.usage_percent} step={user.limit_step} label={`${user.name} 한도 사용률`} />
       </div>
       <div className="tools">
         {isSelf ? (
-          <span className="muted small">본인 한도는 못 바꿔요</span>
+          <span className="muted small">수정 불가</span>
         ) : (
           <>
             {user.source === 'user' && (

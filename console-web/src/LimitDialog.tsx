@@ -73,10 +73,10 @@ export function LimitDialog({ edit, onClose, onSaved }: { edit: Edit; onClose: (
           </div>
         )}
         {percent !== null && (
-          <div className="preview small">
+          <div className="preview">
             <span className="row">
               <span className="muted">이번 달 쓴 금액 {won(edit.used!)}</span>
-              <b>이 한도의 {percent}%</b>
+              <span>이 한도의 {percent}%</span>
             </span>
             <Meter percent={percent} step={percent >= 100 ? 100 : percent >= 90 ? 90 : percent >= 80 ? 80 : 0} label="새 한도 사용률" />
           </div>
