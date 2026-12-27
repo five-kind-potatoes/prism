@@ -1,4 +1,4 @@
-// 예산 한도 API. 응답 설명은 docs/budget-limits.md에 있다.
+// 예산 한도와 증액 신청 API. 응답 설명은 docs/budget-limits.md와 docs/budget-requests.md에 있다.
 export type LimitStep = 0 | 80 | 90 | 100
 
 export type Organization = {
@@ -35,6 +35,41 @@ export type OrganizationUsers = {
   users: User[]
 }
 
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'canceled'
+type ApproverRole = 'team_lead' | 'admin'
+
+export type BudgetRequest = {
+  request_id: number
+  user_id: number
+  user_name: string
+  organization_id: number
+  organization_name: string
+  requested_amount_krw: number
+  approved_amount_krw: number | null
+  period: 'this_month' | 'permanent'
+  ends_on: string | null
+  reason: string
+  status: RequestStatus
+  created_at: string
+  closed_at: string | null
+  approver_role: ApproverRole | null
+  is_my_turn: boolean
+  monthly_limit_krw: number | null
+  used_krw: number
+  usage_percent: number | null
+  limit_step: LimitStep
+  average_used_krw: number | null
+  team_limit_name: string | null
+  team_left_krw: number | null
+  steps: {
+    approver_role: ApproverRole
+    status: 'pending' | 'approved' | 'rejected' | 'handed_over'
+    decided_by_name: string | null
+    comment: string | null
+    decided_at: string | null
+  }[]
+}
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -47,7 +82,7 @@ export class ApiError extends Error {
 async function call<T>(loginId: number, method: string, path: string, body?: object): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`/api/admin/budgets${path}`, {
+    response = await fetch(`/api/admin${path}`, {
       method,
       headers: { 'X-User-Id': String(loginId), ...(body && { 'Content-Type': 'application/json' }) },
       body: body && JSON.stringify(body),
@@ -63,18 +98,25 @@ async function call<T>(loginId: number, method: string, path: string, body?: obj
 }
 
 export const budgetApi = (loginId: number) => ({
-  organizations: () => call<Organization[]>(loginId, 'GET', '/organizations'),
-  users: (organizationId: number) => call<OrganizationUsers>(loginId, 'GET', `/users?organization_id=${organizationId}`),
+  organizations: () => call<Organization[]>(loginId, 'GET', '/budgets/organizations'),
+  users: (organizationId: number) => call<OrganizationUsers>(loginId, 'GET', `/budgets/users?organization_id=${organizationId}`),
   setOrganization: (id: number, amount: number, startMonth: string, isConfirmed: boolean) =>
-    call(loginId, 'PUT', `/organizations/${id}`, {
+    call(loginId, 'PUT', `/budgets/organizations/${id}`, {
       monthly_limit_krw: amount,
       start_month: startMonth,
       is_confirmed: isConfirmed,
     }),
   setDefault: (id: number, amount: number, isConfirmed: boolean) =>
-    call(loginId, 'PUT', `/organizations/${id}/member-default`, { monthly_limit_krw: amount, is_confirmed: isConfirmed }),
+    call(loginId, 'PUT', `/budgets/organizations/${id}/member-default`, { monthly_limit_krw: amount, is_confirmed: isConfirmed }),
   setUser: (id: number, amount: number, isConfirmed: boolean) =>
-    call(loginId, 'PUT', `/users/${id}`, { monthly_limit_krw: amount, is_confirmed: isConfirmed }),
+    call(loginId, 'PUT', `/budgets/users/${id}`, { monthly_limit_krw: amount, is_confirmed: isConfirmed }),
   resetUser: (id: number, isConfirmed: boolean) =>
-    call(loginId, 'DELETE', `/users/${id}?is_confirmed=${isConfirmed}`),
+    call(loginId, 'DELETE', `/budgets/users/${id}?is_confirmed=${isConfirmed}`),
+  requests: (status: string, organizationId: string) => {
+    const query = new URLSearchParams({ ...(status && { status }), ...(organizationId && { organization_id: organizationId }) })
+    return call<BudgetRequest[]>(loginId, 'GET', `/budget-requests?${query}`)
+  },
+  approve: (id: number, amount: number, comment: string, isHandover: boolean) =>
+    call<BudgetRequest>(loginId, 'POST', `/budget-requests/${id}/approve`, { approved_amount_krw: amount, comment, is_handover: isHandover }),
+  reject: (id: number, reason: string) => call<BudgetRequest>(loginId, 'POST', `/budget-requests/${id}/reject`, { reason }),
 })

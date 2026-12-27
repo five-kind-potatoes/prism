@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
 import { monthLabel, nextMonths, won } from './format'
-import { Meter } from './Meter'
+import { Meter, stepOf } from './Meter'
 
 export type Edit = {
   title: string
@@ -31,6 +31,11 @@ export function LimitDialog({ edit, onClose, onSaved }: { edit: Edit; onClose: (
   function changeAmount(next: string) {
     setAmount(next.replace(/\D/g, '').slice(0, 10))
     setError(null) // 금액을 바꾸면 처음부터 다시 확인한다
+  }
+
+  function cancel() {
+    dialog.current?.close() // 창을 열었던 버튼으로 초점이 돌아간다
+    onClose()
   }
 
   async function submit(event: FormEvent) {
@@ -78,7 +83,7 @@ export function LimitDialog({ edit, onClose, onSaved }: { edit: Edit; onClose: (
               <span className="muted">이번 달 쓴 금액 {won(edit.used!)}</span>
               <span>이 한도의 {percent}%</span>
             </span>
-            <Meter percent={percent} step={percent >= 100 ? 100 : percent >= 90 ? 90 : percent >= 80 ? 80 : 0} label="새 한도 사용률" />
+            <Meter percent={percent} step={stepOf(percent)} label="새 한도 사용률" />
           </div>
         )}
         {edit.hasStartMonth && (
@@ -106,7 +111,7 @@ export function LimitDialog({ edit, onClose, onSaved }: { edit: Edit; onClose: (
           </p>
         )}
         <div className="actions">
-          <button type="button" onClick={() => dialog.current?.close()}>
+          <button type="button" onClick={cancel}>
             취소
           </button>
           <button type="submit" className="primary" disabled={isSaving}>

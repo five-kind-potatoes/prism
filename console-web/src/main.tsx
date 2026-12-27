@@ -4,12 +4,14 @@ import { type ReactNode, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BudgetPage } from './BudgetPage'
 import { FIRST_PAGE, MENU } from './menu'
+import { RequestPage } from './RequestPage'
 import './style.css'
 import { type Login, LOGINS } from './tempLogin'
 
 // 만든 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
 const READY: Record<string, (login: Login) => ReactNode> = {
   '예산/예산 배분': (login) => <BudgetPage key={login.id} login={login} />,
+  '예산/예산 신청': (login) => <RequestPage key={login.id} login={login} />,
 }
 
 const ICONS: Record<string, LucideIcon> = {

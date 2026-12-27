@@ -1,6 +1,8 @@
 import { AlertTriangle, CircleAlert } from 'lucide-react'
 import type { LimitStep } from './api'
 
+export const stepOf = (percent: number): LimitStep => (percent >= 100 ? 100 : percent >= 90 ? 90 : percent >= 80 ? 80 : 0)
+
 /** 한도를 얼마나 썼는지 보여주는 막대. 눈금은 알림이 가는 80%와 90%다. */
 export function Meter({ percent, step, label, hasTicks }: { percent: number | null; step: LimitStep; label: string; hasTicks?: boolean }) {
   if (percent === null) return <div className="meter none" />
