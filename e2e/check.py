@@ -225,6 +225,7 @@ def check_provider(key, provider, model):
 
 
 PHONE, ACCOUNT = "010-1234-5678", "110-123-456789"  # 지어낸 번호
+API_KEY = "sk-proj-" + "Ab3dE6gH" * 8  # 지어낸 키
 
 
 def check_personal_info(key, use):
@@ -264,8 +265,9 @@ def check_personal_info(key, use):
     )
 
     before = received()
-    for number, kind in [("900101-1234567", "주민등록번호"), ("4111 1111 1111 1111", "카드번호")]:
-        status, request_id, body, _ = ask(key, f"{number} 고객", **use)
+    blocked = [("900101-1234567", "주민등록번호"), ("4111 1111 1111 1111", "카드번호"), (API_KEY, "API 키")]
+    for number, kind in blocked:
+        status, request_id, body, _ = ask(key, f"{number} 확인", stream=kind == "API 키", **use)
         log = find_log(request_id)
         check(
             f"{kind} 차단",
@@ -437,9 +439,9 @@ check(
     answers,
 )
 
-while model_state("fake/fake-broken-model") == "중단" and time.monotonic() - fixed_at < 50:
+# 두 서버가 상태를 읽는 때가 1초쯤 다르므로, 한 번 읽은 값으로 판단한다
+while (state := model_state("fake/fake-broken-model")) == "중단" and time.monotonic() - fixed_at < 50:
     time.sleep(1)
-state = model_state("fake/fake-broken-model")
 check("고치면 조금씩 되돌림", state == "복귀 중 10%", state)
 
 print("\n모두 정상입니다")

@@ -16,10 +16,10 @@ const (
 	kindAccount  = "계좌번호"
 )
 
-// isBlocked가 true인 번호는 가려서 보내지 않고 요청을 차단한다.
-func isBlocked(kind string) bool { return kind == kindResident || kind == kindCard }
+// isBlocked가 true인 번호와 키는 가려서 보내지 않고 요청을 차단한다.
+func isBlocked(kind string) bool { return kind == kindResident || kind == kindCard || kind == kindKey }
 
-// foundNumber는 글에서 찾은 번호 하나다. 번호는 text[Start:End]에 있다.
+// foundNumber는 글에서 찾은 번호나 키 하나다. 원문은 text[Start:End]에 있다.
 type foundNumber struct {
 	Kind       string
 	Start, End int

@@ -24,15 +24,15 @@ func newMask() *mask {
 	return &mask{map[string]int{}, map[string]string{}, map[string]string{}, map[string]int{}, map[string]bool{}}
 }
 
-// errBlocked는 밖으로 보내면 안 되는 번호가 있다는 뜻이다. 번호 자체는 담지 않는다.
+// errBlocked는 밖으로 보내면 안 되는 번호나 키가 있다는 뜻이다. 원문은 담지 않는다.
 type errBlocked struct{ kinds []string }
 
 func (e errBlocked) Error() string {
 	return strings.Join(e.kinds, ", ") + "가 있어 요청을 LLM에 보내지 않았습니다. " +
-		"번호를 빼고 다시 보내 주세요. 지난 대화에 번호가 남아 있으면 그 메시지도 빼야 합니다"
+		"해당 내용을 빼고 다시 보내 주세요. 지난 대화에 남아 있으면 그 메시지도 빼야 합니다"
 }
 
-var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개인정보 번호를 넣을 수 없습니다")
+var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개인정보 번호나 API 키를 넣을 수 없습니다")
 
 // checkNumbers는 LLM에 보낼 내용을 검사한다. 전화·계좌번호는 req 안에서 이름표로 바꾼다.
 // 오류가 나면 요청을 보내면 안 된다. 테스트에서는 고장 난 함수를 넣는다.
@@ -47,7 +47,7 @@ func maskRequest(req *chatRequest) (m *mask, err error) {
 	}()
 	m = newMask()
 	for _, label := range []string{req.Prism.Task, req.Prism.PromptVersion, req.Prism.User} {
-		if len(findNumbers(label, "")) > 0 {
+		if len(findSensitive(label, "")) > 0 {
 			return m, errNumberInLabel
 		}
 	}
@@ -97,7 +97,7 @@ func (m *mask) noteLabels(text, _ string) string {
 
 // hide는 글에서 찾은 번호를 이름표로 바꾼다.
 func (m *mask) hide(text, before string) string {
-	found := findNumbers(text, before)
+	found := findSensitive(text, before)
 	if len(found) == 0 {
 		return text
 	}
