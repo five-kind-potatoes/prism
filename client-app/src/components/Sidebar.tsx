@@ -136,11 +136,19 @@ export function Sidebar({
       ? "개발팀"
       : "사내 업무";
 
-  const usedPct = teamUsage.available
-    ? Math.max(0, Math.min(100, teamUsage.usedPercent ?? 0))
-    : 0;
+  const rawPercent = teamUsage.available
+    ? (teamUsage.usedPercent ?? 0)
+    : Math.min(100, (tokenStats.totalTokens / 1_000_000) * 100);
+  const usedPct = Math.max(0, Math.min(100, rawPercent));
+  const remainingPct = Math.max(0, 100 - usedPct);
   const usageTone =
     usedPct >= 100 ? "danger" : usedPct >= 80 ? "warn" : "normal";
+  const inputSharePct =
+    tokenStats.totalTokens > 0
+      ? Math.round((tokenStats.totalInput / tokenStats.totalTokens) * 100)
+      : 0;
+  const outputSharePct =
+    tokenStats.totalTokens > 0 ? 100 - inputSharePct : 0;
 
   return (
     <>
@@ -390,32 +398,29 @@ export function Sidebar({
 
               <div className="usage-section">
                 <div className="usage-section-title">
-                  <span>월간 팀 예산 {teamUsage.month ? `(${teamUsage.month})` : ""}</span>
-                  {teamUsage.available && (
-                    <strong className={`usage-pct ${usageTone}`}>
-                      {(teamUsage.usedPercent ?? 0).toFixed(1)}%
-                    </strong>
-                  )}
+                  <span>월간 사용률 {teamUsage.month ? `(${teamUsage.month})` : ""}</span>
+                  <strong className={`usage-pct ${usageTone}`}>
+                    {rawPercent.toFixed(1)}%
+                  </strong>
+                </div>
+                <div className="usage-bar-track">
+                  <div
+                    className={`usage-bar-fill ${usageTone}`}
+                    style={{ width: `${usedPct}%` }}
+                  />
                 </div>
                 {teamUsage.available ? (
-                  <>
-                    <div className="usage-bar-track">
-                      <div
-                        className={`usage-bar-fill ${usageTone}`}
-                        style={{ width: `${usedPct}%` }}
-                      />
-                    </div>
-                    <div className="usage-detail-row">
-                      <span>
-                        {formatUsd(teamUsage.usedUsd)} / {formatUsd(teamUsage.monthlyBudgetUsd)}
-                      </span>
-                      <span>총 {(teamUsage.requests ?? 0).toLocaleString()}건</span>
-                    </div>
-                  </>
+                  <div className="usage-detail-row">
+                    <span>
+                      {formatUsd(teamUsage.usedUsd)} / {formatUsd(teamUsage.monthlyBudgetUsd)}
+                    </span>
+                    <span>잔여 {remainingPct.toFixed(1)}% · {(teamUsage.requests ?? 0).toLocaleString()}건</span>
+                  </div>
                 ) : (
-                  <p className="usage-muted-note">
-                    게이트웨이 연결 시 이번 달 팀 예산 사용률이 자동으로 표시됩니다.
-                  </p>
+                  <div className="usage-detail-row">
+                    <span>잔여 {remainingPct.toFixed(1)}%</span>
+                    <span>게이트웨이 연결 시 팀 예산 반영</span>
+                  </div>
                 )}
               </div>
 
@@ -434,11 +439,11 @@ export function Sidebar({
                     <strong>{tokenStats.totalRequests.toLocaleString()}건</strong>
                   </div>
                   <div>
-                    <span>누적 입력</span>
+                    <span>누적 입력 ({inputSharePct}%)</span>
                     <strong>{tokenStats.totalInput.toLocaleString()}</strong>
                   </div>
                   <div>
-                    <span>누적 출력</span>
+                    <span>누적 출력 ({outputSharePct}%)</span>
                     <strong>{tokenStats.totalOutput.toLocaleString()}</strong>
                   </div>
                 </div>
@@ -454,31 +459,27 @@ export function Sidebar({
               setUsageOpen(next);
               if (next) onRefreshUsage();
             }}
-            title="이번 달 사용량 및 토큰 상세 보기"
+            title="이번 달 사용량(%) 및 토큰 상세 보기"
           >
             <div className="usage-card-top">
               <span className="usage-card-label">
                 <BarChart3 size={13} />
-                <span>{teamUsage.available ? "이번 달 사용량" : "내 사용량"}</span>
+                <span>이번 달 사용량</span>
               </span>
               <strong className={`usage-pct ${usageTone}`}>
-                {teamUsage.available
-                  ? `${(teamUsage.usedPercent ?? 0).toFixed(1)}%`
-                  : `${tokenStats.totalTokens.toLocaleString()} tok`}
+                {rawPercent.toFixed(1)}%
               </strong>
             </div>
-            {teamUsage.available && (
-              <div className="usage-bar-track">
-                <div
-                  className={`usage-bar-fill ${usageTone}`}
-                  style={{ width: `${usedPct}%` }}
-                />
-              </div>
-            )}
+            <div className="usage-bar-track">
+              <div
+                className={`usage-bar-fill ${usageTone}`}
+                style={{ width: `${usedPct}%` }}
+              />
+            </div>
             <div className="usage-card-sub">
               {teamUsage.available
-                ? `${formatUsd(teamUsage.usedUsd)} / ${formatUsd(teamUsage.monthlyBudgetUsd)} · ${(teamUsage.requests ?? 0).toLocaleString()}건`
-                : `대화 요청 ${tokenStats.totalRequests.toLocaleString()}건 · 상세 보기`}
+                ? `${formatUsd(teamUsage.usedUsd)} / ${formatUsd(teamUsage.monthlyBudgetUsd)} · 잔여 ${remainingPct.toFixed(1)}%`
+                : `${tokenStats.totalTokens.toLocaleString()} 토큰 · 잔여 ${remainingPct.toFixed(1)}%`}
             </div>
           </button>
         </div>
