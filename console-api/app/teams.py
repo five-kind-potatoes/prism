@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
@@ -33,6 +34,11 @@ class NewTeam(BaseModel):
 class Team(BaseModel):
     id: int
     name: str
+    monthly_budget_usd: Decimal
+    on_limit: str  # 예산을 넘을 때: block, downgrade, notify
+    low_cost_alias: str | None
+    requests_per_minute: int
+    tokens_per_minute: int
     created_at: datetime
 
 
@@ -54,6 +60,8 @@ class Key(BaseModel):
     key_prefix: str
     status: str  # 사용 중, 교체됨(만료 전까지 동작), 만료됨, 폐기됨
     allowed_aliases: list[str] | None
+    requests_per_minute: int
+    tokens_per_minute: int
     expires_at: datetime | None
     created_at: datetime
 
@@ -62,9 +70,17 @@ class IssuedKey(Key):
     key: str  # 키 원문. 발급할 때 한 번만 보낸다
 
 
+TEAM_COLUMNS = SQL(
+    """
+    id, name, monthly_budget_usd, on_limit, low_cost_alias,
+    requests_per_minute, tokens_per_minute, created_at
+    """
+)
+
 KEY_COLUMNS = SQL(
     """
-    id, name, key_prefix, allowed_aliases, expires_at, created_at,
+    id, name, key_prefix, allowed_aliases, requests_per_minute, tokens_per_minute,
+    expires_at, created_at,
     CASE WHEN revoked_at IS NOT NULL THEN '폐기됨'
          WHEN expires_at <= now() THEN '만료됨'
          WHEN replaced_at IS NOT NULL THEN '교체됨'
@@ -102,7 +118,9 @@ def create_team(body: NewTeam) -> Team:
     try:
         with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                "INSERT INTO teams (name) VALUES (%s) RETURNING id, name, created_at",
+                SQL("INSERT INTO teams (name) VALUES (%s) RETURNING {}").format(
+                    TEAM_COLUMNS
+                ),
                 (body.name,),
             )
             return Team(**cur.fetchone())
@@ -113,7 +131,7 @@ def create_team(body: NewTeam) -> Team:
 @router.get("", tags=["팀"], summary="팀 목록")
 def list_teams() -> list[Team]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT id, name, created_at FROM teams ORDER BY id")
+        cur.execute(SQL("SELECT {} FROM teams ORDER BY id").format(TEAM_COLUMNS))
         return [Team(**row) for row in cur]
 
 
@@ -170,7 +188,7 @@ def revoke_key(team_id: TeamId, key_id: KeyId) -> Key:
 def rotate_key(
     team_id: TeamId, key_id: KeyId, body: Rotation, response: Response
 ) -> IssuedKey:
-    """같은 이름과 모델 제한으로 새 키를 발급한다.
+    """같은 이름, 모델 제한, 분당 한도로 새 키를 발급한다.
 
     이전 키는 overlap_hours 동안 함께 동작하다가 만료된다.
     """
@@ -183,7 +201,7 @@ def rotate_key(
                 expires_at = LEAST(expires_at, now() + make_interval(hours => %s))
             WHERE id = %s AND team_id = %s
               AND revoked_at IS NULL AND replaced_at IS NULL
-            RETURNING name, allowed_aliases
+            RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute
             """,
             (body.overlap_hours, key_id, team_id),
         )
@@ -199,6 +217,16 @@ def rotate_key(
         issued = insert_key(
             cur, team_id, old["name"], body.expires_in_days, old["allowed_aliases"]
         )
+        cur.execute(
+            SQL(
+                """
+                UPDATE api_keys SET requests_per_minute = %s, tokens_per_minute = %s
+                WHERE id = %s RETURNING {}
+                """
+            ).format(KEY_COLUMNS),
+            (old["requests_per_minute"], old["tokens_per_minute"], issued.id),
+        )
+        issued = IssuedKey(**cur.fetchone(), key=issued.key)
     response.headers["Cache-Control"] = "no-store"
     return issued
 

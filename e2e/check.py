@@ -7,6 +7,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 CONSOLE = "http://localhost:8001"
 GATEWAY = "http://localhost:8002"
@@ -38,6 +39,19 @@ def ask(key, question, model="prism-fake", **extra):
     body = {"model": model, "messages": messages}
     body |= {"prism": {"task": "전체 점검", "prompt_version": "v1"}} | extra
     return call(f"{GATEWAY}/v1/chat/completions", key, body)
+
+
+def call_with_headers(key):
+    """(상태 코드, Retry-After)를 돌려준다."""
+    body = {"model": "prism-fake", "messages": [{"role": "user", "content": "안녕하세요"}]}
+    request = urllib.request.Request(
+        f"{GATEWAY}/v1/chat/completions", json.dumps(body).encode(), {"Authorization": f"Bearer {key}"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, None
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("Retry-After")
 
 
 def set_alias(alias, provider, model):
@@ -83,6 +97,14 @@ def check(name, ok, detail=""):
     if not ok:
         raise SystemExit(1)
 
+
+# 복귀 중인 모델은 일부러 낸 오류 한 번에도 다시 중단되어 점검 결과가 달라진다
+not_ready = [
+    m
+    for m in json.loads(call(f"{GATEWAY}/health/models", "")[2])
+    if m["model"] in ("fake/fake-model", "fake-claude/fake-claude-model") and m["state"] != "평소"
+]
+check("가짜 모델이 평소 상태", not not_ready, f"{not_ready} 복귀할 때까지 3분쯤 기다린 뒤 다시 실행하세요")
 
 teams = json.loads(call(f"{CONSOLE}/teams", ADMIN_TOKEN)[2])
 team = next((t for t in teams if t["name"] == "e2e-team"), None)
@@ -294,5 +316,130 @@ check(
     body,
 )
 check("허용한 모델 사용", ask(limited, "안녕하세요")[0] == 200)
+
+
+print("\n[장애 대응]")
+BROKEN = {"provider": "fake", "model": "fake-broken-model"}
+CLAUDE = {"provider": "fake-claude", "model": "fake-claude-model"}
+
+
+def model_state(model):
+    states = json.loads(call(f"{GATEWAY}/health/models", "")[2])
+    return next(m["state"] for m in states if m["model"] == model)
+
+
+def set_fallbacks(alias, models):
+    status, _, text, _ = call(f"{CONSOLE}/aliases/{alias}/fallbacks", ADMIN_TOKEN, {"models": models}, "PUT")
+    assert status == 200, text
+
+
+def set_limits(path, **body):
+    status, _, text, _ = call(f"{CONSOLE}/teams/{path}/limits", ADMIN_TOKEN, body, "PATCH")
+    assert status == 200, text
+
+
+set_alias("e2e-failover", **BROKEN)
+set_fallbacks("e2e-failover", [CLAUDE])
+call(f"{FAKE_LLM}/break/{BROKEN['model']}", "", method="POST")
+before = model_state("fake/fake-broken-model")
+status, request_id, body, _ = ask(key, "안녕하세요", model="e2e-failover")
+log = find_log(request_id)
+check(
+    "공급사가 고장 나도 대체 API가 답변",
+    status == 200
+    and json.loads(body)["model"] == log["provider_model"] == CLAUDE["model"]
+    and (before != "평소" or log["attempts"] == 4),
+    (before, body, log),
+)
+breaker = issue()
+set_limits(f"{team['id']}/keys/{breaker['id']}", requests_per_minute=300)
+for _ in range(80):  # 앞선 점검에서 복귀 중이었다면 요청의 10%만 고장 난 모델로 간다
+    if model_state("fake/fake-broken-model") == "중단":
+        break
+    ask(breaker["key"], "안녕하세요", model="e2e-failover")
+time.sleep(1.5)  # 두 서버는 상태를 1초마다 맞춘다
+status, request_id, body, _ = ask(key, "안녕하세요", model="e2e-failover")
+check(
+    "계속 실패하면 중단하고 바로 대체 API로 보냄",
+    model_state("fake/fake-broken-model") == "중단" and find_log(request_id)["attempts"] == 1,
+    body,
+)
+call(f"{FAKE_LLM}/fix/{BROKEN['model']}", "", method="POST")
+fixed_at = time.monotonic()  # 복귀는 30초쯤 걸리므로 다른 점검을 먼저 한다
+
+set_alias("e2e-restart", "fake", "fake-model")
+set_fallbacks("e2e-restart", [CLAUDE])
+question = "[OpenAI끊김] 안녕하세요"
+_, _, body, _ = ask(key, question, model="e2e-restart", stream=True, prism={"restart": True})
+old, _, new = body.partition('"event":"restart"')
+check(
+    "도중에 끊기면 재시작 신호를 보내고 처음부터 답변",
+    '"content"' in old and question in join_stream(new.partition("\n")[2])[0] and body.endswith("data: [DONE]\n\n"),
+    body,
+)
+_, _, body, _ = ask(key, question, model="e2e-restart", stream=True)
+check("신호를 지원하지 않으면 오류", "stream_interrupted" in body and "restart" not in body, body)
+
+
+print("\n[예산과 한도]")
+
+
+def new_team(**limits):
+    created = json.loads(call(f"{CONSOLE}/teams", ADMIN_TOKEN, {"name": f"e2e-{time.time_ns()}"})[2])
+    if limits:
+        set_limits(created["id"], **limits)
+    issued = call(f"{CONSOLE}/teams/{created['id']}/keys", ADMIN_TOKEN, {"name": "e2e"})[2]
+    return created["id"], json.loads(issued)
+
+
+def usage(team_id):
+    return json.loads(call(f"{CONSOLE}/teams/{team_id}/usage", ADMIN_TOKEN)[2])
+
+
+def code(body):
+    return json.loads(body).get("error", {}).get("code")
+
+
+team_id, issued = new_team(monthly_budget_usd=0.1)
+with ThreadPoolExecutor(10) as pool:
+    answers = list(pool.map(lambda _: ask(issued["key"], "[지연] 안녕하세요"), range(10)))
+statuses = sorted(a[0] for a in answers)
+rejected = [a for a in answers if a[0] == 402]
+check(
+    "동시에 보내도 예산만큼만 통과",
+    statuses == [200] * 3 + [402] * 7 and all(code(a[2]) == "budget_exceeded" for a in rejected),
+    statuses,
+)
+check("거부한 요청도 기록", find_log(rejected[0][1])["provider"] is None)
+check("쓰지 않은 금액은 돌아옴", ask(issued["key"], "안녕하세요")[0] == 200)
+check("사용액이 예산보다 적음", 0 < float(usage(team_id)["used_usd"]) < 0.01, usage(team_id))
+image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}]}]
+status, _, body, _ = ask(issued["key"], image)
+check("최대 비용을 모르는 요청 거부", (status, code(body)) == (400, "cost_not_predictable"), body)
+
+set_alias("e2e-cheap", **CLAUDE)
+set_limits(team_id, monthly_budget_usd=0.0001, on_limit="downgrade", low_cost_alias="e2e-cheap")
+_, _, body, _ = ask(issued["key"], "안녕하세요")
+check("예산을 넘으면 저비용 모델로 전환", json.loads(body).get("model") == CLAUDE["model"], body)
+set_limits(team_id, on_limit="notify")
+_, _, body, _ = ask(issued["key"], "안녕하세요")
+check("알림만 받는 팀은 그대로 답변", json.loads(body).get("model") == "fake-model", body)
+alerts = json.loads(call(f"{CONSOLE}/budget-alerts", ADMIN_TOKEN)[2])
+name = next(t["name"] for t in json.loads(call(f"{CONSOLE}/teams", ADMIN_TOKEN)[2]) if t["id"] == team_id)
+check("80% 알림은 한 번만", len([a for a in alerts if a["team"] == name]) == 1, alerts)
+
+team_id, issued = new_team()
+set_limits(f"{team_id}/keys/{issued['id']}", requests_per_minute=5)
+answers = [call_with_headers(issued["key"]) for _ in range(8)]
+check(
+    "분당 한도를 넘으면 거부하고 기다릴 시간을 알림",
+    [a[0] for a in answers] == [200] * 5 + [429] * 3 and 0 < int(answers[-1][1]) <= 60,
+    answers,
+)
+
+while model_state("fake/fake-broken-model") == "중단" and time.monotonic() - fixed_at < 50:
+    time.sleep(1)
+state = model_state("fake/fake-broken-model")
+check("고치면 조금씩 되돌림", state == "복귀 중 10%", state)
 
 print("\n모두 정상입니다")

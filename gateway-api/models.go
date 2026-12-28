@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"strconv"
+	"fmt"
+	"math"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,23 +31,43 @@ var errModelNotFound = errors.New("등록되지 않은 별칭")
 // findModel은 별칭으로 실제 모델을 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
 type findModel func(ctx context.Context, alias string) (model, error)
 
+const modelColumns = `m.provider, m.name,
+	m.input_price::float8, m.cached_price::float8, m.cache_write_price::float8, m.output_price::float8,
+	COALESCE(m.long_over, 0), m.long_input_rate::float8, m.long_output_rate::float8`
+
+func scanModel(row pgx.Row) (m model, err error) {
+	p := &m.Price
+	err = row.Scan(&m.Provider, &m.Name, &p.Input, &p.CachedInput, &p.CacheWrite, &p.Output, &p.LongOver, &p.LongInput, &p.LongOutput)
+	return m, err
+}
+
 // findModelInDB는 요청마다 DB에서 찾는다. 그래서 별칭을 바꾸면 다음 요청부터 적용된다.
 func findModelInDB(db *pgxpool.Pool) findModel {
 	return func(ctx context.Context, alias string) (model, error) {
-		var m model
-		p := &m.Price
-		err := db.QueryRow(ctx, `
-			SELECT m.provider, m.name,
-			       m.input_price::float8, m.cached_price::float8, m.cache_write_price::float8, m.output_price::float8,
-			       COALESCE(m.long_over, 0), m.long_input_rate::float8, m.long_output_rate::float8
+		m, err := scanModel(db.QueryRow(ctx, `
+			SELECT `+modelColumns+`
 			FROM model_aliases a
 			JOIN models m ON m.id = a.model_id
-			WHERE a.alias = $1`, alias,
-		).Scan(&m.Provider, &m.Name, &p.Input, &p.CachedInput, &p.CacheWrite, &p.Output, &p.LongOver, &p.LongInput, &p.LongOutput)
+			WHERE a.alias = $1`, alias))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model{}, errModelNotFound
 		}
 		return m, err
+	}
+}
+
+// findFallbacksInDB는 업무에 정한 순서가 있으면 그것을, 없으면 별칭의 기본 순서를 쓴다.
+func findFallbacksInDB(db *pgxpool.Pool) findFallbacks {
+	return func(ctx context.Context, alias, task string) ([]model, error) {
+		rows, _ := db.Query(ctx, `
+			SELECT `+modelColumns+`
+			FROM model_fallbacks f
+			JOIN models m ON m.id = f.model_id
+			WHERE f.alias = $1 AND f.task_name = (
+				SELECT max(task_name) FROM model_fallbacks WHERE alias = $1 AND task_name IN ('', $2)
+			)
+			ORDER BY f.position`, alias, task)
+		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (model, error) { return scanModel(row) })
 	}
 }
 
@@ -61,8 +82,17 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// cost는 비용을 DB에 저장할 소수점 8자리 문자열로 계산한다.
-func (p price) cost(u usage) string {
+// money는 1억분의 1달러를 1로 센 금액이다. DB의 소수점 8자리와 같고, 정수라서 더하고 빼도 오차가 없다.
+type money int64
+
+const dollar money = 100_000_000
+
+func (m money) String() string {
+	return fmt.Sprintf("%d.%08d", m/dollar, m%dollar)
+}
+
+// cost는 실제로 쓴 토큰의 비용을 계산한다.
+func (p price) cost(u usage) money {
 	cached, written := u.PromptTokensDetails.CachedTokens, u.PromptTokensDetails.CacheWriteTokens
 	input := float64(u.PromptTokens-cached-written)*p.Input + float64(cached)*p.CachedInput + float64(written)*p.CacheWrite
 	output := float64(u.CompletionTokens) * p.Output
@@ -70,5 +100,5 @@ func (p price) cost(u usage) string {
 		input *= p.LongInput
 		output *= p.LongOutput
 	}
-	return strconv.FormatFloat((input+output)/1_000_000, 'f', 8, 64)
+	return money(math.Round((input + output) * float64(dollar) / 1_000_000))
 }

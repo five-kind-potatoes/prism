@@ -3,8 +3,9 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path
+from psycopg import errors
 from psycopg.rows import dict_row
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth import require_admin
 from app.db import connect
@@ -29,6 +30,11 @@ class Target(BaseModel):
 class Alias(Target):
     alias: str
     updated_at: datetime
+
+
+class Fallbacks(BaseModel):
+    task_name: Annotated[str, Field(max_length=100)] = ""  # 비우면 별칭의 기본 순서
+    models: Annotated[list[Target], Field(max_length=5)]  # 앞에 있는 것부터 쓴다
 
 
 @router.get("/models", summary="모델과 요금 목록")
@@ -75,3 +81,52 @@ def set_alias(alias: AliasName, body: Target) -> Alias:
     if row is None:
         raise HTTPException(404, "등록되지 않은 모델입니다. GET /models에서 확인하세요")
     return Alias(**row, provider=body.provider, model=body.model)
+
+
+@router.get("/aliases/{alias}/fallbacks", summary="대체 순서 보기")
+def list_fallbacks(alias: AliasName) -> list[Fallbacks]:
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT f.task_name,
+                   json_agg(json_build_object('provider', m.provider, 'model', m.name)
+                            ORDER BY f.position) AS models
+            FROM model_fallbacks f JOIN models m ON m.id = f.model_id
+            WHERE f.alias = %s GROUP BY f.task_name ORDER BY f.task_name
+            """,
+            (alias,),
+        )
+        return [Fallbacks(**row) for row in cur]
+
+
+@router.put("/aliases/{alias}/fallbacks", summary="대체 순서 정하기")
+def set_fallbacks(alias: AliasName, body: Fallbacks) -> Fallbacks:
+    """원래 모델이 실패하면 models의 앞에서부터 쓴다. 빈 목록을 보내면 지운다.
+
+    task_name을 적으면 그 업무에만 적용하고, 그때 기본 순서는 쓰지 않는다.
+    """
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        # 같은 별칭을 동시에 바꾸면 순서가 섞이므로 한 명씩 바꾸게 한다
+        cur.execute("SELECT 1 FROM model_aliases WHERE alias = %s FOR UPDATE", (alias,))
+        if cur.fetchone() is None:
+            raise HTTPException(404, "등록되지 않은 별칭입니다")
+        cur.execute(
+            "DELETE FROM model_fallbacks WHERE alias = %s AND task_name = %s",
+            (alias, body.task_name),
+        )
+        for position, target in enumerate(body.models, start=1):
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO model_fallbacks (alias, task_name, position, model_id)
+                    SELECT %s, %s, %s, id FROM models WHERE provider = %s AND name = %s
+                    """,
+                    (alias, body.task_name, position, target.provider, target.model),
+                )
+            except errors.UniqueViolation as error:
+                raise HTTPException(422, "같은 모델이 두 번 있습니다") from error
+            if cur.rowcount == 0:
+                raise HTTPException(
+                    404, f"등록되지 않은 모델입니다: {target.provider}/{target.model}"
+                )
+    return body

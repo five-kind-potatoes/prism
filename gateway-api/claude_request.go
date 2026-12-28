@@ -9,9 +9,6 @@ import (
 	"strings"
 )
 
-// defaultMaxTokens는 서비스가 답변 길이 상한을 보내지 않았을 때 쓴다. Claude는 상한이 필수다.
-const defaultMaxTokens = 16_000
-
 type object = map[string]any
 
 // errUnsupported는 Claude 형식으로 바꿀 수 없는 요청이다. 오류 문구는 서비스에 그대로 보여준다.
@@ -32,7 +29,7 @@ var ignoredByClaude = []string{
 
 // claudeBody는 OpenAI 형식의 요청을 Claude 형식으로 바꾼다. ignored는 빼고 보낸 항목이다.
 func (req chatRequest) claudeBody(m model) (body []byte, ignored []string, err error) {
-	out := object{"model": m.Name, "max_tokens": defaultMaxTokens}
+	out := object{"model": m.Name, "max_tokens": req.MaxTokens}
 	if req.Stream {
 		out["stream"] = true
 	}
@@ -44,7 +41,7 @@ func (req chatRequest) claudeBody(m model) (body []byte, ignored []string, err e
 			continue // null은 보내지 않은 것과 같다
 		}
 		switch name {
-		case "model", "prism", "stream", "stream_options":
+		case "model", "prism", "stream", "stream_options", "max_completion_tokens", "max_tokens":
 		case "messages":
 			system, messages, dropped, err := claudeMessages(raw)
 			if err != nil {
@@ -55,12 +52,6 @@ func (req chatRequest) claudeBody(m model) (body []byte, ignored []string, err e
 			}
 			out["messages"] = messages
 			ignored = append(ignored, dropped...)
-		case "max_completion_tokens":
-			out["max_tokens"] = raw
-		case "max_tokens": // 예전 이름이다. 둘 다 있으면 max_completion_tokens를 쓴다
-			if isNull(req.fields["max_completion_tokens"]) {
-				out["max_tokens"] = raw
-			}
 		case "stop":
 			var one string
 			if json.Unmarshal(raw, &one) == nil {

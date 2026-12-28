@@ -14,6 +14,8 @@ type chatRequest struct {
 	Alias     string
 	Stream    bool
 	WantUsage bool // 스트리밍 끝에 토큰 사용량을 받겠다고 했는지
+	MaxTokens int  // 답변 하나의 출력 토큰 상한. 서비스가 정하지 않으면 defaultMaxTokens
+	Answers   int  // 만들 답변의 개수(n)
 	Prism     prismInfo
 
 	// Prism이 모르는 항목(temperature 등)도 그대로 전달하려고 원본을 보관한다
@@ -25,6 +27,7 @@ type prismInfo struct {
 	Task          string      `json:"task"`
 	PromptVersion string      `json:"prompt_version"`
 	User          string      `json:"user"`       // 서비스를 쓴 직원의 내부 ID. 감사 로그에 남긴다
+	Restart       bool        `json:"restart"`    // 답변 도중 끊기면 재시작 신호를 받고 처음부터 다시 받을 수 있는지
 	References    []reference `json:"references"` // 5단계의 품질 평가에 쓴다. 지금은 형식만 확인하고 저장하지 않는다
 }
 
@@ -59,11 +62,20 @@ func parseChat(body []byte) (chatRequest, error) {
 		}
 		req.WantUsage = options.IncludeUsage
 	}
+	req.MaxTokens, req.Answers = defaultMaxTokens, 1
+	for _, name := range []string{"max_tokens", "max_completion_tokens"} { // 둘 다 있으면 뒤의 것을 쓴다
+		if raw := req.fields[name]; !isNull(raw) && (json.Unmarshal(raw, &req.MaxTokens) != nil || req.MaxTokens < 1 || req.MaxTokens > 1_000_000) {
+			return req, errors.New(name + "는 1부터 1000000까지의 정수여야 합니다")
+		}
+	}
+	if raw := req.fields["n"]; !isNull(raw) && (json.Unmarshal(raw, &req.Answers) != nil || req.Answers < 1 || req.Answers > 128) {
+		return req, errors.New("n은 1부터 128까지의 정수여야 합니다")
+	}
 	if raw, ok := req.fields["prism"]; ok {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields() // 항목 이름의 오타를 바로 알 수 있게 한다
 		if err := decoder.Decode(&req.Prism); err != nil {
-			return req, errors.New("prism에는 task, prompt_version, user, references만 올바른 형식으로 넣을 수 있습니다")
+			return req, errors.New("prism에는 task, prompt_version, user, restart, references만 올바른 형식으로 넣을 수 있습니다")
 		}
 	}
 	if !validLabel(req.Prism.Task) || !validLabel(req.Prism.PromptVersion) || !validLabel(req.Prism.User) {
@@ -89,6 +101,9 @@ func (req chatRequest) bodyFor(m model) ([]byte, error) {
 	}
 	delete(fields, "prism")
 	fields["model"], _ = json.Marshal(m.Name)
+	if isNull(fields["max_completion_tokens"]) && isNull(fields["max_tokens"]) {
+		fields["max_completion_tokens"], _ = json.Marshal(req.MaxTokens) // 상한이 있어야 최대 비용을 알 수 있다
+	}
 
 	if req.Stream {
 		// 비용을 기록하려면 사용량이 필요하므로, 서비스가 요청하지 않아도 항상 받는다

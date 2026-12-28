@@ -1,4 +1,4 @@
-# 노트북과 CI에서 서버 2개와 PostgreSQL, Redis를 한 번에 켜는 설정
+# 노트북과 CI에서 서버들과 PostgreSQL, Redis를 한 번에 켜는 설정
 services:
   db:
     image: postgres:17-alpine
@@ -48,19 +48,27 @@ services:
     environment: *console-env
     depends_on: *console-needs
 
+  # 한 대가 꺼져도 답할 수 있게 두 대를 켠다. 밖에서는 아래의 gateway를 거쳐 접속한다
   gateway-api:
     build: ./gateway-api
+    deploy: {replicas: 2}
     environment:
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
       REDIS_URL: redis://redis:6379
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. AWS에서는 설정하지 않는다
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}   # console-api와 같은 값이어야 한다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
-    ports: ["127.0.0.1:8002:8000"]
     depends_on:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+
+  # 두 gateway-api의 입구. 살아 있는 서버로 요청을 보낸다. AWS에서는 ALB가 이 일을 한다
+  gateway:
+    image: nginx:1.29-alpine
+    volumes: ["./gateway-api/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["127.0.0.1:8002:80"]
+    depends_on: [gateway-api]
 
   # 비용 없이 시험하기 위한 가짜 LLM
   fake-llm:

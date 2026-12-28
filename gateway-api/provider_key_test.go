@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func saveTo(logs chan requestLog) saveLog {
@@ -62,10 +63,12 @@ func TestChatWithoutProviderKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		g := &gateway{
-			providers: map[string]provider{"fake": {NeedsKey: true}},
-			findModel: findTestModel,
-			check:     maskRequest,
-			findKey:   func(context.Context, string) (string, error) { return "", tt.err },
+			providers:     map[string]provider{"fake": {NeedsKey: true}},
+			findModel:     findTestModel,
+			check:         maskRequest,
+			findFallbacks: func(context.Context, string, string) ([]model, error) { return nil, nil },
+			timeout:       time.Second,
+			findKey:       func(context.Context, string) (string, error) { return "", tt.err },
 		}
 		if w := chatDirectly(g, caller{}, question); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), tt.code) {
 			t.Errorf("응답 = %d %s", w.Code, w.Body)

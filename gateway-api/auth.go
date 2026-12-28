@@ -21,6 +21,7 @@ type caller struct {
 	Team    string
 	Service string
 	Aliases []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
+	Limits  limits
 }
 
 func (c caller) canUse(alias string) bool {
@@ -41,13 +42,17 @@ func findCallerInDB(db *pgxpool.Pool) findCaller {
 	return func(ctx context.Context, keyHash []byte) (caller, error) {
 		var c caller
 		var revoked, expired bool
+		l := &c.Limits
 		err := db.QueryRow(ctx, `
 			SELECT api_keys.id, teams.id, teams.name, api_keys.name, api_keys.allowed_aliases,
-			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false)
+			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false),
+			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
+			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
 			WHERE api_keys.key_hash = $1`, keyHash,
-		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.Service, &c.Aliases, &revoked, &expired)
+		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.Service, &c.Aliases, &revoked, &expired,
+			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return caller{}, errKeyNotFound

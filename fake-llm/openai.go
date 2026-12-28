@@ -39,7 +39,7 @@ func openAIChat(w http.ResponseWriter, r *http.Request) {
 			question, results = textOf(m.Content), nil
 		}
 	}
-	if simulate(w, question, openAIError) {
+	if simulate(w, req.Model, question, openAIError) {
 		return
 	}
 
@@ -88,7 +88,7 @@ func openAIChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		streamWords(r, question, answer, func(word string) { delta(object{"content": word}, nil) })
+		streamWords(r, strings.ReplaceAll(question, "[OpenAI끊김]", "[끊김]"), answer, func(word string) { delta(object{"content": word}, nil) })
 	}
 	delta(object{}, finish)
 	if req.StreamOptions.IncludeUsage {

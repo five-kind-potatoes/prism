@@ -53,7 +53,7 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 			results = append(results, textOf(b["content"]))
 		}
 	}
-	if simulate(w, question, claudeError) {
+	if simulate(w, req.Model, question, claudeError) {
 		return
 	}
 

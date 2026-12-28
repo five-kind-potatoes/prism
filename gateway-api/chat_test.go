@@ -38,8 +38,20 @@ func findTestModel(_ context.Context, alias string) (model, error) {
 	return m, nil
 }
 
+// noLimits는 한도를 확인하지 않는다. 한도는 limits_test.go에서 따로 확인한다.
+type noLimits struct{}
+
+func (noLimits) reserve(_ context.Context, c caller, amount money, tokens int64, _ bool) (*hold, error) {
+	return &hold{caller: c, Amount: amount, tokens: tokens}, nil
+}
+func (noLimits) extend(_ context.Context, h *hold, more money, _ bool) error {
+	h.Amount += more
+	return nil
+}
+func (noLimits) settle(context.Context, *hold, money, int64) {}
+
 // startGateway는 정해진 대로 답하는 LLM에 연결된 Gateway를 켠다. 저장된 기록은 logs로 나온다.
-func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration) (url string, logs chan requestLog) {
+func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration, change ...func(*gateway)) (url string, logs chan requestLog) {
 	t.Helper()
 	upstream := httptest.NewServer(llm)
 	logs = make(chan requestLog, 10)
@@ -53,9 +65,18 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration) (ur
 		findKey: func(_ context.Context, provider string) (string, error) {
 			return map[string]string{"fake": "provider-key", "fake-claude": "claude-key"}[provider], nil
 		},
-		check:   maskRequest,
-		save:    func(_ context.Context, e requestLog) error { logs <- e; return nil },
-		timeout: timeout,
+		findFallbacks: func(context.Context, string, string) ([]model, error) { return nil, nil },
+		check:         maskRequest,
+		limits:        noLimits{},
+		save:          func(_ context.Context, e requestLog) error { logs <- e; return nil },
+		timeout:       timeout,
+
+		firstTokenLimit: timeout,
+		answerLimit:     timeout,
+		retryWaits:      []time.Duration{time.Millisecond, time.Millisecond},
+	}
+	for _, c := range change {
+		c(g)
 	}
 	find := func(context.Context, []byte) (caller, error) { return caller{KeyID: 1, TeamID: 2}, nil }
 	server := httptest.NewServer(requireKey(find, g.chat))
@@ -307,7 +328,7 @@ func TestCost(t *testing.T) {
 		{"긴 입력", u(300_000, 0, 0, 1000), "0.06075000"}, // 0.03×2 + 0.0005×1.5
 	}
 	for _, tt := range tests {
-		if got := p.cost(tt.u); got != tt.want {
+		if got := p.cost(tt.u).String(); got != tt.want {
 			t.Errorf("%s: 비용 = %s, 기대값 %s", tt.name, got, tt.want)
 		}
 	}

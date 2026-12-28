@@ -36,6 +36,9 @@ func main() {
 	if err != nil {
 		log.Fatal("REDIS_URL 형식이 잘못되었습니다")
 	}
+	// 고장 났을 때 답변이 늦어지지 않도록 다시 시도하지 않는다. 그동안은 임시 한도를 쓴다
+	redisOptions.MaxRetries, redisOptions.DialerRetries = -1, 1
+	redisOptions.DialTimeout, redisOptions.ReadTimeout, redisOptions.WriteTimeout = sharedTimeout, sharedTimeout, sharedTimeout
 	cache := redis.NewClient(redisOptions)
 	defer cache.Close()
 
@@ -60,15 +63,26 @@ func main() {
 		log.Println("PROVIDER_KEY_SECRET이 없어 실제 LLM은 쓸 수 없습니다")
 	}
 	find := findCallerInDB(db)
+	store := &shared{rdb: cache}
+	limits := newSharedLimits(store, db)
 	g := &gateway{
-		providers: knownProviders(),
-		client:    newLLMClient(),
-		findModel: findModelInDB(db),
-		findKey:   findProviderKeyInDB(db, box),
-		check:     maskRequest,
-		save:      saveLogInDB(db),
-		timeout:   maxRequestTime,
+		providers:       knownProviders(),
+		client:          newLLMClient(),
+		findModel:       findModelInDB(db),
+		findFallbacks:   findFallbacksInDB(db),
+		findKey:         findProviderKeyInDB(db, box),
+		check:           maskRequest,
+		limits:          limits,
+		save:            saveLogInDB(db),
+		timeout:         maxRequestTime,
+		firstTokenLimit: firstTokenLimit,
+		answerLimit:     answerLimit,
+		retryWaits:      retryWaits,
 	}
+	g.health = newHealth(store, g.probe)
+	go limits.watch(ctx)
+	go g.health.watch(ctx)
+	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
 

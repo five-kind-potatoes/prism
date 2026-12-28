@@ -6,9 +6,11 @@
 //	[한도초과]  429 오류
 //	[지연]      3초 뒤에 답변
 //	[끊김]      스트리밍 답변을 도중에 끊음
+//	[OpenAI끊김]  OpenAI 형식의 스트리밍 답변만 도중에 끊음. 재시작 신호를 확인할 때 쓴다
 //	[도구]      요청에 담긴 도구를 모두 호출. 질문에 [전화번호_1] 같은 이름표가 있으면 인자에 넣음
 //	[조각]      스트리밍 답변을 두 글자씩 보냄
 //
+// POST /break/모델이름은 그 모델을 고장 내 모든 요청에 500을 보내고, POST /fix/모델이름은 고친다.
 // GET /received는 최근에 받은 요청을 그대로 보여준다. Prism이 번호를 가렸는지 확인할 때 쓴다.
 package main
 
@@ -33,6 +35,8 @@ func main() {
 	http.HandleFunc("POST /v1/chat/completions", remember(openAIChat))
 	http.HandleFunc("POST /v1/messages", remember(claudeChat))
 	http.HandleFunc("GET /received", showReceived)
+	http.HandleFunc("POST /break/{model}", setBroken(true))
+	http.HandleFunc("POST /fix/{model}", setBroken(false))
 	log.Println("fake-llm 시작: 8000번 포트")
 	log.Fatal(http.ListenAndServe(":8000", nil))
 }
@@ -40,8 +44,27 @@ func main() {
 // sendError는 형식에 맞는 오류를 보내는 함수다.
 type sendError func(w http.ResponseWriter, status int, message string)
 
+// broken은 고장 낸 모델이다.
+var broken sync.Map
+
+func setBroken(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("model")
+		if on {
+			broken.Store(name, true)
+		} else {
+			broken.Delete(name)
+		}
+		writeJSON(w, http.StatusOK, object{"model": name, "broken": on})
+	}
+}
+
 // simulate는 질문에 담긴 표시대로 오류나 지연을 흉내 낸다. 이미 응답했으면 true를 돌려준다.
-func simulate(w http.ResponseWriter, question string, fail sendError) bool {
+func simulate(w http.ResponseWriter, model, question string, fail sendError) bool {
+	if _, ok := broken.Load(model); ok {
+		fail(w, http.StatusInternalServerError, "고장 난 가짜 모델")
+		return true
+	}
 	switch {
 	case strings.Contains(question, "[오류]"):
 		fail(w, http.StatusInternalServerError, "가짜 서버 오류")

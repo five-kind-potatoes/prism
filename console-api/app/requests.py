@@ -18,6 +18,7 @@ SELECT = """
     SELECT r.id, t.name AS team, k.name AS service, r.user_id, r.task_name, r.prompt_version,
            r.model_alias, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
+           r.budget_usd, r.attempts,
            r.personal_info, r.first_token_ms, r.latency_ms, r.created_at
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
@@ -41,6 +42,8 @@ class RequestLog(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     cost_usd: Decimal | None  # 정확한 값을 지키려고 JSON에서는 문자열로 보낸다
+    budget_usd: Decimal | None  # 예산에서 뺀 금액
+    attempts: int | None  # LLM을 호출한 횟수
     personal_info: dict[str, int] | None  # 찾은 번호의 종류와 개수
     first_token_ms: int | None
     latency_ms: int

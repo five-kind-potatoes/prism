@@ -23,6 +23,8 @@ type requestLog struct {
 	ErrorCode    string
 	PersonalInfo map[string]int // 찾은 번호의 종류와 개수. 번호 자체는 담지 않는다
 	Usage        *usage         // 공급사가 알려주지 않으면 nil
+	Budget       *money         // 예산에서 뺀 금액. LLM을 부르지 않았으면 nil
+	Attempts     int            // LLM을 호출한 횟수
 	FirstTokenMS *int64
 	LatencyMS    int64
 }
@@ -35,8 +37,13 @@ func saveLogInDB(db *pgxpool.Pool) saveLog {
 		var input, output *int
 		var cost *string
 		if e.Usage != nil {
-			amount := e.Model.Price.cost(*e.Usage)
+			amount := e.Model.Price.cost(*e.Usage).String()
 			input, output, cost = &e.Usage.PromptTokens, &e.Usage.CompletionTokens, &amount
+		}
+		var budget *string
+		if e.Budget != nil {
+			amount := e.Budget.String()
+			budget = &amount
 		}
 		var personal *string
 		if len(e.PersonalInfo) > 0 {
@@ -52,13 +59,13 @@ func saveLogInDB(db *pgxpool.Pool) saveLog {
 				id, team_id, api_key_id, task_name, prompt_version,
 				model_alias, provider, provider_model, is_streaming,
 				status_code, error_code, input_tokens, output_tokens, cost_usd,
-				first_token_ms, latency_ms, user_id, personal_info
+				first_token_ms, latency_ms, user_id, personal_info, budget_usd, attempts
 			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
-				NULLIF($17, ''), $18::jsonb)`,
+				NULLIF($17, ''), $18::jsonb, $19::numeric, $20)`,
 			e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
 			e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
 			e.Status, e.ErrorCode, input, output, cost,
-			e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal)
+			e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts)
 		return err
 	}
 }
