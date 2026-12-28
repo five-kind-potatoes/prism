@@ -1,6 +1,5 @@
 import { FolderGit2, SlidersHorizontal } from "lucide-react";
 import type { PersonaMode, Project } from "../types";
-import { PrismLogo } from "./PrismLogo";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
@@ -50,10 +49,6 @@ export function WelcomeScreen({
   return (
     <section className="welcome-wrap" aria-labelledby="welcome-heading">
       <div className="welcome-hero">
-        <div className="welcome-badge">
-          <PrismLogo size={16} />
-          <span>Prism</span>
-        </div>
         <h1 id="welcome-heading">
           {persona === "developer"
             ? "어떤 개발 작업을 도와드릴까요?"
