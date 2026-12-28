@@ -20,6 +20,7 @@ const (
 )
 
 // retryWaits는 재시도하기 전에 기다리는 시간이다. 개수가 재시도 횟수다.
+// 대체 API가 남아 있으면 한 번만 재시도하고 넘긴다.
 var retryWaits = []time.Duration{500 * time.Millisecond, time.Second}
 
 var errTooSlow = errors.New("LLM 공급사가 제한 시간 안에 답하지 않음")
@@ -138,7 +139,10 @@ func (g *gateway) answer(c *conversation, first model) {
 		}
 
 		most := m.Price.maxCost(size, c.req)
-		tried := 0
+		tried, retries := 0, len(g.retryWaits)
+		if len(queue) > 0 {
+			retries = min(retries, 1)
+		}
 		for {
 			// 이미 쓴 금액과 이번 호출의 최대 비용만큼 예산에서 빼 두었는지 확인한다
 			if held == nil {
@@ -194,7 +198,7 @@ func (g *gateway) answer(c *conversation, first model) {
 				return
 			}
 			c.restarts = c.opened
-			if failed.next == tryOther || tried >= len(g.retryWaits) || g.health.percent(m.id()) == 0 {
+			if failed.next == tryOther || tried >= retries || g.health.percent(m.id()) == 0 {
 				break
 			}
 			if !wait(ctx, failed.waitFor(g.retryWaits[tried])) {

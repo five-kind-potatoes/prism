@@ -81,14 +81,14 @@ func TestRetryAndFallback(t *testing.T) {
 		want   string // LLM이 받은 순서
 		status int
 	}{
-		{"서버 오류는 2번 재시도한 뒤 대체 API", status(500), false, same + "," + same + "," + same + "," + other, 200},
-		{"스트리밍도 같음", status(503), true, same + "," + same + "," + same + "," + other, 200},
-		{"첫 글자 전에 끊김", dropped, true, same + "," + same + "," + same + "," + other, 200},
+		{"서버 오류는 1번 재시도한 뒤 대체 API", status(500), false, same + "," + same + "," + other, 200},
+		{"스트리밍도 같음", status(503), true, same + "," + same + "," + other, 200},
+		{"첫 글자 전에 끊김", dropped, true, same + "," + same + "," + other, 200},
 		{"시간 초과는 바로 대체 API", slow, false, same + "," + other, 200},
 		{"첫 글자가 늦음", slow, true, same + "," + other, 200},
 		{"키 문제는 바로 대체 API", status(401), false, same + "," + other, 200},
 		{"오래 기다려야 하는 한도 초과", status(429, "Retry-After", "60"), false, same + "," + other, 200},
-		{"바로 풀리는 한도 초과", status(429, "Retry-After", "0"), false, same + "," + same + "," + same + "," + other, 200},
+		{"바로 풀리는 한도 초과", status(429, "Retry-After", "0"), false, same + "," + same + "," + other, 200},
 		{"잘못된 요청은 다시 보내지 않음", status(400), false, same, 400},
 	}
 	for _, tt := range tests {
@@ -121,6 +121,26 @@ func TestRetryAndFallback(t *testing.T) {
 				t.Errorf("기록 = %+v", e)
 			}
 		})
+	}
+}
+
+func TestLastModelRetriesTwice(t *testing.T) {
+	for _, tt := range []struct {
+		name, want string
+		change     func(*gateway)
+	}{
+		{"대체 API가 없음", "fake-model,fake-model,fake-model", func(*gateway) {}},
+		{"대체 API까지 실패", "fake-model,fake-model,claude-x,claude-x,claude-x", useFallback},
+	} {
+		got := &calls{}
+		url, logs := startGateway(t, func(w http.ResponseWriter, r *http.Request) {
+			got.add(r)
+			w.WriteHeader(500)
+		}, 5*time.Second, tt.change)
+		resp := ask(t, t.Context(), url, question)
+		if nextLog(t, logs); resp.StatusCode != 502 || got.String() != tt.want {
+			t.Errorf("%s: 응답 = %d, 호출 순서 = %s", tt.name, resp.StatusCode, got)
+		}
 	}
 }
 

@@ -353,7 +353,7 @@ check(
     "공급사가 고장 나도 대체 API가 답변",
     status == 200
     and json.loads(body)["model"] == log["provider_model"] == CLAUDE["model"]
-    and (before != "평소" or log["attempts"] == 4),
+    and (before != "평소" or log["attempts"] == 3),
     (before, body, log),
 )
 breaker = issue()
