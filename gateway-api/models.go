@@ -26,7 +26,7 @@ type price struct {
 	LongInput, LongOutput float64
 }
 
-var errModelNotFound = errors.New("등록되지 않은 별칭")
+var errModelNotFound = errors.New("등록되지 않았거나 꺼진 모델의 별칭")
 
 // findModel은 별칭으로 실제 모델을 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
 type findModel func(ctx context.Context, alias string) (model, error)
@@ -48,7 +48,7 @@ func findModelInDB(db *pgxpool.Pool) findModel {
 			SELECT `+modelColumns+`
 			FROM model_aliases a
 			JOIN models m ON m.id = a.model_id
-			WHERE a.alias = $1`, alias))
+			WHERE a.alias = $1 AND m.is_enabled`, alias))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model{}, errModelNotFound
 		}
@@ -63,7 +63,7 @@ func findFallbacksInDB(db *pgxpool.Pool) findFallbacks {
 			SELECT `+modelColumns+`
 			FROM model_fallbacks f
 			JOIN models m ON m.id = f.model_id
-			WHERE f.alias = $1 AND f.task_name = (
+			WHERE f.alias = $1 AND m.is_enabled AND f.task_name = (
 				SELECT max(task_name) FROM model_fallbacks WHERE alias = $1 AND task_name IN ('', $2)
 			)
 			ORDER BY f.position`, alias, task)

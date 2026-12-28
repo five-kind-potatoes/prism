@@ -290,6 +290,28 @@ claude_cost = check_provider(key, "fake-claude", "fake-claude-model")
 check("별칭을 옮기면 요금도 바뀜", claude_cost > openai_cost, (openai_cost, claude_cost))
 
 
+print("\n[모델 등록]")
+NEW = {"provider": "fake", "model": "e2e-registered-model"}
+prices = {"input_price": 5, "cached_price": 5, "cache_write_price": 5, "output_price": 10}
+switch_url = f"{CONSOLE}/models/{NEW['provider']}/{NEW['model']}"
+set_alias("e2e-new-model", "fake", "fake-model")  # 앞선 점검에서 쓴 연결을 푼다
+call(switch_url, ADMIN_TOKEN, {"is_enabled": False}, "PATCH")
+status, _, body, _ = call(f"{CONSOLE}/models", ADMIN_TOKEN, NEW | prices)
+check("모델 등록", status in (201, 409), body)  # 409는 앞선 점검에서 이미 등록한 것이다
+status = call(f"{CONSOLE}/aliases/e2e-new-model", ADMIN_TOKEN, NEW, "PUT")[0]
+check("꺼진 모델은 연결할 수 없음", status == 404, status)
+call(switch_url, ADMIN_TOKEN, {"is_enabled": True}, "PATCH")
+set_alias("e2e-new-model", **NEW)
+status, request_id, body, _ = ask(key, "안녕하세요", model="e2e-new-model")
+log = find_log(request_id)
+check(
+    "켠 모델이 답변하고 등록한 단가로 계산",
+    log["provider_model"] == NEW["model"]
+    and round(float(log["cost_usd"]) * 1_000_000) == log["input_tokens"] * 5 + log["output_tokens"] * 10,
+    (body, log),
+)
+
+
 print("\n[Prism 키]")
 keys_url = f"{CONSOLE}/teams/{team['id']}/keys"
 
