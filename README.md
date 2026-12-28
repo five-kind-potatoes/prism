@@ -95,6 +95,7 @@ docker compose run --rm --build console-test                                   #
 - [2단계 진행 문서](<docs/steps/02-모델-통합.md>): 모델 통합의 설명과 확인 방법
 - [3단계 진행 문서](<docs/steps/03-보안.md>): 보안의 설명과 확인 방법
 - [4단계 진행 문서](<docs/steps/04-운영-안정성.md>): 운영 안정성의 설명과 확인 방법
+- [MVP 피드백 반영](<docs/steps/05-mvp-피드백-반영.md>): 피드백을 어떤 순서로 어떻게 반영하는지
 
 ## 브랜치와 PR 규칙
 
