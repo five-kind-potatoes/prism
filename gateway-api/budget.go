@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	alertPercent = 80
+	alertPercent = 80                   // 이만큼 쓰면 알리고, 저비용 전환 팀은 모델을 바꾼다
 	noCap        = money(math.MaxInt64) // 예산을 넘어도 막지 않는다
 
 	sweepEvery  = 30 * time.Second
@@ -27,13 +27,19 @@ const (
 	onLimitDowngrade = "downgrade"
 )
 
-// budgetCap은 이 팀이 지금 쓸 수 있는 최대 금액이다. cheaper는 저비용 모델로 바꿨는지다.
+// budgetCap은 이 팀이 지금 쓸 수 있는 최대 금액이다. 저비용 전환 팀은 원래 모델로 80%까지, 저비용 모델로 100%까지 쓴다.
 func (l limits) budgetCap(cheaper bool) money {
-	if l.OnLimit == onLimitBlock || l.OnLimit == onLimitDowngrade && !cheaper {
+	switch {
+	case l.OnLimit == onLimitDowngrade && !cheaper:
+		return l.Budget * alertPercent / 100
+	case l.hasCap():
 		return l.Budget
 	}
 	return noCap
 }
+
+// hasCap은 예산을 다 쓰면 막는 팀인지 알려준다. 알림만 받는 팀은 막지 않는다.
+func (l limits) hasCap() bool { return l.OnLimit == onLimitBlock || l.OnLimit == onLimitDowngrade }
 
 var errOverBudget = errors.New("예산 초과")
 

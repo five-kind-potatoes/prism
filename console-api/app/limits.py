@@ -34,7 +34,7 @@ class KeyLimits(BaseModel):
 
 class TeamLimits(KeyLimits):
     monthly_budget_usd: Budget | None = None
-    # block=차단, downgrade=low_cost_alias로 전환, notify=알림만
+    # 100%에서 block=차단, downgrade=차단(80%부터 low_cost_alias로 전환), notify=알림만
     on_limit: Literal["block", "downgrade", "notify"] | None = None
     low_cost_alias: str | None = None
 

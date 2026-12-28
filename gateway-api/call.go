@@ -169,7 +169,8 @@ func (g *gateway) answer(c *conversation, first model) {
 						first, queue = low, g.route(ctx, caller.Limits.LowCostAlias, c.req.Prism.Task, low)
 						break
 					}
-					log.Printf("저비용 모델 확인 실패: id=%s alias=%s: %v", entry.ID, caller.Limits.LowCostAlias, findErr)
+					log.Printf("저비용 모델 확인 실패, 원래 모델을 씁니다: id=%s alias=%s: %v", entry.ID, caller.Limits.LowCostAlias, findErr)
+					held, err = g.budget.reserve(ctx, entry, most, caller.Limits.budgetCap(true))
 				}
 			} else if more := charged + most - held.Amount; more > 0 {
 				err = g.budget.extend(ctx, held, more, caller.Limits.budgetCap(true))

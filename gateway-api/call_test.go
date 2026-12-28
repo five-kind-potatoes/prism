@@ -274,16 +274,23 @@ func directGateway(t *testing.T, llm http.HandlerFunc) (*gateway, chan requestLo
 
 func TestOverBudget(t *testing.T) {
 	tests := []struct {
-		onLimit    string
-		status     int
-		model, err string
+		name, onLimit string
+		budget        money // prism-fake의 최대 비용은 $0.033 정도다
+		lowCost       string
+		status        int
+		model, err    string
 	}{
-		{"block", 402, "", "budget_exceeded"},
-		{"downgrade", 200, "claude-x", ""},
-		{"notify", 200, "fake-model", ""},
+		{"차단: 100%까지 원래 모델", "block", 3_800_000, "claude", 200, "fake-model", ""},
+		{"차단: 넘으면 거부", "block", 1, "claude", 402, "", "budget_exceeded"},
+		{"전환: 80%까지 원래 모델", "downgrade", 5_000_000, "claude", 200, "fake-model", ""},
+		{"전환: 80%를 넘으면 저비용 모델", "downgrade", 3_800_000, "claude", 200, "claude-x", ""},
+		{"전환: 저비용 모델도 100%를 넘으면 거부", "downgrade", 1, "prism-fake", 402, "", "budget_exceeded"},
+		{"전환: 저비용 모델을 못 찾으면 100%까지 원래 모델", "downgrade", 3_800_000, "db-down", 200, "fake-model", ""},
+		{"전환: 못 찾아도 100%는 지킴", "downgrade", 1, "db-down", 402, "", "budget_exceeded"},
+		{"알림만: 계속 사용", "notify", 1, "claude", 200, "fake-model", ""},
 	}
 	for _, tt := range tests {
-		t.Run(tt.onLimit, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			got := &calls{}
 			g, logs := directGateway(t, func(w http.ResponseWriter, r *http.Request) {
 				if got.add(r) == "claude-x" {
@@ -292,8 +299,8 @@ func TestOverBudget(t *testing.T) {
 					io.WriteString(w, `{"choices":[]}`)
 				}
 			})
-			c := testCaller(1) // 예산이 거의 없다
-			c.Limits.OnLimit, c.Limits.LowCostAlias = tt.onLimit, "claude"
+			c := testCaller(tt.budget)
+			c.Limits.OnLimit, c.Limits.LowCostAlias = tt.onLimit, tt.lowCost
 			w := chatDirectly(g, c, question)
 			e := nextLog(t, logs)
 			if w.Code != tt.status || got.String() != tt.model || e.ErrorCode != tt.err || e.Model.Name != tt.model || e.Status != tt.status {
@@ -303,9 +310,9 @@ func TestOverBudget(t *testing.T) {
 	}
 }
 
-func TestRejectsUnpredictableCostOnlyWhenBlocking(t *testing.T) {
+func TestRejectsUnpredictableCostWhenBudgetHasCap(t *testing.T) {
 	image := `{"model":"prism-fake","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}]}]}`
-	for onLimit, want := range map[string]int{"block": 400, "notify": 200} {
+	for onLimit, want := range map[string]int{"block": 400, "downgrade": 400, "notify": 200} {
 		g, logs := directGateway(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"choices":[]}`) })
 		c := testCaller(dollar)
 		c.Limits.OnLimit = onLimit

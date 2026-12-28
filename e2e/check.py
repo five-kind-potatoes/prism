@@ -312,6 +312,11 @@ check(
 )
 
 
+CHEAP = {"provider": "fake", "model": "e2e-cheap-model"}  # 예산 점검에서 저비용 모델로 쓴다
+call(f"{CONSOLE}/models", ADMIN_TOKEN, CHEAP | dict.fromkeys(prices, 0.1))
+call(f"{CONSOLE}/models/{CHEAP['provider']}/{CHEAP['model']}", ADMIN_TOKEN, {"is_enabled": True}, "PATCH")
+
+
 print("\n[Prism 키]")
 keys_url = f"{CONSOLE}/teams/{team['id']}/keys"
 
@@ -444,10 +449,19 @@ image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url":
 status, _, body, _ = ask(issued["key"], image)
 check("최대 비용을 모르는 요청 거부", (status, code(body)) == (400, "cost_not_predictable"), body)
 
-set_alias("e2e-cheap", **CLAUDE)
-set_limits(team_id, monthly_budget_usd=0.0001, on_limit="downgrade", low_cost_alias="e2e-cheap")
-_, _, body, _ = ask(issued["key"], "안녕하세요")
-check("예산을 넘으면 저비용 모델로 전환", json.loads(body).get("model") == CLAUDE["model"], body)
+set_alias("e2e-cheap", **CHEAP)
+spent = float(usage(team_id)["used_usd"])
+# 출력을 100토큰으로 묶으면 한 건의 최대 비용은 fake-model이 $0.0014, 저비용 모델이 $0.00014쯤이다
+for name, left, want in [("80% 전에는 원래 모델", 1, "fake-model"), ("80%를 넘으면 저비용 모델로 전환", 0.0005, CHEAP["model"])]:
+    set_limits(team_id, monthly_budget_usd=round(spent + left, 6), on_limit="downgrade", low_cost_alias="e2e-cheap")
+    _, request_id, body, _ = ask(issued["key"], "안녕하세요", max_tokens=100)
+    check(name, json.loads(body).get("model") == want, body)
+    find_log(request_id)
+set_limits(team_id, monthly_budget_usd=0.0001)
+status, _, body, _ = ask(issued["key"], "안녕하세요", max_tokens=100)
+check("저비용 모델도 100%에서 차단", (status, code(body)) == (402, "budget_exceeded"), body)
+status, _, body, _ = ask(issued["key"], image)
+check("저비용 전환 팀도 비용을 모르는 요청은 거부", (status, code(body)) == (400, "cost_not_predictable"), body)
 set_limits(team_id, on_limit="notify")
 _, _, body, _ = ask(issued["key"], "안녕하세요")
 check("알림만 받는 팀은 그대로 답변", json.loads(body).get("model") == "fake-model", body)
