@@ -85,19 +85,18 @@ docker compose run --rm --build console-test                                   #
 ## 문서
 
 - [핵심 기능 정리](<docs/Prism 핵심 기능 정리.md>): 무엇을 만드는지
-- [개발 계획](<docs/Prism 개발 계획.md>): 어떤 순서로 만드는지
+- [전체 흐름](<docs/Prism 전체 흐름.md>): 지금 어떻게 동작하는지, 어디까지 만들었는지
+- [MVP 개발 계획](<docs/Prism MVP 개발 계획.md>): 1~5단계에서 무엇을 만들었는지. 단계 문서는 [docs/steps](docs/steps/)
+- [MVP 이후 개발 계획](<docs/Prism MVP 이후 개발 계획.md>): 6단계부터 무엇을 만들지. 단계 문서는 [docs/steps-after-mvp](docs/steps-after-mvp/)
 - [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
 - [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
 - [DB 구조](<docs/Prism DB 구조.md>): 어떤 테이블에 무엇을 저장하는지 (ERD)
-- [MVP 이후 설계안](<docs/Prism MVP 이후 설계안.md>): 키, 직원, 조직 단위의 한도를 어떻게 넓힐지 (제안)
 - [MVP 피드백 정리](<docs/steps/mvp 피드백 정리.md>): 팀 피드백을 반영 추천, MVP 이후, 이미 된 것으로 분류
-- [전체 흐름](<docs/steps/00-전체-흐름.md>): 1~4단계에서 만든 것을 요청 하나의 흐름으로 정리
 - [1단계 진행 문서](<docs/steps/01-기본-요청-경로.md>): 기본 요청 경로의 설명과 확인 방법
 - [2단계 진행 문서](<docs/steps/02-모델-통합.md>): 모델 통합의 설명과 확인 방법
 - [3단계 진행 문서](<docs/steps/03-보안.md>): 보안의 설명과 확인 방법
 - [4단계 진행 문서](<docs/steps/04-운영-안정성.md>): 운영 안정성의 설명과 확인 방법
-- [MVP 피드백 반영](<docs/steps/05-mvp-피드백-반영.md>): 피드백을 어떤 순서로 어떻게 반영하는지
-- [MVP 이후 할 일](<docs/steps/06-mvp-이후-할-일.md>): MVP를 끝낸 뒤 무엇을 어떤 순서로 할지
+- [5단계 진행 문서](<docs/steps/05-mvp-피드백-반영.md>): 피드백을 어떤 순서로 어떻게 반영하는지
 
 ## 브랜치와 PR 규칙
 

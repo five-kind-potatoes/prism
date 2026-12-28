@@ -28,7 +28,7 @@ type prismInfo struct {
 	PromptVersion string      `json:"prompt_version"`
 	User          string      `json:"user"`       // 서비스를 쓴 직원의 내부 ID. 감사 로그에 남긴다
 	Restart       bool        `json:"restart"`    // 답변 도중 끊기면 재시작 신호를 받고 처음부터 다시 받을 수 있는지
-	References    []reference `json:"references"` // 5단계의 품질 평가에 쓴다. 지금은 형식만 확인하고 저장하지 않는다
+	References    []reference `json:"references"` // 8단계의 품질 평가에 쓴다. 지금은 형식만 확인하고 저장하지 않는다
 }
 
 type reference struct {

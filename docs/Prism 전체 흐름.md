@@ -1,13 +1,20 @@
-# 전체 흐름 (1~4단계)
+# Prism 전체 흐름
 
-1단계부터 4단계까지 만든 것을 요청 하나의 흐름으로 이어 본 문서입니다. 괄호 안은 그 부분을 만든 작업 번호이고("보완"은 [MVP 피드백 반영](05-mvp-피드백-반영.md)의 작업), 자세한 설명은 각 단계 문서에 있습니다.
+**지금 실제로 동작하는 Prism**을 요청 하나의 흐름으로 이어 본 문서입니다. 아직 만들지 않은 기능은 넣지 않고, 단계가 끝날 때마다 더합니다. 괄호 안은 그 부분을 만든 작업 번호이고("보완"은 5단계의 작업), 자세한 설명은 각 단계 문서에 있습니다.
 
-| 단계 | 한 줄 요약 | 문서 |
-|---|---|---|
-| 1. 기본 요청 경로 | Prism 키로 질문하면 답변이 오고 비용이 남음 | [01](01-기본-요청-경로.md) |
-| 2. 모델 통합 | 별칭만 옮기면 OpenAI와 Claude가 바뀜 | [02](02-모델-통합.md) |
-| 3. 보안 | 번호는 가려서 보내고, 키는 안전하게 보관 | [03](03-보안.md) |
-| 4. 운영 안정성 | 예산을 지키고, 한 곳이 고장 나도 답함 | [04](04-운영-안정성.md) |
+## 전체 단계와 현재 위치
+
+| 단계 | 한 줄 요약 | 상태 | 문서 |
+|---|---|---|---|
+| 1. 기본 요청 경로 | Prism 키로 질문하면 답변이 오고 비용이 남음 | 완료 | [01](steps/01-기본-요청-경로.md) |
+| 2. 모델 통합 | 별칭만 옮기면 OpenAI와 Claude가 바뀜 | 구현 완료, 최종 확인 전 | [02](steps/02-모델-통합.md) |
+| 3. 보안 | 번호는 가려서 보내고, 키는 안전하게 보관 | 구현 완료, 최종 확인 전 | [03](steps/03-보안.md) |
+| 4. 운영 안정성 | 예산을 지키고, 한 곳이 고장 나도 답함 | 구현 완료, 최종 확인 전 | [04](steps/04-운영-안정성.md) |
+| 5. MVP 피드백 반영 | API 키 차단, 직원별 사용량, DB로 지키는 예산 | 구현 완료, 최종 확인 전 | [05](steps/05-mvp-피드백-반영.md) |
+| **여기까지 MVP** | | | [MVP 개발 계획](<Prism MVP 개발 계획.md>) |
+| 6. 키·직원·팀 구분 | 누가 얼마나 썼는지 정확히 앎 | 설계안 | [06](steps-after-mvp/06-키-직원-팀-구분.md) |
+| 7. 모델 라우팅 | 질문마다 알맞은 모델을 고름 | 설계안 | [07](steps-after-mvp/07-모델-라우팅.md) |
+| 8~10. 품질 측정, 정책 변경 관리, 추가 최적화 | 점수로 비교하고, 안전하게 바꾸고, 비용을 줄임 | 시작 전 | [MVP 이후 개발 계획](<Prism MVP 이후 개발 계획.md>) |
 
 ## 1. 서버와 저장소
 
@@ -179,18 +186,18 @@ DB에 연결할 수 없으면 ①에서 `key_check_unavailable`, ②에서 `mode
 
 ## 9. 코드에서 찾기
 
-[chat.go](../../gateway-api/chat.go)의 `chat`이 ②~④를, [call.go](../../gateway-api/call.go)의 `answer`가 ⑤~⑪을 차례로 부릅니다. 이 두 함수를 먼저 읽으면 전체가 보입니다.
+[chat.go](../gateway-api/chat.go)의 `chat`이 ②~④를, [call.go](../gateway-api/call.go)의 `answer`가 ⑤~⑪을 차례로 부릅니다. 이 두 함수를 먼저 읽으면 전체가 보입니다.
 
 | 순서 | 파일 |
 |---|---|
-| ① 키 확인 | [auth.go](../../gateway-api/auth.go) |
-| ② 형식 확인, 별칭 | [request.go](../../gateway-api/request.go), [models.go](../../gateway-api/models.go) |
-| ③ 번호·이메일·키 찾기, 마스킹 | [numbers.go](../../gateway-api/numbers.go), [sensitive.go](../../gateway-api/sensitive.go), [keys.go](../../gateway-api/keys.go), [mask.go](../../gateway-api/mask.go) |
-| ④, ⑦ 최대 비용 | [max_cost.go](../../gateway-api/max_cost.go) |
-| ⑤ 중단과 복귀 | [health.go](../../gateway-api/health.go) |
-| ⑥ 공급사 키, 형식 변환 | [provider_key.go](../../gateway-api/provider_key.go), [claude_request.go](../../gateway-api/claude_request.go) |
-| ⑦ 분당 한도 | [limits.go](../../gateway-api/limits.go) |
-| ⑦, ⑪ 예산 예약과 정산 | [budget.go](../../gateway-api/budget.go) |
-| ⑨ 답변 전달과 복원 | [stream.go](../../gateway-api/stream.go), [claude_answer.go](../../gateway-api/claude_answer.go), [mask_stream.go](../../gateway-api/mask_stream.go) |
-| ⑩ 기록 | [record.go](../../gateway-api/record.go) |
-| 준비 | [console-api/app](../../console-api/app) |
+| ① 키 확인 | [auth.go](../gateway-api/auth.go) |
+| ② 형식 확인, 별칭 | [request.go](../gateway-api/request.go), [models.go](../gateway-api/models.go) |
+| ③ 번호·이메일·키 찾기, 마스킹 | [numbers.go](../gateway-api/numbers.go), [sensitive.go](../gateway-api/sensitive.go), [keys.go](../gateway-api/keys.go), [mask.go](../gateway-api/mask.go) |
+| ④, ⑦ 최대 비용 | [max_cost.go](../gateway-api/max_cost.go) |
+| ⑤ 중단과 복귀 | [health.go](../gateway-api/health.go) |
+| ⑥ 공급사 키, 형식 변환 | [provider_key.go](../gateway-api/provider_key.go), [claude_request.go](../gateway-api/claude_request.go) |
+| ⑦ 분당 한도 | [limits.go](../gateway-api/limits.go) |
+| ⑦, ⑪ 예산 예약과 정산 | [budget.go](../gateway-api/budget.go) |
+| ⑨ 답변 전달과 복원 | [stream.go](../gateway-api/stream.go), [claude_answer.go](../gateway-api/claude_answer.go), [mask_stream.go](../gateway-api/mask_stream.go) |
+| ⑩ 기록 | [record.go](../gateway-api/record.go) |
+| 준비 | [console-api/app](../console-api/app) |
