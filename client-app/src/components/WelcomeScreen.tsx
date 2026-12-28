@@ -1,16 +1,22 @@
-import { FolderGit2, SlidersHorizontal } from "lucide-react";
-import type { PersonaMode, Project } from "../types";
+import { FolderGit2, FolderOpen, GitBranch, Github, SlidersHorizontal } from "lucide-react";
+import type { GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
   activeProject: Project | null;
+  localWorkspace: LocalWorkspaceState | null;
+  githubConn: GitHubConnection | null;
   onEditProject: (project: Project) => void;
+  onPickFolder: () => void;
 }
 
 export function WelcomeScreen({
   persona,
   activeProject,
+  localWorkspace,
+  githubConn,
   onEditProject,
+  onPickFolder,
 }: WelcomeScreenProps) {
   if (activeProject) {
     return (
@@ -18,20 +24,44 @@ export function WelcomeScreen({
         <div className="welcome-hero">
           <div className="welcome-badge">
             <FolderGit2 size={15} />
-            <span>프로젝트</span>
+            <span>{persona === "developer" ? "작업 폴더" : "프로젝트"}</span>
           </div>
           <h1 id="welcome-heading">{activeProject.name}</h1>
           <p className="welcome-sub">
             {activeProject.instructions
               ? activeProject.instructions
-              : "이 프로젝트에서 시작하는 모든 대화는 프로젝트 지침과 참고 자료를 함께 공유합니다."}
+              : localWorkspace || githubConn
+                ? "연결된 폴더의 파일 구조와 질문에 언급된 파일을 자동으로 참조하며 이 폴더 안에서 작업합니다."
+                : "작업 폴더를 연결하면 폴더 안의 파일들을 자동으로 참조하며 대화할 수 있습니다."}
           </p>
           <div className="project-home-meta">
-            {activeProject.references.length > 0 && (
-              <span className="project-meta-chip">
-                공통 참고 파일 {activeProject.references.length}개
+            {localWorkspace ? (
+              <span className="project-meta-chip connected">
+                <FolderOpen size={12} />
+                {localWorkspace.name}
+                {localWorkspace.branch ? ` (${localWorkspace.branch})` : ""} ·{" "}
+                {localWorkspace.files.length}개 파일
+              </span>
+            ) : activeProject.localFolderName ? (
+              <button
+                type="button"
+                className="project-settings-pill"
+                onClick={onPickFolder}
+              >
+                <FolderOpen size={13} />
+                <span>'{activeProject.localFolderName}' 폴더 다시 연결</span>
+              </button>
+            ) : null}
+
+            {githubConn && (
+              <span className="project-meta-chip connected">
+                <Github size={12} />
+                {githubConn.owner}/{githubConn.repo}
+                <GitBranch size={11} />
+                {githubConn.branch} · {githubConn.files.length}개 파일
               </span>
             )}
+
             <button
               type="button"
               className="project-settings-pill"
@@ -56,7 +86,7 @@ export function WelcomeScreen({
         </h1>
         <p className="welcome-sub">
           {persona === "developer"
-            ? "로컬 폴더·GitHub 저장소·참고 자료를 연결해 리뷰, 디버깅, 기능 구현을 진행해 보세요."
+            ? "작업할 폴더나 GitHub 저장소를 열어 그 폴더 안에서 리뷰, 디버깅, 기능 구현을 바로 진행해 보세요."
             : "사내 규정 질의, 고객 안내, 회의록 정리, 공지 초안까지 Prism 워크스페이스에서 시작해 보세요."}
         </p>
       </div>

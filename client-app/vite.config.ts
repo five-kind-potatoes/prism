@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { fetchServerAliases, fetchServerUsage } from "./server/clientUsage.mjs";
+import { fetchServerAliases } from "./server/clientUsage.mjs";
 import { handleGitHubApi } from "./server/githubAuth.mjs";
 
 const gatewayTarget = process.env.VITE_GATEWAY_TARGET || process.env.GATEWAY_URL || "http://127.0.0.1:8002";
@@ -35,26 +35,6 @@ function prismDevPlugin() {
             .catch(() => {
               res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
               res.end(JSON.stringify({ aliases: ["prism-fast", "prism-fake"] }));
-            });
-          return;
-        }
-        if (req.url === "/api/client/usage" && req.method === "GET") {
-          fetchServerUsage({
-            gatewayUrl: gatewayTarget,
-            consoleUrl: consoleTarget,
-            prismApiKey,
-            adminToken,
-          })
-            .then((data) => {
-              res.writeHead(200, {
-                "Content-Type": "application/json; charset=utf-8",
-                "Cache-Control": "no-store",
-              });
-              res.end(JSON.stringify(data));
-            })
-            .catch(() => {
-              res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-              res.end(JSON.stringify({ available: false }));
             });
           return;
         }

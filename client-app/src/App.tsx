@@ -11,7 +11,6 @@ import {
   GatewayError,
   loadClientAliases,
   loadClientConfig,
-  loadClientUsage,
   mapGatewayError,
   type OutgoingMessage,
   streamChatCompletion,
@@ -32,7 +31,9 @@ import {
 } from "./lib/storage";
 import {
   buildWorkspaceFromFileList,
+  buildWorkspaceTreeSummary,
   canUseNativeDirectoryPicker,
+  findMatchingWorkspaceFiles,
   formatPromptWithContext,
   pickLocalWorkspace,
   readLocalFileAsReference,
@@ -44,12 +45,10 @@ import type {
   GitHubAuthStatus,
   GitHubConnection,
   KeyIdentity,
-  LocalTokenStats,
   LocalWorkspaceState,
   PersonaMode,
   PrismReference,
   Project,
-  TeamUsageInfo,
   UserPreferences,
   WorkspaceFileEntry,
 } from "./types";
@@ -74,6 +73,12 @@ export function App() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
 
   const [persona, setPersona] = useState<PersonaMode>("developer");
+  const lastSelectionByPersona = useRef<
+    Record<PersonaMode, { projectId: string | null; threadId: string | null }>
+  >({
+    developer: { projectId: null, threadId: null },
+    employee: { projectId: null, threadId: null },
+  });
   const [input, setInput] = useState("");
   const [references, setReferences] = useState<PrismReference[]>([]);
 
@@ -81,8 +86,6 @@ export function App() {
   const [aliases, setAliases] = useState<string[]>(["prism-fast", "prism-fake"]);
   const [modelAlias, setModelAlias] = useState(prefs.selectedAlias || "prism-fast");
   const [identity, setIdentity] = useState<KeyIdentity | null>(null);
-  const [teamUsage, setTeamUsage] = useState<TeamUsageInfo>({ available: false });
-  const [refreshingUsage, setRefreshingUsage] = useState(false);
 
   // Per-project (or global) live workspace & GitHub connections
   const [workspacesByScope, setWorkspacesByScope] = useState<Record<string, LocalWorkspaceState>>(
@@ -111,15 +114,48 @@ export function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fallbackDirInputRef = useRef<HTMLInputElement>(null);
 
+  const personaProjects = useMemo(
+    () => projects.filter((p) => (p.persona || "developer") === persona),
+    [projects, persona],
+  );
+
+  const personaThreads = useMemo(
+    () => threads.filter((t) => t.persona === persona),
+    [threads, persona],
+  );
+
   const activeThread = useMemo(
-    () => threads.find((t) => t.id === activeThreadId) ?? null,
-    [threads, activeThreadId],
+    () => personaThreads.find((t) => t.id === activeThreadId) ?? null,
+    [personaThreads, activeThreadId],
   );
 
   const effectiveProjectId = activeThread?.projectId ?? activeProjectId;
   const activeProject = useMemo(
-    () => (effectiveProjectId ? projects.find((p) => p.id === effectiveProjectId) ?? null : null),
-    [projects, effectiveProjectId],
+    () =>
+      effectiveProjectId
+        ? personaProjects.find((p) => p.id === effectiveProjectId) ?? null
+        : null,
+    [personaProjects, effectiveProjectId],
+  );
+
+  const handleSwitchPersona = useCallback(
+    (nextPersona: PersonaMode) => {
+      if (nextPersona === persona) return;
+      abortRef.current?.abort();
+      setStreaming(false);
+      // Remember current persona's active project/thread before switching
+      lastSelectionByPersona.current[persona] = {
+        projectId: activeProjectId,
+        threadId: activeThreadId,
+      };
+      const restored = lastSelectionByPersona.current[nextPersona];
+      setPersona(nextPersona);
+      setActiveProjectId(restored.projectId);
+      setActiveThreadId(restored.threadId);
+      setReferences([]);
+      setInput("");
+    },
+    [persona, activeProjectId, activeThreadId],
   );
 
   const scopeKey = effectiveProjectId || GLOBAL_SCOPE;
@@ -128,49 +164,6 @@ export function App() {
   const employeeId = githubAuth.user?.login || (persona === "developer" ? "emp-dev-01" : "emp-01");
   const employeeDisplayName =
     githubAuth.user?.name || (persona === "developer" ? "사내 개발자" : "사내 직원");
-
-  const tokenStats = useMemo<LocalTokenStats>(() => {
-    let totalInput = 0;
-    let totalOutput = 0;
-    let totalRequests = 0;
-    let threadTokens = 0;
-
-    for (const t of threads) {
-      for (const m of t.messages) {
-        if (m.role !== "assistant" || m.status === "error") continue;
-        if (m.meta?.usage) {
-          totalInput += m.meta.usage.prompt_tokens || 0;
-          totalOutput += m.meta.usage.completion_tokens || 0;
-          if (t.id === activeThreadId) {
-            threadTokens += m.meta.usage.total_tokens || 0;
-          }
-        }
-        if (m.status === "done" || m.status === "stopped") {
-          totalRequests += 1;
-        }
-      }
-    }
-    return {
-      threadTokens,
-      totalInput,
-      totalOutput,
-      totalTokens: totalInput + totalOutput,
-      totalRequests,
-    };
-  }, [threads, activeThreadId]);
-
-  const refreshUsage = useCallback(async () => {
-    setRefreshingUsage(true);
-    try {
-      const u = await loadClientUsage();
-      setTeamUsage(u);
-      if (u.team && u.service) {
-        setIdentity({ team: u.team, service: u.service });
-      }
-    } finally {
-      setRefreshingUsage(false);
-    }
-  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
@@ -212,9 +205,6 @@ export function App() {
     });
     verifyKey().then((id) => {
       if (!cancelled && id) setIdentity(id);
-    });
-    loadClientUsage().then((u) => {
-      if (!cancelled) setTeamUsage(u);
     });
     getGitHubAuthStatus().then((st) => {
       if (!cancelled) setGithubAuth(st);
@@ -299,7 +289,9 @@ export function App() {
         return effectiveProjectId;
       }
 
-      const existing = projects.find((p) => p.name.toLowerCase() === name.toLowerCase());
+      const existing = personaProjects.find(
+        (p) => p.name.toLowerCase() === name.toLowerCase(),
+      );
       if (existing) {
         setProjects((prev) =>
           prev.map((p) =>
@@ -313,6 +305,7 @@ export function App() {
       const newId = makeId("prj");
       const created: Project = {
         id: newId,
+        persona,
         name,
         instructions: "",
         references: [],
@@ -324,7 +317,7 @@ export function App() {
       setActiveProjectId(newId);
       return newId;
     },
-    [effectiveProjectId, projects],
+    [effectiveProjectId, personaProjects, persona],
   );
 
   const attachLocalWorkspace = useCallback(
@@ -341,20 +334,62 @@ export function App() {
     [ensureProjectForCodebase],
   );
 
-  const handlePickFolder = useCallback(async () => {
-    if (!canUseNativeDirectoryPicker()) {
-      fallbackDirInputRef.current?.click();
-      return;
-    }
-    try {
-      const ws = await pickLocalWorkspace();
-      if (!ws) return;
-      attachLocalWorkspace(ws);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setWorkspaceNotice(err instanceof Error ? err.message : "폴더를 열지 못했습니다.");
-    }
-  }, [attachLocalWorkspace]);
+  const handlePickFolder = useCallback(
+    async (createNew = false) => {
+      if (!canUseNativeDirectoryPicker()) {
+        fallbackDirInputRef.current?.click();
+        return;
+      }
+      try {
+        const ws = await pickLocalWorkspace();
+        if (!ws) return;
+        if (createNew) {
+          // Always match by folder name within current persona or create a new folder project
+          const existing = personaProjects.find(
+            (p) => p.name.toLowerCase() === ws.name.toLowerCase(),
+          );
+          if (existing) {
+            setProjects((prev) =>
+              prev.map((p) =>
+                p.id === existing.id
+                  ? { ...p, localFolderName: ws.name, localBranch: ws.branch, updatedAt: Date.now() }
+                  : p,
+              ),
+            );
+            setActiveProjectId(existing.id);
+            setActiveThreadId(null);
+            setWorkspacesByScope((prev) => ({ ...prev, [existing.id]: ws }));
+          } else {
+            const newId = makeId("prj");
+            const created: Project = {
+              id: newId,
+              persona,
+              name: ws.name,
+              instructions: "",
+              references: [],
+              localFolderName: ws.name,
+              localBranch: ws.branch,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+            setProjects((prev) => [created, ...prev]);
+            setActiveProjectId(newId);
+            setActiveThreadId(null);
+            setWorkspacesByScope((prev) => ({ ...prev, [newId]: ws }));
+          }
+          setWorkspaceNotice(
+            `폴더 '${ws.name}' 열림 (${ws.files.length}개 파일${ws.branch ? `, 브랜치 ${ws.branch}` : ""})`,
+          );
+          return;
+        }
+        attachLocalWorkspace(ws);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setWorkspaceNotice(err instanceof Error ? err.message : "폴더를 열지 못했습니다.");
+      }
+    },
+    [attachLocalWorkspace, personaProjects, persona],
+  );
 
   const handleFallbackDirectoryChange = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -409,9 +444,53 @@ export function App() {
       const startedAt = performance.now();
       const assistantId = makeId("msg");
 
+      // Auto-read workspace folder tree + relevant files mentioned in the prompt
+      const activeScope = projectForTurn?.id || GLOBAL_SCOPE;
+      const scopeLocal = workspacesByScope[activeScope] ?? null;
+      const scopeGh = githubByScope[activeScope] ?? null;
+
+      let workspaceTreeSummary: string | undefined;
+      if (scopeLocal) {
+        workspaceTreeSummary = buildWorkspaceTreeSummary(
+          scopeLocal.name,
+          scopeLocal.branch,
+          scopeLocal.files,
+        );
+      } else if (scopeGh) {
+        workspaceTreeSummary = buildWorkspaceTreeSummary(
+          `${scopeGh.owner}/${scopeGh.repo}`,
+          scopeGh.branch,
+          scopeGh.files,
+        );
+      }
+
+      const latestUserPrompt =
+        [...historyBeforeAssistant].reverse().find((m) => m.role === "user")?.content || "";
+
       const mergedRefsMap = new Map<string, PrismReference>();
       for (const r of projectForTurn?.references ?? []) mergedRefsMap.set(r.id, r);
       for (const r of activeRefs) mergedRefsMap.set(r.id, r);
+
+      // Automatically read files referenced in prompt (or overview files) from the active working folder
+      if (latestUserPrompt && (scopeLocal || scopeGh)) {
+        const candidateFiles = scopeLocal ? scopeLocal.files : scopeGh!.files;
+        const autoMatched = findMatchingWorkspaceFiles(latestUserPrompt, candidateFiles, 4);
+        for (const entry of autoMatched) {
+          const alreadyIncluded = Array.from(mergedRefsMap.values()).some(
+            (r) => r.path === entry.path,
+          );
+          if (alreadyIncluded) continue;
+          try {
+            const loaded = scopeLocal
+              ? await readLocalFileAsReference(scopeLocal, entry)
+              : await readGitHubFileAsReference(scopeGh!, entry);
+            mergedRefsMap.set(loaded.id, loaded);
+          } catch {
+            // ignore unreadable auto-matched file
+          }
+        }
+      }
+
       const mergedRefs = Array.from(mergedRefsMap.values());
 
       const initialEvents: GatewayEventItem[] = [
@@ -456,9 +535,9 @@ export function App() {
       const outgoing: OutgoingMessage[] = [];
 
       const systemParts: string[] = [];
-      if (activePersona === "developer" && mergedRefs.length > 0) {
+      if (activePersona === "developer" && (mergedRefs.length > 0 || workspaceTreeSummary)) {
         systemParts.push(
-          "당신은 사내 개발자를 지원하는 시니어 소프트웨어 엔지니어입니다. 첨부된 프로젝트 파일과 참고 자료를 근거로 정확한 파일 경로, 원인 분석, 실행 가능한 코드 변경안을 한국어로 제시하세요.",
+          "당신은 현재 연결된 작업 폴더 안에서 사내 개발자와 함께 작업하는 시니어 소프트웨어 엔지니어입니다. 폴더 구조와 파일 내용을 근거로 정확한 파일 경로, 원인 분석, 실행 가능한 코드 변경안을 한국어로 제시하세요.",
         );
       }
       if (projectForTurn?.instructions) {
@@ -469,10 +548,14 @@ export function App() {
       }
 
       baseOutgoing.forEach((msg, idx) => {
-        if (idx === baseOutgoing.length - 1 && msg.role === "user" && mergedRefs.length > 0) {
+        if (
+          idx === baseOutgoing.length - 1 &&
+          msg.role === "user" &&
+          (mergedRefs.length > 0 || workspaceTreeSummary)
+        ) {
           outgoing.push({
             role: "user",
-            content: formatPromptWithContext(msg.content, mergedRefs),
+            content: formatPromptWithContext(msg.content, mergedRefs, workspaceTreeSummary),
           });
         } else {
           outgoing.push(msg);
@@ -586,10 +669,9 @@ export function App() {
         abortRef.current = null;
         setStreaming(false);
         scrollToBottom();
-        void refreshUsage();
       }
     },
-    [employeeId, updateThread, scrollToBottom, refreshUsage],
+    [employeeId, workspacesByScope, githubByScope, updateThread, scrollToBottom],
   );
 
   const sendPrompt = useCallback(
@@ -718,7 +800,10 @@ export function App() {
     name: string;
     instructions: string;
     references: PrismReference[];
+    pickedWorkspace?: LocalWorkspaceState | null;
+    clearLocalFolder?: boolean;
   }) => {
+    const ws = data.pickedWorkspace ?? null;
     if (data.id) {
       setProjects((prev) =>
         prev.map((p) =>
@@ -728,26 +813,55 @@ export function App() {
                 name: data.name,
                 instructions: data.instructions,
                 references: data.references,
+                localFolderName: data.clearLocalFolder
+                  ? undefined
+                  : ws
+                    ? ws.name
+                    : p.localFolderName,
+                localBranch: data.clearLocalFolder
+                  ? undefined
+                  : ws
+                    ? ws.branch
+                    : p.localBranch,
                 updatedAt: Date.now(),
               }
             : p,
         ),
       );
+      if (data.clearLocalFolder) {
+        setWorkspacesByScope((prev) => {
+          const copy = { ...prev };
+          delete copy[data.id!];
+          return copy;
+        });
+      } else if (ws) {
+        setWorkspacesByScope((prev) => ({ ...prev, [data.id!]: ws }));
+      }
       setWorkspaceNotice(`프로젝트 '${data.name}' 설정을 저장했습니다.`);
     } else {
       const newId = makeId("prj");
       const created: Project = {
         id: newId,
+        persona,
         name: data.name,
         instructions: data.instructions,
         references: data.references,
+        localFolderName: ws?.name,
+        localBranch: ws?.branch,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
       setProjects((prev) => [created, ...prev]);
+      if (ws) {
+        setWorkspacesByScope((prev) => ({ ...prev, [newId]: ws }));
+      }
       setActiveProjectId(newId);
       setActiveThreadId(null);
-      setWorkspaceNotice(`새 프로젝트 '${data.name}'을 만들었습니다.`);
+      setWorkspaceNotice(
+        ws
+          ? `작업 폴더 '${ws.name}'로 프로젝트 '${data.name}'을 시작했습니다 (${ws.files.length}개 파일).`
+          : `새 프로젝트 '${data.name}'을 만들었습니다.`,
+      );
     }
   };
 
@@ -785,15 +899,11 @@ export function App() {
         persona={persona}
         theme={prefs.theme}
         employeeName={employeeDisplayName}
-        projects={projects}
-        threads={threads}
-        activeProjectId={effectiveProjectId}
-        activeThreadId={activeThreadId}
+        projects={personaProjects}
+        threads={personaThreads}
+        activeProjectId={activeProject?.id ?? null}
+        activeThreadId={activeThread?.id ?? null}
         identity={identity}
-        teamUsage={teamUsage}
-        tokenStats={tokenStats}
-        refreshingUsage={refreshingUsage}
-        onRefreshUsage={() => void refreshUsage()}
         onNewChat={handleNewChat}
         onSelectProject={handleSelectProject}
         onCreateProject={() => setProjectModalState({ open: true, project: null })}
@@ -840,7 +950,7 @@ export function App() {
                 role="tab"
                 aria-selected={persona === "developer"}
                 className={persona === "developer" ? "active" : ""}
-                onClick={() => setPersona("developer")}
+                onClick={() => handleSwitchPersona("developer")}
               >
                 <Code2 size={13} />
                 <span>사내 개발자</span>
@@ -850,7 +960,7 @@ export function App() {
                 role="tab"
                 aria-selected={persona === "employee"}
                 className={persona === "employee" ? "active" : ""}
-                onClick={() => setPersona("employee")}
+                onClick={() => handleSwitchPersona("employee")}
               >
                 <Briefcase size={13} />
                 <span>사내 직원</span>
@@ -872,7 +982,10 @@ export function App() {
                 <WelcomeScreen
                   persona={persona}
                   activeProject={activeProject}
+                  localWorkspace={localWorkspace}
+                  githubConn={githubConn}
                   onEditProject={(project) => setProjectModalState({ open: true, project })}
+                  onPickFolder={() => void handlePickFolder(false)}
                 />
               ) : (
                 <div className="messages-container">
@@ -939,12 +1052,11 @@ export function App() {
         }
         onSave={handleSaveProject}
         onDelete={handleDeleteProject}
-        onPickFolderForProject={() => {
+        onPickFallbackFolder={() => {
           if (projectModalState.project) {
             setActiveProjectId(projectModalState.project.id);
           }
-          setProjectModalState({ open: false, project: null });
-          void handlePickFolder();
+          fallbackDirInputRef.current?.click();
         }}
         onOpenGitHubForProject={() => {
           if (projectModalState.project) {

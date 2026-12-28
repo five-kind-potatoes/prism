@@ -4,7 +4,6 @@ import type {
   KeyIdentity,
   PrismErrorInfo,
   PrismReference,
-  TeamUsageInfo,
   TokenUsage,
 } from "../types";
 
@@ -345,19 +344,6 @@ export async function loadClientAliases(): Promise<string[]> {
     return data.aliases?.length ? data.aliases : fallback;
   } catch {
     return fallback;
-  }
-}
-
-export async function loadClientUsage(): Promise<TeamUsageInfo> {
-  try {
-    if (isDesktopRuntime() && window.prismDesktop) {
-      return await window.prismDesktop.getClientUsage();
-    }
-    const res = await fetch("/api/client/usage");
-    if (!res.ok) return { available: false };
-    return (await res.json()) as TeamUsageInfo;
-  } catch {
-    return { available: false };
   }
 }
 

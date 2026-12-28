@@ -418,18 +418,12 @@ export function Composer({
                     }}
                     title={
                       localWorkspace
-                        ? `선택된 폴더: ${localWorkspace.name}${localWorkspace.branch ? ` (${localWorkspace.branch})` : ""} · 클릭하여 파일 선택`
+                        ? `선택된 폴더: ${localWorkspace.name} · 클릭하여 파일 선택`
                         : "로컬 프로젝트 폴더 선택"
                     }
                   >
                     <FolderOpen size={13} />
                     <span>{localWorkspace ? localWorkspace.name : "폴더 선택"}</span>
-                    {localWorkspace?.branch && (
-                      <em className="tool-pill-meta">
-                        <GitBranch size={10} />
-                        {localWorkspace.branch}
-                      </em>
-                    )}
                   </button>
 
                   <button
@@ -452,10 +446,10 @@ export function Composer({
                           ? `@${githubAuth.user.login}`
                           : "GitHub"}
                     </span>
-                    {githubConn && (
+                    {(githubConn?.branch || localWorkspace?.branch) && (
                       <em className="tool-pill-meta">
                         <GitBranch size={10} />
-                        {githubConn.branch}
+                        {githubConn?.branch || localWorkspace?.branch}
                       </em>
                     )}
                   </button>

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
-import { fetchServerAliases, fetchServerUsage } from "./clientUsage.mjs";
+import { fetchServerAliases } from "./clientUsage.mjs";
 import { handleGitHubApi } from "./githubAuth.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -115,21 +115,6 @@ const server = http.createServer(async (req, res) => {
         consoleUrl: CONSOLE_TARGET,
         adminToken: ADMIN_TOKEN,
         defaultAlias: PRISM_MODEL_ALIAS,
-      });
-      res.writeHead(200, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-      });
-      res.end(JSON.stringify(data));
-      return;
-    }
-
-    if (url === "/api/client/usage" && req.method === "GET") {
-      const data = await fetchServerUsage({
-        gatewayUrl: GATEWAY_TARGET,
-        consoleUrl: CONSOLE_TARGET,
-        prismApiKey: PRISM_API_KEY,
-        adminToken: ADMIN_TOKEN,
       });
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",

@@ -60,7 +60,19 @@ export function loadProjects(): Project[] {
     const raw = localStorage.getItem(PROJECTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Project[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Partial<Project>[]).map((p) => ({
+      id: p.id || "",
+      persona: p.persona || "developer",
+      name: p.name || "프로젝트",
+      instructions: p.instructions || "",
+      references: Array.isArray(p.references) ? p.references : [],
+      githubRepo: p.githubRepo,
+      localFolderName: p.localFolderName,
+      localBranch: p.localBranch,
+      createdAt: p.createdAt || Date.now(),
+      updatedAt: p.updatedAt || Date.now(),
+    }));
   } catch {
     return [];
   }

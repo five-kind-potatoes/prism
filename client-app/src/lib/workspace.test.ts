@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseRepoInput } from "./github";
 import {
+  buildWorkspaceTreeSummary,
+  findMatchingWorkspaceFiles,
   formatPromptWithContext,
   isIgnoredPath,
   parseGitHead,
@@ -47,11 +49,32 @@ describe("workspace utilities", () => {
   });
 
   it("formats attached files cleanly ahead of user prompt", () => {
-    const out = formatPromptWithContext("이 함수 리뷰해줘", [
-      { id: "gateway-api/auth.go", version: "feat/mvp", text: "package main", source: "local" },
-    ]);
+    const out = formatPromptWithContext(
+      "이 함수 리뷰해줘",
+      [{ id: "gateway-api/auth.go", version: "feat/mvp", text: "package main", source: "local" }],
+      "폴더: prism · 총 1개 파일\n- gateway-api/auth.go",
+    );
+    expect(out).toContain("현재 작업 폴더 구조");
     expect(out).toContain("gateway-api/auth.go");
     expect(out).toContain("package main");
     expect(out).toContain("이 함수 리뷰해줘");
+  });
+
+  it("auto-matches mentioned files or falls back to root overview files", () => {
+    const files = [
+      { path: "README.md", name: "README.md", size: 500, source: "local" as const },
+      { path: "gateway-api/auth.go", name: "auth.go", size: 1200, source: "local" as const },
+      { path: "client-app/src/App.tsx", name: "App.tsx", size: 2000, source: "local" as const },
+    ];
+
+    const byName = findMatchingWorkspaceFiles("auth.go 인증 로직 설명해줘", files);
+    expect(byName.map((f) => f.path)).toEqual(["gateway-api/auth.go"]);
+
+    const overview = findMatchingWorkspaceFiles("이 프로젝트 전체 구조 알려줘", files);
+    expect(overview.map((f) => f.path)).toEqual(["README.md"]);
+
+    const tree = buildWorkspaceTreeSummary("prism", "feat/mvp", files);
+    expect(tree).toContain("폴더: prism (브랜치: feat/mvp)");
+    expect(tree).toContain("- gateway-api/auth.go");
   });
 });

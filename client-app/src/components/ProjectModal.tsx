@@ -1,15 +1,15 @@
 import {
-  FileText,
-  FileUp,
-  FolderGit2,
+  ChevronDown,
+  Folder,
   FolderOpen,
+  FolderPlus,
   GitBranch,
   Github,
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
-import { readUploadedFileAsReference } from "../lib/workspace";
+import { useEffect, useRef, useState } from "react";
+import { canUseNativeDirectoryPicker, pickLocalWorkspace } from "../lib/workspace";
 import type {
   GitHubConnection,
   LocalWorkspaceState,
@@ -29,9 +29,11 @@ interface ProjectModalProps {
     name: string;
     instructions: string;
     references: PrismReference[];
+    pickedWorkspace?: LocalWorkspaceState | null;
+    clearLocalFolder?: boolean;
   }) => void;
   onDelete?: (projectId: string) => void;
-  onPickFolderForProject?: () => void;
+  onPickFallbackFolder?: () => void;
   onOpenGitHubForProject?: () => void;
   onClose: () => void;
 }
@@ -44,182 +46,252 @@ export function ProjectModal({
   githubConn,
   onSave,
   onDelete,
-  onPickFolderForProject,
+  onPickFallbackFolder,
   onOpenGitHubForProject,
   onClose,
 }: ProjectModalProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(project?.name || "");
+  const [name, setName] = useState(project?.name || localWorkspace?.name || "");
   const [instructions, setInstructions] = useState(project?.instructions || "");
-  const [references, setReferences] = useState<PrismReference[]>(project?.references || []);
+  const [showInstructions, setShowInstructions] = useState(Boolean(project?.instructions));
+  const [pickedWorkspace, setPickedWorkspace] = useState<LocalWorkspaceState | null>(
+    localWorkspace,
+  );
+  const [clearedLocal, setClearedLocal] = useState(false);
+  const [sourceKind, setSourceKind] = useState<"local" | "github">("local");
+  const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const sourceMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!sourceMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (sourceMenuRef.current && !sourceMenuRef.current.contains(e.target as Node)) {
+        setSourceMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [sourceMenuOpen]);
 
   if (!open) return null;
 
   const isEdit = Boolean(project);
 
-  const handleUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    for (const file of Array.from(files)) {
-      try {
-        const ref = await readUploadedFileAsReference(file);
-        setReferences((prev) => [...prev.filter((r) => r.id !== ref.id), ref]);
-      } catch {
-        // ignore unreadable
-      }
+  const handleChooseLocalFolder = async () => {
+    setFolderError(null);
+    if (!canUseNativeDirectoryPicker()) {
+      onPickFallbackFolder?.();
+      onClose();
+      return;
     }
-    if (fileInputRef.current) fileInputRef.current.value = "";
+    try {
+      const ws = await pickLocalWorkspace();
+      if (!ws) return;
+      setPickedWorkspace(ws);
+      setClearedLocal(false);
+      if (!name.trim()) {
+        setName(ws.name);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setFolderError(err instanceof Error ? err.message : "폴더를 열지 못했습니다.");
+    }
+  };
+
+  const handleAddSourceClick = () => {
+    if (sourceKind === "github" && onOpenGitHubForProject) {
+      onOpenGitHubForProject();
+      return;
+    }
+    void handleChooseLocalFolder();
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    const finalName = name.trim() || pickedWorkspace?.name || "";
+    if (!finalName) return;
     onSave({
       id: project?.id,
-      name: name.trim(),
+      name: finalName,
       instructions: instructions.trim(),
-      references,
+      references: project?.references || [],
+      pickedWorkspace: clearedLocal ? null : pickedWorkspace,
+      clearLocalFolder: clearedLocal,
     });
     onClose();
   };
 
+  const hasLocalFolder = Boolean(pickedWorkspace || (!clearedLocal && project?.localFolderName));
+  const hasGitHub = Boolean(githubConn || project?.githubRepo);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-panel"
+        className="modal-panel project-create-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="project-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
-          <div>
-            <h2 id="project-modal-title" className="modal-title-with-icon">
-              <FolderGit2 size={18} />
-              <span>{isEdit ? "프로젝트 설정" : "새 프로젝트 만들기"}</span>
-            </h2>
-            <p>
-              이 프로젝트의 모든 대화에서 공통 지침, 참고 문서{persona === "developer" ? ", 코드 저장소" : ""}를 함께 공유합니다.
-            </p>
-          </div>
+        <div className="modal-header project-clean-header">
+          <h2 id="project-modal-title">{isEdit ? "프로젝트 설정" : "프로젝트 만들기"}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
             <X size={18} />
           </button>
         </div>
 
         <form className="modal-form" onSubmit={handleSubmit}>
-          <label className="field-group">
-            <span className="field-label">프로젝트 이름</span>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={persona === "developer" ? "예: prism, ai-board-assistant" : "예: 나만무, 사내 HR 규정"}
-              autoFocus
-              required
-            />
-          </label>
-
-          <label className="field-group">
-            <span className="field-label">프로젝트 지침 (선택)</span>
-            <textarea
-              className="modal-textarea"
-              rows={3}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              placeholder={
-                persona === "developer"
-                  ? "예: Go 백엔드와 React 프론트엔드 컨벤션을 따르고, 변경 시 테스트 코드를 함께 제안해 줘."
-                  : "예: 답변은 항상 핵심 요약 3줄로 시작하고, 사내 공지 톤앤매너를 유지해 줘."
-              }
-            />
-          </label>
-
-          {persona === "developer" && isEdit && (
-            <div className="field-group">
-              <span className="field-label">코드 저장소 연결</span>
-              <div className="project-repo-links">
-                <button
-                  type="button"
-                  className={`btn-secondary ${localWorkspace || project?.localFolderName ? "connected-btn" : ""}`}
-                  onClick={onPickFolderForProject}
-                >
-                  <FolderOpen size={14} />
-                  <span>
-                    {localWorkspace
-                      ? `${localWorkspace.name}${localWorkspace.branch ? ` (${localWorkspace.branch})` : ""}`
-                      : project?.localFolderName
-                        ? `${project.localFolderName} (다시 열기)`
-                        : "로컬 폴더 연결"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={`btn-secondary ${githubConn || project?.githubRepo ? "connected-btn" : ""}`}
-                  onClick={onOpenGitHubForProject}
-                >
-                  <Github size={14} />
-                  <span>
-                    {githubConn
-                      ? `${githubConn.owner}/${githubConn.repo}`
-                      : project?.githubRepo
-                        ? `${project.githubRepo.owner}/${project.githubRepo.repo}`
-                        : "GitHub 저장소 연결"}
-                  </span>
-                  {(githubConn?.branch || project?.githubRepo?.branch) && (
-                    <small className="branch-inline">
-                      <GitBranch size={11} />
-                      {githubConn?.branch || project?.githubRepo?.branch}
-                    </small>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="field-group">
-            <div className="field-label-row">
-              <span className="field-label">프로젝트 공통 참고 파일 ({references.length})</span>
-              <button
-                type="button"
-                className="text-link-btn"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <FileUp size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                파일 추가
-              </button>
+            <span className="field-label">프로젝트 이름</span>
+            <div className="project-name-input-box">
+              <span className="project-name-icon" aria-hidden="true">
+                <Folder size={16} />
+              </span>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={persona === "developer" ? "prism" : "새 프로젝트 이름"}
+                autoFocus
+                required={!pickedWorkspace}
+              />
             </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => void handleUpload(e.target.files)}
-            />
-            {references.length > 0 ? (
-              <div className="alias-chip-list">
-                {references.map((r) => (
-                  <span key={r.id} className="ref-chip">
-                    <FileText size={12} />
-                    <span>{r.id}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReferences((prev) => prev.filter((item) => item.id !== r.id))
-                      }
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <small className="field-help">
-                스펙 문서, 규정집, 핵심 설정 파일을 올려 두면 이 프로젝트의 모든 대화에 자동 반영됩니다.
-              </small>
-            )}
           </div>
 
-          <div className="modal-actions project-modal-footer">
+          <div className="field-group">
+            <span className="field-label">소스 폴더</span>
+            <div className="source-folder-dropzone">
+              {(hasLocalFolder || hasGitHub) && (
+                <div className="source-folder-attached-list">
+                  {hasLocalFolder && (
+                    <div className="source-folder-row">
+                      <FolderOpen size={15} />
+                      <div className="source-folder-row-info">
+                        <strong>{pickedWorkspace?.name || project?.localFolderName}</strong>
+                        <span>
+                          {pickedWorkspace
+                            ? `${pickedWorkspace.branch ? `${pickedWorkspace.branch} · ` : ""}${pickedWorkspace.files.length}개 파일`
+                            : "이 컴퓨터 폴더"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => {
+                          setPickedWorkspace(null);
+                          setClearedLocal(true);
+                        }}
+                        title="폴더 제거"
+                        aria-label="폴더 제거"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  {hasGitHub && (
+                    <div className="source-folder-row">
+                      <Github size={15} />
+                      <div className="source-folder-row-info">
+                        <strong>
+                          {githubConn
+                            ? `${githubConn.owner}/${githubConn.repo}`
+                            : `${project?.githubRepo?.owner}/${project?.githubRepo?.repo}`}
+                        </strong>
+                        <span>
+                          <GitBranch size={11} />{" "}
+                          {githubConn?.branch || project?.githubRepo?.branch}
+                          {githubConn ? ` · ${githubConn.files.length}개 파일` : ""}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="source-folder-picker-center">
+                <div className="source-origin-wrap" ref={sourceMenuRef}>
+                  <button
+                    type="button"
+                    className="source-origin-trigger"
+                    onClick={() => setSourceMenuOpen((v) => !v)}
+                  >
+                    <strong>{sourceKind === "local" ? "이 컴퓨터" : "GitHub"}</strong>
+                    <span>에 폴더 추가</span>
+                    <ChevronDown size={14} />
+                  </button>
+
+                  {sourceMenuOpen && (
+                    <div className="source-origin-menu" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={sourceKind === "local" ? "active" : ""}
+                        onClick={() => {
+                          setSourceKind("local");
+                          setSourceMenuOpen(false);
+                        }}
+                      >
+                        <FolderOpen size={14} />
+                        <span>이 컴퓨터에서 폴더 선택</span>
+                      </button>
+                      {persona === "developer" && onOpenGitHubForProject && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={sourceKind === "github" ? "active" : ""}
+                          onClick={() => {
+                            setSourceKind("github");
+                            setSourceMenuOpen(false);
+                          }}
+                        >
+                          <Github size={14} />
+                          <span>GitHub 저장소에서 추가</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="source-add-pill"
+                  onClick={handleAddSourceClick}
+                >
+                  {sourceKind === "github" ? <Github size={14} /> : <FolderPlus size={14} />}
+                  <span>추가</span>
+                </button>
+              </div>
+            </div>
+            {folderError && <small className="ref-error">{folderError}</small>}
+          </div>
+
+          {showInstructions ? (
+            <label className="field-group">
+              <span className="field-label">프로젝트 지침 (선택)</span>
+              <textarea
+                className="modal-textarea"
+                rows={3}
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                placeholder="이 프로젝트의 모든 대화에 공통으로 적용할 규칙이나 지침을 적어 주세요."
+              />
+            </label>
+          ) : (
+            isEdit && (
+              <div>
+                <button
+                  type="button"
+                  className="text-link-btn"
+                  onClick={() => setShowInstructions(true)}
+                >
+                  + 프로젝트 지침 추가 (선택)
+                </button>
+              </div>
+            )
+          )}
+
+          <div className="modal-actions project-modal-footer project-clean-footer">
             {isEdit && project && onDelete ? (
               <button
                 type="button"
@@ -235,14 +307,13 @@ export function ProjectModal({
             ) : (
               <span />
             )}
-            <div className="modal-actions-right">
-              <button type="button" className="btn-ghost" onClick={onClose}>
-                취소
-              </button>
-              <button type="submit" className="btn-primary" disabled={!name.trim()}>
-                {isEdit ? "저장하기" : "프로젝트 만들기"}
-              </button>
-            </div>
+            <button
+              type="submit"
+              className="project-submit-pill"
+              disabled={!name.trim() && !pickedWorkspace}
+            >
+              {isEdit ? "저장하기" : "프로젝트 만들기"}
+            </button>
           </div>
         </form>
       </div>

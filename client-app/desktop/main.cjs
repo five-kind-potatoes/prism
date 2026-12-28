@@ -272,46 +272,6 @@ ipcMain.handle("prism:clientAliases", async () => {
   }
 });
 
-ipcMain.handle("prism:clientUsage", async () => {
-  try {
-    const keyRes = await fetch(`${GATEWAY_URL}/v1/key`, {
-      headers: { Authorization: `Bearer ${PRISM_API_KEY}` },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!keyRes.ok) return { available: false };
-    const keyInfo = await keyRes.json();
-
-    const teamsRes = await fetch(`${CONSOLE_API_URL}/teams`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!teamsRes.ok) return { available: false, team: keyInfo.team, service: keyInfo.service };
-    const teams = await teamsRes.json();
-    const matched = Array.isArray(teams) ? teams.find((t) => t.name === keyInfo.team) : null;
-    if (!matched) return { available: false, team: keyInfo.team, service: keyInfo.service };
-
-    const usageRes = await fetch(`${CONSOLE_API_URL}/teams/${matched.id}/usage`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!usageRes.ok) return { available: false, team: keyInfo.team, service: keyInfo.service };
-    const usage = await usageRes.json();
-    return {
-      available: true,
-      team: keyInfo.team,
-      service: keyInfo.service,
-      month: usage.month,
-      monthlyBudgetUsd: Number(usage.monthly_budget_usd),
-      usedUsd: Number(usage.used_usd),
-      costUsd: Number(usage.cost_usd),
-      usedPercent: usage.used_percent != null ? Number(usage.used_percent) : null,
-      requests: Number(usage.requests || 0),
-    };
-  } catch {
-    return { available: false };
-  }
-});
-
 ipcMain.handle("prism:requestJson", async (_event, { url, method = "GET", headers = {} }) => {
   const resolved = url.startsWith("/") ? `${GATEWAY_URL}${url}` : url;
   const mergedHeaders = { ...headers };

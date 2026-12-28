@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -10,7 +9,6 @@ import {
   Moon,
   PanelLeftClose,
   Plus,
-  RefreshCw,
   Search,
   SlidersHorizontal,
   SquarePen,
@@ -21,20 +19,11 @@ import { useMemo, useState } from "react";
 import type {
   ChatThread,
   KeyIdentity,
-  LocalTokenStats,
   PersonaMode,
   Project,
-  TeamUsageInfo,
   ThemeMode,
 } from "../types";
 import { PrismLogo } from "./PrismLogo";
-
-function formatUsd(value: number | undefined): string {
-  const n = Number(value ?? 0);
-  if (n === 0) return "$0.00";
-  if (n < 0.01) return `$${n.toFixed(4)}`;
-  return `$${n.toFixed(2)}`;
-}
 
 interface SidebarProps {
   open: boolean;
@@ -46,10 +35,6 @@ interface SidebarProps {
   activeProjectId: string | null;
   activeThreadId: string | null;
   identity: KeyIdentity | null;
-  teamUsage: TeamUsageInfo;
-  tokenStats: LocalTokenStats;
-  refreshingUsage: boolean;
-  onRefreshUsage: () => void;
   onNewChat: (projectId?: string) => void;
   onSelectProject: (projectId: string) => void;
   onCreateProject: () => void;
@@ -71,10 +56,6 @@ export function Sidebar({
   activeProjectId,
   activeThreadId,
   identity,
-  teamUsage,
-  tokenStats,
-  refreshingUsage,
-  onRefreshUsage,
   onNewChat,
   onSelectProject,
   onCreateProject,
@@ -86,7 +67,6 @@ export function Sidebar({
   onToggleTheme,
 }: SidebarProps) {
   const [query, setQuery] = useState("");
-  const [usageOpen, setUsageOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [expandedLimits, setExpandedLimits] = useState<Record<string, boolean>>({});
 
@@ -136,20 +116,6 @@ export function Sidebar({
       ? "개발팀"
       : "사내 업무";
 
-  const rawPercent = teamUsage.available
-    ? (teamUsage.usedPercent ?? 0)
-    : Math.min(100, (tokenStats.totalTokens / 1_000_000) * 100);
-  const usedPct = Math.max(0, Math.min(100, rawPercent));
-  const remainingPct = Math.max(0, 100 - usedPct);
-  const usageTone =
-    usedPct >= 100 ? "danger" : usedPct >= 80 ? "warn" : "normal";
-  const inputSharePct =
-    tokenStats.totalTokens > 0
-      ? Math.round((tokenStats.totalInput / tokenStats.totalTokens) * 100)
-      : 0;
-  const outputSharePct =
-    tokenStats.totalTokens > 0 ? 100 - inputSharePct : 0;
-
   return (
     <>
       {open && <div className="mobile-backdrop" onClick={onCloseMobile} />}
@@ -195,7 +161,7 @@ export function Sidebar({
         </div>
 
         <div className="sidebar-threads">
-          {/* Projects Section (Claude Code Desktop / ChatGPT Projects style) */}
+          {/* Projects Section */}
           <div className="sidebar-section">
             <div className="sidebar-section-header">
               <span>프로젝트</span>
@@ -378,110 +344,6 @@ export function Sidebar({
               </ul>
             )}
           </div>
-        </div>
-
-        <div className="sidebar-usage-wrap">
-          {usageOpen && (
-            <div className="usage-popover" role="dialog" aria-label="사용량 상세">
-              <div className="usage-popover-header">
-                <strong>사용량 현황</strong>
-                <button
-                  type="button"
-                  className="mini-icon-btn"
-                  onClick={onRefreshUsage}
-                  disabled={refreshingUsage}
-                  title="사용량 새로고침"
-                >
-                  <RefreshCw size={12} className={refreshingUsage ? "spin" : ""} />
-                </button>
-              </div>
-
-              <div className="usage-section">
-                <div className="usage-section-title">
-                  <span>월간 사용률 {teamUsage.month ? `(${teamUsage.month})` : ""}</span>
-                  <strong className={`usage-pct ${usageTone}`}>
-                    {rawPercent.toFixed(1)}%
-                  </strong>
-                </div>
-                <div className="usage-bar-track">
-                  <div
-                    className={`usage-bar-fill ${usageTone}`}
-                    style={{ width: `${usedPct}%` }}
-                  />
-                </div>
-                {teamUsage.available ? (
-                  <div className="usage-detail-row">
-                    <span>
-                      {formatUsd(teamUsage.usedUsd)} / {formatUsd(teamUsage.monthlyBudgetUsd)}
-                    </span>
-                    <span>잔여 {remainingPct.toFixed(1)}% · {(teamUsage.requests ?? 0).toLocaleString()}건</span>
-                  </div>
-                ) : (
-                  <div className="usage-detail-row">
-                    <span>잔여 {remainingPct.toFixed(1)}%</span>
-                    <span>게이트웨이 연결 시 팀 예산 반영</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="usage-section">
-                <div className="usage-section-title">
-                  <span>내 토큰 사용량</span>
-                  <strong>{tokenStats.totalTokens.toLocaleString()} 토큰</strong>
-                </div>
-                <div className="usage-token-grid">
-                  <div>
-                    <span>현재 대화</span>
-                    <strong>{tokenStats.threadTokens.toLocaleString()}</strong>
-                  </div>
-                  <div>
-                    <span>누적 요청</span>
-                    <strong>{tokenStats.totalRequests.toLocaleString()}건</strong>
-                  </div>
-                  <div>
-                    <span>누적 입력 ({inputSharePct}%)</span>
-                    <strong>{tokenStats.totalInput.toLocaleString()}</strong>
-                  </div>
-                  <div>
-                    <span>누적 출력 ({outputSharePct}%)</span>
-                    <strong>{tokenStats.totalOutput.toLocaleString()}</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            className={`usage-card ${usageOpen ? "open" : ""}`}
-            onClick={() => {
-              const next = !usageOpen;
-              setUsageOpen(next);
-              if (next) onRefreshUsage();
-            }}
-            title="이번 달 사용량(%) 및 토큰 상세 보기"
-          >
-            <div className="usage-card-top">
-              <span className="usage-card-label">
-                <BarChart3 size={13} />
-                <span>이번 달 사용량</span>
-              </span>
-              <strong className={`usage-pct ${usageTone}`}>
-                {rawPercent.toFixed(1)}%
-              </strong>
-            </div>
-            <div className="usage-bar-track">
-              <div
-                className={`usage-bar-fill ${usageTone}`}
-                style={{ width: `${usedPct}%` }}
-              />
-            </div>
-            <div className="usage-card-sub">
-              {teamUsage.available
-                ? `${formatUsd(teamUsage.usedUsd)} / ${formatUsd(teamUsage.monthlyBudgetUsd)} · 잔여 ${remainingPct.toFixed(1)}%`
-                : `${tokenStats.totalTokens.toLocaleString()} 토큰 · 잔여 ${remainingPct.toFixed(1)}%`}
-            </div>
-          </button>
         </div>
 
         <div className="sidebar-footer">

@@ -120,6 +120,7 @@ export interface ChatMessage {
 
 export interface Project {
   id: string;
+  persona: PersonaMode;
   name: string;
   instructions: string;
   references: PrismReference[];
@@ -153,26 +154,6 @@ export interface UserPreferences {
 
 export interface ClientRuntimeConfig {
   modelAlias: string;
-}
-
-export interface TeamUsageInfo {
-  available: boolean;
-  team?: string;
-  service?: string;
-  month?: string;
-  monthlyBudgetUsd?: number;
-  usedUsd?: number;
-  costUsd?: number;
-  usedPercent?: number | null;
-  requests?: number;
-}
-
-export interface LocalTokenStats {
-  threadTokens: number;
-  totalInput: number;
-  totalOutput: number;
-  totalTokens: number;
-  totalRequests: number;
 }
 
 export interface KeyIdentity {
@@ -239,7 +220,6 @@ export interface DesktopBridge {
   githubProxy: (apiPath: string) => Promise<{ status: number; ok: boolean; body: string }>;
   getClientConfig: () => Promise<ClientRuntimeConfig>;
   getClientAliases: () => Promise<{ aliases: string[] }>;
-  getClientUsage: () => Promise<TeamUsageInfo>;
 }
 
 declare global {

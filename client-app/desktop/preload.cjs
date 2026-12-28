@@ -34,10 +34,6 @@ contextBridge.exposeInMainWorld("prismDesktop", {
     return ipcRenderer.invoke("prism:clientAliases");
   },
 
-  getClientUsage() {
-    return ipcRenderer.invoke("prism:clientUsage");
-  },
-
   requestJson(args) {
     return ipcRenderer.invoke("prism:requestJson", args);
   },

@@ -274,13 +274,79 @@ export async function readUploadedFileAsReference(file: File): Promise<PrismRefe
 export function formatPromptWithContext(
   userPrompt: string,
   references: PrismReference[],
+  workspaceTree?: string,
 ): string {
-  if (references.length === 0) return userPrompt;
-  const blocks = references.map((ref) => {
+  const sections: string[] = [];
+  if (workspaceTree) {
+    sections.push(`--- [현재 작업 폴더 구조] ---\n${workspaceTree}`);
+  }
+  for (const ref of references) {
     const meta = [ref.source ? `source=${ref.source}` : "", ref.version ? `version=${ref.version}` : ""]
       .filter(Boolean)
       .join(" ");
-    return `--- [참고: ${ref.id}${meta ? ` (${meta})` : ""}] ---\n${ref.text}`;
-  });
-  return `${blocks.join("\n\n")}\n\n--- [사용자 요청] ---\n${userPrompt}`;
+    sections.push(`--- [참고: ${ref.id}${meta ? ` (${meta})` : ""}] ---\n${ref.text}`);
+  }
+  if (sections.length === 0) return userPrompt;
+  return `${sections.join("\n\n")}\n\n--- [사용자 요청] ---\n${userPrompt}`;
+}
+
+export function buildWorkspaceTreeSummary(
+  workspaceName: string,
+  branch: string | undefined,
+  files: WorkspaceFileEntry[],
+  maxFiles = 180,
+): string {
+  const header = `폴더: ${workspaceName}${branch ? ` (브랜치: ${branch})` : ""} · 총 ${files.length}개 파일`;
+  const listed = files.slice(0, maxFiles).map((f) => `- ${f.path}`);
+  if (files.length > maxFiles) {
+    listed.push(`... 외 ${files.length - maxFiles}개 파일`);
+  }
+  return [header, ...listed].join("\n");
+}
+
+const OVERVIEW_FILENAMES = new Set([
+  "readme.md",
+  "package.json",
+  "go.mod",
+  "pyproject.toml",
+  "compose.yml",
+  "docker-compose.yml",
+]);
+
+/**
+ * 질문 텍스트에 언급된 파일명/경로를 작업 폴더에서 자동으로 찾아낸다.
+ * 언급된 파일이 없으면 README/설정 파일 등 개요 파일(최대 2개)을 선택한다.
+ */
+export function findMatchingWorkspaceFiles(
+  prompt: string,
+  files: WorkspaceFileEntry[],
+  maxMatches = 4,
+): WorkspaceFileEntry[] {
+  const lowerPrompt = prompt.toLowerCase();
+  const matched: WorkspaceFileEntry[] = [];
+  const seen = new Set<string>();
+
+  // 1. Exact relative path mention or basename mention (for filenames with extension / >= 4 chars)
+  for (const file of files) {
+    if (matched.length >= maxMatches) break;
+    const lowerPath = file.path.toLowerCase();
+    const lowerName = file.name.toLowerCase();
+    const hasPathMatch = lowerPath.length >= 4 && lowerPrompt.includes(lowerPath);
+    const hasNameMatch =
+      lowerName.includes(".") && lowerName.length >= 4 && lowerPrompt.includes(lowerName);
+
+    if ((hasPathMatch || hasNameMatch) && !seen.has(file.path)) {
+      seen.add(file.path);
+      matched.push(file);
+    }
+  }
+
+  if (matched.length > 0) return matched;
+
+  // 2. No explicit file mentioned: pick up to 2 root overview files so the AI understands the folder
+  const overview = files
+    .filter((f) => !f.path.includes("/") && OVERVIEW_FILENAMES.has(f.name.toLowerCase()))
+    .slice(0, 2);
+
+  return overview;
 }
