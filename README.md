@@ -86,8 +86,8 @@ docker compose run --rm --build console-test                                   #
 
 - [핵심 기능 정리](<docs/Prism 핵심 기능 정리.md>): 무엇을 만드는지
 - [전체 흐름](<docs/Prism 전체 흐름.md>): 지금 어떻게 동작하는지, 어디까지 만들었는지
-- [MVP 개발 계획](<docs/Prism MVP 개발 계획.md>): 1~5단계에서 무엇을 만들었는지. 단계 문서는 [docs/steps](docs/steps/)
-- [MVP 이후 개발 계획](<docs/Prism MVP 이후 개발 계획.md>): 6단계부터 무엇을 만들지. 단계 문서는 [docs/steps-after-mvp](docs/steps-after-mvp/)
+- [MVP 개발 계획](<docs/steps/00-Prism MVP 개발 계획.md>): 1~5단계에서 무엇을 만들었는지. 단계 문서는 [docs/steps](docs/steps/)
+- [MVP 이후 개발 계획](<docs/steps-after-mvp/00-Prism MVP 이후 개발 계획.md>): 6단계부터 무엇을 만들지. 단계 문서는 [docs/steps-after-mvp](docs/steps-after-mvp/)
 - [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
 - [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
 - [DB 구조](<docs/Prism DB 구조.md>): 어떤 테이블에 무엇을 저장하는지 (ERD)

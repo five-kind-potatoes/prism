@@ -1,6 +1,6 @@
 # Prism 인프라 설계 (제안)
 
-Prism을 어디에서 실행하고, 어떤 순서로 발전시킬지 제안하는 문서입니다. 기능은 [Prism 핵심 기능 정리](<Prism 핵심 기능 정리.md>), 개발 순서는 [MVP 개발 계획](<Prism MVP 개발 계획.md>)과 [MVP 이후 개발 계획](<Prism MVP 이후 개발 계획.md>)을 참고하세요.
+Prism을 어디에서 실행하고, 어떤 순서로 발전시킬지 제안하는 문서입니다. 기능은 [Prism 핵심 기능 정리](<Prism 핵심 기능 정리.md>), 개발 순서는 [MVP 개발 계획](<steps/00-Prism MVP 개발 계획.md>)과 [MVP 이후 개발 계획](<steps-after-mvp/00-Prism MVP 이후 개발 계획.md>)을 참고하세요.
 
 ## 제안
 
