@@ -34,6 +34,7 @@ type gateway struct {
 	findKey       findProviderKey
 	check         checkNumbers
 	limits        limiter
+	budget        budget
 	health        *health
 	save          saveLog
 

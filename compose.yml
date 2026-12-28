@@ -48,6 +48,19 @@ services:
     environment: *console-env
     depends_on: *console-needs
 
+  # docker compose run --rm gateway-test 로 실행한다. 예산은 진짜 DB로 확인한다
+  gateway-test:
+    profiles: [test]
+    image: golang:1.27-alpine
+    working_dir: /src
+    volumes: ["./gateway-api:/src:ro", "go-cache:/go/cache"]
+    environment:
+      GOMODCACHE: /go/cache/mod
+      GOCACHE: /go/cache/build
+      TEST_DATABASE_URL: postgresql://prism:local-only@db:5432/prism
+    command: sh -c "go vet ./... && go test ./..."
+    depends_on: *console-needs
+
   # 한 대가 꺼져도 답할 수 있게 두 대를 켠다. 밖에서는 아래의 gateway를 거쳐 접속한다
   gateway-api:
     build: ./gateway-api
@@ -76,4 +89,5 @@ services:
     ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
 
 volumes:
+  go-cache:
   db-data:

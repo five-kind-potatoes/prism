@@ -89,6 +89,7 @@ func (g *gateway) answer(c *conversation, first model) {
 	defer cancel()
 
 	caller, entry := c.entry.Caller, c.entry
+	var rate *ticket
 	var held *hold
 	var charged money // 실패한 호출에 쓴 금액
 	tokens := int64(0)
@@ -97,19 +98,24 @@ func (g *gateway) answer(c *conversation, first model) {
 		if held != nil {
 			entry.Budget = &charged
 		}
-		if !c.quiet {
-			entry.LatencyMS = time.Since(c.start).Milliseconds()
-			g.record(c.r.Context(), *entry) // 기록이 먼저다. 정산하지 못하면 이 기록으로 맞춘다
+		entry.LatencyMS = time.Since(c.start).Milliseconds()
+		saved := entry
+		if c.quiet {
+			saved = nil
 		}
 		if held != nil {
+			g.budget.settle(c.r.Context(), held, charged, saved)
+		} else if saved != nil {
+			g.record(c.r.Context(), *saved)
+		}
+		if rate != nil {
 			if !known {
 				tokens = -1
 			}
-			g.limits.settle(c.r.Context(), held, charged, tokens)
+			g.limits.finish(c.r.Context(), rate, tokens)
 		}
 	}()
 
-	force := caller.Limits.OnLimit != onLimitBlock
 	last := &failure{status: http.StatusServiceUnavailable, code: "no_provider_available", message: "지금은 이 모델에 답할 수 있는 LLM이 없습니다. 잠시 후 다시 시도하세요"}
 	queue := g.route(ctx, c.req.Alias, c.req.Prism.Task, first)
 	cheaper := false // 저비용 모델로 바꿨는지
@@ -145,8 +151,15 @@ func (g *gateway) answer(c *conversation, first model) {
 		}
 		for {
 			// 이미 쓴 금액과 이번 호출의 최대 비용만큼 예산에서 빼 두었는지 확인한다
+			if rate == nil { // 분당 한도는 요청마다 한 번만 확인한다
+				if rate, err = g.limits.take(ctx, caller, likelyTokens(size, c.req)); err != nil {
+					rate = nil
+					c.fail(limitFailure(err))
+					return
+				}
+			}
 			if held == nil {
-				held, err = g.limits.reserve(ctx, caller, most, likelyTokens(size, c.req), force && (caller.Limits.OnLimit != onLimitDowngrade || cheaper))
+				held, err = g.budget.reserve(ctx, entry, most, caller.Limits.budgetCap(cheaper))
 				if errors.Is(err, errOverBudget) && caller.Limits.OnLimit == onLimitDowngrade && !cheaper {
 					cheaper = true
 					findCtx, cancelFind := context.WithTimeout(ctx, 3*time.Second)
@@ -159,7 +172,7 @@ func (g *gateway) answer(c *conversation, first model) {
 					log.Printf("저비용 모델 확인 실패: id=%s alias=%s: %v", entry.ID, caller.Limits.LowCostAlias, findErr)
 				}
 			} else if more := charged + most - held.Amount; more > 0 {
-				err = g.limits.extend(ctx, held, more, force)
+				err = g.budget.extend(ctx, held, more, caller.Limits.budgetCap(true))
 			}
 			if err != nil {
 				c.fail(limitFailure(err))

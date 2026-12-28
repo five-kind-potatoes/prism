@@ -64,7 +64,7 @@ func main() {
 	}
 	find := findCallerInDB(db)
 	store := &shared{rdb: cache}
-	limits := newSharedLimits(store, db)
+	limits, budget := newSharedLimits(store), newDBBudget(db)
 	g := &gateway{
 		providers:       knownProviders(),
 		client:          newLLMClient(),
@@ -73,6 +73,7 @@ func main() {
 		findKey:         findProviderKeyInDB(db, box),
 		check:           maskRequest,
 		limits:          limits,
+		budget:          budget,
 		save:            saveLogInDB(db),
 		timeout:         maxRequestTime,
 		firstTokenLimit: firstTokenLimit,
@@ -81,6 +82,7 @@ func main() {
 	}
 	g.health = newHealth(store, g.probe)
 	go limits.watch(ctx)
+	go budget.watch(ctx)
 	go g.health.watch(ctx)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))

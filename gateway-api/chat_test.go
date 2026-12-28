@@ -38,17 +38,11 @@ func findTestModel(_ context.Context, alias string) (model, error) {
 	return m, nil
 }
 
-// noLimits는 한도를 확인하지 않는다. 한도는 limits_test.go에서 따로 확인한다.
+// noLimits는 분당 한도를 확인하지 않는다. 한도는 limits_test.go에서 따로 확인한다.
 type noLimits struct{}
 
-func (noLimits) reserve(_ context.Context, c caller, amount money, tokens int64, _ bool) (*hold, error) {
-	return &hold{caller: c, Amount: amount, tokens: tokens}, nil
-}
-func (noLimits) extend(_ context.Context, h *hold, more money, _ bool) error {
-	h.Amount += more
-	return nil
-}
-func (noLimits) settle(context.Context, *hold, money, int64) {}
+func (noLimits) take(context.Context, caller, int64) (*ticket, error) { return &ticket{}, nil }
+func (noLimits) finish(context.Context, *ticket, int64)               {}
 
 // startGateway는 정해진 대로 답하는 LLM에 연결된 Gateway를 켠다. 저장된 기록은 logs로 나온다.
 func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration, change ...func(*gateway)) (url string, logs chan requestLog) {
@@ -68,6 +62,7 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration, cha
 		findFallbacks: func(context.Context, string, string) ([]model, error) { return nil, nil },
 		check:         maskRequest,
 		limits:        noLimits{},
+		budget:        &memBudget{logs: logs},
 		save:          func(_ context.Context, e requestLog) error { logs <- e; return nil },
 		timeout:       timeout,
 

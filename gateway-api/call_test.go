@@ -243,38 +243,29 @@ func TestChargesBudget(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			l, got := newTestLimits(t), &calls{}
+			got := &calls{}
 			g, logs := directGateway(t, func(w http.ResponseWriter, r *http.Request) {
 				got.add(r)
 				tt.llm(w, r, len(got.models))
-			}, l)
+			})
 			chatDirectly(g, testCaller(dollar), question)
 			e := nextLog(t, logs)
 			if e.Budget == nil || *e.Budget < tt.min || *e.Budget > tt.max {
 				t.Fatalf("예산에서 뺀 금액 = %v", e.Budget)
 			}
-			book := ledger{2, monthOf(time.Now())}.key()
-			if spent, held := l.redis.HGet(book, "spent"), l.redis.HGet(book, "held"); held != "0" || spent != json.Number(spent).String() || moneyFrom(t, spent) != *e.Budget {
-				t.Errorf("장부의 사용액 = %s, 빼 둔 금액 = %s, 기록 = %v", spent, held, *e.Budget)
+			if b := g.budget.(*memBudget); b.held != 0 || b.spent != *e.Budget {
+				t.Errorf("장부의 사용액 = %s, 예약 = %s, 기록 = %v", b.spent, b.held, *e.Budget)
 			}
 		})
 	}
 }
 
-func moneyFrom(t *testing.T, text string) money {
-	t.Helper()
-	n, err := json.Number(text).Int64()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return money(n)
-}
-
 // directGateway는 팀의 한도를 직접 넣어 볼 수 있는 Gateway를 만든다.
-func directGateway(t *testing.T, llm http.HandlerFunc, l limiter) (*gateway, chan requestLog) {
+func directGateway(t *testing.T, llm http.HandlerFunc) (*gateway, chan requestLog) {
 	t.Helper()
 	var made *gateway
 	_, logs := startGateway(t, llm, 5*time.Second, useFallback, func(g *gateway) {
+		l, _ := newTestLimits(t)
 		g.limits, g.answerLimit, made = l, 100*time.Millisecond, g
 		g.findFallbacks = func(context.Context, string, string) ([]model, error) { return nil, nil }
 	})
@@ -300,7 +291,7 @@ func TestOverBudget(t *testing.T) {
 				} else {
 					io.WriteString(w, `{"choices":[]}`)
 				}
-			}, newTestLimits(t))
+			})
 			c := testCaller(1) // 예산이 거의 없다
 			c.Limits.OnLimit, c.Limits.LowCostAlias = tt.onLimit, "claude"
 			w := chatDirectly(g, c, question)
@@ -315,7 +306,7 @@ func TestOverBudget(t *testing.T) {
 func TestRejectsUnpredictableCostOnlyWhenBlocking(t *testing.T) {
 	image := `{"model":"prism-fake","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}]}]}`
 	for onLimit, want := range map[string]int{"block": 400, "notify": 200} {
-		g, logs := directGateway(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"choices":[]}`) }, newTestLimits(t))
+		g, logs := directGateway(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"choices":[]}`) })
 		c := testCaller(dollar)
 		c.Limits.OnLimit = onLimit
 		if w := chatDirectly(g, c, image); w.Code != want {
