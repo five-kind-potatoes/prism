@@ -442,6 +442,18 @@ check(
     answers,
 )
 
+team_id, issued = new_team()
+for user in ({"user": "emp-001"}, {"user": "emp-001"}, {"user": "emp-002"}, {}):
+    _, request_id, _, _ = ask(issued["key"], "안녕하세요", prism=user)
+    find_log(request_id)
+users = json.loads(call(f"{CONSOLE}/teams/{team_id}/usage/users", ADMIN_TOKEN)[2])
+check(
+    "직원별 사용량을 더하면 팀 사용량과 같음",
+    {u["user_id"]: u["requests"] for u in users} == {"emp-001": 2, "emp-002": 1, None: 1}
+    and round(sum(float(u["used_usd"]) for u in users), 8) == float(usage(team_id)["used_usd"]) > 0,
+    users,
+)
+
 # 두 서버가 상태를 읽는 때가 1초쯤 다르므로, 한 번 읽은 값으로 판단한다
 while (state := model_state("fake/fake-broken-model")) == "중단" and time.monotonic() - fixed_at < 50:
     time.sleep(1)

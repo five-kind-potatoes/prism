@@ -41,6 +41,7 @@ def alias():
         ("PATCH", "/teams/1/limits"),
         ("PATCH", "/teams/1/keys/1/limits"),
         ("GET", "/teams/1/usage"),
+        ("GET", "/teams/1/usage/users"),
         ("GET", "/budget-alerts"),
         ("GET", "/aliases/a/fallbacks"),
         ("PUT", "/aliases/a/fallbacks"),
@@ -123,6 +124,57 @@ def test_사용량은_이번_달만_더한다(team):
     assert (float(usage["used_usd"]), float(usage["cost_usd"])) == (5, 1)
     assert (usage["used_percent"], usage["requests"]) == (10, 2)
     assert client.get(f"/teams/{2**63 - 1}/usage").status_code == 404
+
+
+def test_직원별_사용량을_더하면_팀_사용량과_같다(team):
+    other = client.post("/teams", json={"name": f"test-{uuid.uuid4()}"}).json()
+    rows = [
+        (team, "emp-1", 1, 1, 0),
+        (team, "emp-1", None, 2, 0),
+        (team, "emp-2", 1, 1, 0),
+        (team, None, 1, 4, 0),
+        (team, "emp-1", 7, 7, 40),  # 지난달
+        (other, "emp-1", 9, 9, 0),  # 다른 팀
+    ]
+    keys = {
+        t["id"]: client.post(f"/teams/{t['id']}/keys", json={"name": "챗봇"}).json()
+        for t in (team, other)
+    }
+    try:
+        with connect() as conn:
+            for owner, user, cost, budget, age in rows:
+                conn.execute(
+                    """
+                    INSERT INTO request_logs (id, team_id, api_key_id, model_alias,
+                        is_streaming, status_code, latency_ms, user_id, input_tokens,
+                        output_tokens, cost_usd, budget_usd, created_at)
+                    VALUES (%s, %s, %s, 'a', false, 200, 1, %s, 10, 5, %s, %s,
+                        now() - make_interval(days => %s))
+                    """,
+                    (
+                        uuid.uuid4(),
+                        owner["id"],
+                        keys[owner["id"]]["id"],
+                        user,
+                        cost,
+                        budget,
+                        age,
+                    ),
+                )
+        users = client.get(f"/teams/{team['id']}/usage/users").json()
+        assert [
+            (u["user_id"], u["requests"], u["input_tokens"], u["output_tokens"])
+            for u in users
+        ] == [(None, 1, 10, 5), ("emp-1", 2, 20, 10), ("emp-2", 1, 10, 5)]
+        total = client.get(f"/teams/{team['id']}/usage").json()
+        for field in ("used_usd", "cost_usd", "requests"):
+            assert sum(float(u[field]) for u in users) == float(total[field])
+    finally:
+        with connect() as conn:
+            for table in ("request_logs", "api_keys"):
+                conn.execute(f"DELETE FROM {table} WHERE team_id = %s", (other["id"],))
+            conn.execute("DELETE FROM teams WHERE id = %s", (other["id"],))
+    assert client.get(f"/teams/{2**63 - 1}/usage/users").status_code == 404
 
 
 def test_대체_순서를_정하고_지운다(alias):

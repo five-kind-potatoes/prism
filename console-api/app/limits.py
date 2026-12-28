@@ -48,6 +48,15 @@ class Usage(BaseModel):
     requests: int
 
 
+class UserUsage(BaseModel):
+    user_id: str | None  # 서비스가 보낸 직원 ID. 보내지 않은 요청은 null로 모은다
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    used_usd: Decimal  # 예산에서 뺀 금액. 모두 더하면 팀 사용량과 같다
+    cost_usd: Decimal
+
+
 class Alert(BaseModel):
     team: str
     month: date
@@ -133,6 +142,36 @@ def get_usage(team_id: TeamId) -> Usage:
     if row is None:
         raise HTTPException(404, "팀을 찾을 수 없습니다")
     return Usage(**row)
+
+
+@router.get("/teams/{team_id}/usage/users", summary="직원별 사용량 보기")
+def get_user_usage(team_id: TeamId) -> list[UserUsage]:
+    """이번 달에 끝난 요청을 직원별로 더해, 많이 쓴 순서로 보여준다.
+
+    직원 ID는 서비스가 보낸 값이라 본인인지 확인된 것은 아니다. 통계에만 쓴다.
+    """
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT 1 FROM teams WHERE id = %s", (team_id,))
+        if cur.fetchone() is None:
+            raise HTTPException(404, "팀을 찾을 수 없습니다")
+        cur.execute(
+            SQL(
+                """
+                SELECT user_id,
+                       count(*) AS requests,
+                       COALESCE(sum(input_tokens), 0) AS input_tokens,
+                       COALESCE(sum(output_tokens), 0) AS output_tokens,
+                       COALESCE(sum(budget_usd), 0) AS used_usd,
+                       COALESCE(sum(cost_usd), 0) AS cost_usd
+                FROM request_logs
+                WHERE team_id = %s AND created_at >= {}
+                GROUP BY user_id
+                ORDER BY used_usd DESC, user_id
+                """
+            ).format(MONTH_START),
+            (team_id,),
+        )
+        return [UserUsage(**row) for row in cur]
 
 
 @router.get("/budget-alerts", summary="예산 알림 목록")
