@@ -70,7 +70,7 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
 ```bash
 python3 e2e/check.py                                                           # 전체 흐름 (서버를 켠 상태)
 python3 e2e/check_outage.py                                                    # 서버 한 대와 Redis를 잠깐 꺼 보기
-docker run --rm -v ./gateway-api:/src -w /src golang:1.27-alpine go test ./...   # gateway-api
+docker compose run --rm gateway-test                                           # gateway-api
 docker compose run --rm --build console-test                                   # console-api
 ```
 
