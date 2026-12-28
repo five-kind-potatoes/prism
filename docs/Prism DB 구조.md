@@ -4,11 +4,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 ## ERD
 
-![팀, 키, 모델, 요청 기록 등 테이블 8개의 컬럼과 관계를 그린 ERD](images/db-erd.png)
+![팀, 키, 모델, 요청 기록 등 테이블 10개의 컬럼과 관계를 그린 ERD](images/db-erd.png)
 
 글자가 작으면 [SVG 파일](images/db-erd.svg)을 열어 확대하세요.
-
-> 그림은 마이그레이션 `00010` 기준이라 `budget_months`, `budget_holds`, `models.is_enabled`가 없습니다. 아래 설명을 함께 보세요.
 
 ## 테이블
 
