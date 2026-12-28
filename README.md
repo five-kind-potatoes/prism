@@ -2,7 +2,7 @@
 
 **회사의 모든 AI 요청을 한곳으로 모아 비용, 보안, 장애, 답변 품질을 관리하는 LLM Gateway입니다.**
 
-지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하며, 별칭 설정만으로 OpenAI와 Claude 모델을 바꾸고, 개인정보 번호를 차단하거나 가려서 보내는 기능까지 구현되어 있습니다.
+지금은 개발 초기 단계로, Prism 키로 질문을 보내 답변을 받고 비용을 기록하며, 별칭 설정만으로 OpenAI와 Claude 모델을 바꾸고, 개인정보 번호를 차단하거나 가려서 보내고, 팀별 예산과 호출 한도를 지키고, 공급사나 서버 하나가 고장 나도 답하는 기능까지 구현되어 있습니다.
 
 ## 구성
 
@@ -38,7 +38,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 | 서버 | 주소 |
 |---|---|
 | 콘솔 API | http://localhost:8001 (API 문서: http://localhost:8001/docs) |
-| Gateway API | http://localhost:8002 |
+| Gateway API (두 대의 입구) | http://localhost:8002 (모델 상태: http://localhost:8002/health/models) |
 | 가짜 LLM이 받은 요청 보기 | http://localhost:8003/received |
 
 ### 테스트용 키 만들기
@@ -69,6 +69,7 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
 
 ```bash
 python3 e2e/check.py                                                           # 전체 흐름 (서버를 켠 상태)
+python3 e2e/check_outage.py                                                    # 서버 한 대와 Redis를 잠깐 꺼 보기
 docker run --rm -v ./gateway-api:/src -w /src golang:1.27-alpine go test ./...   # gateway-api
 docker compose run --rm --build console-test                                   # console-api
 ```
@@ -90,6 +91,7 @@ docker compose run --rm --build console-test                                   #
 - [1단계 진행 문서](<docs/steps/01-기본-요청-경로.md>): 기본 요청 경로의 설명과 확인 방법
 - [2단계 진행 문서](<docs/steps/02-모델-통합.md>): 모델 통합의 설명과 확인 방법
 - [3단계 진행 문서](<docs/steps/03-보안.md>): 보안의 설명과 확인 방법
+- [4단계 진행 문서](<docs/steps/04-운영-안정성.md>): 운영 안정성의 설명과 확인 방법
 
 ## 브랜치와 PR 규칙
 
