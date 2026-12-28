@@ -105,6 +105,10 @@ func (req chatRequest) bodyFor(m model) ([]byte, error) {
 		fields["max_completion_tokens"], _ = json.Marshal(req.MaxTokens) // 상한이 있어야 최대 비용을 알 수 있다
 	}
 
+	if needsNoReasoningForTools(m) && !isNull(fields["tools"]) && isNull(fields["reasoning_effort"]) {
+		fields["reasoning_effort"] = json.RawMessage(`"none"`) // 서비스가 직접 정한 값은 바꾸지 않는다
+	}
+
 	if req.Stream {
 		// 비용을 기록하려면 사용량이 필요하므로, 서비스가 요청하지 않아도 항상 받는다
 		options := map[string]json.RawMessage{}
@@ -120,4 +124,10 @@ func (req chatRequest) bodyFor(m model) ([]byte, error) {
 		fields["stream_options"], _ = json.Marshal(options)
 	}
 	return json.Marshal(fields)
+}
+
+// needsNoReasoningForTools는 도구를 쓸 때 추론을 꺼야 하는 모델인지 알려준다.
+// 이 모델은 Chat Completions에서 reasoning_effort 없이 도구를 보내면 400으로 거부한다.
+func needsNoReasoningForTools(m model) bool {
+	return m.Provider == "openai" && m.Name == "gpt-6-luna"
 }
