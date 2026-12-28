@@ -2,7 +2,6 @@ package main
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -48,21 +47,5 @@ func findKeys(text string) []foundNumber {
 			found = append(found, foundNumber{kindKey, start, end})
 		}
 	}
-	return found
-}
-
-// findSensitive는 밖으로 보내면 안 되는 번호와 키를 나온 순서대로 돌려준다. 서로 겹치지 않는다.
-func findSensitive(text, before string) []foundNumber {
-	keys, numbers := findKeys(text), findNumbers(text, before)
-	if len(keys) == 0 {
-		return numbers
-	}
-	found := keys
-	for _, n := range numbers {
-		if !slices.ContainsFunc(keys, func(k foundNumber) bool { return n.Start < k.End && k.Start < n.End }) {
-			found = append(found, n)
-		}
-	}
-	slices.SortFunc(found, func(a, b foundNumber) int { return a.Start - b.Start })
 	return found
 }

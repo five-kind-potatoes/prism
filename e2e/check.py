@@ -225,13 +225,14 @@ def check_provider(key, provider, model):
 
 
 PHONE, ACCOUNT = "010-1234-5678", "110-123-456789"  # 지어낸 번호
+EMAIL = "hong@example.com"
 API_KEY = "sk-proj-" + "Ab3dE6gH" * 8  # 지어낸 키
 
 
 def check_personal_info(key, use):
     """LLM은 이름표만 받고, 서비스는 진짜 번호를 받는지 확인한다."""
-    question = f"[조각] {PHONE}로 연락하고 {ACCOUNT}로 입금해 주세요"
-    masked = "[조각] [전화번호_1]로 연락하고 [계좌번호_1]로 입금해 주세요"
+    question = f"[조각] {PHONE}로 연락하고 {ACCOUNT}로 입금한 뒤 {EMAIL}로 알려 주세요"
+    masked = "[조각] [전화번호_1]로 연락하고 [계좌번호_1]로 입금한 뒤 [이메일_1]로 알려 주세요"
     for stream in (False, True):
         status, request_id, body, _ = ask(
             key, question, stream=stream, prism={"task": "전체 점검", "user": "emp-001"}, **use
@@ -244,7 +245,8 @@ def check_personal_info(key, use):
             and text.endswith(question)
             and masked in json.dumps(json.loads(got)[0], ensure_ascii=False)
             and PHONE not in got
-            and ACCOUNT not in got,
+            and ACCOUNT not in got
+            and EMAIL not in got,
             f"{body}\nLLM이 받은 요청: {got}",
         )
         _, _, body, _ = ask(key, f"[도구] {PHONE}로 보내 주세요", tools=TOOLS, stream=stream, **use)
@@ -259,8 +261,9 @@ def check_personal_info(key, use):
     check(
         "감사 로그에 사용자와 번호 개수만 기록",
         log["user_id"] == "emp-001"
-        and log["personal_info"] == {"전화번호": 1, "계좌번호": 1}
-        and PHONE not in json.dumps(log),
+        and log["personal_info"] == {"전화번호": 1, "계좌번호": 1, "이메일": 1}
+        and PHONE not in json.dumps(log)
+        and EMAIL not in json.dumps(log),
         log,
     )
 

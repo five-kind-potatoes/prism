@@ -32,9 +32,9 @@ func (e errBlocked) Error() string {
 		"해당 내용을 빼고 다시 보내 주세요. 지난 대화에 남아 있으면 그 메시지도 빼야 합니다"
 }
 
-var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개인정보 번호나 API 키를 넣을 수 없습니다")
+var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개인정보 번호, 이메일, API 키를 넣을 수 없습니다. 직원은 사번 같은 내부 ID로 적으세요")
 
-// checkNumbers는 LLM에 보낼 내용을 검사한다. 전화·계좌번호는 req 안에서 이름표로 바꾼다.
+// checkNumbers는 LLM에 보낼 내용을 검사한다. 전화·계좌번호와 이메일은 req 안에서 이름표로 바꾼다.
 // 오류가 나면 요청을 보내면 안 된다. 테스트에서는 고장 난 함수를 넣는다.
 type checkNumbers func(req *chatRequest) (*mask, error)
 
@@ -86,7 +86,7 @@ func maskRequest(req *chatRequest) (m *mask, err error) {
 	return m, nil
 }
 
-var labelPattern = regexp.MustCompile(`\[(?:` + kindPhone + `|` + kindAccount + `)_\d+\]`)
+var labelPattern = regexp.MustCompile(`\[(?:` + kindPhone + `|` + kindAccount + `|` + kindEmail + `)_\d+\]`)
 
 func (m *mask) noteLabels(text, _ string) string {
 	for _, label := range labelPattern.FindAllString(text, -1) {
@@ -95,7 +95,7 @@ func (m *mask) noteLabels(text, _ string) string {
 	return text
 }
 
-// hide는 글에서 찾은 번호를 이름표로 바꾼다.
+// hide는 글에서 찾은 번호와 이메일을 이름표로 바꾼다.
 func (m *mask) hide(text, before string) string {
 	found := findSensitive(text, before)
 	if len(found) == 0 {
