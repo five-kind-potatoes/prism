@@ -89,6 +89,7 @@ docker compose run --rm --build console-test                                   #
 - [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
 - [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
 - [DB 구조](<docs/Prism DB 구조.md>): 어떤 테이블에 무엇을 저장하는지 (ERD)
+- [MVP 피드백 정리](<docs/steps/mvp 피드백 정리.md>): 팀 피드백을 반영 추천, MVP 이후, 이미 된 것으로 분류
 - [전체 흐름](<docs/steps/00-전체-흐름.md>): 1~4단계에서 만든 것을 요청 하나의 흐름으로 정리
 - [1단계 진행 문서](<docs/steps/01-기본-요청-경로.md>): 기본 요청 경로의 설명과 확인 방법
 - [2단계 진행 문서](<docs/steps/02-모델-통합.md>): 모델 통합의 설명과 확인 방법
