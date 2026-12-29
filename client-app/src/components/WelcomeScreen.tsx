@@ -1,5 +1,7 @@
 import { FolderGit2, FolderOpen, GitBranch, Github, SlidersHorizontal } from "lucide-react";
-import type { GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
+import type { DepartmentChatbot } from "../lib/chatbots";
+import type { ChatMessage, GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
+import { ChatbotCardList } from "./ChatbotWidget";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
@@ -8,6 +10,8 @@ interface WelcomeScreenProps {
   githubConn: GitHubConnection | null;
   onEditProject: (project: Project) => void;
   onPickFolder: () => void;
+  chatbotMessages: Record<string, ChatMessage[]>;
+  onSelectChatbot: (bot: DepartmentChatbot) => void;
 }
 
 export function WelcomeScreen({
@@ -17,6 +21,8 @@ export function WelcomeScreen({
   githubConn,
   onEditProject,
   onPickFolder,
+  chatbotMessages,
+  onSelectChatbot,
 }: WelcomeScreenProps) {
   if (activeProject) {
     return (
@@ -90,6 +96,11 @@ export function WelcomeScreen({
             : "사내 규정 질의, 고객 안내, 회의록 정리, 공지 초안까지 Prism 워크스페이스에서 시작해 보세요."}
         </p>
       </div>
+      {persona === "employee" && (
+        <div className="welcome-chatbots">
+          <ChatbotCardList messagesByBot={chatbotMessages} onSelectBot={onSelectChatbot} />
+        </div>
+      )}
     </section>
   );
 }
