@@ -1137,7 +1137,6 @@ export function App() {
                 setMessagesByBot={setChatbotMessagesByBot}
                 selectedAlias={modelAlias}
                 aliases={aliases}
-                aliasStatus={aliasStatus}
                 employeeId={employeeId}
                 onSelectBot={(bot) => {
                   setSelectedChatbotId(bot.id);

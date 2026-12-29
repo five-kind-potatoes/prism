@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Laptop,
   Megaphone,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Square,
@@ -26,7 +25,7 @@ import {
   type OutgoingMessage,
   streamChatCompletion,
 } from "../lib/gateway";
-import type { AliasLoadStatus, ChatMessage } from "../types";
+import type { ChatMessage } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
 
 function makeBotMsgId(): string {
@@ -162,7 +161,6 @@ interface ChatbotSplitPaneProps {
   setMessagesByBot: React.Dispatch<React.SetStateAction<Record<string, ChatMessage[]>>>;
   selectedAlias: string;
   aliases: string[];
-  aliasStatus: AliasLoadStatus;
   employeeId: string;
   onSelectBot: (bot: DepartmentChatbot) => void;
   onShowList: () => void;
@@ -176,7 +174,6 @@ export function ChatbotSplitPane({
   setMessagesByBot,
   selectedAlias,
   aliases,
-  aliasStatus,
   employeeId,
   onSelectBot,
   onShowList,
@@ -257,7 +254,7 @@ export function ChatbotSplitPane({
     async (overrideText?: string) => {
       if (!selectedBot) return;
       const text = (overrideText ?? input).trim();
-      if (!text || streamingBotId || !hasModels) return;
+      if (!text || streamingBotId) return;
 
       const botId = selectedBot.id;
       const prevMsgs = messagesByBot[botId] ?? [];
@@ -268,6 +265,26 @@ export function ChatbotSplitPane({
         createdAt: Date.now(),
         status: "done",
       };
+
+      if (!hasModels) {
+        const noModelReply: ChatMessage = {
+          id: makeBotMsgId(),
+          role: "assistant",
+          content:
+            "현재 제공되는 모델이 없어 답변을 드릴 수 없습니다.\n관리자가 사용 가능한 모델을 연결하면 바로 이용하실 수 있습니다.",
+          createdAt: Date.now(),
+          status: "done",
+          excludedFromHistory: true,
+        };
+        setMessagesByBot((prev) => ({
+          ...prev,
+          [botId]: [...prevMsgs, userMsg, noModelReply],
+        }));
+        setInput("");
+        scrollToBottom();
+        onRefreshAliases();
+        return;
+      }
       const assistantId = makeBotMsgId();
       const assistantPlaceholder: ChatMessage = {
         id: assistantId,
@@ -415,13 +432,14 @@ export function ChatbotSplitPane({
       selectedAlias,
       employeeId,
       scrollToBottom,
+      onRefreshAliases,
     ],
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (!isStreamingActive && hasModels && input.trim()) {
+      if (!isStreamingActive && input.trim()) {
         void sendMessage();
       }
     }
@@ -520,7 +538,6 @@ export function ChatbotSplitPane({
                       key={prompt}
                       type="button"
                       className="chatbot-quick-chip"
-                      disabled={!hasModels}
                       onClick={() => void sendMessage(prompt)}
                     >
                       {prompt}
@@ -583,29 +600,14 @@ export function ChatbotSplitPane({
 
           <div className="chatbot-composer-wrap">
             <div className="chatbot-composer-inner">
-              {!hasModels && aliasStatus !== "loading" && (
-                <div className="chatbot-no-model-bar">
-                  <span>제공되는 모델이 없습니다</span>
-                  <button type="button" onClick={onRefreshAliases}>
-                    <RefreshCw size={11} />
-                    <span>다시 확인</span>
-                  </button>
-                </div>
-              )}
-
               <div className="chatbot-composer">
                 <textarea
                   ref={inputRef}
                   rows={1}
                   value={input}
-                  disabled={!hasModels}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder={
-                    hasModels
-                      ? `${selectedBot.name}에게 물어보세요...`
-                      : "제공되는 모델이 없습니다"
-                  }
+                  placeholder={`${selectedBot.name}에게 물어보세요...`}
                 />
                 {isStreamingActive ? (
                   <button
@@ -620,7 +622,7 @@ export function ChatbotSplitPane({
                   <button
                     type="button"
                     className="chatbot-send-btn"
-                    disabled={!input.trim() || !hasModels}
+                    disabled={!input.trim()}
                     onClick={() => void sendMessage()}
                     aria-label="메시지 전송"
                   >
