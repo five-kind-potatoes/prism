@@ -97,7 +97,7 @@ function createWindow() {
     height: 840,
     minWidth: 900,
     minHeight: 620,
-    title: "정클컴퍼니 AI",
+    title: "정글컴퍼니 AI",
     backgroundColor: "#17171a",
     autoHideMenuBar: true,
     webPreferences: {

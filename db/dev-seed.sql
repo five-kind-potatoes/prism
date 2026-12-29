@@ -4,7 +4,7 @@ BEGIN;
 
 CREATE TEMP TABLE seed (team TEXT, service TEXT, key TEXT) ON COMMIT DROP;
 INSERT INTO seed VALUES
-    -- 시연용 회사 "정클컴퍼니"의 서비스. client-app/server/serviceKeys.cjs가 쓴다.
+    -- 시연용 회사 "정글컴퍼니"의 서비스. client-app/server/serviceKeys.cjs가 쓴다.
     -- 터미널에서 질문할 때는 범용 AI 채팅의 키를 쓴다
     ('전사 공용', '범용 AI 채팅', 'prism-local-general'),
     ('인사팀', '연차·근태 챗봇', 'prism-local-hr-leave'),

@@ -103,7 +103,7 @@ nav a[aria-current] svg { color: inherit; }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 main { flex: 1; }
 /* 열어 둔 화면의 탭. 지금 탭은 아래 제목 줄과 이어져 보인다 */
-.top { position: sticky; top: 0; z-index: 1; }
+.top { position: sticky; top: 0; z-index: 2; } /* 스크롤한 내용(z-index 1까지)이 탭을 덮지 않게 한다 */
 .open-tabs { display: flex; height: 40px; margin: 0; padding: 4px 12px 0; overflow-x: auto; scrollbar-width: none; background: var(--selected); list-style: none; }
 .open-tabs li { display: flex; flex: 0 1 184px; align-items: center; min-width: 96px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); }
 .open-tabs li:hover { background: var(--ground); }
@@ -530,7 +530,8 @@ dialog.wide[open] { display: block; }
 .request-tabs { flex-wrap: wrap; margin-left: -12px; }
 .request-table a, .request-columns { display: grid; align-items: center; gap: 4px 16px; }
 .request-table :is(a, .request-columns) > :last-child { text-align: right; }
-.request-columns { position: sticky; top: 0; z-index: 1; padding-block: 8px; background: var(--surface); }
+.request-columns { position: sticky; top: 96px; z-index: 1; padding-block: 8px; background: var(--surface); } /* 탭과 제목 줄(.top)의 높이만큼 아래에 붙는다 */
+.request-window .request-columns { top: 0; }
 .back-link { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 12px -4px; color: var(--muted); text-decoration: none; }
 .back-link:hover { color: var(--text); }
 .request-id { font-family: ui-monospace, Consolas, monospace; }
