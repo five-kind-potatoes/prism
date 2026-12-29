@@ -6,7 +6,7 @@ import { pageLink } from './menu'
 import { POLICY_PAGE } from './PolicyPage'
 import { BASE_ID, ON_LIMIT, type Policy, TEAMS, teamsOf } from './policyExample'
 import { addPolicy, isChanged, policyOf, store } from './policyStore'
-import { ALIAS_PAGE } from './PolicyModels'
+import { ALIAS_PAGE } from './AliasPage'
 import { SwitchPolicy } from './SwitchPolicy'
 import type { Login } from './tempLogin'
 

@@ -653,6 +653,9 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
 .alias-table > div { margin-top: 16px; }
 .alias-table ul { margin: 0; padding: 0; list-style: none; }
 .alias-table li { padding-block: 12px; }
+.alias-backups { display: grid; gap: 4px; }
+.alias-backups .policy-list { margin-top: 4px; }
+.alias-backups .policy-list li { padding-block: 4px; }
 .alias-table li + li { border-top: 1px solid var(--line); }
 @media (max-width: 1000px) {
   .alias-table > div { display: none; }

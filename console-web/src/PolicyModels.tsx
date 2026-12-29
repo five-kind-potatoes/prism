@@ -1,10 +1,9 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { ALIAS_PAGE } from './AliasPage'
 import { LoadButton } from './LoadDialog'
 import { pageLink } from './menu'
 import { backupsOf, MODEL_NAMES, type Policy } from './policyExample'
 import { store } from './policyStore'
-
-export const ALIAS_PAGE = 'AI 모델관리/모델 별칭'
 
 /** 정책에서 쓸 수 있는 별칭. AI 모델관리 > 모델 별칭에 있는 것을 불러오고, 예비 모델과 모델 이름 표시만 정책마다 정한다 */
 export function PolicyModels({ policy, canEdit, onChange }: { policy: Policy; canEdit: boolean; onChange: (more: Partial<Policy>) => void }) {

@@ -85,7 +85,13 @@ export type TeamKey = Key & { team_id: number; team: string; replaced_at: string
 export type IssuedKey = Key & { key: string }
 export type KeyLimits = Pick<Key, 'requests_per_minute' | 'tokens_per_minute'>
 
-export type Alias = { alias: string; provider: string; model: string; updated_at: string }
+/** 모델 하나를 가리키는 값 */
+export type Target = { provider: string; model: string }
+export type Alias = Target & { alias: string; updated_at: string }
+/** 요금은 토큰 100만 개당 달러이고 글자로 온다. 꺼진 모델은 별칭에 연결할 수 없다 */
+export type Model = Target & { is_enabled: boolean; input_price: string; output_price: string }
+/** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
+export type Fallbacks = { task_name: string; models: Target[] }
 
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
@@ -95,7 +101,14 @@ export const consoleApi = {
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
 
   teams: () => call<Team[]>('GET', '/teams'),
+  models: () => call<Model[]>('GET', '/models'),
+  providerKeys: () => call<{ provider: string }[]>('GET', '/providers'),
+
   aliases: () => call<Alias[]>('GET', '/aliases'),
+  setAlias: (alias: string, { provider, model }: Target) => call<Alias>('PUT', `/aliases/${alias}`, { provider, model }),
+  fallbacks: (alias: string) => call<Fallbacks[]>('GET', `/aliases/${alias}/fallbacks`),
+  /** 별칭의 기본 순서를 바꾼다. 업무별 순서는 그대로 둔다 */
+  setFallbacks: (alias: string, models: Target[]) => call<Fallbacks>('PUT', `/aliases/${alias}/fallbacks`, { models: models.map(({ provider, model }) => ({ provider, model })) }),
 
   keys: () => call<TeamKey[]>('GET', '/keys'),
   issueKey: (teamId: number, body: { name: string; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
