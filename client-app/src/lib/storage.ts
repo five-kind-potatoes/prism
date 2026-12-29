@@ -2,8 +2,8 @@ import type { ChatThread, Project, UserPreferences } from "../types";
 import { CURRENT_EMPLOYEE } from "./demoEmployees";
 
 // 대화와 프로젝트는 직원마다 따로 저장한다
-const THREADS_KEY = `prism.client.threads.v1.${CURRENT_EMPLOYEE.id}`;
-const PROJECTS_KEY = `prism.client.projects.v1.${CURRENT_EMPLOYEE.id}`;
+const THREADS_KEY = `prism.client.threads.v1.${CURRENT_EMPLOYEE?.id}`;
+const PROJECTS_KEY = `prism.client.projects.v1.${CURRENT_EMPLOYEE?.id}`;
 const PREFS_KEY = "prism.client.prefs.v1";
 
 export const DEFAULT_PREFS: UserPreferences = {

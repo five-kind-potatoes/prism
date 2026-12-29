@@ -32,7 +32,7 @@ function makeBotMsgId(): string {
   return `bot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function renderBotIcon(icon: ChatbotIconKey, size = 18) {
+export function renderBotIcon(icon: ChatbotIconKey, size = 18) {
   switch (icon) {
     case "calendar":
       return <CalendarDays size={size} />;

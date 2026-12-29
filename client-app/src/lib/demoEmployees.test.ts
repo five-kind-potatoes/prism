@@ -6,9 +6,11 @@ describe("시연용 직원", () => {
     expect(new Set(DEMO_EMPLOYEES.map((e) => e.id)).size).toBe(DEMO_EMPLOYEES.length);
   });
 
-  it("고른 직원을 찾고, 없는 ID면 첫 직원을 쓴다", () => {
+  it("사번으로 직원을 찾고, 없는 사번이면 로그인시키지 않는다", () => {
     expect(findEmployee(DEMO_EMPLOYEES[1].id)).toBe(DEMO_EMPLOYEES[1]);
-    expect(findEmployee("없는-직원")).toBe(DEMO_EMPLOYEES[0]);
-    expect(findEmployee(null)).toBe(DEMO_EMPLOYEES[0]);
+    expect(findEmployee(" EMP-022 ")?.id).toBe("emp-022");
+    expect(findEmployee("없는-직원")).toBeNull();
+    expect(findEmployee("")).toBeNull();
+    expect(findEmployee(null)).toBeNull();
   });
 });

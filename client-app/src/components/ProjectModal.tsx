@@ -151,7 +151,7 @@ export function ProjectModal({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={persona === "developer" ? "prism" : "새 프로젝트 이름"}
+                placeholder={persona === "developer" ? "my-service" : "새 프로젝트 이름"}
                 autoFocus
                 required={!pickedWorkspace}
               />

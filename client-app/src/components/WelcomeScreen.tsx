@@ -1,8 +1,13 @@
 import { FolderGit2, FolderOpen, GitBranch, Github, SlidersHorizontal } from "lucide-react";
+import { DEPARTMENT_CHATBOTS, type DepartmentChatbot } from "../lib/chatbots";
 import type { GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
+import { renderBotIcon } from "./ChatbotWidget";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
+  employeeName: string;
+  /** 챗봇 창이 열려 있으면 자리가 좁아 카드를 보이지 않는다 */
+  onSelectBot?: (bot: DepartmentChatbot) => void;
   activeProject: Project | null;
   localWorkspace: LocalWorkspaceState | null;
   githubConn: GitHubConnection | null;
@@ -12,6 +17,8 @@ interface WelcomeScreenProps {
 
 export function WelcomeScreen({
   persona,
+  employeeName,
+  onSelectBot,
   activeProject,
   localWorkspace,
   githubConn,
@@ -82,13 +89,33 @@ export function WelcomeScreen({
         <h1 id="welcome-heading">
           {persona === "developer"
             ? "어떤 개발 작업을 도와드릴까요?"
-            : "어떤 업무를 함께 시작해 볼까요?"}
+            : `${employeeName} 님, 무엇을 도와드릴까요?`}
         </h1>
         <p className="welcome-sub">
           {persona === "developer"
             ? "작업할 폴더나 GitHub 저장소를 열어 그 폴더 안에서 리뷰, 디버깅, 기능 구현을 바로 진행해 보세요."
-            : "사내 규정 질의, 고객 안내, 회의록 정리, 공지 초안까지 Prism 워크스페이스에서 시작해 보세요."}
+            : "부서 챗봇을 고르거나, 아래 입력창에서 자유롭게 질문하세요."}
         </p>
+        {persona === "employee" && onSelectBot && (
+          <ul className="welcome-bots" aria-label="부서 챗봇">
+            {DEPARTMENT_CHATBOTS.map((bot) => (
+              <li key={bot.id}>
+                <button type="button" className="chatbot-card" onClick={() => onSelectBot(bot)}>
+                  <span className={`chatbot-avatar accent-${bot.accent}`}>
+                    {renderBotIcon(bot.icon, 20)}
+                  </span>
+                  <div className="chatbot-card-content">
+                    <div className="chatbot-card-top">
+                      <strong>{bot.name}</strong>
+                      <span className={`chatbot-team-badge accent-${bot.accent}`}>{bot.team}</span>
+                    </div>
+                    <p>{bot.description}</p>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );
