@@ -1,13 +1,62 @@
+async function fetchKeyAllowedAliases({ gatewayUrl, consoleUrl, prismApiKey, adminToken }) {
+  if (!gatewayUrl || !prismApiKey || !adminToken) return null;
+  const gw = gatewayUrl.replace(/\/+$/, "");
+  const cs = consoleUrl.replace(/\/+$/, "");
+
+  try {
+    const keyRes = await fetch(`${gw}/v1/key`, {
+      headers: { Authorization: `Bearer ${prismApiKey}` },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!keyRes.ok) return null;
+    const keyInfo = await keyRes.json();
+    if (!keyInfo?.team || !keyInfo?.service) return null;
+
+    const teamsRes = await fetch(`${cs}/teams`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!teamsRes.ok) return null;
+    const teams = await teamsRes.json();
+    const matchedTeam = Array.isArray(teams)
+      ? teams.find((t) => t?.name === keyInfo.team)
+      : null;
+    if (!matchedTeam) return null;
+
+    const keysRes = await fetch(`${cs}/teams/${matchedTeam.id}/keys`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!keysRes.ok) return null;
+    const keys = await keysRes.json();
+    const matchedKey = Array.isArray(keys)
+      ? keys.find((k) => k?.name === keyInfo.service && k?.status === "사용 중") ||
+        keys.find((k) => k?.name === keyInfo.service)
+      : null;
+
+    if (!matchedKey || !Array.isArray(matchedKey.allowed_aliases)) {
+      return null; // null means all registered aliases are allowed
+    }
+    return new Set(
+      matchedKey.allowed_aliases
+        .map((a) => (typeof a === "string" ? a.trim() : ""))
+        .filter(Boolean),
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchServerAliases({
   consoleUrl,
+  gatewayUrl,
+  prismApiKey,
   adminToken,
-  defaultAlias,
 }) {
   const cs = (consoleUrl || "http://127.0.0.1:8001").replace(/\/+$/, "");
-  const fallback = Array.from(new Set([defaultAlias || "prism-fast", "prism-fast", "prism-fake"]));
 
   if (!adminToken) {
-    return { aliases: fallback };
+    return { aliases: [], status: "unreachable" };
   }
 
   try {
@@ -15,18 +64,40 @@ export async function fetchServerAliases({
       headers: { Authorization: `Bearer ${adminToken}` },
       signal: AbortSignal.timeout(2500),
     });
-    if (!res.ok) return { aliases: fallback };
+    if (!res.ok) {
+      return { aliases: [], status: "unreachable" };
+    }
     const rows = await res.json();
     if (!Array.isArray(rows) || rows.length === 0) {
-      return { aliases: fallback };
+      return { aliases: [], status: "empty" };
     }
     // Expose alias names only (never leak underlying provider/model names to end users)
-    const names = rows
-      .map((r) => (typeof r?.alias === "string" ? r.alias.trim() : ""))
-      .filter(Boolean);
-    return { aliases: names.length > 0 ? names : fallback };
+    let names = Array.from(
+      new Set(
+        rows
+          .map((r) => (typeof r?.alias === "string" ? r.alias.trim() : ""))
+          .filter(Boolean),
+      ),
+    );
+    if (names.length === 0) {
+      return { aliases: [], status: "empty" };
+    }
+
+    const allowedSet = await fetchKeyAllowedAliases({
+      gatewayUrl,
+      consoleUrl: cs,
+      prismApiKey,
+      adminToken,
+    });
+    if (allowedSet) {
+      names = names.filter((alias) => allowedSet.has(alias));
+    }
+
+    return names.length > 0
+      ? { aliases: names, status: "ok" }
+      : { aliases: [], status: "empty" };
   } catch {
-    return { aliases: fallback };
+    return { aliases: [], status: "unreachable" };
   }
 }
 

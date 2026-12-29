@@ -22,8 +22,9 @@ function prismDevPlugin() {
         if (req.url === "/api/client/aliases" && req.method === "GET") {
           fetchServerAliases({
             consoleUrl: consoleTarget,
+            gatewayUrl: gatewayTarget,
+            prismApiKey,
             adminToken,
-            defaultAlias: prismModelAlias,
           })
             .then((data) => {
               res.writeHead(200, {
@@ -34,7 +35,7 @@ function prismDevPlugin() {
             })
             .catch(() => {
               res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-              res.end(JSON.stringify({ aliases: ["prism-fast", "prism-fake"] }));
+              res.end(JSON.stringify({ aliases: [], status: "unreachable" }));
             });
           return;
         }

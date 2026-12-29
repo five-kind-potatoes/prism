@@ -113,8 +113,9 @@ const server = http.createServer(async (req, res) => {
     if (url === "/api/client/aliases" && req.method === "GET") {
       const data = await fetchServerAliases({
         consoleUrl: CONSOLE_TARGET,
+        gatewayUrl: GATEWAY_TARGET,
+        prismApiKey: PRISM_API_KEY,
         adminToken: ADMIN_TOKEN,
-        defaultAlias: PRISM_MODEL_ALIAS,
       });
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",

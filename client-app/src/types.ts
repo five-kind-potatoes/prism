@@ -156,6 +156,13 @@ export interface ClientRuntimeConfig {
   modelAlias: string;
 }
 
+export type AliasLoadStatus = "loading" | "ok" | "empty" | "unreachable";
+
+export interface ClientAliasesResult {
+  aliases: string[];
+  status: Exclude<AliasLoadStatus, "loading">;
+}
+
 export interface KeyIdentity {
   team: string;
   service: string;
@@ -219,7 +226,7 @@ export interface DesktopBridge {
   }>;
   githubProxy: (apiPath: string) => Promise<{ status: number; ok: boolean; body: string }>;
   getClientConfig: () => Promise<ClientRuntimeConfig>;
-  getClientAliases: () => Promise<{ aliases: string[] }>;
+  getClientAliases: () => Promise<ClientAliasesResult>;
 }
 
 declare global {

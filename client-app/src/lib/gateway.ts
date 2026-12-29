@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  ClientAliasesResult,
   ClientRuntimeConfig,
   KeyIdentity,
   PrismErrorInfo,
@@ -108,7 +109,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "현재 키로 사용할 수 없는 모델입니다",
-        guidance: "상단 모델 선택기에서 허용된 별칭으로 변경하거나 관리자에게 모델 권한을 요청하세요.",
+        guidance: "하단 모델 선택기에서 제공되는 별칭으로 변경하거나 관리자에게 모델 권한을 요청하세요.",
       };
     case "invalid_api_key":
       return {
@@ -124,7 +125,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "등록되지 않은 모델 별칭입니다",
-        guidance: "상단 모델 선택기에서 등록된 별칭(예: prism-fast, prism-fake)을 선택해 주세요.",
+        guidance: "하단 모델 선택기에서 제공되는 별칭을 선택하거나 관리자에게 모델 등록을 요청해 주세요.",
       };
     case "cost_not_predictable":
       return {
@@ -317,33 +318,59 @@ function parseErrorJson(bodyText: string): { code?: string; message?: string } {
   }
 }
 
+export function pickAvailableAlias(
+  aliases: string[],
+  preferred: Array<string | undefined>,
+): string {
+  if (aliases.length === 0) return "";
+  for (const candidate of preferred) {
+    if (candidate && aliases.includes(candidate)) {
+      return candidate;
+    }
+  }
+  return aliases[0];
+}
+
 export async function loadClientConfig(): Promise<ClientRuntimeConfig> {
   try {
     if (isDesktopRuntime() && window.prismDesktop) {
       return await window.prismDesktop.getClientConfig();
     }
     const res = await fetch("/api/client/config");
-    if (!res.ok) return { modelAlias: "prism-fake" };
+    if (!res.ok) return { modelAlias: "" };
     const data = (await res.json()) as Partial<ClientRuntimeConfig>;
-    return { modelAlias: data.modelAlias || "prism-fake" };
+    return { modelAlias: data.modelAlias || "" };
   } catch {
-    return { modelAlias: "prism-fake" };
+    return { modelAlias: "" };
   }
 }
 
-export async function loadClientAliases(): Promise<string[]> {
-  const fallback = ["prism-fast", "prism-fake"];
+export async function loadClientAliases(): Promise<ClientAliasesResult> {
   try {
     if (isDesktopRuntime() && window.prismDesktop) {
       const data = await window.prismDesktop.getClientAliases();
-      return data.aliases?.length ? data.aliases : fallback;
+      const aliases = Array.isArray(data?.aliases) ? data.aliases.filter(Boolean) : [];
+      const status =
+        data?.status === "ok" || data?.status === "empty" || data?.status === "unreachable"
+          ? data.status
+          : aliases.length > 0
+            ? "ok"
+            : "empty";
+      return { aliases, status };
     }
     const res = await fetch("/api/client/aliases");
-    if (!res.ok) return fallback;
-    const data = (await res.json()) as { aliases?: string[] };
-    return data.aliases?.length ? data.aliases : fallback;
+    if (!res.ok) return { aliases: [], status: "unreachable" };
+    const data = (await res.json()) as Partial<ClientAliasesResult>;
+    const aliases = Array.isArray(data.aliases) ? data.aliases.filter(Boolean) : [];
+    const status =
+      data.status === "ok" || data.status === "empty" || data.status === "unreachable"
+        ? data.status
+        : aliases.length > 0
+          ? "ok"
+          : "empty";
+    return { aliases, status };
   } catch {
-    return fallback;
+    return { aliases: [], status: "unreachable" };
   }
 }
 

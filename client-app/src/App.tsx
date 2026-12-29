@@ -1,5 +1,6 @@
 import { Briefcase, Code2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChatbotLauncher, ChatbotSplitPane } from "./components/ChatbotWidget";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
@@ -13,6 +14,7 @@ import {
   loadClientConfig,
   mapGatewayError,
   type OutgoingMessage,
+  pickAvailableAlias,
   streamChatCompletion,
   verifyKey,
 } from "./lib/gateway";
@@ -39,6 +41,7 @@ import {
   readLocalFileAsReference,
 } from "./lib/workspace";
 import type {
+  AliasLoadStatus,
   ChatMessage,
   ChatThread,
   GatewayEventItem,
@@ -83,8 +86,10 @@ export function App() {
   const [references, setReferences] = useState<PrismReference[]>([]);
 
   // Managed server-side client config (no end-user setup required)
-  const [aliases, setAliases] = useState<string[]>(["prism-fast", "prism-fake"]);
-  const [modelAlias, setModelAlias] = useState(prefs.selectedAlias || "prism-fast");
+  const [aliases, setAliases] = useState<string[]>([]);
+  const [aliasStatus, setAliasStatus] = useState<AliasLoadStatus>("loading");
+  const [modelAlias, setModelAlias] = useState("");
+  const defaultAliasRef = useRef("");
   const [identity, setIdentity] = useState<KeyIdentity | null>(null);
 
   // Per-project (or global) live workspace & GitHub connections
@@ -108,6 +113,17 @@ export function App() {
   const [loadingFilePath, setLoadingFilePath] = useState<string | null>(null);
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => window.innerWidth >= 960);
+
+  // Split-screen department chatbot state
+  const [chatbotPickerOpen, setChatbotPickerOpen] = useState(false);
+  const [chatbotSplitOpen, setChatbotSplitOpen] = useState(false);
+  const [selectedChatbotId, setSelectedChatbotId] = useState<string | null>(null);
+  const [chatbotMessagesByBot, setChatbotMessagesByBot] = useState<Record<string, ChatMessage[]>>(
+    {},
+  );
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [resizingSplit, setResizingSplit] = useState(false);
+  const workspaceBodyRef = useRef<HTMLDivElement>(null);
 
   const [streaming, setStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -184,24 +200,66 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [workspaceNotice]);
 
-  const refreshAliases = useCallback(async () => {
-    const list = await loadClientAliases();
-    setAliases(list);
+  const handleSplitPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setResizingSplit(true);
+    const body = workspaceBodyRef.current;
+    if (!body) return;
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const rect = body.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const minPanePx = Math.min(280, rect.width * 0.3);
+      const minRatio = Math.max(0.22, minPanePx / rect.width);
+      const maxRatio = Math.min(0.78, 1 - minRatio);
+      const raw = (moveEvent.clientX - rect.left) / rect.width;
+      const clamped = Math.min(maxRatio, Math.max(minRatio, raw));
+      setSplitRatio(clamped);
+    };
+
+    const onPointerUp = () => {
+      setResizingSplit(false);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
   }, []);
+
+  const handleSplitKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setSplitRatio((r) => Math.max(0.25, Number((r - 0.05).toFixed(2))));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setSplitRatio((r) => Math.min(0.75, Number((r + 0.05).toFixed(2))));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setSplitRatio(0.5);
+    }
+  }, []);
+
+  const refreshAliases = useCallback(async () => {
+    const res = await loadClientAliases();
+    setAliases(res.aliases);
+    setAliasStatus(res.status);
+    setModelAlias((prev) =>
+      pickAvailableAlias(res.aliases, [prev, prefs.selectedAlias, defaultAliasRef.current]),
+    );
+  }, [prefs.selectedAlias]);
 
   // Load managed server config, available aliases, team identity, and GitHub auth on startup
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadClientConfig(), loadClientAliases()]).then(([cfg, list]) => {
+    Promise.all([loadClientConfig(), loadClientAliases()]).then(([cfg, res]) => {
       if (cancelled) return;
-      const merged = list.includes(cfg.modelAlias) ? list : [cfg.modelAlias, ...list];
-      setAliases(merged);
-      setModelAlias((prev) => {
-        if (prefs.selectedAlias && merged.includes(prefs.selectedAlias)) {
-          return prefs.selectedAlias;
-        }
-        return merged.includes(prev) ? prev : cfg.modelAlias;
-      });
+      defaultAliasRef.current = cfg.modelAlias;
+      setAliases(res.aliases);
+      setAliasStatus(res.status);
+      setModelAlias((prev) =>
+        pickAvailableAlias(res.aliases, [prefs.selectedAlias, prev, cfg.modelAlias]),
+      );
     });
     verifyKey().then((id) => {
       if (!cancelled && id) setIdentity(id);
@@ -677,7 +735,7 @@ export function App() {
   const sendPrompt = useCallback(
     (overrideText?: string) => {
       const text = (overrideText ?? input).trim();
-      if (!text || streaming) return;
+      if (!text || streaming || !modelAlias || aliases.length === 0) return;
 
       const attachedFiles =
         references.length > 0
@@ -746,6 +804,7 @@ export function App() {
       streaming,
       activeThread,
       modelAlias,
+      aliases.length,
       persona,
       references,
       activeProject,
@@ -755,7 +814,7 @@ export function App() {
   );
 
   const handleRetryLast = useCallback(() => {
-    if (!activeThread || streaming) return;
+    if (!activeThread || streaming || !modelAlias || aliases.length === 0) return;
     const msgs = activeThread.messages;
     if (msgs.length === 0) return;
 
@@ -773,7 +832,16 @@ export function App() {
       persona,
       activeProject,
     );
-  }, [activeThread, streaming, modelAlias, references, persona, activeProject, runCompletion]);
+  }, [
+    activeThread,
+    streaming,
+    modelAlias,
+    aliases.length,
+    references,
+    persona,
+    activeProject,
+    runCompletion,
+  ]);
 
   const handleSelectThread = (id: string) => {
     const found = threads.find((t) => t.id === id);
@@ -975,8 +1043,18 @@ export function App() {
           </div>
         )}
 
-        <div className="workspace-body">
-          <main className="chat-stage">
+        <div
+          className={`workspace-body ${chatbotSplitOpen ? "split-active" : ""} ${resizingSplit ? "is-resizing" : ""}`}
+          ref={workspaceBodyRef}
+        >
+          <main
+            className="chat-stage"
+            style={
+              chatbotSplitOpen
+                ? { width: `${splitRatio * 100}%`, flex: "none" }
+                : undefined
+            }
+          >
             <div className="chat-scroll" ref={scrollRef}>
               {!activeThread ? (
                 <WelcomeScreen
@@ -1006,6 +1084,7 @@ export function App() {
               persona={persona}
               selectedAlias={modelAlias}
               aliases={aliases}
+              aliasStatus={aliasStatus}
               references={references}
               projectRefCount={activeProject?.references.length ?? 0}
               localWorkspace={localWorkspace}
@@ -1032,6 +1111,47 @@ export function App() {
               onStop={() => abortRef.current?.abort()}
             />
           </main>
+
+          {chatbotSplitOpen && (
+            <>
+              <div
+                className={`split-resizer ${resizingSplit ? "dragging" : ""}`}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="범용 채팅창과 챗봇 크기 조절"
+                aria-valuenow={Math.round(splitRatio * 100)}
+                aria-valuemin={25}
+                aria-valuemax={75}
+                tabIndex={0}
+                title="드래그하여 크기 조절 (더블클릭: 50:50 초기화)"
+                onPointerDown={handleSplitPointerDown}
+                onDoubleClick={() => setSplitRatio(0.5)}
+                onKeyDown={handleSplitKeyDown}
+              >
+                <span className="split-resizer-handle" />
+              </div>
+
+              <ChatbotSplitPane
+                selectedBotId={selectedChatbotId}
+                messagesByBot={chatbotMessagesByBot}
+                setMessagesByBot={setChatbotMessagesByBot}
+                selectedAlias={modelAlias}
+                aliases={aliases}
+                aliasStatus={aliasStatus}
+                employeeId={employeeId}
+                onSelectBot={(bot) => {
+                  setSelectedChatbotId(bot.id);
+                  if (aliasStatus !== "ok") void refreshAliases();
+                }}
+                onShowList={() => setSelectedChatbotId(null)}
+                onCloseSplit={() => {
+                  setChatbotSplitOpen(false);
+                  setSelectedChatbotId(null);
+                }}
+                onRefreshAliases={() => void refreshAliases()}
+              />
+            </>
+          )}
         </div>
       </div>
 
@@ -1102,6 +1222,26 @@ export function App() {
         }}
         onClose={() => setGithubModalOpen(false)}
       />
+
+      {!chatbotSplitOpen && (
+        <ChatbotLauncher
+          open={chatbotPickerOpen}
+          messagesByBot={chatbotMessagesByBot}
+          onToggle={() => {
+            const next = !chatbotPickerOpen;
+            setChatbotPickerOpen(next);
+            if (next && aliasStatus !== "ok") void refreshAliases();
+          }}
+          onClose={() => setChatbotPickerOpen(false)}
+          onSelectBot={(bot) => {
+            setSelectedChatbotId(bot.id);
+            setChatbotPickerOpen(false);
+            setChatbotSplitOpen(true);
+            setSplitRatio(0.5);
+            if (aliasStatus !== "ok") void refreshAliases();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -254,21 +254,73 @@ ipcMain.handle("prism:clientConfig", async () => {
 });
 
 ipcMain.handle("prism:clientAliases", async () => {
-  const fallback = Array.from(new Set([PRISM_MODEL_ALIAS, "prism-fast", "prism-fake"]));
+  if (!ADMIN_TOKEN) {
+    return { aliases: [], status: "unreachable" };
+  }
   try {
     const res = await fetch(`${CONSOLE_API_URL}/aliases`, {
       headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
       signal: AbortSignal.timeout(2500),
     });
-    if (!res.ok) return { aliases: fallback };
+    if (!res.ok) return { aliases: [], status: "unreachable" };
     const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) return { aliases: fallback };
-    const names = rows
-      .map((r) => (typeof r?.alias === "string" ? r.alias.trim() : ""))
-      .filter(Boolean);
-    return { aliases: names.length > 0 ? names : fallback };
+    if (!Array.isArray(rows) || rows.length === 0) return { aliases: [], status: "empty" };
+    let names = Array.from(
+      new Set(
+        rows
+          .map((r) => (typeof r?.alias === "string" ? r.alias.trim() : ""))
+          .filter(Boolean),
+      ),
+    );
+    if (names.length === 0) return { aliases: [], status: "empty" };
+
+    // Optional key-level allowed_aliases filtering
+    if (PRISM_API_KEY) {
+      try {
+        const keyRes = await fetch(`${GATEWAY_URL}/v1/key`, {
+          headers: { Authorization: `Bearer ${PRISM_API_KEY}` },
+          signal: AbortSignal.timeout(2000),
+        });
+        if (keyRes.ok) {
+          const keyInfo = await keyRes.json();
+          const teamsRes = await fetch(`${CONSOLE_API_URL}/teams`, {
+            headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+            signal: AbortSignal.timeout(2000),
+          });
+          if (teamsRes.ok) {
+            const teams = await teamsRes.json();
+            const matchedTeam = Array.isArray(teams)
+              ? teams.find((t) => t?.name === keyInfo?.team)
+              : null;
+            if (matchedTeam) {
+              const keysRes = await fetch(`${CONSOLE_API_URL}/teams/${matchedTeam.id}/keys`, {
+                headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+                signal: AbortSignal.timeout(2000),
+              });
+              if (keysRes.ok) {
+                const keys = await keysRes.json();
+                const matchedKey = Array.isArray(keys)
+                  ? keys.find((k) => k?.name === keyInfo?.service && k?.status === "사용 중") ||
+                    keys.find((k) => k?.name === keyInfo?.service)
+                  : null;
+                if (matchedKey && Array.isArray(matchedKey.allowed_aliases)) {
+                  const allowed = new Set(matchedKey.allowed_aliases);
+                  names = names.filter((alias) => allowed.has(alias));
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Keep console aliases if optional key filtering fails
+      }
+    }
+
+    return names.length > 0
+      ? { aliases: names, status: "ok" }
+      : { aliases: [], status: "empty" };
   } catch {
-    return { aliases: fallback };
+    return { aliases: [], status: "unreachable" };
   }
 });
 

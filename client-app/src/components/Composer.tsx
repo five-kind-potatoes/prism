@@ -10,6 +10,7 @@ import {
   Github,
   Loader2,
   Plus,
+  RefreshCw,
   Search,
   Square,
   X,
@@ -17,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readUploadedFileAsReference, sanitizeRefLabel } from "../lib/workspace";
 import type {
+  AliasLoadStatus,
   GitHubAuthStatus,
   GitHubConnection,
   LocalWorkspaceState,
@@ -30,6 +32,7 @@ interface ComposerProps {
   persona: PersonaMode;
   selectedAlias: string;
   aliases: string[];
+  aliasStatus: AliasLoadStatus;
   references: PrismReference[];
   projectRefCount: number;
   localWorkspace: LocalWorkspaceState | null;
@@ -54,6 +57,7 @@ export function Composer({
   persona,
   selectedAlias,
   aliases,
+  aliasStatus,
   references,
   projectRefCount,
   localWorkspace,
@@ -129,10 +133,12 @@ export function Composer({
     return matched.slice(0, 80);
   }, [activeSource, localWorkspace, githubConn, fileFilter]);
 
+  const hasModels = aliases.length > 0 && Boolean(selectedAlias);
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (!streaming && value.trim()) {
+      if (!streaming && hasModels && value.trim()) {
         onSubmit();
       }
     }
@@ -477,35 +483,64 @@ export function Composer({
                 {aliasMenuOpen && (
                   <div className="alias-menu" role="listbox" aria-label="모델 별칭 선택">
                     <div className="alias-menu-header">모델 선택</div>
-                    {aliases.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        role="option"
-                        aria-selected={item === selectedAlias}
-                        className={`alias-menu-item ${item === selectedAlias ? "active" : ""}`}
-                        onClick={() => {
-                          onSelectAlias(item);
-                          setAliasMenuOpen(false);
-                        }}
-                      >
-                        <span>{item}</span>
-                        {item === selectedAlias && <Check size={14} />}
-                      </button>
-                    ))}
+                    {aliasStatus === "loading" ? (
+                      <div className="alias-menu-empty">
+                        <span>모델 목록을 확인하고 있습니다...</span>
+                      </div>
+                    ) : aliases.length === 0 ? (
+                      <div className="alias-menu-empty">
+                        <strong>제공되는 모델이 없습니다</strong>
+                        <span>
+                          {aliasStatus === "unreachable"
+                            ? "Prism 서버에 연결되지 않았거나 모델 목록을 불러오지 못했습니다."
+                            : "관리자가 사용 가능한 모델 별칭을 등록하면 이곳에 표시됩니다."}
+                        </span>
+                        <button
+                          type="button"
+                          className="alias-refresh-btn"
+                          onClick={onRefreshAliases}
+                        >
+                          <RefreshCw size={12} />
+                          <span>다시 확인</span>
+                        </button>
+                      </div>
+                    ) : (
+                      aliases.map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          role="option"
+                          aria-selected={item === selectedAlias}
+                          className={`alias-menu-item ${item === selectedAlias ? "active" : ""}`}
+                          onClick={() => {
+                            onSelectAlias(item);
+                            setAliasMenuOpen(false);
+                          }}
+                        >
+                          <span>{item}</span>
+                          {item === selectedAlias && <Check size={14} />}
+                        </button>
+                      ))
+                    )}
                   </div>
                 )}
                 <button
                   type="button"
-                  className={`alias-trigger ${aliasMenuOpen ? "open" : ""}`}
+                  className={`alias-trigger ${aliasMenuOpen ? "open" : ""} ${!hasModels && aliasStatus !== "loading" ? "empty" : ""}`}
                   onClick={() => {
                     const next = !aliasMenuOpen;
                     setAliasMenuOpen(next);
                     if (next) onRefreshAliases();
                   }}
-                  title="사용할 모델 별칭 선택"
+                  title={hasModels ? "사용할 모델 별칭 선택" : "제공되는 모델이 없습니다"}
                 >
-                  <span>{selectedAlias}</span>
+                  <span>
+                    {aliasStatus === "loading"
+                      ? "모델 확인 중..."
+                      : hasModels
+                        ? selectedAlias
+                        : "제공되는 모델이 없습니다"}
+                  </span>
                   <ChevronDown size={13} />
                 </button>
               </div>
@@ -524,8 +559,9 @@ export function Composer({
                 <button
                   type="button"
                   className="send-btn"
-                  disabled={!value.trim()}
+                  disabled={!value.trim() || !hasModels}
                   onClick={onSubmit}
+                  title={hasModels ? "메시지 보내기" : "제공되는 모델이 없어 메시지를 보낼 수 없습니다"}
                   aria-label="메시지 보내기"
                 >
                   <ArrowUp size={16} />

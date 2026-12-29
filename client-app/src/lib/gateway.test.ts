@@ -4,6 +4,7 @@ import {
   buildRequestMessages,
   mapGatewayError,
   parseSseDataPayload,
+  pickAvailableAlias,
   SseParser,
 } from "./gateway";
 
@@ -97,5 +98,23 @@ describe("mapGatewayError", () => {
     const info = mapGatewayError(402, "budget_exceeded", "예산 초과");
     expect(info.status).toBe(402);
     expect(info.title).toContain("예산");
+  });
+});
+
+describe("pickAvailableAlias", () => {
+  it("returns empty string when no models are provided", () => {
+    expect(pickAvailableAlias([], ["prism-fast", "prism-smart"])).toBe("");
+  });
+
+  it("picks the first preferred alias that exists in server aliases", () => {
+    expect(pickAvailableAlias(["prism-smart", "prism-fast"], ["prism-deleted", "prism-fast"])).toBe(
+      "prism-fast",
+    );
+  });
+
+  it("falls back to the first available alias when none of the preferred aliases exist", () => {
+    expect(pickAvailableAlias(["prism-custom"], ["prism-fast", "prism-smart"])).toBe(
+      "prism-custom",
+    );
   });
 });
