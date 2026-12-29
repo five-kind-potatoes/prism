@@ -344,10 +344,10 @@ export function ChatbotSplitPane({
         await streamChatCompletion(
           {
             alias: selectedAlias,
-            chatbotId: selectedBot.id,
             employeeId,
             messages: outgoing,
             references: selectedBot.references,
+            service: selectedBot.id,
           },
           {
             onMeta(patch) {

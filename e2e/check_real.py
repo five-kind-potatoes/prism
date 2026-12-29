@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-KEY = "prism-local-only-key"
+KEY = "prism-local-general"
 TOOL = {
     "type": "function",
     "function": {

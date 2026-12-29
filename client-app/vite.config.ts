@@ -2,10 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fetchServerAliases } from "./server/clientUsage.mjs";
 import { handleGitHubApi } from "./server/githubAuth.mjs";
+import { prismKeyFor, SERVICE_HEADER } from "./server/serviceKeys.cjs";
 
 const gatewayTarget = process.env.VITE_GATEWAY_TARGET || process.env.GATEWAY_URL || "http://127.0.0.1:8002";
 const consoleTarget = process.env.CONSOLE_API_URL || "http://127.0.0.1:8001";
-const prismApiKey = process.env.PRISM_API_KEY || "prism-local-only-key";
 const prismModelAlias = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 const adminToken = process.env.ADMIN_TOKEN || "local-admin-token";
 
@@ -23,7 +23,7 @@ function prismDevPlugin() {
           fetchServerAliases({
             consoleUrl: consoleTarget,
             gatewayUrl: gatewayTarget,
-            prismApiKey,
+            prismApiKey: prismKeyFor("general"),
             adminToken,
           })
             .then((data) => {
@@ -66,8 +66,10 @@ export default defineConfig({
         changeOrigin: true,
         configure(proxy) {
           proxy.on("proxyReq", (proxyReq) => {
-            if (prismApiKey && !proxyReq.getHeader("authorization")) {
-              proxyReq.setHeader("Authorization", `Bearer ${prismApiKey}`);
+            const key = prismKeyFor(proxyReq.getHeader(SERVICE_HEADER));
+            proxyReq.removeHeader(SERVICE_HEADER);
+            if (key && !proxyReq.getHeader("authorization")) {
+              proxyReq.setHeader("Authorization", `Bearer ${key}`);
             }
           });
         },

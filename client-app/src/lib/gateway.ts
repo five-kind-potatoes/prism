@@ -2,7 +2,6 @@ import type {
   ChatMessage,
   ClientAliasesResult,
   ClientRuntimeConfig,
-  KeyIdentity,
   PrismErrorInfo,
   PrismReference,
   TokenUsage,
@@ -15,11 +14,11 @@ export interface OutgoingMessage {
 
 export interface ChatStreamParams {
   alias: string;
-  /** 사내 챗봇에서 보낸 질문이면 그 챗봇의 id. 서버가 이 값으로 팀 키를 고른다 */
-  chatbotId?: string;
   employeeId?: string;
   messages: OutgoingMessage[];
   references: PrismReference[];
+  /** 범용 채팅은 "general", 부서 챗봇은 챗봇 id. 서버가 이 값으로 Prism 키를 고른다 */
+  service: string;
 }
 
 export interface ChatStreamCallbacks {
@@ -73,7 +72,7 @@ export function mapGatewayError(
   retryAfterHeader?: string | null,
 ): PrismErrorInfo {
   const safeCode = code || `http_${status}`;
-  const message = rawMessage?.trim() || `요청을 처리하지 못했습니다 (HTTP ${status})`;
+  const message = rawMessage?.trim().replaceAll("Prism 키", "서비스 키") || `요청을 처리하지 못했습니다 (HTTP ${status})`;
   const parsedRetry = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : NaN;
   const retryAfterSec = Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined;
 
@@ -119,7 +118,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "사내 AI 인증이 만료되었거나 유효하지 않습니다",
-        guidance: "관리자에게 Prism 키 상태를 확인해 달라고 요청하세요.",
+        guidance: "관리자에게 서비스 키 상태를 확인해 달라고 요청하세요.",
       };
     case "model_not_found":
       return {
@@ -167,7 +166,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "공급사 API 키가 아직 등록되지 않았습니다",
-        guidance: "관리자 콘솔(/docs)에서 공급사 키를 등록하거나, 비용 없는 'prism-fake' 별칭으로 먼저 테스트해 보세요.",
+        guidance: "관리자에게 공급사 키 등록을 요청하거나 다른 모델을 선택해 보세요.",
       };
     case "no_provider_available":
     case "provider_error":
@@ -186,7 +185,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "답변 수신 도중 연결이 끊겼습니다",
-        guidance: "연결 설정에서 '스트리밍 재시작(prism.restart)'이 켜져 있고 대체 모델이 있으면 자동으로 복구됩니다.",
+        guidance: "잠시 후 다시 시도해 주세요.",
       };
     default:
       return {
@@ -194,7 +193,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: status === 401 ? "인증이 필요합니다" : "요청 처리 중 오류가 발생했습니다",
-        guidance: "잠시 후 다시 시도하거나 Prism 인스펙터에서 Request ID를 확인해 주세요.",
+        guidance: "잠시 후 다시 시도해 주세요.",
       };
   }
 }
@@ -376,29 +375,6 @@ export async function loadClientAliases(): Promise<ClientAliasesResult> {
   }
 }
 
-export async function verifyKey(): Promise<KeyIdentity | null> {
-  const url = "/v1/key";
-  try {
-    let ok: boolean;
-    let body: string;
-
-    if (isDesktopRuntime() && window.prismDesktop) {
-      const res = await window.prismDesktop.requestJson({ url, method: "GET" });
-      ok = res.ok;
-      body = res.body;
-    } else {
-      const res = await fetch(url, { method: "GET" });
-      ok = res.ok;
-      body = await res.text();
-    }
-
-    if (!ok) return null;
-    return JSON.parse(body) as KeyIdentity;
-  } catch {
-    return null;
-  }
-}
-
 export async function streamChatCompletion(
   params: ChatStreamParams,
   callbacks: ChatStreamCallbacks,
@@ -407,8 +383,8 @@ export async function streamChatCompletion(
   const url = "/v1/chat/completions";
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "x-app-service": params.service,
   };
-  if (params.chatbotId) headers["X-Chatbot-Id"] = params.chatbotId;
   const body = buildChatBody(params);
 
   if (isDesktopRuntime() && window.prismDesktop) {

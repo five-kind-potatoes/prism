@@ -47,7 +47,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 
 ### 테스트용 키 만들기
 
-테스트용 팀과 Prism 키(`prism-local-only-key`)를 DB에 넣습니다. 로컬에서만 사용하세요.
+시연용 회사 "정글컴퍼니"의 팀 5개와 서비스별 Prism 키를 DB에 넣습니다. 터미널에서는 범용 채팅의 키(`prism-local-general`)를 씁니다. 로컬에서만 사용하세요.
 
 ```bash
 docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
@@ -60,7 +60,7 @@ API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 �
 ### 질문 보내기
 
 ```bash
-curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-only-key" \
+curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-general" \
   -d '{"model":"prism-fake","messages":[{"role":"user","content":"안녕하세요"}]}'
 ```
 

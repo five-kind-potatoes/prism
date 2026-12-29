@@ -5,6 +5,7 @@ import { ChatbotCardList } from "./ChatbotWidget";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
+  employeeName: string;
   activeProject: Project | null;
   localWorkspace: LocalWorkspaceState | null;
   githubConn: GitHubConnection | null;
@@ -16,6 +17,7 @@ interface WelcomeScreenProps {
 
 export function WelcomeScreen({
   persona,
+  employeeName,
   activeProject,
   localWorkspace,
   githubConn,
@@ -88,12 +90,12 @@ export function WelcomeScreen({
         <h1 id="welcome-heading">
           {persona === "developer"
             ? "어떤 개발 작업을 도와드릴까요?"
-            : "어떤 업무를 함께 시작해 볼까요?"}
+            : `${employeeName} 님, 무엇을 도와드릴까요?`}
         </h1>
         <p className="welcome-sub">
           {persona === "developer"
             ? "작업할 폴더나 GitHub 저장소를 열어 그 폴더 안에서 리뷰, 디버깅, 기능 구현을 바로 진행해 보세요."
-            : "사내 규정 질의, 고객 안내, 회의록 정리, 공지 초안까지 Prism 워크스페이스에서 시작해 보세요."}
+            : "부서 챗봇을 고르거나, 아래 입력창에서 자유롭게 질문하세요."}
         </p>
       </div>
       {persona === "employee" && (

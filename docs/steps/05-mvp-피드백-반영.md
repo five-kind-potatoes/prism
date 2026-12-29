@@ -86,10 +86,10 @@ python3 e2e/check_outage.py
 **목적:** 직원이 실수로 API 키나 고객 이메일을 붙여 넣어도 LLM 회사로 나가지 않는지 봅니다. 첫 번째 명령은 지어낸 키를, 두 번째 명령은 이메일을 보냅니다.
 
 ```bash
-curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-only-key" \
+curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-general" \
   -d '{"model":"prism-fake","messages":[{"role":"user","content":"key = sk-proj-Ab3dE6gHAb3dE6gHAb3dE6gHAb3dE6gH"}]}'
 
-curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-only-key" \
+curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-general" \
   -d '{"model":"prism-fake","messages":[{"role":"user","content":"hong@example.com에 답장해 줘"}],"prism":{"user":"emp-001"}}'
 ```
 
@@ -104,7 +104,7 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
 **목적:** 팀 비용이 갑자기 늘었을 때 누가 많이 썼는지 찾을 수 있는지 봅니다. 2번을 먼저 해야 `emp-001`의 기록이 생깁니다.
 
 1. http://localhost:8001/docs 를 열고 오른쪽 위 **Authorize**에 `local-admin-token`을 넣습니다.
-2. "팀" 묶음의 **팀 목록**을 실행해 `local-team`의 `id`를 찾습니다.
+2. "팀" 묶음의 **팀 목록**을 실행해 `전사 공용`의 `id`를 찾습니다.
 3. "예산과 한도" 묶음의 **직원별 사용량 보기**에 그 번호를 넣고 실행합니다.
 
 `emp-001`의 요청 수와 비용이 보이면 됩니다. 직원 ID 없이 보낸 요청은 `null` 한 줄로 모입니다.
@@ -167,7 +167,7 @@ http://localhost:8001/docs 의 "모델과 별칭" 묶음에서 순서대로 합�
 **목적:** Prism은 답변이 끝나기 전에 최대 비용을 미리 잡아 둡니다(예약). 그래야 여러 요청이 동시에 와도 예산을 넘지 않습니다. 이 예약이 Redis가 아니라 DB에 생기고, 답변이 끝나면 사라지는지 봅니다. 아래 명령은 답변이 3초 걸리는 질문을 보내고 그 사이에 예약을 조회합니다.
 
 ```bash
-curl -s -o /dev/null http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-only-key" \
+curl -s -o /dev/null http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-local-general" \
   -d '{"model":"prism-fake","messages":[{"role":"user","content":"[지연] 안녕하세요"}]}' &
 sleep 1
 docker compose exec -T db psql -U prism -d prism -c "SELECT id, amount_usd FROM budget_holds"; wait

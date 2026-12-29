@@ -163,11 +163,6 @@ export interface ClientAliasesResult {
   status: Exclude<AliasLoadStatus, "loading">;
 }
 
-export interface KeyIdentity {
-  team: string;
-  service: string;
-}
-
 export interface ModelHealthEntry {
   model: string;
   state: string;

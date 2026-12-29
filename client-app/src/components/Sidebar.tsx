@@ -5,6 +5,7 @@ import {
   FolderGit2,
   FolderPlus,
   History,
+  LogOut,
   MessageSquare,
   Moon,
   PanelLeftClose,
@@ -18,13 +19,13 @@ import {
 import { useMemo, useState } from "react";
 import type {
   ChatThread,
-  KeyIdentity,
   PersonaMode,
   Project,
   ThemeMode,
 } from "../types";
-import { DEMO_EMPLOYEES, type DemoEmployee, switchEmployee } from "../lib/demoEmployees";
-import { PrismLogo } from "./PrismLogo";
+import { type DemoEmployee, logout } from "../lib/demoEmployees";
+import { APP_NAME } from "../lib/brand";
+import { CompanyLogo } from "./CompanyLogo";
 
 interface SidebarProps {
   open: boolean;
@@ -35,7 +36,6 @@ interface SidebarProps {
   threads: ChatThread[];
   activeProjectId: string | null;
   activeThreadId: string | null;
-  identity: KeyIdentity | null;
   onNewChat: (projectId?: string) => void;
   onSelectProject: (projectId: string) => void;
   onCreateProject: () => void;
@@ -56,7 +56,6 @@ export function Sidebar({
   threads,
   activeProjectId,
   activeThreadId,
-  identity,
   onNewChat,
   onSelectProject,
   onCreateProject,
@@ -111,12 +110,6 @@ export function Sidebar({
     setCollapsedProjects((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
   };
 
-  const teamSub = identity
-    ? `${identity.team} · ${identity.service}`
-    : persona === "developer"
-      ? "개발팀"
-      : "사내 업무";
-
   return (
     <>
       {open && <div className="mobile-backdrop" onClick={onCloseMobile} />}
@@ -125,10 +118,10 @@ export function Sidebar({
           <div className="brand-row">
             <div className="brand">
               <span className="brand-icon">
-                <PrismLogo size={19} />
+                <CompanyLogo size={19} />
               </span>
               <div className="brand-text">
-                <strong>Prism</strong>
+                <strong>{APP_NAME}</strong>
                 <span>{persona === "developer" ? "개발자 워크스페이스" : "사내 AI 워크스페이스"}</span>
               </div>
             </div>
@@ -353,22 +346,22 @@ export function Sidebar({
               {employee.name.slice(0, 2)}
             </div>
             <div className="profile-info">
-              <select
-                className="profile-select"
-                value={employee.id}
-                onChange={(e) => switchEmployee(e.target.value)}
-                aria-label="시연용 직원 바꾸기"
-                title="시연용 직원 바꾸기"
-              >
-                {DEMO_EMPLOYEES.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name} ({e.team})
-                  </option>
-                ))}
-              </select>
-              <div className="profile-sub">{teamSub}</div>
+              <div className="profile-name">{employee.name}</div>
+              <div className="profile-sub">
+                {employee.team} · {employee.id}
+              </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={logout}
+            title="로그아웃"
+            aria-label="로그아웃"
+          >
+            <LogOut size={16} />
+          </button>
 
           <button
             type="button"

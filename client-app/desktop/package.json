@@ -24,6 +24,11 @@
       "main.cjs",
       "preload.cjs",
       {
+        "from": "../server",
+        "to": "server",
+        "filter": ["serviceKeys.cjs"]
+      },
+      {
         "from": "../dist",
         "to": "renderer",
         "filter": ["**/*"]

@@ -5,6 +5,15 @@ import (
 	"testing"
 )
 
+func TestTerraNeedsNoReasoningForTools(t *testing.T) {
+	if !needsNoReasoningForTools(model{Provider: "openai", Name: "gpt-6.1-terra"}) {
+		t.Error("gpt-6.1-terra는 도구를 보낼 때 추론을 꺼야 한다")
+	}
+	if needsNoReasoningForTools(model{Provider: "openai", Name: "gpt-6.2-sol"}) {
+		t.Error("gpt-6.2-sol은 추론을 끌 수 없으므로 none을 보내면 안 된다")
+	}
+}
+
 func TestReasoningEffortForTools(t *testing.T) {
 	luna := model{Provider: "openai", Name: "gpt-6-luna"}
 	tests := []struct {

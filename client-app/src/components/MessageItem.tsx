@@ -12,7 +12,8 @@ import {
 import { useEffect, useState } from "react";
 import type { ChatMessage, PrismErrorInfo } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
-import { PrismLogo } from "./PrismLogo";
+import { APP_NAME } from "../lib/brand";
+import { CompanyLogo } from "./CompanyLogo";
 
 interface MessageItemProps {
   message: ChatMessage;
@@ -139,12 +140,12 @@ export function MessageItem({
   return (
     <article className="msg-row assistant">
       <div className="assistant-avatar" aria-hidden="true">
-        <PrismLogo size={16} />
+        <CompanyLogo size={16} />
       </div>
 
       <div className="assistant-column">
         <div className="assistant-meta-line">
-          <strong>Prism</strong>
+          <strong>{APP_NAME}</strong>
           {message.status === "stopped" && <span className="stopped-tag">생성 중단됨</span>}
         </div>
 

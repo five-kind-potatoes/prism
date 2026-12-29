@@ -16,7 +16,6 @@ import {
   type OutgoingMessage,
   pickAvailableAlias,
   streamChatCompletion,
-  verifyKey,
 } from "./lib/gateway";
 import {
   connectGitHubRepo,
@@ -24,7 +23,7 @@ import {
   readGitHubFileAsReference,
 } from "./lib/github";
 import type { DepartmentChatbot } from "./lib/chatbots";
-import { CURRENT_EMPLOYEE } from "./lib/demoEmployees";
+import type { DemoEmployee } from "./lib/demoEmployees";
 import {
   loadPrefs,
   loadProjects,
@@ -49,7 +48,6 @@ import type {
   GatewayEventItem,
   GitHubAuthStatus,
   GitHubConnection,
-  KeyIdentity,
   LocalWorkspaceState,
   PersonaMode,
   PrismReference,
@@ -69,7 +67,7 @@ function summarizeTitle(text: string): string {
   return clean.length > 32 ? `${clean.slice(0, 32)}…` : clean || "새 대화";
 }
 
-export function App() {
+export function App({ employee }: { employee: DemoEmployee }) {
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadPrefs());
   const [projects, setProjects] = useState<Project[]>(() => loadProjects());
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
@@ -77,7 +75,7 @@ export function App() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
 
-  const [persona, setPersona] = useState<PersonaMode>("developer");
+  const [persona, setPersona] = useState<PersonaMode>("employee");
   const lastSelectionByPersona = useRef<
     Record<PersonaMode, { projectId: string | null; threadId: string | null }>
   >({
@@ -92,7 +90,6 @@ export function App() {
   const [aliasStatus, setAliasStatus] = useState<AliasLoadStatus>("loading");
   const [modelAlias, setModelAlias] = useState("");
   const defaultAliasRef = useRef("");
-  const [identity, setIdentity] = useState<KeyIdentity | null>(null);
 
   // Per-project (or global) live workspace & GitHub connections
   const [workspacesByScope, setWorkspacesByScope] = useState<Record<string, LocalWorkspaceState>>(
@@ -179,7 +176,7 @@ export function App() {
   const scopeKey = effectiveProjectId || GLOBAL_SCOPE;
   const localWorkspace = workspacesByScope[scopeKey] ?? null;
   const githubConn = githubByScope[scopeKey] ?? null;
-  const employeeId = CURRENT_EMPLOYEE.id;
+  const employeeId = employee.id;
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
@@ -260,7 +257,7 @@ export function App() {
     [aliasStatus, chatbotSplitOpen, refreshAliases],
   );
 
-  // Load managed server config, available aliases, team identity, and GitHub auth on startup
+  // Load managed server config, available aliases, and GitHub auth on startup
   useEffect(() => {
     let cancelled = false;
     Promise.all([loadClientConfig(), loadClientAliases()]).then(([cfg, res]) => {
@@ -271,9 +268,6 @@ export function App() {
       setModelAlias((prev) =>
         pickAvailableAlias(res.aliases, [prefs.selectedAlias, prev, cfg.modelAlias]),
       );
-    });
-    verifyKey().then((id) => {
-      if (!cancelled && id) setIdentity(id);
     });
     getGitHubAuthStatus().then((st) => {
       if (!cancelled) setGithubAuth(st);
@@ -684,6 +678,7 @@ export function App() {
             employeeId,
             messages: outgoing,
             references: mergedRefs,
+            service: "general",
           },
           callbacks,
           controller.signal,
@@ -977,12 +972,11 @@ export function App() {
         open={sidebarOpen}
         persona={persona}
         theme={prefs.theme}
-        employee={CURRENT_EMPLOYEE}
+        employee={employee}
         projects={personaProjects}
         threads={personaThreads}
         activeProjectId={activeProject?.id ?? null}
         activeThreadId={activeThread?.id ?? null}
-        identity={identity}
         onNewChat={handleNewChat}
         onSelectProject={handleSelectProject}
         onCreateProject={() => setProjectModalState({ open: true, project: null })}
@@ -1070,6 +1064,7 @@ export function App() {
               {!activeThread ? (
                 <WelcomeScreen
                   persona={persona}
+                  employeeName={employee.name}
                   activeProject={activeProject}
                   localWorkspace={localWorkspace}
                   githubConn={githubConn}

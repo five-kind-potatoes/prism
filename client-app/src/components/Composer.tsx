@@ -26,6 +26,7 @@ import type {
   PrismReference,
   WorkspaceFileEntry,
 } from "../types";
+import { aliasLabel } from "../lib/brand";
 
 interface ComposerProps {
   value: string;
@@ -403,7 +404,7 @@ export function Composer({
             placeholder={
               persona === "developer"
                 ? "코드 리뷰, 버그 수정, 기능 구현을 요청하세요..."
-                : "Prism에게 업무를 물어보세요... (Shift+Enter 줄바꿈)"
+                : "업무에 대해 물어보세요... (Shift+Enter 줄바꿈)"
             }
           />
 
@@ -492,7 +493,7 @@ export function Composer({
                         <strong>제공되는 모델이 없습니다</strong>
                         <span>
                           {aliasStatus === "unreachable"
-                            ? "Prism 서버에 연결되지 않았거나 모델 목록을 불러오지 못했습니다."
+                            ? "사내 AI 서버에 연결되지 않았거나 모델 목록을 불러오지 못했습니다."
                             : "관리자가 사용 가능한 모델 별칭을 등록하면 이곳에 표시됩니다."}
                         </span>
                         <button
@@ -517,7 +518,7 @@ export function Composer({
                             setAliasMenuOpen(false);
                           }}
                         >
-                          <span>{item}</span>
+                          <span>{aliasLabel(item)}</span>
                           {item === selectedAlias && <Check size={14} />}
                         </button>
                       ))
@@ -538,7 +539,7 @@ export function Composer({
                     {aliasStatus === "loading"
                       ? "모델 확인 중..."
                       : hasModels
-                        ? selectedAlias
+                        ? aliasLabel(selectedAlias)
                         : "제공되는 모델이 없습니다"}
                   </span>
                   <ChevronDown size={13} />
@@ -572,7 +573,7 @@ export function Composer({
         </div>
 
         <p className="composer-disclaimer">
-          Prism은 형식이 정해진 주민·카드번호를 차단하고 전화·계좌번호를 마스킹합니다. 이름·주소·기밀 문서는 직접 확인해 주세요.
+          AI의 답변은 틀릴 수 있습니다. 개인정보와 기밀 문서는 입력하기 전에 확인해 주세요.
         </p>
       </div>
     </div>
