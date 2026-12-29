@@ -12,6 +12,17 @@ const PORT = Number(process.env.PORT || 80);
 const GATEWAY_TARGET = (process.env.GATEWAY_URL || "http://gateway:80").replace(/\/+$/, "");
 const CONSOLE_TARGET = (process.env.CONSOLE_API_URL || "http://console-api:8000").replace(/\/+$/, "");
 const PRISM_API_KEY = process.env.PRISM_API_KEY || "prism-local-only-key";
+// 챗봇마다 만든 팀의 키를 쓴다. 키가 비어 있으면 PRISM_API_KEY를 쓴다. id는 src/lib/chatbots.ts와 같다
+const CHATBOT_API_KEYS = {
+  "hr-leave": PRISM_API_KEY,
+  "mkt-copy": process.env.PRISM_API_KEY_MARKETING,
+  "it-helpdesk": process.env.PRISM_API_KEY_IT,
+  "sec-policy": process.env.PRISM_API_KEY_LEGAL,
+};
+// 화면에서 고른 별칭 대신 따로 쓸 별칭. 비어 있으면 화면에서 고른 별칭을 쓴다
+const CHATBOT_ALIASES = {
+  "it-helpdesk": process.env.PRISM_MODEL_ALIAS_IT,
+};
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
@@ -32,18 +43,21 @@ async function proxyToGateway(req, res) {
   for (const [k, v] of Object.entries(req.headers)) {
     if (!v) continue;
     const lower = k.toLowerCase();
-    if (lower === "host" || lower === "connection" || lower === "content-length") continue;
+    if (lower === "host" || lower === "connection" || lower === "content-length" || lower === "x-chatbot-id") continue;
     headers[k] = Array.isArray(v) ? v.join(", ") : v;
   }
-  if (PRISM_API_KEY && !headers.authorization && !headers.Authorization) {
-    headers.Authorization = `Bearer ${PRISM_API_KEY}`;
+  const apiKey = CHATBOT_API_KEYS[req.headers["x-chatbot-id"]] || PRISM_API_KEY;
+  if (apiKey && !headers.authorization && !headers.Authorization) {
+    headers.Authorization = `Bearer ${apiKey}`;
   }
 
   const chunks = [];
   if (req.method !== "GET" && req.method !== "HEAD") {
     for await (const chunk of req) chunks.push(chunk);
   }
-  const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+  let body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+  const alias = CHATBOT_ALIASES[req.headers["x-chatbot-id"]];
+  if (alias && body) body = JSON.stringify({ ...JSON.parse(body.toString("utf8")), model: alias });
 
   const controller = new AbortController();
   req.on("close", () => controller.abort());

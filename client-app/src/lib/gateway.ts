@@ -15,6 +15,8 @@ export interface OutgoingMessage {
 
 export interface ChatStreamParams {
   alias: string;
+  /** 사내 챗봇에서 보낸 질문이면 그 챗봇의 id. 서버가 이 값으로 팀 키를 고른다 */
+  chatbotId?: string;
   employeeId?: string;
   messages: OutgoingMessage[];
   references: PrismReference[];
@@ -406,6 +408,7 @@ export async function streamChatCompletion(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
+  if (params.chatbotId) headers["X-Chatbot-Id"] = params.chatbotId;
   const body = buildChatBody(params);
 
   if (isDesktopRuntime() && window.prismDesktop) {

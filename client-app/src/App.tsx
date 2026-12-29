@@ -23,6 +23,7 @@ import {
   getGitHubAuthStatus,
   readGitHubFileAsReference,
 } from "./lib/github";
+import type { DepartmentChatbot } from "./lib/chatbots";
 import { CURRENT_EMPLOYEE } from "./lib/demoEmployees";
 import {
   loadPrefs,
@@ -247,6 +248,17 @@ export function App() {
       pickAvailableAlias(res.aliases, [prev, prefs.selectedAlias, defaultAliasRef.current]),
     );
   }, [prefs.selectedAlias]);
+
+  const openChatbot = useCallback(
+    (bot: DepartmentChatbot) => {
+      setSelectedChatbotId(bot.id);
+      setChatbotPickerOpen(false);
+      if (!chatbotSplitOpen) setSplitRatio(0.5);
+      setChatbotSplitOpen(true);
+      if (aliasStatus !== "ok") void refreshAliases();
+    },
+    [aliasStatus, chatbotSplitOpen, refreshAliases],
+  );
 
   // Load managed server config, available aliases, team identity, and GitHub auth on startup
   useEffect(() => {
@@ -1063,6 +1075,8 @@ export function App() {
                   githubConn={githubConn}
                   onEditProject={(project) => setProjectModalState({ open: true, project })}
                   onPickFolder={() => void handlePickFolder(false)}
+                  chatbotMessages={chatbotMessagesByBot}
+                  onSelectChatbot={openChatbot}
                 />
               ) : (
                 <div className="messages-container">
@@ -1131,6 +1145,7 @@ export function App() {
               </div>
 
               <ChatbotSplitPane
+                key={selectedChatbotId ?? "list"} // 다른 챗봇으로 바꾸면 나오던 답을 멈춘다
                 selectedBotId={selectedChatbotId}
                 messagesByBot={chatbotMessagesByBot}
                 setMessagesByBot={setChatbotMessagesByBot}
@@ -1231,13 +1246,7 @@ export function App() {
             if (next && aliasStatus !== "ok") void refreshAliases();
           }}
           onClose={() => setChatbotPickerOpen(false)}
-          onSelectBot={(bot) => {
-            setSelectedChatbotId(bot.id);
-            setChatbotPickerOpen(false);
-            setChatbotSplitOpen(true);
-            setSplitRatio(0.5);
-            if (aliasStatus !== "ok") void refreshAliases();
-          }}
+          onSelectBot={openChatbot}
         />
       )}
     </div>

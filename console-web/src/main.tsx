@@ -12,6 +12,7 @@ import { KEY_PAGE, KeyPage } from './KeyPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
+import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
 import { USAGE_PAGE, UsagePage } from './UsagePage'
@@ -48,7 +49,7 @@ const ICONS: Record<string, LucideIcon> = {
 const ALL_PAGES = MENU.flatMap((menu) => menu.pages.map((page) => `${menu.name}/${page}`))
 
 /** 주소의 # 뒤에 적힌 화면. 새로고침하거나 뒤로 가도 보던 화면이 나온다. */
-function usePage(): { page: string; id?: number; requestId?: string } {
+function usePage(): { page: string; link: string; id?: number; requestId?: string } {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
     const update = () => setHash(location.hash)
@@ -57,7 +58,7 @@ function usePage(): { page: string; id?: number; requestId?: string } {
   }, [])
   const [, link, id, requestId] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})))?$/)!
   const page = ALL_PAGES.find((page) => pageLink(page) === link)
-  return page ? { page, id: id ? Number(id) : undefined, requestId } : { page: FIRST_PAGE }
+  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
 }
 
 function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
@@ -89,12 +90,19 @@ function MenuPath({ name, current }: { name: string; current: string }) {
 }
 
 function App() {
-  const { page, requestId } = usePage()
+  const { page, link, requestId } = usePage()
   const [isMenuHidden, setIsMenuHidden] = useState(() => localStorage.getItem('prism-menu') === 'hidden') // 넓은 화면에서만 쓴다
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
+  const [menuName, pageName] = page.split('/')
+  const [openMenus, setOpenMenus] = useState([menuName]) // 펼쳐 둔 큰 메뉴. 다른 화면으로 가도 접지 않는다
   useEffect(() => {
     setIsMenuOpen(false)
+    toggleMenu(menuName, true)
   }, [page])
+
+  function toggleMenu(name: string, isOpen: boolean) {
+    setOpenMenus((before) => (before.includes(name) === isOpen ? before : isOpen ? [...before, name] : before.filter((menu) => menu !== name)))
+  }
 
   /** 왼쪽 메뉴를 숨기거나 다시 연다. 새로고침해도 그대로다. 누른 버튼이 사라지므로 새로 나온 버튼으로 초점을 옮긴다 */
   function hideMenu(isHidden: boolean) {
@@ -103,7 +111,6 @@ function App() {
     document.getElementById(isHidden ? 'show-menu' : 'hide-menu')?.focus()
   }
 
-  const [menuName, pageName] = page.split('/')
   const PageIcon = ICONS[menuName]
   return (
     <div className={isMenuHidden ? 'layout menu-hidden' : 'layout'}>
@@ -124,7 +131,7 @@ function App() {
             return pages.length === 1 ? (
               <MenuLink key={name} page={`${name}/${pages[0]}`} current={page} label={name} icon={ICONS[name]} />
             ) : (
-              <details key={name} open={name === menuName}>
+              <details key={name} open={openMenus.includes(name)} onToggle={(event) => toggleMenu(name, event.currentTarget.open)}>
                 <summary>
                   <Icon size={17} aria-hidden />
                   <span>{name}</span>
@@ -147,24 +154,27 @@ function App() {
         </div>
       </aside>
       <main>
-        <header>
-          {isMenuHidden && (
-            <button id="show-menu" className="icon menu-toggle" aria-label="메뉴 열기" title="메뉴 열기" onClick={() => hideMenu(false)}>
-              <PanelLeftOpen size={18} aria-hidden />
-            </button>
-          )}
-          <PageIcon size={18} aria-hidden />
-          {menuName !== pageName && (
-            <>
-              <MenuPath name={menuName} current={page} />
-              <ChevronRight size={14} aria-hidden />
-            </>
-          )}
-          <h1>{pageName}</h1>
-          <div className="header-tools">
-            <ThemeSwitch />
-          </div>
-        </header>
+        <div className="top">
+          <OpenTabs page={page} link={link} pages={ALL_PAGES} />
+          <header>
+            {isMenuHidden && (
+              <button id="show-menu" className="icon menu-toggle" aria-label="메뉴 열기" title="메뉴 열기" onClick={() => hideMenu(false)}>
+                <PanelLeftOpen size={18} aria-hidden />
+              </button>
+            )}
+            <PageIcon size={18} aria-hidden />
+            {menuName !== pageName && (
+              <>
+                <MenuPath name={menuName} current={page} />
+                <ChevronRight size={14} aria-hidden />
+              </>
+            )}
+            <h1>{pageName}</h1>
+            <div className="header-tools">
+              <ThemeSwitch />
+            </div>
+          </header>
+        </div>
         <div className="content">{READY[page]?.({ requestId }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
