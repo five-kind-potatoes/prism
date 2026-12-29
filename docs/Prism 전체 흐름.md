@@ -19,8 +19,10 @@
 ## 1. 서버와 저장소
 
 ```text
- 관리자                                사내 서비스
-   │ 관리자 토큰                          │ Prism 키 (1-2)
+ 관리자                                직원 → 챗봇 화면, 사내 서비스
+   ↓                                     │ Prism 키 (1-2)
+ 콘솔 화면                                │
+   │ 관리자 토큰                          │
    ↓                                     ↓
  console-api                           입구 (nginx) (4-10)
  설정과 조회                              ↓
@@ -33,6 +35,8 @@
 
 `console-api`와 `gateway-api`는 서로 부르지 않습니다. 관리자가 DB에 설정을 저장하면, `gateway-api`가 요청마다 DB에서 읽습니다. 그래서 **바꾼 설정은 다음 요청부터 적용됩니다.**
 
+관리자 토큰과 챗봇의 Prism 키는 화면을 보내 주는 서버가 붙이므로 브라우저에는 보이지 않습니다. 아직 로그인이 없어서 두 화면은 로컬에서만 씁니다.
+
 ## 2. 준비: 관리자가 정하는 것
 
 ```text
@@ -42,6 +46,8 @@
          ├─ 모델 등록 (보완 7), 별칭이 가리킬 모델 (2-2), 실패했을 때의 대체 순서 (4-7)
          └─ 팀 예산과 초과 방식 (4-2, 4-3), 팀·키의 분당 한도 (4-4)
 ```
+
+모두 [콘솔 화면](<steps-after-mvp/관리-화면.md>)에서 할 수 있습니다. 사용량, 요청 기록, 모델 상태도 콘솔에서 봅니다.
 
 ## 3. 요청: 질문 하나가 지나가는 길
 
@@ -201,3 +207,4 @@ DB에 연결할 수 없으면 ①에서 `key_check_unavailable`, ②에서 `mode
 | ⑨ 답변 전달과 복원 | [stream.go](../gateway-api/stream.go), [claude_answer.go](../gateway-api/claude_answer.go), [mask_stream.go](../gateway-api/mask_stream.go) |
 | ⑩ 기록 | [record.go](../gateway-api/record.go) |
 | 준비 | [console-api/app](../console-api/app) |
+| 화면 | [console-web/src](../console-web/src), [client-app](../client-app) |

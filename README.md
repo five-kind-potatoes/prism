@@ -10,7 +10,7 @@
 |---|---|---|
 | `gateway-api` | AI 요청 처리 | Go |
 | `console-api` | 설정 관리와 분석 | Python, FastAPI |
-| `console-web` | 관리자 콘솔 화면 (연결하는 중) | React, nginx |
+| `console-web` | 관리자 콘솔 화면 | React, nginx |
 | `client-app` | 직원이 쓰는 챗봇 화면 | React, Node.js |
 | `db` | DB 테이블 변경 관리 | SQL, goose |
 | `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
@@ -53,7 +53,9 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 ```
 
-직접 발급하려면 http://localhost:8001/docs 에서 **Authorize**를 누르고 로컬용 관리자 토큰 `local-admin-token`을 넣은 뒤, 팀 등록과 키 발급을 차례로 실행하세요.
+직접 발급하려면 콘솔(http://localhost:3001)의 **조직관리**에서 팀을 등록하고 **Prism 키 관리**에서 키를 발급하세요. 콘솔에는 아직 로그인이 없어 접속한 사람이 모두 관리자이므로, 로컬에서만 사용하세요.
+
+API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 누르고 로컬용 관리자 토큰 `local-admin-token`을 넣으세요.
 
 ### 질문 보내기
 
@@ -65,9 +67,9 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
 `prism-fake`는 비용이 들지 않는 가짜 LLM입니다. 실제 LLM을 쓰려면 다음 순서로 공급사 키를 등록하고 `prism-fast`로 바꾸세요.
 
 1. `openssl rand -base64 32`로 마스터 키를 만들어 `.env`에 `PROVIDER_KEY_SECRET=만든_값`으로 적고 `docker compose up -d`를 실행합니다.
-2. http://localhost:8001/docs 의 **공급사 키 등록**에서 `openai`나 `anthropic`의 키를 등록합니다. 키는 마스터 키로 암호화되어 DB에 저장됩니다.
+2. 콘솔의 **AI 모델관리**에서 OpenAI나 Anthropic의 키를 등록합니다. 키는 마스터 키로 암호화되어 DB에 저장됩니다.
 
-`prism-fast`는 처음에 OpenAI에 연결되어 있고, http://localhost:8001/docs 의 별칭 메뉴에서 Claude로 옮길 수 있습니다.
+`prism-fast`는 처음에 OpenAI에 연결되어 있고, 콘솔의 **모델 별칭**에서 Claude로 옮길 수 있습니다.
 
 ### 테스트하기
 
@@ -93,6 +95,7 @@ docker compose run --rm --build console-test                                   #
 - [전체 흐름](<docs/Prism 전체 흐름.md>): 지금 어떻게 동작하는지, 어디까지 만들었는지
 - [MVP 개발 계획](<docs/steps/00-Prism MVP 개발 계획.md>): 1~5단계에서 무엇을 만들었는지. 단계 문서는 [docs/steps](docs/steps/)
 - [MVP 이후 개발 계획](<docs/steps-after-mvp/00-Prism MVP 이후 개발 계획.md>): 6단계부터 무엇을 만들지. 단계 문서는 [docs/steps-after-mvp](docs/steps-after-mvp/)
+- [관리 화면과 챗봇 화면](<docs/steps-after-mvp/관리-화면.md>): 화면마다 할 수 있는 일과 확인 방법
 - [기술 스택](<docs/Prism 기술 스택.md>): 어떤 기술을 왜 쓰는지
 - [인프라 설계](<docs/Prism 인프라 설계.md>): 어디에서 어떻게 실행하는지
 - [DB 구조](<docs/Prism DB 구조.md>): 어떤 테이블에 무엇을 저장하는지 (ERD)

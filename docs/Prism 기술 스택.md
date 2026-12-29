@@ -12,7 +12,7 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 | Gateway API | Go, 표준 `net/http` | 사용 중 |
 | 콘솔 API | Python, FastAPI | 사용 중 |
 | 평가 워커 | Python, 콘솔 API와 코드 공유 | 제안 |
-| 콘솔 화면 | React, TypeScript, Vite | 제안 |
+| 콘솔 화면 | React, TypeScript, Vite | 사용 중 |
 | DB | PostgreSQL | 사용 중 |
 | 한도·상태 공유, 캐시 | Redis 7 | 사용 중 |
 | DB 테이블 변경 관리 | goose | 사용 중 |
@@ -73,9 +73,9 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 
 | 용도 | 기술 | 상태 | 이유 |
 |---|---|---|---|
-| 화면 | React, TypeScript | 제안 | 자료와 라이브러리가 많고, 타입으로 API 응답 실수를 줄임 |
-| 빌드 | Vite | 제안 | 설정이 적고, 결과물이 정적 파일이라 배포가 단순함 |
-| 차트 | Recharts | 제안 | 비용과 품질 점수 그래프를 React 컴포넌트로 작성 |
+| 화면 | React, TypeScript | 사용 중 | 자료와 라이브러리가 많고, 타입으로 API 응답 실수를 줄임 |
+| 빌드 | Vite | 사용 중 | 설정이 적고, 결과물이 정적 파일이라 배포가 단순함 |
+| 차트 | 직접 작성(HTML, SVG) | 사용 중 | 막대와 도넛 두 종류뿐이라 라이브러리가 필요 없음 |
 
 **검토한 대안**
 
@@ -109,7 +109,8 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 prism/
 ├── gateway-api/        Go. AI 요청 처리
 ├── console-api/        Python. 관리 API, 평가 워커(예정)
-├── console-web/        (예정) React. 콘솔 화면
+├── console-web/        React. 콘솔 화면
+├── client-app/         React, Node.js. 직원용 챗봇 화면
 ├── fake-llm/           Go. 테스트용 가짜 LLM 서버
 ├── e2e/                Python. 전체 흐름 점검
 ├── db/migrations/      DB 테이블 변경 SQL
@@ -131,5 +132,4 @@ prism/
 
 | 항목 | 결정 시점 | 제안 |
 |---|---|---|
-| 콘솔 화면 프레임워크 | 화면 개발 전 | React, TypeScript, Vite |
 | Vector DB | 시맨틱 캐시 개발 전 | pgvector |

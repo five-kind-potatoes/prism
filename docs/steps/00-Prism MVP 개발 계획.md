@@ -134,7 +134,8 @@ MVP(1~5단계)를 어떤 순서로 만들고, 각 단계를 언제 완료로 볼
 
 | 브랜치 | 내용 | 합치기 전에 맞출 것 |
 |---|---|---|
-| `feat/client-chatbot` | 채팅 앱 | 로그인한 직원마다 다른 ID를 보냄 |
+| `feat/client-chatbot` | 채팅 앱 | `feat/mvp-with-ui`에 합침. 지금은 시연용 직원을 골라 ID를 보내고, 로그인은 남음 |
+| `feat/home` | 콘솔 화면 | `feat/mvp-with-ui`에 가져와 [서버와 연결함](<../steps-after-mvp/관리-화면.md>). 신청, 개인 한도, 정책 화면은 아래 브랜치를 합친 뒤 연결 |
 | `feat/model-routing-policy` | 모델 선택 정책 | DB 변경 파일 번호, 대체 순서를 정하는 표. 업무별 규칙은 [7단계](<../steps-after-mvp/00-Prism MVP 이후 개발 계획.md#7단계-모델-라우팅>)에서 사용 |
 | `feat/budget-limits` | 조직 한도, 개인 한도 | 조직 표, 통화, 쓴 금액의 저장 방법 |
 | `feat/budget-requests` | 예산 증액 신청 | `feat/budget-limits`를 먼저 합침 |
