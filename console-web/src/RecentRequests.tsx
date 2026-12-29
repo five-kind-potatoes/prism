@@ -8,7 +8,7 @@ import { KEY_PAGE } from './KeyPage'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
-/** 요청 분류. 요청 하나는 한 분류에만 들어가서, 수를 모두 더하면 전체가 된다 */
+/** 요청 분류. 재시도와 마스킹이 함께 있었던 요청은 두 분류에 모두 들어간다 */
 const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '응답 실패', '기타'] as const
 type Kind = (typeof KINDS)[number]
 
@@ -33,14 +33,21 @@ const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
 const countNumbers = (r: RequestLog) => Object.values(r.personal_info ?? {}).reduce((a, b) => a + b, 0)
 
 /** 요청 하나의 결과. 실패하거나 차단된 것만 빨간색으로 눈에 띄게 한다 */
-export function result(r: RequestLog): { kind: Kind; isStopped: boolean; label: string; reason: string } {
+export function result(r: RequestLog): { kinds: Kind[]; isStopped: boolean; label: string; reason: string } {
   if (r.error_code) {
     const [kind, reason, label = kind] = ERRORS[r.error_code] ?? ['응답 실패', '모델 공급사의 오류나 시간 초과로 응답을 완료하지 못했어요.']
-    return { kind, isStopped: r.error_code !== 'client_disconnected', label, reason }
+    return { kinds: [kind], isStopped: r.error_code !== 'client_disconnected', label, reason }
   }
-  if (r.personal_info) return { kind: '개인정보 마스킹', isStopped: false, label: `개인정보 ${countNumbers(r)}건 마스킹`, reason: '탐지된 개인정보를 마스킹해 모델에 전송하고, 응답에서 원래 값으로 복원했어요.' }
-  if ((r.attempts ?? 1) > 1) return { kind: '재시도 후 응답', isStopped: false, label: '재시도 후 응답', reason: '이전 호출이 실패해 재시도하거나 예비 모델로 전환했어요.' }
-  return { kind: '응답 완료', isStopped: false, label: '응답 완료', reason: '' }
+  const notes: [kind: Kind, label: string, reason: string][] = []
+  if ((r.attempts ?? 1) > 1) notes.push(['재시도 후 응답', '재시도 후 응답', '이전 호출이 실패해 재시도하거나 예비 모델로 전환했어요.'])
+  if (r.personal_info) notes.push(['개인정보 마스킹', `개인정보 ${countNumbers(r)}건 마스킹`, '탐지된 개인정보를 마스킹해 모델에 전송하고, 응답에서 원래 값으로 복원했어요.'])
+  if (notes.length === 0) notes.push(['응답 완료', '응답 완료', ''])
+  return {
+    kinds: notes.map(([kind]) => kind),
+    isStopped: false,
+    label: notes.map(([, label]) => label).join(' · '),
+    reason: notes.map(([, , reason]) => reason).join(' '),
+  }
 }
 
 function Result({ request }: { request: RequestLog }) {
@@ -139,13 +146,13 @@ export function IssuesCard({ team }: { team?: string }) {
 function RequestTable({ requests, team }: { requests: RequestLog[]; team?: string }) {
   const [kind, setKind] = useState<Kind>() // 비어 있으면 전체
   const items = ofTeam(requests, team)
-  const shown = items.filter((r) => !kind || result(r).kind === kind)
+  const shown = items.filter((r) => !kind || result(r).kinds.includes(kind))
   return (
     <>
       <div className="tabs request-tabs" role="group" aria-label="거르기">
         {[undefined, ...KINDS].map((k) => (
           <button key={k ?? '전체'} aria-pressed={k === kind} onClick={() => setKind(k)}>
-            {k ?? '전체'} {k ? items.filter((r) => result(r).kind === k).length : items.length}
+            {k ?? '전체'} {k ? items.filter((r) => result(r).kinds.includes(k)).length : items.length}
           </button>
         ))}
       </div>
