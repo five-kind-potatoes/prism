@@ -102,14 +102,26 @@ nav a[aria-current] svg { color: inherit; }
 .login b { color: var(--text); font-size: var(--size-m); font-weight: var(--strong); }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 main { flex: 1; }
-header { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 1; min-height: 56px; padding: 0 32px; background: var(--surface); border-bottom: 1px solid var(--line); }
+/* 열어 둔 화면의 탭. 지금 탭은 아래 제목 줄과 이어져 보인다 */
+.top { position: sticky; top: 0; z-index: 1; }
+.open-tabs { display: flex; height: 40px; margin: 0; padding: 4px 12px 0; overflow-x: auto; scrollbar-width: none; background: var(--selected); list-style: none; }
+.open-tabs li { display: flex; flex: 0 1 184px; align-items: center; min-width: 96px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); }
+.open-tabs li:hover { background: var(--ground); }
+.open-tabs li:has([aria-current]) { background: var(--surface); color: var(--text); }
+.open-tabs .dragged { opacity: 0.5; }
+.open-tabs a { flex: 1; padding: 0 4px 0 12px; overflow: hidden; color: inherit; font-size: var(--size-s); line-height: 36px; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.open-tabs a[aria-current] { font-weight: var(--strong); }
+.open-tabs a:focus-visible, .open-tabs button:focus-visible { outline-offset: -2px; }
+.open-tabs button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; }
+.open-tabs button:hover { background: var(--selected); }
+header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 32px; background: var(--surface); border-bottom: 1px solid var(--line); }
 header h1 { white-space: nowrap; }
 .header-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 header > svg { flex: none; color: var(--muted); }
 header .tag { margin-left: 4px; }
 .path-button { height: 32px; margin-inline: -4px; padding: 0 8px; border-color: transparent; background: none; color: var(--muted); }
 .path-button:hover, .path-button:has(+ :popover-open) { background: var(--selected); color: var(--text); }
-.path-panel { position: fixed; inset: 52px auto auto 278px; width: 224px; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 16px 48px #10182833; color: inherit; } /* 왼쪽 메뉴의 너비에 맞춘 자리 */
+.path-panel { position: fixed; inset: 92px auto auto 278px; width: 224px; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 16px 48px #10182833; color: inherit; } /* 왼쪽 메뉴의 너비에 맞춘 자리 */
 .content { max-width: 1344px; margin: 0 auto; padding: 24px 32px 48px; }
 
 /* 상자는 세 개뿐이다: 요약, 조직 목록, 선택한 조직 */
@@ -397,6 +409,7 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
   aside { position: static; width: auto; height: auto; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand { padding: 0; }
   .menu-button { display: inline-flex; }
+  .open-tabs { display: none; }
   .menu-toggle { display: none; }
   aside:not(.open) nav, aside:not(.open) .login { display: none; }
   .login { padding: 16px 0 8px; margin-top: 8px; }

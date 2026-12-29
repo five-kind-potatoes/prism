@@ -246,13 +246,16 @@ export function App({ employee }: { employee: DemoEmployee }) {
     );
   }, [prefs.selectedAlias]);
 
-  const openChatbot = (bot: DepartmentChatbot) => {
-    setSelectedChatbotId(bot.id);
-    setChatbotPickerOpen(false);
-    setChatbotSplitOpen(true);
-    setSplitRatio(0.5);
-    if (aliasStatus !== "ok") void refreshAliases();
-  };
+  const openChatbot = useCallback(
+    (bot: DepartmentChatbot) => {
+      setSelectedChatbotId(bot.id);
+      setChatbotPickerOpen(false);
+      if (!chatbotSplitOpen) setSplitRatio(0.5);
+      setChatbotSplitOpen(true);
+      if (aliasStatus !== "ok") void refreshAliases();
+    },
+    [aliasStatus, chatbotSplitOpen, refreshAliases],
+  );
 
   // Load managed server config, available aliases, and GitHub auth on startup
   useEffect(() => {
@@ -1062,12 +1065,13 @@ export function App({ employee }: { employee: DemoEmployee }) {
                 <WelcomeScreen
                   persona={persona}
                   employeeName={employee.name}
-                  onSelectBot={chatbotSplitOpen ? undefined : openChatbot}
                   activeProject={activeProject}
                   localWorkspace={localWorkspace}
                   githubConn={githubConn}
                   onEditProject={(project) => setProjectModalState({ open: true, project })}
                   onPickFolder={() => void handlePickFolder(false)}
+                  chatbotMessages={chatbotMessagesByBot}
+                  onSelectChatbot={openChatbot}
                 />
               ) : (
                 <div className="messages-container">
@@ -1136,6 +1140,7 @@ export function App({ employee }: { employee: DemoEmployee }) {
               </div>
 
               <ChatbotSplitPane
+                key={selectedChatbotId ?? "list"} // 다른 챗봇으로 바꾸면 나오던 답을 멈춘다
                 selectedBotId={selectedChatbotId}
                 messagesByBot={chatbotMessagesByBot}
                 setMessagesByBot={setChatbotMessagesByBot}

@@ -12,6 +12,10 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const PORT = Number(process.env.PORT || 80);
 const GATEWAY_TARGET = (process.env.GATEWAY_URL || "http://gateway:80").replace(/\/+$/, "");
 const CONSOLE_TARGET = (process.env.CONSOLE_API_URL || "http://console-api:8000").replace(/\/+$/, "");
+// 화면에서 고른 별칭 대신 따로 쓸 별칭. 비어 있으면 화면에서 고른 별칭을 쓴다
+const CHATBOT_ALIASES = {
+  "it-helpdesk": process.env.PRISM_MODEL_ALIAS_IT,
+};
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
@@ -44,7 +48,9 @@ async function proxyToGateway(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     for await (const chunk of req) chunks.push(chunk);
   }
-  const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+  let body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+  const alias = CHATBOT_ALIASES[req.headers[SERVICE_HEADER]];
+  if (alias && body) body = JSON.stringify({ ...JSON.parse(body.toString("utf8")), model: alias });
 
   const controller = new AbortController();
   req.on("close", () => controller.abort());

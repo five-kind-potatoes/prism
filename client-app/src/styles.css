@@ -3894,6 +3894,23 @@ button:disabled {
   flex-shrink: 0;
 }
 
+/* 사내 직원 첫 화면의 챗봇 카드. 자리가 넓으면 두 줄로 놓는다 */
+.welcome-chatbots {
+  container-type: inline-size;
+  width: 100%;
+}
+
+@container (min-width: 560px) {
+  .welcome-chatbots .chatbot-card-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .welcome-chatbots .chatbot-card {
+    height: 100%;
+  }
+}
+
 /* Chatbot Conversation View */
 .chatbot-chat-body {
   flex: 1;

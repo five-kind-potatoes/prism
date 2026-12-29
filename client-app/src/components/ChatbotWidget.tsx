@@ -45,47 +45,54 @@ export function renderBotIcon(icon: ChatbotIconKey, size = 18) {
   }
 }
 
-interface ChatbotListContentProps {
+interface ChatbotListProps {
   messagesByBot: Record<string, ChatMessage[]>;
   onSelectBot: (bot: DepartmentChatbot) => void;
 }
 
-function ChatbotListContent({ messagesByBot, onSelectBot }: ChatbotListContentProps) {
+/** 부서 챗봇 카드 목록. 챗봇 창과 사내 직원 첫 화면이 함께 쓴다. */
+export function ChatbotCardList({ messagesByBot, onSelectBot }: ChatbotListProps) {
+  return (
+    <ul className="chatbot-card-list">
+      {DEPARTMENT_CHATBOTS.map((bot) => {
+        const msgCount = (messagesByBot[bot.id] ?? []).length;
+        return (
+          <li key={bot.id}>
+            <button
+              type="button"
+              className="chatbot-card"
+              onClick={() => onSelectBot(bot)}
+            >
+              <span className={`chatbot-avatar accent-${bot.accent}`}>
+                {renderBotIcon(bot.icon, 18)}
+              </span>
+              <div className="chatbot-card-content">
+                <div className="chatbot-card-top">
+                  <strong>{bot.name}</strong>
+                  <span className={`chatbot-team-badge accent-${bot.accent}`}>{bot.team}</span>
+                </div>
+                <p>{bot.description}</p>
+                {msgCount > 0 && (
+                  <span className="chatbot-card-active">대화 이어서 하기</span>
+                )}
+              </div>
+              <ChevronRight size={15} className="chatbot-card-chevron" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function ChatbotListContent({ messagesByBot, onSelectBot }: ChatbotListProps) {
   return (
     <div className="chatbot-list-body">
       <p className="chatbot-list-intro">
         부서 챗봇을 선택하면 화면이 반으로 나뉘어 범용 채팅과 나란히 대화할 수 있습니다.
       </p>
 
-      <ul className="chatbot-card-list">
-        {DEPARTMENT_CHATBOTS.map((bot) => {
-          const msgCount = (messagesByBot[bot.id] ?? []).length;
-          return (
-            <li key={bot.id}>
-              <button
-                type="button"
-                className="chatbot-card"
-                onClick={() => onSelectBot(bot)}
-              >
-                <span className={`chatbot-avatar accent-${bot.accent}`}>
-                  {renderBotIcon(bot.icon, 18)}
-                </span>
-                <div className="chatbot-card-content">
-                  <div className="chatbot-card-top">
-                    <strong>{bot.name}</strong>
-                    <span className={`chatbot-team-badge accent-${bot.accent}`}>{bot.team}</span>
-                  </div>
-                  <p>{bot.description}</p>
-                  {msgCount > 0 && (
-                    <span className="chatbot-card-active">대화 이어서 하기</span>
-                  )}
-                </div>
-                <ChevronRight size={15} className="chatbot-card-chevron" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <ChatbotCardList messagesByBot={messagesByBot} onSelectBot={onSelectBot} />
     </div>
   );
 }
@@ -337,6 +344,7 @@ export function ChatbotSplitPane({
         await streamChatCompletion(
           {
             alias: selectedAlias,
+            chatbotId: selectedBot.id,
             employeeId,
             messages: outgoing,
             references: selectedBot.references,

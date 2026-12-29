@@ -33,6 +33,7 @@ type gateway struct {
 	findFallbacks findFallbacks
 	findKey       findProviderKey
 	check         checkNumbers
+	pickAlias     routeModel // prism-auto 요청의 난이도 라우터
 	limits        limiter
 	budget        budget
 	health        *health
@@ -67,19 +68,22 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 별칭으로 실제 모델과 공급사를 찾는다
-	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancelFind()
-	m, err := g.findModel(findCtx, req.Alias)
-	if errors.Is(err, errModelNotFound) {
-		writeError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
-		return
-	}
-	if err != nil {
-		// 별칭이 없는 것이 아니라 확인하지 못한 것이므로 404가 아닌 503을 보낸다
-		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
-		writeError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
-		return
+	// 2. 일반 별칭은 먼저 DB에서 확인한다. prism-auto는 개인정보 마스킹 뒤에 라우터가 실제 별칭을 고른다
+	var m model
+	if req.Alias != autoAlias {
+		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+		m, err = g.findModel(findCtx, req.Alias)
+		cancelFind()
+		if errors.Is(err, errModelNotFound) {
+			writeError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
+			return
+		}
+		if err != nil {
+			// 별칭이 없는 것이 아니라 확인하지 못한 것이므로 404가 아닌 503을 보낸다
+			log.Printf("별칭 확인 실패: id=%s: %v", id, err)
+			writeError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+			return
+		}
 	}
 
 	// 여기부터는 거부한 요청도 필요하면 기록한다. 실제 모델은 LLM을 호출할 때 채운다
@@ -109,6 +113,35 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry.PersonalInfo = masked.Counts
+
+	// 3-1. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
+	if req.Alias == autoAlias {
+		if !entry.Caller.canUse(autoAlias) {
+			entry.reject(w, http.StatusForbidden, "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
+			record()
+			return
+		}
+		decision := g.chooseAlias(r.Context(), req)
+		writeRouteHeaders(w, decision)
+
+		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+		m, err = g.findModel(findCtx, decision.Alias)
+		cancelFind()
+		if errors.Is(err, errModelNotFound) {
+			entry.Alias = decision.Alias
+			entry.reject(w, http.StatusNotFound, "model_not_found", "등록되지 않은 모델입니다: "+decision.Alias)
+			record()
+			return
+		}
+		if err != nil {
+			log.Printf("라우팅된 별칭 확인 실패: id=%s alias=%s: %v", id, decision.Alias, err)
+			entry.fail(w, http.StatusServiceUnavailable, "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+			record()
+			return
+		}
+		req.Alias = decision.Alias
+		entry.Alias = decision.Alias
+	}
 
 	// 4. 이 키로 쓸 수 있는 모델인지, 최대 비용을 계산할 수 있는지 확인한다
 	if !entry.Caller.canUse(req.Alias) {

@@ -1,29 +1,30 @@
 import { FolderGit2, FolderOpen, GitBranch, Github, SlidersHorizontal } from "lucide-react";
-import { DEPARTMENT_CHATBOTS, type DepartmentChatbot } from "../lib/chatbots";
-import type { GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
-import { renderBotIcon } from "./ChatbotWidget";
+import type { DepartmentChatbot } from "../lib/chatbots";
+import type { ChatMessage, GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
+import { ChatbotCardList } from "./ChatbotWidget";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
   employeeName: string;
-  /** 챗봇 창이 열려 있으면 자리가 좁아 카드를 보이지 않는다 */
-  onSelectBot?: (bot: DepartmentChatbot) => void;
   activeProject: Project | null;
   localWorkspace: LocalWorkspaceState | null;
   githubConn: GitHubConnection | null;
   onEditProject: (project: Project) => void;
   onPickFolder: () => void;
+  chatbotMessages: Record<string, ChatMessage[]>;
+  onSelectChatbot: (bot: DepartmentChatbot) => void;
 }
 
 export function WelcomeScreen({
   persona,
   employeeName,
-  onSelectBot,
   activeProject,
   localWorkspace,
   githubConn,
   onEditProject,
   onPickFolder,
+  chatbotMessages,
+  onSelectChatbot,
 }: WelcomeScreenProps) {
   if (activeProject) {
     return (
@@ -96,27 +97,12 @@ export function WelcomeScreen({
             ? "작업할 폴더나 GitHub 저장소를 열어 그 폴더 안에서 리뷰, 디버깅, 기능 구현을 바로 진행해 보세요."
             : "부서 챗봇을 고르거나, 아래 입력창에서 자유롭게 질문하세요."}
         </p>
-        {persona === "employee" && onSelectBot && (
-          <ul className="welcome-bots" aria-label="부서 챗봇">
-            {DEPARTMENT_CHATBOTS.map((bot) => (
-              <li key={bot.id}>
-                <button type="button" className="chatbot-card" onClick={() => onSelectBot(bot)}>
-                  <span className={`chatbot-avatar accent-${bot.accent}`}>
-                    {renderBotIcon(bot.icon, 20)}
-                  </span>
-                  <div className="chatbot-card-content">
-                    <div className="chatbot-card-top">
-                      <strong>{bot.name}</strong>
-                      <span className={`chatbot-team-badge accent-${bot.accent}`}>{bot.team}</span>
-                    </div>
-                    <p>{bot.description}</p>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
+      {persona === "employee" && (
+        <div className="welcome-chatbots">
+          <ChatbotCardList messagesByBot={chatbotMessages} onSelectBot={onSelectChatbot} />
+        </div>
+      )}
     </section>
   );
 }

@@ -72,6 +72,7 @@ func main() {
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
 		check:           maskRequest,
+		pickAlias:       newHTTPRouterFromEnv(),
 		limits:          limits,
 		budget:          budget,
 		save:            saveLogInDB(db),
