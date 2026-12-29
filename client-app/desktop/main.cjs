@@ -3,10 +3,16 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { execFile } = require("node:child_process");
 
+// 설치 파일에서는 server 폴더가 이 파일 옆에 있다
+const packagedKeys = path.join(__dirname, "server", "serviceKeys.cjs");
+const { prismKeyFor, SERVICE_HEADER } = require(
+  fs.existsSync(packagedKeys) ? packagedKeys : "../server/serviceKeys.cjs",
+);
+
 const activeStreams = new Map();
 const GATEWAY_URL = (process.env.GATEWAY_URL || "http://127.0.0.1:8002").replace(/\/+$/, "");
 const CONSOLE_API_URL = (process.env.CONSOLE_API_URL || "http://127.0.0.1:8001").replace(/\/+$/, "");
-const PRISM_API_KEY = process.env.PRISM_API_KEY || "prism-local-only-key";
+const PRISM_API_KEY = prismKeyFor("general");
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
@@ -324,12 +330,17 @@ ipcMain.handle("prism:clientAliases", async () => {
   }
 });
 
+function withPrismKey(url, { [SERVICE_HEADER]: service, ...headers }) {
+  const key = prismKeyFor(service);
+  if (url.startsWith("/v1/") && key && !headers.Authorization) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
+}
+
 ipcMain.handle("prism:requestJson", async (_event, { url, method = "GET", headers = {} }) => {
   const resolved = url.startsWith("/") ? `${GATEWAY_URL}${url}` : url;
-  const mergedHeaders = { ...headers };
-  if (url.startsWith("/v1/") && PRISM_API_KEY && !mergedHeaders.Authorization) {
-    mergedHeaders.Authorization = `Bearer ${PRISM_API_KEY}`;
-  }
+  const mergedHeaders = withPrismKey(url, headers);
   const res = await fetch(resolved, { method, headers: mergedHeaders });
   const body = await res.text();
   return {
@@ -351,10 +362,7 @@ ipcMain.on("prism:startStream", async (event, { streamId, url, headers = {}, bod
 
   try {
     const resolved = url.startsWith("/") ? `${GATEWAY_URL}${url}` : url;
-    const mergedHeaders = { ...headers };
-    if (url.startsWith("/v1/") && PRISM_API_KEY && !mergedHeaders.Authorization) {
-      mergedHeaders.Authorization = `Bearer ${PRISM_API_KEY}`;
-    }
+    const mergedHeaders = withPrismKey(url, headers);
     const res = await fetch(resolved, {
       method: "POST",
       headers: mergedHeaders,

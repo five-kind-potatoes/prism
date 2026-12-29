@@ -675,6 +675,7 @@ export function App({ employee }: { employee: DemoEmployee }) {
             employeeId,
             messages: outgoing,
             references: mergedRefs,
+            service: "general",
           },
           callbacks,
           controller.signal,

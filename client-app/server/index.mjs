@@ -5,13 +5,13 @@ import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { fetchServerAliases } from "./clientUsage.mjs";
 import { handleGitHubApi } from "./githubAuth.mjs";
+import { prismKeyFor, SERVICE_HEADER } from "./serviceKeys.cjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const PORT = Number(process.env.PORT || 80);
 const GATEWAY_TARGET = (process.env.GATEWAY_URL || "http://gateway:80").replace(/\/+$/, "");
 const CONSOLE_TARGET = (process.env.CONSOLE_API_URL || "http://console-api:8000").replace(/\/+$/, "");
-const PRISM_API_KEY = process.env.PRISM_API_KEY || "prism-local-only-key";
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
@@ -32,11 +32,12 @@ async function proxyToGateway(req, res) {
   for (const [k, v] of Object.entries(req.headers)) {
     if (!v) continue;
     const lower = k.toLowerCase();
-    if (lower === "host" || lower === "connection" || lower === "content-length") continue;
+    if (lower === "host" || lower === "connection" || lower === "content-length" || lower === SERVICE_HEADER) continue;
     headers[k] = Array.isArray(v) ? v.join(", ") : v;
   }
-  if (PRISM_API_KEY && !headers.authorization && !headers.Authorization) {
-    headers.Authorization = `Bearer ${PRISM_API_KEY}`;
+  const key = prismKeyFor(req.headers[SERVICE_HEADER]);
+  if (key && !headers.authorization && !headers.Authorization) {
+    headers.Authorization = `Bearer ${key}`;
   }
 
   const chunks = [];
@@ -114,7 +115,7 @@ const server = http.createServer(async (req, res) => {
       const data = await fetchServerAliases({
         consoleUrl: CONSOLE_TARGET,
         gatewayUrl: GATEWAY_TARGET,
-        prismApiKey: PRISM_API_KEY,
+        prismApiKey: prismKeyFor("general"),
         adminToken: ADMIN_TOKEN,
       });
       res.writeHead(200, {

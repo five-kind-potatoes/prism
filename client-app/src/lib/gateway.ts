@@ -17,6 +17,8 @@ export interface ChatStreamParams {
   employeeId?: string;
   messages: OutgoingMessage[];
   references: PrismReference[];
+  /** 범용 채팅은 "general", 부서 챗봇은 챗봇 id. 서버가 이 값으로 Prism 키를 고른다 */
+  service: string;
 }
 
 export interface ChatStreamCallbacks {
@@ -381,6 +383,7 @@ export async function streamChatCompletion(
   const url = "/v1/chat/completions";
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "x-app-service": params.service,
   };
   const body = buildChatBody(params);
 

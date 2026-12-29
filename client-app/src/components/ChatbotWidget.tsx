@@ -340,6 +340,7 @@ export function ChatbotSplitPane({
             employeeId,
             messages: outgoing,
             references: selectedBot.references,
+            service: selectedBot.id,
           },
           {
             onMeta(patch) {

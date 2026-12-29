@@ -95,7 +95,12 @@ services:
       GATEWAY_URL: http://gateway:80
       CONSOLE_API_URL: http://console-api:8000
       ADMIN_TOKEN: ${ADMIN_TOKEN:-local-admin-token}
-      PRISM_API_KEY: ${PRISM_API_KEY:-prism-local-only-key}
+      # 범용 채팅의 키와 챗봇별 키. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
+      PRISM_API_KEY: ${PRISM_API_KEY:-}
+      PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:-}
+      PRISM_KEY_MKT_COPY: ${PRISM_KEY_MKT_COPY:-}
+      PRISM_KEY_IT_HELPDESK: ${PRISM_KEY_IT_HELPDESK:-}
+      PRISM_KEY_SEC_POLICY: ${PRISM_KEY_SEC_POLICY:-}
       PRISM_MODEL_ALIAS: ${PRISM_MODEL_ALIAS:-prism-fake}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
