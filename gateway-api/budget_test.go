@@ -201,6 +201,7 @@ func TestDBBudgetOpensFromLogs(t *testing.T) {
 func TestDBBudgetSweepsAfterServerStops(t *testing.T) {
 	b, c := testDB(t)
 	old, live := entryOf(c), entryOf(c)
+	old.Requested, old.RouteReason = "prism-auto", "embedding_router"
 	oldHold, _ := b.reserve(t.Context(), old, 2*dollar, 10*dollar)
 	liveHold, err := b.reserve(t.Context(), live, dollar, 10*dollar)
 	if err != nil {
@@ -219,6 +220,10 @@ func TestDBBudgetSweepsAfterServerStops(t *testing.T) {
 	var code, user string
 	if err := b.db.QueryRow(t.Context(), `SELECT error_code, user_id FROM request_logs WHERE id = $1 AND cost_usd IS NULL`, old.ID).Scan(&code, &user); err != nil || code != "server_stopped" || user != "emp-1" {
 		t.Errorf("기록 = %s %s, 오류 = %v", code, user, err)
+	}
+	var requested, reason string
+	if err := b.db.QueryRow(t.Context(), `SELECT requested_alias, route_reason FROM request_logs WHERE id = $1`, old.ID).Scan(&requested, &reason); err != nil || requested != "prism-auto" || reason != "embedding_router" {
+		t.Errorf("라우터의 판단 = %s %s, 오류 = %v", requested, reason, err)
 	}
 	settle(t, b, oldHold, old, dollar) // 이미 정리한 요청은 두 번 세지 않는다
 	settle(t, b, liveHold, live, dollar)

@@ -30,6 +30,21 @@ const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
   stream_interrupted: ['응답 실패', '응답을 보내던 중에 모델 공급사와의 연결이 끊겼어요.'],
   internal_error: ['기타', 'Prism 내부 오류로 요청을 처리하지 못했어요.', '내부 오류'],
 }
+
+/** 라우터(router-api, gateway-api/router.go)가 남기는 이유 */
+const ROUTE_REASONS: Record<string, string> = {
+  tool_use: '도구를 쓰는 요청',
+  complex_input: '질문이나 자료가 긴 요청',
+  low_similarity_ood: '처음 보는 유형이라 고성능 모델 사용',
+  empty_query: '질문에 글이 없어 고성능 모델 사용',
+  router_fallback: '라우터가 응답하지 않아 고성능 모델 사용',
+  router_unconfigured: '라우터가 설정되지 않아 고성능 모델 사용',
+}
+function routeReason(r: RequestLog): string {
+  if (r.route_reason === 'embedding_router') return r.model_alias === 'prism-fast' ? '쉬운 질문' : '어려운 질문'
+  return ROUTE_REASONS[r.route_reason ?? ''] ?? r.route_reason ?? '기록 없음'
+}
+
 const countNumbers = (r: RequestLog) => Object.values(r.personal_info ?? {}).reduce((a, b) => a + b, 0)
 
 /** 요청 하나의 결과. 실패하거나 차단된 것만 빨간색으로 눈에 띄게 한다 */
@@ -179,6 +194,7 @@ function RequestTable({ requests, team }: { requests: RequestLog[]; team?: strin
                   {r.team} · {r.user_id ?? '직원 ID 미입력'} ·{' '}
                 </span>
                 {r.provider_model ?? '모델 미호출'}
+                {r.requested_alias && ' (자동 선택)'}
               </span>
               <Result request={r} />
               <span className="small muted">{exactTime(r.created_at)}</span>
@@ -275,6 +291,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           title="요청"
           items={[
             ['모델 별칭', r.model_alias],
+            ...(r.requested_alias ? ([['자동 선택', `${r.requested_alias} · ${routeReason(r)}`]] as [string, ReactNode][]) : []),
             ['업무 이름', r.task_name ?? '없음'],
             ['직원 ID', r.user_id ?? '미입력'],
             ['프롬프트 버전', r.prompt_version ?? '없음'],

@@ -123,12 +123,13 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		decision := g.chooseAlias(r.Context(), req)
 		writeRouteHeaders(w, decision)
+		req.Alias = decision.Alias
+		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, decision.Alias, decision.Reason
 
 		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
 		m, err = g.findModel(findCtx, decision.Alias)
 		cancelFind()
 		if errors.Is(err, errModelNotFound) {
-			entry.Alias = decision.Alias
 			entry.reject(w, http.StatusNotFound, "model_not_found", "등록되지 않은 모델입니다: "+decision.Alias)
 			record()
 			return
@@ -139,8 +140,6 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			record()
 			return
 		}
-		req.Alias = decision.Alias
-		entry.Alias = decision.Alias
 	}
 
 	// 4. 이 키로 쓸 수 있는 모델인지, 최대 비용을 계산할 수 있는지 확인한다

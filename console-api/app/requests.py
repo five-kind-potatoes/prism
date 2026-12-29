@@ -16,7 +16,7 @@ router = APIRouter(
 
 SELECT = """
     SELECT r.id, t.name AS team, k.name AS service, r.user_id, r.task_name, r.prompt_version,
-           r.model_alias, r.provider, r.provider_model, r.is_streaming,
+           r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
            r.personal_info, r.first_token_ms, r.latency_ms, r.created_at
@@ -34,6 +34,8 @@ class RequestLog(BaseModel):
     task_name: str | None
     prompt_version: str | None
     model_alias: str
+    requested_alias: str | None  # prism-auto처럼 라우터를 거친 요청이 처음 부른 별칭
+    route_reason: str | None  # 라우터가 model_alias를 고른 이유
     provider: str | None
     provider_model: str | None
     is_streaming: bool
