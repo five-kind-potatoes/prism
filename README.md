@@ -10,6 +10,7 @@
 |---|---|---|
 | `gateway-api` | AI 요청 처리 | Go |
 | `console-api` | 설정 관리와 분석 | Python, FastAPI |
+| `console-web` | 관리자 콘솔 화면 (연결하는 중) | React, nginx |
 | `client-app` | 직원이 쓰는 챗봇 화면 | React, Node.js |
 | `db` | DB 테이블 변경 관리 | SQL, goose |
 | `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
@@ -40,6 +41,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 |---|---|
 | 콘솔 API | http://localhost:8001 (API 문서: http://localhost:8001/docs) |
 | Gateway API (두 대의 입구) | http://localhost:8002 (모델 상태: http://localhost:8002/health/models) |
+| 관리자 콘솔 화면 | http://localhost:3001 |
 | 챗봇 화면 (아래의 테스트용 키를 먼저 넣기) | http://localhost:3000 |
 | 가짜 LLM이 받은 요청 보기 | http://localhost:8003/received |
 

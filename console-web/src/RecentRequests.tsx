@@ -1,0 +1,318 @@
+import { Ban, Check, ChevronLeft, Copy, Maximize2, RotateCw, X } from 'lucide-react'
+import { type ReactNode, useRef, useState } from 'react'
+import { consoleApi, ConsoleError, REQUEST_LIMIT, type RequestLog } from './consoleApi'
+import { daysSince, exactTime, timeLabel } from './format'
+import { type Loading, useLoad, Waiting } from './load'
+import { pageLink } from './menu'
+import { KEY_PAGE } from './KeyPage'
+import { keyState } from './policyExample'
+import { store } from './policyStore'
+
+export const REQUEST_PAGE = '감사/AI 사용 기록'
+
+/** 요청 분류. 요청 하나는 한 분류에만 들어가서, 수를 모두 더하면 전체가 된다 */
+const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '응답 실패', '기타'] as const
+type Kind = (typeof KINDS)[number]
+
+/** 게이트웨이가 남기는 error_code마다 분류와 관리자가 알아야 할 설명을 둔다. 모델 공급사의 오류(provider_로 시작)는 아래에서 "응답 실패"가 된다 */
+const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
+  personal_info_blocked: ['개인정보 차단', '요청에서 주민등록번호 또는 카드번호가 탐지되어 모델 호출을 차단했어요.'],
+  model_not_allowed: ['모델 권한 없음', '이 Prism 키에 허용되지 않은 모델이라 호출을 차단했어요.'],
+  rate_limited: ['호출 한도 초과', '분당 호출 한도를 초과해 모델 호출을 차단했어요. 잠시 뒤 다시 요청할 수 있어요.'],
+  request_exceeds_rate_limit: ['호출 한도 초과', '요청 하나가 분당 토큰 한도보다 커서 모델 호출을 차단했어요.'],
+  budget_exceeded: ['예산 한도 초과', '팀의 이번 달 예산 한도를 초과해 모델 호출을 차단했어요.'],
+  client_disconnected: ['기타', '응답이 끝나기 전에 서비스나 사용자가 연결을 종료했어요.', '연결 종료'],
+  privacy_check_unavailable: ['기타', '개인정보를 검사하지 못해 모델 호출을 차단했어요.', '개인정보 검사 불가'],
+  limit_check_unavailable: ['기타', '예산과 호출 한도를 확인하지 못해 모델 호출을 차단했어요.', '한도 확인 불가'],
+  cost_not_predictable: ['기타', '최대 비용을 미리 계산할 수 없어 모델 호출을 차단했어요.', '비용 예측 불가'],
+  unsupported_parameter: ['기타', '모델이 지원하지 않는 항목이 있어 요청을 처리하지 못했어요.', '미지원 항목'],
+  provider_not_configured: ['응답 실패', '이 모델의 공급사 키가 등록되지 않아 모델을 호출하지 못했어요.'],
+  provider_key_unavailable: ['응답 실패', '공급사 키를 확인하지 못해 모델을 호출하지 못했어요.'],
+  provider_rejected_request: ['응답 실패', '모델 공급사가 요청 내용을 거절했어요. 서비스가 보낸 항목을 확인해야 해요.'],
+  stream_interrupted: ['응답 실패', '응답을 보내던 중에 모델 공급사와의 연결이 끊겼어요.'],
+  internal_error: ['기타', 'Prism 내부 오류로 요청을 처리하지 못했어요.', '내부 오류'],
+}
+const countNumbers = (r: RequestLog) => Object.values(r.personal_info ?? {}).reduce((a, b) => a + b, 0)
+
+/** 요청 하나의 결과. 실패하거나 차단된 것만 빨간색으로 눈에 띄게 한다 */
+export function result(r: RequestLog): { kind: Kind; isStopped: boolean; label: string; reason: string } {
+  if (r.error_code) {
+    const [kind, reason, label = kind] = ERRORS[r.error_code] ?? ['응답 실패', '모델 공급사의 오류나 시간 초과로 응답을 완료하지 못했어요.']
+    return { kind, isStopped: r.error_code !== 'client_disconnected', label, reason }
+  }
+  if (r.personal_info) return { kind: '개인정보 마스킹', isStopped: false, label: `개인정보 ${countNumbers(r)}건 마스킹`, reason: '탐지된 개인정보를 마스킹해 모델에 전송하고, 응답에서 원래 값으로 복원했어요.' }
+  if ((r.attempts ?? 1) > 1) return { kind: '재시도 후 응답', isStopped: false, label: '재시도 후 응답', reason: '이전 호출이 실패해 재시도하거나 예비 모델로 전환했어요.' }
+  return { kind: '응답 완료', isStopped: false, label: '응답 완료', reason: '' }
+}
+
+function Result({ request }: { request: RequestLog }) {
+  const { isStopped, label } = result(request)
+  return (
+    <span className={`small request-result ${isStopped ? 'over' : 'muted'}`}>
+      {isStopped && <Ban size={14} aria-hidden />}
+      {label}
+    </span>
+  )
+}
+
+const usd = (amount: string | null) => (amount === null ? '없음' : `$${Number(amount).toFixed(5)}`)
+const link = (r: RequestLog) => pageLink(REQUEST_PAGE, r.id)
+const ofTeam = (requests: RequestLog[], team?: string) => requests.filter((r) => !team || r.team === team)
+
+/** 최근 24시간의 요청. 서버가 최근 100건만 보내므로 요청이 많으면 일부만 들어 있다 */
+const lastDay = (requests: RequestLog[], team?: string) => ofTeam(requests, team).filter((r) => Date.now() - Date.parse(r.created_at) < 24 * 60 * 60_000)
+
+function ago(time: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(time)) / 60_000)
+  return minutes < 60 ? `${minutes}분 전` : timeLabel(time)
+}
+
+/** 7일 안에 만료되는 Prism 키. 이미 교체한 키는 뺀다. 만료되면 그 서비스의 요청이 모두 거절된다. 급한 것부터 */
+const expiringKeys = (team?: string) =>
+  store.keys
+    .filter((key) => (!team || key.team === team) && keyState(key) === '사용 중')
+    .map((key) => ({ ...key, days: -daysSince(key.expires) }))
+    .filter(({ days }) => days <= 7)
+    .sort((a, b) => a.days - b.days)
+
+/** 홈의 주요 이슈. 최근 24시간에 차단되거나 실패한 요청을 최근 것부터 하나씩 보여준다. 줄을 누르면 그 요청의 상세로 간다 */
+export function IssuesCard({ team }: { team?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const requests = useLoad(consoleApi.requests)
+  const issues = lastDay(requests.data ?? [], team).filter((r) => result(r).isStopped)
+  const keys = expiringKeys(team)
+  return (
+    <section className="card request-card">
+      <div className="request-head">
+        <h2>
+          주요 이슈 <span className="small muted">최근 {issues.length + keys.length}건</span>
+        </h2>
+        <button className="icon" aria-label="요청 기록 크게 보기" title="요청 기록 크게 보기" onClick={() => dialog.current?.showModal()}>
+          <Maximize2 size={16} aria-hidden />
+        </button>
+      </div>
+      {(!requests.data || requests.error) && <Waiting {...requests} />}
+      {requests.data && issues.length + keys.length === 0 && <p className="muted home-empty">확인할 이슈가 없어요.</p>}
+      <ul className="request-list">
+        {keys.map((key) => (
+          <li key={key.id}>
+            <a className="request-row" href={pageLink(KEY_PAGE)}>
+              <span>Prism 키 만료 예정</span>
+              <b>{key.days === 0 ? '오늘' : `${key.days}일 남음`}</b>
+              <span className="small muted">
+                {key.team} {key.service}
+              </span>
+              <span className="small muted">{exactTime(key.expires).slice(0, 10)}</span>
+            </a>
+          </li>
+        ))}
+        {issues.map((r) => (
+          <li key={r.id}>
+            <a className="request-row" href={link(r)}>
+              <span>{result(r).label}</span>
+              <span className="small muted">{ago(r.created_at)}</span>
+              <span className="small muted">
+                {r.team} {r.service}
+              </span>
+              <span className="small muted">{r.user_id}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {/* 창 바깥을 눌러도 닫힌다 */}
+      <dialog ref={dialog} className="wide" aria-labelledby="requests-title" onClick={(event) => event.target === event.currentTarget && dialog.current?.close()}>
+        <div className="request-window">
+          <div className="row">
+            <h2 id="requests-title">요청 기록</h2>
+            <button className="icon" aria-label="닫기" onClick={() => dialog.current?.close()}>
+              <X size={20} aria-hidden />
+            </button>
+          </div>
+          {requests.data && <RequestTable requests={requests.data} team={team} />}
+        </div>
+      </dialog>
+    </section>
+  )
+}
+
+/** 거르기 단추와 요청 목록. 큰 창과 AI 사용 기록 화면이 함께 쓴다 */
+function RequestTable({ requests, team }: { requests: RequestLog[]; team?: string }) {
+  const [kind, setKind] = useState<Kind>() // 비어 있으면 전체
+  const items = ofTeam(requests, team)
+  const shown = items.filter((r) => !kind || result(r).kind === kind)
+  return (
+    <>
+      <div className="tabs request-tabs" role="group" aria-label="거르기">
+        {[undefined, ...KINDS].map((k) => (
+          <button key={k ?? '전체'} aria-pressed={k === kind} onClick={() => setKind(k)}>
+            {k ?? '전체'} {k ? items.filter((r) => result(r).kind === k).length : items.length}
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 && <p className="muted home-empty">해당하는 요청이 없어요.</p>}
+      <ul className="rows request-table">
+        {shown.length > 0 && (
+          <li className="small muted request-columns" aria-hidden>
+            {['요청 ID', '서비스', '팀', '직원 ID', '응답 모델', '결과', '요청 시각'].map((name) => (
+              <span key={name}>{name}</span>
+            ))}
+          </li>
+        )}
+        {shown.map((r) => (
+          <li key={r.id}>
+            <a href={link(r)}>
+              <span className="small muted request-id" title={r.id}>
+                {r.id.slice(0, 8)}
+              </span>
+              <span>{r.service}</span>
+              <span className="muted">{r.team}</span>
+              <span className="muted">{r.user_id ?? '미입력'}</span>
+              <span className="muted">
+                <span className="phone-only">
+                  {r.team} · {r.user_id ?? '직원 ID 미입력'} ·{' '}
+                </span>
+                {r.provider_model ?? '모델 미호출'}
+              </span>
+              <Result request={r} />
+              <span className="small muted">{exactTime(r.created_at)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+/** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
+export function RequestsPage({ id }: { id?: string }) {
+  return id === undefined ? <RequestListPage /> : <RequestDetailPage key={id} id={id} />
+}
+
+function RequestListPage() {
+  const requests = useLoad(consoleApi.requests)
+  const { data, error, retry } = requests
+  return (
+    <section className="card">
+      <div className="request-head">
+        <p className="muted">최근 요청을 {REQUEST_LIMIT}건까지 보여줘요.</p>
+        <button className="icon" aria-label="새로 고침" title="새로 고침" onClick={retry}>
+          <RotateCw size={16} aria-hidden />
+        </button>
+      </div>
+      {(!data || error) && <Waiting {...requests} />}
+      {data && <RequestTable requests={data} />}
+    </section>
+  )
+}
+
+/** 없는 요청이면 null을 받는다. 서버 오류와 구분해서 안내한다 */
+const findRequest = (id: string) =>
+  consoleApi.request(id).catch((error: unknown) => {
+    if (error instanceof ConsoleError && error.status === 404) return null
+    throw error
+  })
+
+function RequestDetailPage({ id }: { id: string }) {
+  const request: Loading<{ found: RequestLog | null }> = useLoad(() => findRequest(id).then((found) => ({ found })))
+  return (
+    <>
+      <a className="back-link" href={pageLink(REQUEST_PAGE)}>
+        <ChevronLeft size={16} aria-hidden />
+        요청 목록
+      </a>
+      {!request.data ? (
+        <Waiting {...request} />
+      ) : request.data.found ? (
+        <RequestDetail request={request.data.found} />
+      ) : (
+        <p className="muted home-empty">없는 요청이에요. 요청 ID를 다시 확인해 주세요.</p>
+      )}
+    </>
+  )
+}
+
+/** 요청 ID 전체와 복사 단추. 개발자가 받은 X-Request-ID와 견주어 볼 수 있다 */
+function RequestId({ id }: { id: string }) {
+  const [isCopied, setIsCopied] = useState(false)
+  const Icon = isCopied ? Check : Copy
+  return (
+    <p className="request-id-line">
+      <span className="muted">요청 ID</span>
+      <span className="request-id">{id}</span>
+      <button className="icon" aria-label={isCopied ? '복사했어요' : '요청 ID 복사'} title="복사" onClick={() => navigator.clipboard.writeText(id).then(() => setIsCopied(true), () => {})}>
+        <Icon size={16} aria-hidden />
+      </button>
+    </p>
+  )
+}
+
+function RequestDetail({ request: r }: { request: RequestLog }) {
+  const { isStopped, reason } = result(r)
+  const seconds = (ms: number | null) => (ms === null ? '없음' : `${(ms / 1000).toFixed(ms < 100 ? 2 : 1)}초`)
+  const count = (value: number | null) => (value === null ? '없음' : `${value.toLocaleString('ko-KR')}개`)
+  return (
+    <>
+      <section className="card request-detail">
+        <div className="card-head">
+          <h2>{r.service}</h2>
+          <Result request={r} />
+        </div>
+        <p className="muted">
+          {r.team} · {exactTime(r.created_at)}
+        </p>
+        <RequestId key={r.id} id={r.id} />
+        {reason && <p className={isStopped ? 'notice danger' : 'request-reason'}>{reason}</p>}
+      </section>
+      <div className="request-facts">
+        <Facts
+          title="요청"
+          items={[
+            ['모델 별칭', r.model_alias],
+            ['업무 이름', r.task_name ?? '없음'],
+            ['직원 ID', r.user_id ?? '미입력'],
+            ['프롬프트 버전', r.prompt_version ?? '없음'],
+          ]}
+        />
+        <Facts
+          title="응답"
+          items={[
+            ['응답 모델', r.provider_model ?? '모델 미호출'],
+            ['모델 호출 횟수', r.attempts === null ? '기록 없음' : `${r.attempts}회`],
+            ['첫 토큰 응답 시간', seconds(r.first_token_ms)],
+            ['총 응답 시간', seconds(r.latency_ms)],
+          ]}
+        />
+        <Facts
+          title="비용"
+          items={[
+            ['실제 비용', usd(r.cost_usd)],
+            ['예산 차감액', usd(r.budget_usd)],
+            ['입력 토큰', count(r.input_tokens)],
+            ['출력 토큰', count(r.output_tokens)],
+          ]}
+        />
+        <Facts
+          title="개인정보 탐지"
+          items={r.personal_info ? Object.entries(r.personal_info).map(([kind, n]) => [kind, `${n}건 ${r.error_code === 'personal_info_blocked' ? '차단' : '마스킹'}`]) : [['탐지 항목', '없음']]}
+        />
+      </div>
+      <p className="small muted request-note">요청과 응답의 원문, 탐지된 개인정보는 저장하지 않아요. 응답 코드 {r.status_code}</p>
+    </>
+  )
+}
+
+function Facts({ title, items }: { title: string; items: [string, ReactNode][] }) {
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      <dl>
+        {items.map(([label, value]) => (
+          <div key={label} className="row">
+            <dt className="muted">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}

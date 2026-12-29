@@ -103,6 +103,14 @@ services:
     ports: ["127.0.0.1:3000:80"]     # http://localhost:3000 에서 챗봇을 연다
     depends_on: [gateway, console-api]
 
+  # 관리자 콘솔 화면. 관리자 토큰은 이 서버가 붙이므로 브라우저에는 보이지 않는다
+  console-web:
+    build: ./console-web
+    environment:
+      ADMIN_TOKEN: local-admin-token   # console-api와 같은 값
+    ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. 로그인이 없으므로 밖에 열지 않는다
+    depends_on: [console-api]
+
 volumes:
   go-cache:
   db-data:
