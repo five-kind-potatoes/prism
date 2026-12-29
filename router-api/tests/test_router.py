@@ -1,0 +1,95 @@
+import numpy as np
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.router import DifficultyRouter, RouteFeatures
+
+
+class FakeEncoder:
+    """테스트용 결정적 임베딩 인코더. 쉬운/어려운 단어를 서로 직교 축에 배치한다."""
+
+    def encode(self, texts: list[str]) -> np.ndarray:
+        vecs = []
+        for t in texts:
+            if "연차" in t or "번역" in t or "안녕" in t or "메일" in t:
+                v = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+            elif "데드락" in t or "독소조항" in t or "설계" in t or "리뷰" in t:
+                v = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+            else:
+                # 시드와 직교하는 OOD 벡터
+                v = np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float32)
+            vecs.append(v)
+        return np.stack(vecs, axis=0)
+
+
+SAMPLE_SEEDS = [
+    ("연차는 며칠 생기나요?", 1),
+    ("반차 사용 기준 알려줘 연차", 1),
+    ("영어로 번역해줘", 1),
+    ("회의 안내 메일 써줘", 1),
+    ("안녕하세요", 1),
+    ("트랜잭션 데드락 원인 분석해줘", 0),
+    ("계약서 독소조항 분석해줘", 0),
+    ("분산 서킷 브레이커 아키텍처 설계해줘", 0),
+    ("인증 미들웨어 보안 리뷰해줘", 0),
+    ("멀티 AZ graceful shutdown 설계해줘", 0),
+]
+
+
+def make_router() -> DifficultyRouter:
+    return DifficultyRouter(
+        encoder=FakeEncoder(),
+        samples=SAMPLE_SEEDS,
+        fast_threshold=0.62,
+        min_similarity=0.40,
+        knn_k=3,
+    )
+
+
+def test_routes_easy_query_to_prism_fast():
+    router = make_router()
+    decision = router.route("연차 신청 방법 알려줘")
+    assert decision.alias == "prism-fast"
+    assert decision.difficulty == "easy"
+    assert decision.reason == "embedding_router"
+    assert decision.p_fast >= 0.58
+
+
+def test_routes_hard_query_to_prism_smart():
+    router = make_router()
+    decision = router.route("PostgreSQL 데드락 가능성 분석해줘")
+    assert decision.alias == "prism-smart"
+    assert decision.difficulty == "hard"
+    assert decision.reason == "embedding_router"
+
+
+def test_falls_back_to_prism_smart_on_low_similarity_ood():
+    router = make_router()
+    decision = router.route("IFRS 17 보험부채 회계 분개 기준")
+    assert decision.alias == "prism-smart"
+    assert decision.reason == "low_similarity_ood"
+
+
+def test_routes_tool_use_and_large_code_directly_to_prism_smart():
+    router = make_router()
+    tool_decision = router.route("안녕", RouteFeatures(has_tools=True))
+    assert tool_decision.alias == "prism-smart"
+    assert tool_decision.reason == "tool_use"
+
+    code_decision = router.route("안녕", RouteFeatures(has_code_block=True, code_lines=30))
+    assert code_decision.alias == "prism-smart"
+    assert code_decision.reason == "complex_input"
+
+
+def test_http_endpoints():
+    app = create_app(router_instance=make_router())
+    with TestClient(app) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "ok"
+
+        res = client.post("/route", json={"query": "회의 안내 메일 써줘"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["alias"] == "prism-fast"
+        assert body["difficulty"] == "easy"

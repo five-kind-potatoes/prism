@@ -93,6 +93,15 @@ export async function fetchServerAliases({
       names = names.filter((alias) => allowedSet.has(alias));
     }
 
+    // prism-fast와 prism-smart가 모두 제공·허용될 때만 자동 난이도 라우팅(prism-auto)을 활성화한다
+    const canAuto =
+      names.includes("prism-fast") &&
+      names.includes("prism-smart") &&
+      (!allowedSet || allowedSet.has("prism-auto"));
+    if (canAuto && !names.includes("prism-auto")) {
+      names = ["prism-auto", ...names];
+    }
+
     return names.length > 0
       ? { aliases: names, status: "ok" }
       : { aliases: [], status: "empty" };
