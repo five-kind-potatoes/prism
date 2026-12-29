@@ -109,7 +109,7 @@ services:
     environment:
       ADMIN_TOKEN: local-admin-token   # console-api와 같은 값
     ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. 로그인이 없으므로 밖에 열지 않는다
-    depends_on: [console-api]
+    depends_on: [console-api, gateway]
 
 volumes:
   go-cache:

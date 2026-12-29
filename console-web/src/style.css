@@ -653,6 +653,13 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
 .alias-table > div { margin-top: 16px; }
 .alias-table ul { margin: 0; padding: 0; list-style: none; }
 .alias-table li { padding-block: 12px; }
+/* AI 모델관리: 공급사 키와 모델 */
+.model-page { display: grid; gap: 16px; }
+.model-page .usage-table td:last-child { width: 72px; }
+.provider-row { padding-block: 12px; }
+dialog h3 { margin: 0; }
+dialog label.model-long { display: flex; align-items: center; gap: 8px; }
+.model-long input { width: 16px; height: 16px; margin: 0; }
 .alias-backups { display: grid; gap: 4px; }
 .alias-backups .policy-list { margin-top: 4px; }
 .alias-backups .policy-list li { padding-block: 4px; }

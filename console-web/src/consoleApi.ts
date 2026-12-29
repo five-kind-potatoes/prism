@@ -89,7 +89,14 @@ export type KeyLimits = Pick<Key, 'requests_per_minute' | 'tokens_per_minute'>
 export type Target = { provider: string; model: string }
 export type Alias = Target & { alias: string; updated_at: string }
 /** 요금은 토큰 100만 개당 달러이고 글자로 온다. 꺼진 모델은 별칭에 연결할 수 없다 */
-export type Model = Target & { is_enabled: boolean; input_price: string; output_price: string }
+export type Model = Target & { is_enabled: boolean; input_price: string; cached_price: string; cache_write_price: string; output_price: string }
+export type NewModel = Omit<Model, 'is_enabled' | 'provider'> & {
+  provider: 'openai' | 'anthropic' | 'fake' | 'fake-claude'
+  long_over?: number
+  long_input_rate?: string
+  long_output_rate?: string
+}
+export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 
@@ -102,7 +109,12 @@ export const consoleApi = {
 
   teams: () => call<Team[]>('GET', '/teams'),
   models: () => call<Model[]>('GET', '/models'),
-  providerKeys: () => call<{ provider: string }[]>('GET', '/providers'),
+  createModel: (model: NewModel) => call<Model>('POST', '/models', model),
+  switchModel: ({ provider, model }: Target, isEnabled: boolean) => call<Model>('PATCH', `/models/${provider}/${model}`, { is_enabled: isEnabled }),
+  /** 게이트웨이가 보고 있는 모델 상태. model은 "공급사/이름"이다 */
+  modelStates: () => call<{ model: string; state: string }[]>('GET', '/gateway/models'),
+  providerKeys: () => call<{ provider: string; updated_at: string }[]>('GET', '/providers'),
+  setProviderKey: (provider: string, key: string) => call<{ provider: string }>('PUT', `/providers/${provider}/key`, { key }),
 
   aliases: () => call<Alias[]>('GET', '/aliases'),
   setAlias: (alias: string, { provider, model }: Target) => call<Alias>('PUT', `/aliases/${alias}`, { provider, model }),

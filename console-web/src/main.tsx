@@ -4,6 +4,8 @@ import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
+import { AiStatusPage, STATUS_PAGE } from './AiStatus'
+import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
@@ -18,6 +20,8 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [REQUEST_PAGE]: ({ requestId }) => <RequestsPage id={requestId} />,
+  [STATUS_PAGE]: () => <AiStatusPage />,
+  [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
   [KEY_PAGE]: () => <KeyPage />,
 }

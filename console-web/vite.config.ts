@@ -8,6 +8,7 @@ export default defineConfig({
     strictPort: true,
     // nginx.conf와 같은 일을 한다: /api를 떼고 관리자 토큰을 붙여 콘솔 API로 넘기고, 다른 사이트의 요청은 막는다
     proxy: {
+      '/api/gateway/models': { target: 'http://127.0.0.1:8002', rewrite: () => '/health/models' },
       '/api': {
         target: 'http://127.0.0.1:8001',
         rewrite: (path) => path.replace(/^\/api/, ''),
