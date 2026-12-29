@@ -10,6 +10,7 @@
 |---|---|---|
 | `gateway-api` | AI 요청 처리 | Go |
 | `console-api` | 설정 관리와 분석 | Python, FastAPI |
+| `client-app` | 직원이 쓰는 챗봇 화면 | React, Node.js |
 | `db` | DB 테이블 변경 관리 | SQL, goose |
 | `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
 | `e2e` | 전체 흐름 점검 | Python |
@@ -39,6 +40,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 |---|---|
 | 콘솔 API | http://localhost:8001 (API 문서: http://localhost:8001/docs) |
 | Gateway API (두 대의 입구) | http://localhost:8002 (모델 상태: http://localhost:8002/health/models) |
+| 챗봇 화면 (아래의 테스트용 키를 먼저 넣기) | http://localhost:3000 |
 | 가짜 LLM이 받은 요청 보기 | http://localhost:8003/received |
 
 ### 테스트용 키 만들기
@@ -72,6 +74,7 @@ python3 e2e/check.py                                                           #
 python3 e2e/check_outage.py                                                    # 서버 한 대와 Redis를 잠깐 꺼 보기
 docker compose run --rm gateway-test                                           # gateway-api
 docker compose run --rm --build console-test                                   # console-api
+(cd client-app && npm ci && npm test && npm run build)                         # client-app
 ```
 
 ### DB 테이블 바꾸기

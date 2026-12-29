@@ -23,13 +23,14 @@ import type {
   Project,
   ThemeMode,
 } from "../types";
+import { DEMO_EMPLOYEES, type DemoEmployee, switchEmployee } from "../lib/demoEmployees";
 import { PrismLogo } from "./PrismLogo";
 
 interface SidebarProps {
   open: boolean;
   persona: PersonaMode;
   theme: ThemeMode;
-  employeeName: string;
+  employee: DemoEmployee;
   projects: Project[];
   threads: ChatThread[];
   activeProjectId: string | null;
@@ -50,7 +51,7 @@ export function Sidebar({
   open,
   persona,
   theme,
-  employeeName,
+  employee,
   projects,
   threads,
   activeProjectId,
@@ -349,12 +350,22 @@ export function Sidebar({
         <div className="sidebar-footer">
           <div className="profile-card static">
             <div className="profile-avatar">
-              {employeeName.slice(0, 2).toUpperCase()}
+              {employee.name.slice(0, 2)}
             </div>
             <div className="profile-info">
-              <div className="profile-name">
-                <span>{employeeName}</span>
-              </div>
+              <select
+                className="profile-select"
+                value={employee.id}
+                onChange={(e) => switchEmployee(e.target.value)}
+                aria-label="시연용 직원 바꾸기"
+                title="시연용 직원 바꾸기"
+              >
+                {DEMO_EMPLOYEES.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} ({e.team})
+                  </option>
+                ))}
+              </select>
               <div className="profile-sub">{teamSub}</div>
             </div>
           </div>

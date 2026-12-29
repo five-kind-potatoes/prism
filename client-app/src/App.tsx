@@ -23,6 +23,7 @@ import {
   getGitHubAuthStatus,
   readGitHubFileAsReference,
 } from "./lib/github";
+import { CURRENT_EMPLOYEE } from "./lib/demoEmployees";
 import {
   loadPrefs,
   loadProjects,
@@ -177,9 +178,7 @@ export function App() {
   const scopeKey = effectiveProjectId || GLOBAL_SCOPE;
   const localWorkspace = workspacesByScope[scopeKey] ?? null;
   const githubConn = githubByScope[scopeKey] ?? null;
-  const employeeId = githubAuth.user?.login || (persona === "developer" ? "emp-dev-01" : "emp-01");
-  const employeeDisplayName =
-    githubAuth.user?.name || (persona === "developer" ? "사내 개발자" : "사내 직원");
+  const employeeId = CURRENT_EMPLOYEE.id;
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
@@ -966,7 +965,7 @@ export function App() {
         open={sidebarOpen}
         persona={persona}
         theme={prefs.theme}
-        employeeName={employeeDisplayName}
+        employee={CURRENT_EMPLOYEE}
         projects={personaProjects}
         threads={personaThreads}
         activeProjectId={activeProject?.id ?? null}

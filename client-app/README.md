@@ -35,7 +35,9 @@ docker compose up -d --build
 docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 ```
 
-브라우저에서 http://localhost:3000 으로 접속한 뒤, 좌측 하단 **연결 설정**에서 `로컬 테스트 키 넣기`(`prism-local-only-key`)를 눌러 연결합니다.
+브라우저에서 http://localhost:3000 으로 접속하면 바로 질문할 수 있습니다. Prism 키는 서버가 붙여서 보냅니다.
+
+왼쪽 아래에서 **시연용 직원**을 바꿀 수 있습니다. 직원마다 다른 ID가 요청 기록에 남고, 대화도 따로 저장됩니다. 회사 로그인이 생기기 전까지 쓰는 임시 기능이라 본인인지 확인하지는 않습니다.
 
 ### 2. 로컬 개발 서버 실행 (웹)
 
