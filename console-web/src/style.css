@@ -648,6 +648,15 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
   .guard-table li > :nth-child(n + 2):not(:nth-child(4)) { grid-column: 1 / -1; }
 }
 
+/* 예산 배분: 팀마다 한 줄 */
+.team-budget { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; padding-block: 12px; }
+.team-budget .meter { margin-top: 6px; }
+.budget-alerts { margin-top: 16px; }
+@media (max-width: 760px) {
+  .team-budget { grid-template-columns: minmax(0, 1fr) auto; }
+  .team-budget > :nth-child(2) { grid-column: 1 / -1; order: 1; }
+}
+
 /* 모델 별칭 */
 .alias-table li { display: grid; align-items: center; gap: 4px 16px; }
 .alias-table > div { margin-top: 16px; }

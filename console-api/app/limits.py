@@ -22,6 +22,25 @@ MONTH_START = SQL(
     "(date_trunc('month', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')"
 )
 
+# team_id가 비어 있으면 모든 팀을 센다
+USAGE = SQL(
+    """
+    SELECT t.id AS team_id, t.name AS team,
+           to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM') AS month,
+           t.monthly_budget_usd,
+           COALESCE(sum(r.budget_usd), 0) AS used_usd,
+           COALESCE(sum(r.cost_usd), 0) AS cost_usd,
+           round(COALESCE(sum(r.budget_usd), 0) * 100
+                 / NULLIF(t.monthly_budget_usd, 0), 1) AS used_percent,
+           count(r.id) AS requests
+    FROM teams t
+    LEFT JOIN request_logs r ON r.team_id = t.id AND r.created_at >= {}
+    WHERE %(team_id)s::bigint IS NULL OR t.id = %(team_id)s
+    GROUP BY t.id
+    ORDER BY t.id
+    """
+).format(MONTH_START)
+
 
 class KeyLimits(BaseModel):
     """바꿀 항목만 보낸다."""
@@ -46,6 +65,11 @@ class Usage(BaseModel):
     cost_usd: Decimal  # 공급사가 알려준 실제 비용
     used_percent: float | None  # 예산이 0이면 비어 있다
     requests: int
+
+
+class TeamUsage(Usage):
+    team_id: int
+    team: str
 
 
 class UserUsage(BaseModel):
@@ -116,28 +140,19 @@ def set_key_limits(team_id: TeamId, key_id: KeyId, body: KeyLimits) -> Key:
     return Key(**row)
 
 
+@router.get("/usage", summary="모든 팀의 사용량")
+def list_usage() -> list[TeamUsage]:
+    """팀마다 따로 부르지 않고 한 번에 본다. 콘솔의 예산 화면과 홈이 쓴다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(USAGE, {"team_id": None})
+        return [TeamUsage(**row) for row in cur]
+
+
 @router.get("/teams/{team_id}/usage", summary="팀 사용량 보기")
 def get_usage(team_id: TeamId) -> Usage:
     """이번 달에 끝난 요청을 더한 값이다. 아직 답변 중인 요청은 들어 있지 않다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            SQL(
-                """
-                SELECT to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM') AS month,
-                       t.monthly_budget_usd,
-                       COALESCE(sum(r.budget_usd), 0) AS used_usd,
-                       COALESCE(sum(r.cost_usd), 0) AS cost_usd,
-                       round(COALESCE(sum(r.budget_usd), 0) * 100
-                             / NULLIF(t.monthly_budget_usd, 0), 1) AS used_percent,
-                       count(r.id) AS requests
-                FROM teams t
-                LEFT JOIN request_logs r ON r.team_id = t.id AND r.created_at >= {}
-                WHERE t.id = %s
-                GROUP BY t.id
-                """
-            ).format(MONTH_START),
-            (team_id,),
-        )
+        cur.execute(USAGE, {"team_id": team_id})
         row = cur.fetchone()
     if row is None:
         raise HTTPException(404, "팀을 찾을 수 없습니다")

@@ -1,5 +1,13 @@
 export const won = (amount: number | null) => (amount === null ? '한도 없음' : `${amount.toLocaleString('ko-KR')}원`)
 
+/** 달러. 요청 하나는 1센트보다 훨씬 싸서, 1달러보다 작으면 소수 넷째 자리까지 적는다 */
+export function dollars(amount: string | number): string {
+  const value = Number(amount)
+  if (value > 0 && value < 0.0001) return '$0.0001 미만'
+  const digits = Number.isInteger(value) ? 0 : 2
+  return `$${value.toLocaleString('en-US', value < 1 ? { maximumFractionDigits: 4 } : { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+}
+
 /** 자리가 좁은 곳의 큰 수. 예: 12.3만 */
 export const shortNumber = (value: number) =>
   value.toLocaleString('ko-KR', value < 10_000 ? undefined : { notation: 'compact', maximumFractionDigits: 1, useGrouping: true })

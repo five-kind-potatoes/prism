@@ -40,6 +40,7 @@ def alias():
     [
         ("PATCH", "/teams/1/limits"),
         ("PATCH", "/teams/1/keys/1/limits"),
+        ("GET", "/usage"),
         ("GET", "/teams/1/usage"),
         ("GET", "/teams/1/usage/users"),
         ("GET", "/budget-alerts"),
@@ -123,7 +124,17 @@ def test_사용량은_이번_달만_더한다(team):
     usage = client.get(f"/teams/{team['id']}/usage").json()
     assert (float(usage["used_usd"]), float(usage["cost_usd"])) == (5, 1)
     assert (usage["used_percent"], usage["requests"]) == (10, 2)
+    # 모든 팀을 한 번에 봐도 같은 값이다
+    listed = {u["team_id"]: u for u in client.get("/usage").json()}
+    assert listed[team["id"]] == usage | {"team_id": team["id"], "team": team["name"]}
     assert client.get(f"/teams/{2**63 - 1}/usage").status_code == 404
+
+
+def test_요청이_없거나_예산이_0인_팀도_보여준다(team):
+    client.patch(f"/teams/{team['id']}/limits", json={"monthly_budget_usd": 0})
+    listed = {u["team_id"]: u for u in client.get("/usage").json()}
+    assert listed[team["id"]]["requests"] == 0
+    assert listed[team["id"]]["used_percent"] is None
 
 
 def test_직원별_사용량을_더하면_팀_사용량과_같다(team):

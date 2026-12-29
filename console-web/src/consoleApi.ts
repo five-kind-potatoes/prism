@@ -66,6 +66,22 @@ export type Team = {
   created_at: string
 }
 
+export type TeamLimits = Pick<Team, 'monthly_budget_usd' | 'on_limit' | 'requests_per_minute' | 'tokens_per_minute'> & { low_cost_alias?: string }
+/** 이번 달 사용량. 금액은 달러이고 글자로 온다 */
+export type TeamUsage = {
+  team_id: number
+  team: string
+  month: string
+  monthly_budget_usd: string
+  /** 예산에서 뺀 금액. 비용을 모르는 요청은 최대 비용으로 세므로 cost_usd보다 클 수 있다 */
+  used_usd: string
+  cost_usd: string
+  /** 예산이 0이면 비어 있다 */
+  used_percent: number | null
+  requests: number
+}
+export type BudgetAlert = { team: string; month: string; budget_usd: string; used_usd: string; created_at: string }
+
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
 export type Key = {
   id: number
@@ -108,6 +124,11 @@ export const consoleApi = {
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
 
   teams: () => call<Team[]>('GET', '/teams'),
+  createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
+  setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
+  usage: () => call<TeamUsage[]>('GET', '/usage'),
+  budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
+
   models: () => call<Model[]>('GET', '/models'),
   createModel: (model: NewModel) => call<Model>('POST', '/models', model),
   switchModel: ({ provider, model }: Target, isEnabled: boolean) => call<Model>('PATCH', `/models/${provider}/${model}`, { is_enabled: isEnabled }),

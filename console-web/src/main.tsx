@@ -5,11 +5,13 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
+import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
+import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
 
 // 지금 서버와 연결한 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
@@ -20,6 +22,8 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [REQUEST_PAGE]: ({ requestId }) => <RequestsPage id={requestId} />,
+  [BUDGET_PAGE]: () => <BudgetPage />,
+  [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
