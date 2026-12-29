@@ -127,7 +127,8 @@ func (req chatRequest) bodyFor(m model) ([]byte, error) {
 }
 
 // needsNoReasoningForTools는 도구를 쓸 때 추론을 꺼야 하는 모델인지 알려준다.
-// 이 모델은 Chat Completions에서 reasoning_effort 없이 도구를 보내면 400으로 거부한다.
+// 이 모델들은 Chat Completions에서 reasoning_effort 없이 도구를 보내면 400으로 거부한다.
+// gpt-6.2-sol과 gpt-6.3-astra도 거부하지만 추론을 끌 수 없어, 지금은 도구를 쓸 수 없다.
 func needsNoReasoningForTools(m model) bool {
-	return m.Provider == "openai" && m.Name == "gpt-6-luna"
+	return m.Provider == "openai" && (m.Name == "gpt-6-luna" || m.Name == "gpt-6.1-terra")
 }
