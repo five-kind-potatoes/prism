@@ -1,0 +1,276 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	autoAlias            = "prism-auto"
+	defaultFastAlias     = "prism-fast"
+	defaultSmartAlias    = "prism-smart"
+	defaultRouterTimeout = 200 * time.Millisecond
+)
+
+// routeDecision은 prism-auto 요청을 어느 별칭으로 보낼지 정한 결과다.
+type routeDecision struct {
+	Alias      string
+	Difficulty string
+	Reason     string
+	Score      float64
+	HasScore   bool
+}
+
+// routeModel은 질문을 보고 저비용(prism-fast)과 고성능(prism-smart) 중 하나를 고른다.
+type routeModel func(ctx context.Context, req chatRequest) routeDecision
+
+type routeFeatures struct {
+	CharLen      int  `json:"char_len"`
+	LineCount    int  `json:"line_count"`
+	HasCodeBlock bool `json:"has_code_block"`
+	CodeLines    int  `json:"code_lines"`
+	TurnCount    int  `json:"turn_count"`
+	RefChars     int  `json:"ref_chars"`
+	HasTools     bool `json:"has_tools"`
+}
+
+type routePayload struct {
+	Query    string        `json:"query"`
+	Features routeFeatures `json:"features"`
+}
+
+// chooseAlias는 prism-auto 요청의 실제 별칭을 정한다. 라우터가 없거나 고장 나면 안전하게 고성능 별칭을 쓴다.
+func (g *gateway) chooseAlias(ctx context.Context, req chatRequest) routeDecision {
+	if g.pickAlias == nil {
+		return routeDecision{
+			Alias:      defaultSmartAlias,
+			Difficulty: "hard",
+			Reason:     "router_unconfigured",
+		}
+	}
+	decision := g.pickAlias(ctx, req)
+	if decision.Alias == "" {
+		decision.Alias = defaultSmartAlias
+		decision.Difficulty = "hard"
+		if decision.Reason == "" {
+			decision.Reason = "router_fallback"
+		}
+	}
+	return decision
+}
+
+// newHTTPRouterFromEnv는 환경 변수(ROUTER_URL 등)로 router-api 호출 함수를 만든다.
+func newHTTPRouterFromEnv() routeModel {
+	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTER_URL")), "/")
+	smartAlias := strings.TrimSpace(os.Getenv("AUTO_SMART_ALIAS"))
+	if smartAlias == "" {
+		smartAlias = defaultSmartAlias
+	}
+	timeout := defaultRouterTimeout
+	if raw := strings.TrimSpace(os.Getenv("ROUTER_TIMEOUT_MS")); raw != "" {
+		if ms, err := strconv.Atoi(raw); err == nil && ms >= 20 && ms <= 5000 {
+			timeout = time.Duration(ms) * time.Millisecond
+		}
+	}
+	return newHTTPRouter(baseURL, smartAlias, timeout, &http.Client{Timeout: timeout + 100*time.Millisecond})
+}
+
+func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *http.Client) routeModel {
+	if smartAlias == "" {
+		smartAlias = defaultSmartAlias
+	}
+	if baseURL == "" {
+		return func(_ context.Context, _ chatRequest) routeDecision {
+			return routeDecision{
+				Alias:      smartAlias,
+				Difficulty: "hard",
+				Reason:     "router_unconfigured",
+			}
+		}
+	}
+	if client == nil {
+		client = &http.Client{Timeout: timeout + 100*time.Millisecond}
+	}
+	endpoint := strings.TrimRight(baseURL, "/") + "/route"
+
+	return func(ctx context.Context, req chatRequest) routeDecision {
+		fallback := func(reason string) routeDecision {
+			return routeDecision{
+				Alias:      smartAlias,
+				Difficulty: "hard",
+				Reason:     reason,
+			}
+		}
+
+		payload := extractRoutePayload(req)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return fallback("router_fallback")
+		}
+
+		callCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return fallback("router_fallback")
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+
+		resp, err := client.Do(httpReq)
+		if err != nil {
+			log.Printf("라우터 호출 실패, 고성능 모델(%s)로 폴백합니다: %v", smartAlias, err)
+			return fallback("router_fallback")
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			log.Printf("라우터 오류 응답(status=%d), 고성능 모델(%s)로 폴백합니다", resp.StatusCode, smartAlias)
+			return fallback("router_fallback")
+		}
+
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		if err != nil {
+			return fallback("router_fallback")
+		}
+
+		var parsed struct {
+			Alias      string  `json:"alias"`
+			Difficulty string  `json:"difficulty"`
+			PFast      float64 `json:"p_fast"`
+			Reason     string  `json:"reason"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil || !validLabel(parsed.Alias) || parsed.Alias == "" {
+			return fallback("router_fallback")
+		}
+		if parsed.Alias == autoAlias {
+			return fallback("router_fallback")
+		}
+
+		return routeDecision{
+			Alias:      parsed.Alias,
+			Difficulty: parsed.Difficulty,
+			Reason:     parsed.Reason,
+			Score:      parsed.PFast,
+			HasScore:   true,
+		}
+	}
+}
+
+// extractRoutePayload는 이미 개인정보 마스킹이 끝난 요청에서 최신 사용자 질문과 구조 피처를 꺼낸다.
+func extractRoutePayload(req chatRequest) routePayload {
+	var messages []struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	_ = json.Unmarshal(req.fields["messages"], &messages)
+
+	var lastUserText string
+	turnCount := 0
+	for _, msg := range messages {
+		if msg.Role != "user" {
+			continue
+		}
+		turnCount++
+		if text := extractContentText(msg.Content); text != "" {
+			lastUserText = text
+		}
+	}
+	if turnCount == 0 {
+		turnCount = 1
+	}
+
+	refChars := 0
+	for _, ref := range req.Prism.References {
+		refChars += utf8.RuneCountInString(ref.Text)
+	}
+
+	hasCode, codeLines := inspectCodeBlocks(lastUserText)
+	lineCount := strings.Count(lastUserText, "\n") + 1
+	if lastUserText == "" {
+		lineCount = 1
+	}
+
+	return routePayload{
+		Query: lastUserText,
+		Features: routeFeatures{
+			CharLen:      utf8.RuneCountInString(lastUserText),
+			LineCount:    lineCount,
+			HasCodeBlock: hasCode,
+			CodeLines:    codeLines,
+			TurnCount:    turnCount,
+			RefChars:     refChars,
+			HasTools:     !isNull(req.fields["tools"]),
+		},
+	}
+}
+
+func extractContentText(raw json.RawMessage) string {
+	if isNull(raw) {
+		return ""
+	}
+	var plain string
+	if json.Unmarshal(raw, &plain) == nil {
+		return plain
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		var buf strings.Builder
+		for _, p := range parts {
+			if p.Text == "" {
+				continue
+			}
+			if buf.Len() > 0 {
+				buf.WriteByte('\n')
+			}
+			buf.WriteString(p.Text)
+		}
+		return buf.String()
+	}
+	return ""
+}
+
+func inspectCodeBlocks(text string) (hasBlock bool, codeLines int) {
+	if !strings.Contains(text, "```") {
+		return false, 0
+	}
+	inFence := false
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			codeLines++
+		}
+	}
+	return true, codeLines
+}
+
+func writeRouteHeaders(w http.ResponseWriter, d routeDecision) {
+	if d.Alias != "" {
+		w.Header().Set("X-Prism-Routed-Alias", d.Alias)
+	}
+	if d.Difficulty != "" {
+		w.Header().Set("X-Prism-Route-Difficulty", d.Difficulty)
+	}
+	if d.Reason != "" {
+		w.Header().Set("X-Prism-Route-Reason", d.Reason)
+	}
+	if d.HasScore {
+		w.Header().Set("X-Prism-Route-Score", fmt.Sprintf("%.4f", d.Score))
+	}
+}

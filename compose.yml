@@ -70,11 +70,27 @@ services:
       REDIS_URL: redis://redis:6379
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. AWS에서는 설정하지 않는다
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}   # console-api와 같은 값이어야 한다
+      ROUTER_URL: http://router-api:8000
+      ROUTER_TIMEOUT_MS: ${ROUTER_TIMEOUT_MS:-200}
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+
+  # 질문 난이도에 따라 prism-fast / prism-smart를 고르는 경량 ONNX 임베딩 라우터
+  router-api:
+    build: ./router-api
+    environment:
+      ROUTER_FAST_ALIAS: prism-fast
+      ROUTER_SMART_ALIAS: prism-smart
+      ROUTER_THREADS: 4
+    ports: ["127.0.0.1:8004:8000"]
+
+  # docker compose run --rm --build router-test 로 실행할 때만 켜진다
+  router-test:
+    profiles: [test]
+    build: {context: ./router-api, target: test}
 
   # 두 gateway-api의 입구. 살아 있는 서버로 요청을 보낸다. AWS에서는 ALB가 이 일을 한다
   gateway:
@@ -100,7 +116,7 @@ services:
       PRISM_API_KEY_IT: ${PRISM_API_KEY_IT:-}
       PRISM_API_KEY_LEGAL: ${PRISM_API_KEY_LEGAL:-}
       PRISM_MODEL_ALIAS_IT: ${PRISM_MODEL_ALIAS_IT:-}   # 비어 있으면 화면에서 고른 별칭을 쓴다
-      PRISM_MODEL_ALIAS: ${PRISM_MODEL_ALIAS:-prism-fake}
+      PRISM_MODEL_ALIAS: ${PRISM_MODEL_ALIAS:-prism-auto}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-}

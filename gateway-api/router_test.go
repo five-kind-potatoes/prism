@@ -1,0 +1,190 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAutoRoutingEasyAndHard(t *testing.T) {
+	fastModel := model{Provider: "fake", Name: "fast-model", Price: price{Input: 0.1, Output: 0.5}}
+	smartModel := model{Provider: "fake", Name: "smart-model", Price: price{Input: 3.0, Output: 15.0}}
+
+	var receivedQuery string
+	routerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload routePayload
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		receivedQuery = payload.Query
+		if strings.Contains(payload.Query, "데드락") {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"alias":      "prism-smart",
+				"difficulty": "hard",
+				"p_fast":     0.12,
+				"reason":     "embedding_router",
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"alias":      "prism-fast",
+			"difficulty": "easy",
+			"p_fast":     0.91,
+			"reason":     "embedding_router",
+		})
+	}))
+	defer routerSrv.Close()
+
+	var calledModels []string
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		calledModels = append(calledModels, body.Model)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":      "chatcmpl-test",
+			"model":   body.Model,
+			"choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": "답변"}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+		})
+	}))
+	defer llmSrv.Close()
+
+	var logs []requestLog
+	g := &gateway{
+		providers: map[string]provider{"fake": {BaseURL: llmSrv.URL}},
+		client:    llmSrv.Client(),
+		findModel: func(_ context.Context, alias string) (model, error) {
+			switch alias {
+			case "prism-fast":
+				return fastModel, nil
+			case "prism-smart":
+				return smartModel, nil
+			default:
+				return model{}, errModelNotFound
+			}
+		},
+		findFallbacks: func(_ context.Context, _, _ string) ([]model, error) { return nil, nil },
+		findKey:       func(_ context.Context, _ string) (string, error) { return "", nil },
+		check:         maskRequest,
+		pickAlias:     newHTTPRouter(routerSrv.URL, "prism-smart", 200*time.Millisecond, routerSrv.Client()),
+		limits:        noopLimiter{},
+		budget:        noopBudget{},
+		save:          func(_ context.Context, e requestLog) error { logs = append(logs, e); return nil },
+		timeout:       5 * time.Second,
+		answerLimit:   5 * time.Second,
+	}
+
+	callAuto := func(question string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{
+			"model":    "prism-auto",
+			"messages": []any{map[string]any{"role": "user", "content": question}},
+		})
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
+		req = req.WithContext(context.WithValue(req.Context(), callerKey{}, caller{TeamID: 1, KeyID: 1, Team: "t", Service: "s"}))
+		rec := httptest.NewRecorder()
+		g.chat(rec, req)
+		return rec
+	}
+
+	// 1. 쉬운 질문 + 전화번호 포함 -> 라우터에는 마스킹된 텍스트가 전달되고 prism-fast 선택
+	rec1 := callAuto("010-1234-5678로 연차 안내 문자 써줘")
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("쉬운 질문 실패: status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	if strings.Contains(receivedQuery, "010-1234-5678") || !strings.Contains(receivedQuery, "[전화번호_1]") {
+		t.Fatalf("라우터에 마스킹되지 않은 번호가 전달됨: %q", receivedQuery)
+	}
+	if got := rec1.Header().Get("X-Prism-Routed-Alias"); got != "prism-fast" {
+		t.Fatalf("예상 별칭 prism-fast, 실제 %q", got)
+	}
+
+	// 2. 어려운 질문 -> prism-smart 선택
+	rec2 := callAuto("PostgreSQL 트랜잭션 데드락 원인 분석해줘")
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("어려운 질문 실패: status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if got := rec2.Header().Get("X-Prism-Routed-Alias"); got != "prism-smart" {
+		t.Fatalf("예상 별칭 prism-smart, 실제 %q", got)
+	}
+
+	if len(calledModels) != 2 || calledModels[0] != "fast-model" || calledModels[1] != "smart-model" {
+		t.Fatalf("호출된 실제 모델이 다름: %v", calledModels)
+	}
+	if len(logs) != 2 || logs[0].Alias != "prism-fast" || logs[1].Alias != "prism-smart" {
+		t.Fatalf("기록된 별칭이 다름: %+v", logs)
+	}
+}
+
+func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
+	smartModel := model{Provider: "fake", Name: "smart-model", Price: price{Input: 3.0, Output: 15.0}}
+
+	slowRouter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer slowRouter.Close()
+
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":      "chatcmpl-fb",
+			"model":   "smart-model",
+			"choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": "안전 폴백"}, "finish_reason": "stop"}},
+		})
+	}))
+	defer llmSrv.Close()
+
+	g := &gateway{
+		providers:     map[string]provider{"fake": {BaseURL: llmSrv.URL}},
+		client:        llmSrv.Client(),
+		findModel:     func(_ context.Context, alias string) (model, error) {
+			if alias == "prism-smart" {
+				return smartModel, nil
+			}
+			return model{}, errModelNotFound
+		},
+		findFallbacks: func(_ context.Context, _, _ string) ([]model, error) { return nil, nil },
+		findKey:       func(_ context.Context, _ string) (string, error) { return "", nil },
+		check:         maskRequest,
+		pickAlias:     newHTTPRouter(slowRouter.URL, "prism-smart", 30*time.Millisecond, slowRouter.Client()),
+		limits:        noopLimiter{},
+		budget:        noopBudget{},
+		save:          func(_ context.Context, _ requestLog) error { return nil },
+		timeout:       5 * time.Second,
+		answerLimit:   5 * time.Second,
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"prism-auto","messages":[{"role":"user","content":"안녕"}]}`))
+	req = req.WithContext(context.WithValue(req.Context(), callerKey{}, caller{TeamID: 1, KeyID: 1, Team: "t", Service: "s"}))
+	rec := httptest.NewRecorder()
+	g.chat(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("라우터 타임아웃 시 폴백 실패: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("X-Prism-Routed-Alias"); got != "prism-smart" {
+		t.Fatalf("폴백 별칭은 prism-smart여야 함, 실제 %q", got)
+	}
+	if got := rec.Header().Get("X-Prism-Route-Reason"); got != "router_fallback" {
+		t.Fatalf("폴백 사유는 router_fallback이어야 함, 실제 %q", got)
+	}
+}
+
+type noopLimiter struct{}
+
+func (noopLimiter) take(context.Context, caller, int64) (*ticket, error) { return nil, nil }
+func (noopLimiter) finish(context.Context, *ticket, int64)               {}
+
+type noopBudget struct{}
+
+func (noopBudget) reserve(context.Context, *requestLog, money, money) (*hold, error) {
+	return nil, nil
+}
+func (noopBudget) extend(context.Context, *hold, money, money) error { return nil }
+func (noopBudget) settle(context.Context, *hold, money, *requestLog) {}
