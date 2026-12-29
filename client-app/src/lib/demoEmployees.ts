@@ -8,9 +8,9 @@ export interface DemoEmployee {
 }
 
 export const DEMO_EMPLOYEES: DemoEmployee[] = [
-  { id: "emp-014", name: "김개발", team: "개발팀" },
-  { id: "emp-022", name: "이개발", team: "개발팀" },
-  { id: "emp-027", name: "박마케팅", team: "마케팅팀" },
+  { id: "emp-014", name: "김지훈", team: "개발팀" },
+  { id: "emp-022", name: "이서연", team: "개발팀" },
+  { id: "emp-027", name: "박민재", team: "마케팅팀" },
 ];
 
 const EMPLOYEE_KEY = "prism.client.employee.v1";

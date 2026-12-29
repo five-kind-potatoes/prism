@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react'
 import { consoleApi, type DaySum, type NamedSum, type Stats, type Sum } from './consoleApi'
+import { employeeName } from './demoEmployees'
 import { addDays, dayLabel, dollars, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
 import { tickStep } from './UsageCards'
@@ -265,7 +266,7 @@ function Breakdown({ stats, hasTeams }: { stats: Stats; hasTeams: boolean }) {
           {shown.map((s) => (
             <tr key={`${s.name}|${s.team}`}>
               <th scope="row">
-                {s.name ?? empty}
+                {(group === '직원' ? employeeName(s.name) : s.name) ?? empty}
                 {s.team && <span className="small muted policy-note">{s.team}</span>}
               </th>
               <td data-label="요청 수">{count(s.requests)}</td>

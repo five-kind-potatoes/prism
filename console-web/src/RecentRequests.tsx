@@ -1,6 +1,7 @@
 import { Ban, Check, ChevronLeft, Copy, Maximize2, RotateCw, X } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 import { consoleApi, ConsoleError, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
+import { employeeName } from './demoEmployees'
 import { daysSince, exactTime, timeLabel } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { pageLink } from './menu'
@@ -136,7 +137,7 @@ export function IssuesCard({ team }: { team?: string }) {
               <span className="small muted">
                 {r.team} {r.service}
               </span>
-              <span className="small muted">{r.user_id}</span>
+              <span className="small muted">{employeeName(r.user_id)}</span>
             </a>
           </li>
         ))}
@@ -175,7 +176,7 @@ function RequestTable({ requests, team }: { requests: RequestLog[]; team?: strin
       <ul className="rows request-table">
         {shown.length > 0 && (
           <li className="small muted request-columns" aria-hidden>
-            {['요청 ID', '서비스', '팀', '직원 ID', '응답 모델', '결과', '요청 시각'].map((name) => (
+            {['요청 ID', '서비스', '팀', '직원', '응답 모델', '결과', '요청 시각'].map((name) => (
               <span key={name}>{name}</span>
             ))}
           </li>
@@ -188,10 +189,10 @@ function RequestTable({ requests, team }: { requests: RequestLog[]; team?: strin
               </span>
               <span>{r.service}</span>
               <span className="muted">{r.team}</span>
-              <span className="muted">{r.user_id ?? '미입력'}</span>
+              <span className="muted">{employeeName(r.user_id) ?? '미입력'}</span>
               <span className="muted">
                 <span className="phone-only">
-                  {r.team} · {r.user_id ?? '직원 ID 미입력'} ·{' '}
+                  {r.team} · {employeeName(r.user_id) ?? '직원 ID 미입력'} ·{' '}
                 </span>
                 {r.provider_model ?? '모델 미호출'}
                 {r.requested_alias && ' (자동 선택)'}
@@ -293,6 +294,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
             ['모델 별칭', r.model_alias],
             ...(r.requested_alias ? ([['자동 선택', `${r.requested_alias} · ${routeReason(r)}`]] as [string, ReactNode][]) : []),
             ['업무 이름', r.task_name ?? '없음'],
+            ['직원', employeeName(r.user_id) ?? '미입력'],
             ['직원 ID', r.user_id ?? '미입력'],
             ['프롬프트 버전', r.prompt_version ?? '없음'],
           ]}
