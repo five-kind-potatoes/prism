@@ -23,16 +23,12 @@ type provider struct {
 	BaseURL  string
 	NeedsKey bool // 등록된 공급사 키가 있어야 한다. 가짜 LLM은 키가 없다
 	Claude   bool // Claude 형식으로 주고받는다. false면 OpenAI 형식이다
-	Custom   bool // 관리자가 콘솔에서 추가했다. OpenAI 형식이다
 }
 
 // gateway는 질문을 LLM에 전달하는 데 필요한 것을 모아 둔다.
 type gateway struct {
-	providers     map[string]provider // 코드에 적어 둔 공급사. 여기 없으면 findProvider로 찾는다
-	findProvider  findProvider
+	providers     map[string]provider // 설정된 공급사만 들어 있다
 	client        *http.Client
-	outside       *http.Client // 추가한 공급사를 부를 때 쓴다. 공개 주소에만 연결한다
-	fakeURL       string       // 가짜 LLM의 주소. 추가한 공급사라도 이 주소만은 내부망을 허용한다
 	findModel     findModel
 	findFallbacks findFallbacks
 	findKey       findProviderKey
@@ -141,9 +137,6 @@ func (p provider) newRequest(m model, req chatRequest, key string) (out *http.Re
 		path = "/messages"
 		body, ignored, err = req.claudeBody(m)
 	} else {
-		if p.Custom {
-			req = req.withMaxTokens()
-		}
 		body, err = req.bodyFor(m)
 	}
 	if err != nil {

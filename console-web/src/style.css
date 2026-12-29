@@ -666,8 +666,6 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
 .model-page { display: grid; gap: 16px; }
 .model-page .usage-table td:last-child { width: 72px; }
 .provider-row { padding-block: 12px; }
-.provider-buttons { display: flex; flex: none; gap: 8px; }
-.provider-url { overflow-wrap: anywhere; }
 dialog h3 { margin: 0; }
 dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .model-long input { width: 16px; height: 16px; margin: 0; }

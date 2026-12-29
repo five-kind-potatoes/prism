@@ -265,7 +265,7 @@ func (g *gateway) probe(ctx context.Context, m model) error {
 	if err != nil {
 		return err
 	}
-	resp, err := g.clientFor(p).Do(out.WithContext(ctx))
+	resp, err := g.client.Do(out.WithContext(ctx))
 	if err != nil {
 		return err
 	}

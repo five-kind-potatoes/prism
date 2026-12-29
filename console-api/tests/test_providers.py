@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import pytest
 from fastapi.testclient import TestClient
 
-from app import crypto, models, providers
+from app import crypto, providers
 from app.db import connect
 from app.main import app
 
@@ -37,7 +37,6 @@ def conn(monkeypatch):
         yield conn
 
     monkeypatch.setattr(providers, "connect", shared)
-    monkeypatch.setattr(models, "connect", shared)
     yield conn
     conn.rollback()
     conn.close()
@@ -50,13 +49,7 @@ def stored(conn, provider="openai"):
 
 
 @pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("GET", "/providers"),
-        ("POST", "/providers"),
-        ("PUT", "/providers/openai/key"),
-        ("DELETE", "/providers/openai"),
-    ],
+    ("method", "path"), [("GET", "/providers"), ("PUT", "/providers/openai/key")]
 )
 def test_관리자_토큰이_없으면_거부한다(method, path):
     response = TestClient(app).request(method, path, json={"key": "a"})
@@ -92,69 +85,7 @@ def test_잘못된_키는_거부하고_오류에_담지_않는다(box, key):
 
 
 def test_모르는_공급사는_거부한다(box):
-    assert client.put("/providers/fake/key", json={"key": "a"}).status_code == 404
-    assert client.delete("/providers/no-such").status_code == 404
-
-
-NEW = {"name": "test-ai", "base_url": "https://api.test-ai.com/v1/", "key": "sk-new-ai"}
-PRICES = dict.fromkeys(
-    ("input_price", "cached_price", "cache_write_price", "output_price"), 1
-)
-
-
-def test_공급사를_추가하면_모델을_등록할_수_있다(box, conn):
-    model = {"provider": "test-ai", "model": "m"} | PRICES
-    assert client.post("/models", json=model).status_code == 422
-
-    added = client.post("/providers", json=NEW)
-    assert added.status_code == 201
-    assert added.json()["base_url"] == "https://api.test-ai.com/v1"
-    listed = client.get("/providers")
-    assert listed.json()[-1] == added.json()
-    assert "sk-new-ai" not in added.text + listed.text
-    sealed = stored(conn, "test-ai")
-    assert box.decrypt(sealed[:12], sealed[12:], b"test-ai") == b"sk-new-ai"
-    assert client.post("/providers", json=NEW).status_code == 409
-
-    assert client.post("/models", json=model).status_code == 201
-    assert client.delete("/providers/test-ai").status_code == 409
-
-
-def test_모델이_없는_공급사만_키와_함께_지운다(box, conn):
-    client.post("/providers", json=NEW)
-    assert client.delete("/providers/test-ai").status_code == 200
-    assert "test-ai" not in [p["provider"] for p in client.get("/providers").json()]
-    keys = conn.execute("SELECT 1 FROM provider_keys WHERE provider = 'test-ai'")
-    assert keys.fetchone() is None
-    assert client.delete("/providers/openai").status_code == 409
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "",
-        "http://api.test-ai.com/v1",
-        "https://localhost/v1",
-        "https://127.0.0.1/v1",
-        "https://169.254.169.254/latest",
-        "https://[::1]/v1",
-        "https://2130706433/v1",
-        "https://api.test-ai.com:8443/v1",
-        "https://user:pw@api.test-ai.com/v1",
-        "https://api.test-ai.com/v1?key=a",
-        "https://api.test-ai.com/v1#a",
-        "https://api.test-ai.com/v1/chat/completions",
-        "https://api.test-ai.com/v1\nx",
-    ],
-)
-def test_안전하지_않은_주소는_거부한다(box, conn, url):
-    response = client.post("/providers", json=NEW | {"base_url": url})
-    assert response.status_code == 422
-
-
-@pytest.mark.parametrize("name", ["", "Test", "한글", "a/b", "fake", "a" * 51])
-def test_잘못된_공급사_이름은_거부한다(box, conn, name):
-    assert client.post("/providers", json=NEW | {"name": name}).status_code == 422
+    assert client.put("/providers/fake/key", json={"key": "a"}).status_code == 422
 
 
 def test_마스터_키가_없으면_저장하지_않는다(monkeypatch):

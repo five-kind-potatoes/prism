@@ -42,7 +42,7 @@
 ```text
 [준비] 관리자 → console-api → DB에 저장
          ├─ 팀과 Prism 키 발급 (1-3), 만료·폐기·교체·쓸 수 있는 모델 (3-6)
-         ├─ 공급사 추가, 공급사 키 등록: 키는 암호화해 저장 (3-5)
+         ├─ 공급사 키 등록: 암호화해 저장 (3-5)
          ├─ 모델 등록 (보완 7), 별칭이 가리킬 모델 (2-2), 실패했을 때의 대체 순서 (4-7)
          └─ 팀 예산과 초과 방식 (4-2, 4-3), 팀·키의 분당 한도 (4-4)
 ```
@@ -201,7 +201,7 @@ DB에 연결할 수 없으면 ①에서 `key_check_unavailable`, ②에서 `mode
 | ③ 번호·이메일·키 찾기, 마스킹 | [numbers.go](../gateway-api/numbers.go), [sensitive.go](../gateway-api/sensitive.go), [keys.go](../gateway-api/keys.go), [mask.go](../gateway-api/mask.go) |
 | ④, ⑦ 최대 비용 | [max_cost.go](../gateway-api/max_cost.go) |
 | ⑤ 중단과 복귀 | [health.go](../gateway-api/health.go) |
-| ⑥ 공급사 키, 추가한 공급사, 형식 변환 | [provider_key.go](../gateway-api/provider_key.go), [custom_provider.go](../gateway-api/custom_provider.go), [claude_request.go](../gateway-api/claude_request.go) |
+| ⑥ 공급사 키, 형식 변환 | [provider_key.go](../gateway-api/provider_key.go), [claude_request.go](../gateway-api/claude_request.go) |
 | ⑦ 분당 한도 | [limits.go](../gateway-api/limits.go) |
 | ⑦, ⑪ 예산 예약과 정산 | [budget.go](../gateway-api/budget.go) |
 | ⑨ 답변 전달과 복원 | [stream.go](../gateway-api/stream.go), [claude_answer.go](../gateway-api/claude_answer.go), [mask_stream.go](../gateway-api/mask_stream.go) |

@@ -187,9 +187,6 @@ func (g *gateway) answer(c *conversation, first model) {
 				c.w.Header().Set("X-Prism-Ignored-Params", strings.Join(ignored, ", "))
 			}
 			failed = g.try(ctx, c, p, m, out)
-			if p.Custom {
-				entry.Usage = entry.Usage.checked()
-			}
 			switch {
 			case entry.Usage != nil:
 				charged += m.Price.cost(*entry.Usage)
@@ -277,13 +274,7 @@ func (g *gateway) connect(ctx context.Context, m model) (p provider, key string,
 	}
 	p, ok := g.providers[m.Provider]
 	if !ok {
-		var err error
-		if p, err = g.customProvider(ctx, m.Provider); errors.Is(err, errNoProvider) {
-			return p, "", unavailable("provider_not_configured", "이 모델의 공급사가 아직 설정되지 않았습니다")
-		} else if err != nil {
-			log.Printf("공급사 확인 실패: provider=%s: %v", m.Provider, err)
-			return p, "", unavailable("provider_key_unavailable", "지금은 공급사를 확인할 수 없습니다. 잠시 후 다시 시도하세요")
-		}
+		return p, "", unavailable("provider_not_configured", "이 모델의 공급사가 아직 설정되지 않았습니다")
 	}
 	if !p.NeedsKey {
 		return p, "", nil
@@ -314,7 +305,7 @@ func (g *gateway) try(ctx context.Context, c *conversation, p provider, m model,
 
 	again := out.Clone(ctx) // 재시도할 때 본문을 처음부터 다시 읽는다
 	again.Body, _ = out.GetBody()
-	resp, err := g.clientFor(p).Do(again)
+	resp, err := g.client.Do(again)
 	if err != nil {
 		return c.callFailure(ctx, m, err, false)
 	}

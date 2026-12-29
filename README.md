@@ -69,8 +69,6 @@ curl http://localhost:8002/v1/chat/completions -H "Authorization: Bearer prism-l
 1. `openssl rand -base64 32`로 마스터 키를 만들어 `.env`에 `PROVIDER_KEY_SECRET=만든_값`으로 적고 `docker compose up -d`를 실행합니다.
 2. 콘솔의 **AI 모델관리**에서 OpenAI나 Anthropic의 키를 등록합니다. 키는 마스터 키로 암호화되어 DB에 저장됩니다.
 
-OpenAI와 같은 형식으로 답하는 다른 공급사는 같은 화면의 **공급사 추가**에서 주소와 키를 넣어 쓸 수 있습니다. ([주의할 점](<docs/steps-after-mvp/관리-화면.md#공급사-추가>))
-
 `prism-fast`는 처음에 OpenAI에 연결되어 있고, 콘솔의 **모델 별칭**에서 Claude로 옮길 수 있습니다.
 
 ### 테스트하기

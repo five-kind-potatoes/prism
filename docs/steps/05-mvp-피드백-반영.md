@@ -35,7 +35,7 @@
 
 | 누구에게 | 내용 |
 |---|---|
-| `feat/model-routing-policy` 담당자 | 모델 등록과 켜고 끄기를 `/models`에 만들고, 대체 순서는 별칭마다 정하는 `model_fallbacks`만 씀. **DB 변경 파일 11번이 겹치므로** 브랜치의 파일은 14번으로 바꾸고(13번은 공급사 추가에 씀) `is_enabled`를 빼야 함. `model_backups`는 두지 않는 것으로 제안 |
+| `feat/model-routing-policy` 담당자 | 모델 등록과 켜고 끄기를 `/models`에 만들고, 대체 순서는 별칭마다 정하는 `model_fallbacks`만 씀. **DB 변경 파일 11번이 겹치므로** 브랜치의 파일은 13번으로 바꾸고 `is_enabled`를 빼야 함. `model_backups`는 두지 않는 것으로 제안 |
 | DB 방식 예산 코드를 만든 사람 | 같은 일을 하는 `budget.go`를 새로 만듦. 두 코드를 비교해 하나만 남겨야 함 |
 | 폴백 담당자 | `call.go`의 재시도 횟수를 바꿈. 같은 곳을 고치고 있다면 맞춰야 함 |
 | `feat/client-chatbot` 담당자 | 직원마다 다른 ID를 보내야 함(지금은 GitHub 로그인이 없으면 모두 `emp-01`). 이메일을 ID로 보내면 400. 차단 안내의 "해당 번호를 빼고"를 API 키에도 맞게 바꿔야 함 |

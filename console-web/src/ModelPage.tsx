@@ -1,164 +1,66 @@
 import { Plus } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { consoleApi, hasKey, type Model, type Provider, providerName, PROVIDERS } from './consoleApi'
+import { consoleApi, type Model, type NewModel, PROVIDERS } from './consoleApi'
 import { dayLabel } from './format'
 import { useSend } from './KeyPage'
 import { type Loading, useLoad, Waiting } from './load'
 
 export const MODEL_PAGE = 'AI 모델관리/AI 모델관리'
 
-/** 공급사와 키를 등록하고, 별칭에 연결할 모델을 등록하고 켠다 */
+type ProviderKey = { provider: string; updated_at: string }
+
+/** 공급사 키를 등록하고, 별칭에 연결할 모델을 등록하고 켠다 */
 export function ModelPage() {
-  const providers = useLoad(consoleApi.providers)
+  const keys = useLoad(consoleApi.providerKeys)
   const models = useLoad(consoleApi.models)
   return (
     <div className="model-page">
-      <Providers loaded={providers} models={models.data} />
-      <Models loaded={models} providers={providers.data} />
+      <ProviderKeys loaded={keys} />
+      <Models loaded={models} keys={keys.data} />
     </div>
   )
 }
 
-type Open = { type: 'add' } | { type: 'key' | 'delete'; provider: Provider }
-
-function Providers({ loaded, models }: { loaded: Loading<Provider[]>; models: Model[] | null }) {
-  const [open, setOpen] = useState<Open | null>(null)
+function ProviderKeys({ loaded }: { loaded: Loading<ProviderKey[]> }) {
+  const [open, setOpen] = useState<{ provider: 'openai' | 'anthropic'; isNew: boolean } | null>(null)
   const { data } = loaded
-  const close = () => {
-    setOpen(null)
-    loaded.retry()
-  }
   return (
     <section className="card">
-      <div className="card-head">
-        <h2>공급사</h2>
-        <button className="primary" onClick={() => setOpen({ type: 'add' })}>
-          <Plus size={16} aria-hidden /> 공급사 추가
-        </button>
-      </div>
-      <p className="muted">Prism이 모델을 부르는 곳과 그때 쓰는 키예요. 키는 암호화해서 저장하고, 저장한 뒤에는 다시 볼 수 없어요.</p>
+      <h2>공급사 키</h2>
+      <p className="muted">Prism이 모델을 부를 때 쓰는 키예요. 암호화해서 저장하고, 저장한 뒤에는 다시 볼 수 없어요.</p>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
         <ul className="rows">
-          {data.map((p) => {
-            const name = providerName(p.provider)
+          {(['openai', 'anthropic'] as const).map((provider) => {
+            const key = data.find((k) => k.provider === provider)
             return (
-              <li key={p.provider} className="row provider-row">
+              <li key={provider} className="row provider-row">
                 <span>
-                  <b>{name}</b>
-                  {p.base_url && <span className="small muted policy-note provider-url">{p.base_url}</span>}
-                  <span className="small muted policy-note">{p.updated_at ? `${dayLabel(p.updated_at)}에 키 등록` : '등록된 키가 없어서 이 공급사의 모델을 쓸 수 없어요'}</span>
+                  <b>{PROVIDERS[provider]}</b>
+                  <span className="small muted policy-note">{key ? `${dayLabel(key.updated_at)}에 등록` : '등록된 키가 없어서 이 공급사의 모델을 쓸 수 없어요'}</span>
                 </span>
-                <span className="provider-buttons">
-                  <button aria-label={`${name} 키 ${p.updated_at ? '바꾸기' : '등록'}`} onClick={() => setOpen({ type: 'key', provider: p })}>
-                    키 {p.updated_at ? '바꾸기' : '등록'}
-                  </button>
-                  {/* 모델이 있으면 서버도 거절한다 */}
-                  {p.base_url && models && !models.some((m) => m.provider === p.provider) && (
-                    <button aria-label={`${name} 지우기`} onClick={() => setOpen({ type: 'delete', provider: p })}>
-                      지우기
-                    </button>
-                  )}
-                </span>
+                <button aria-label={`${PROVIDERS[provider]} 키 ${key ? '바꾸기' : '등록'}`} onClick={() => setOpen({ provider, isNew: !key })}>
+                  {key ? '바꾸기' : '등록'}
+                </button>
               </li>
             )
           })}
         </ul>
       )}
-      {open?.type === 'add' && <ProviderDialog onClose={close} />}
-      {open?.type === 'key' && <ProviderKeyDialog provider={open.provider} onClose={close} />}
-      {open?.type === 'delete' && <DeleteDialog provider={open.provider} onClose={close} />}
+      {open && (
+        <ProviderKeyDialog
+          {...open}
+          onClose={() => {
+            setOpen(null)
+            loaded.retry()
+          }}
+        />
+      )}
     </section>
   )
 }
 
-/** 질문과 키가 이 주소로 나가므로, 저장하기 전에 주소를 확인하게 한다 */
-function ProviderDialog({ onClose }: { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
-  const [key, setKey] = useState('')
-  const { isSending, error, setError, send } = useSend()
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-  function save(event: FormEvent) {
-    event.preventDefault()
-    if (!/^[a-z0-9][a-z0-9-]{0,49}$/.test(name)) return setError('이름은 영어 소문자, 숫자, 붙임표(-)로 입력해 주세요')
-    if (!url) return setError('API 주소를 입력해 주세요')
-    if (!key.trim()) return setError('공급사에서 받은 키를 입력해 주세요')
-    void send(async () => {
-      await consoleApi.createProvider({ name, base_url: url, key: key.trim() })
-      dialog.current?.close()
-    })
-  }
-  return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="provider-title">
-      <form onSubmit={save} onChange={() => setError('')}>
-        <h2 id="provider-title">공급사 추가</h2>
-        <p className="small muted">OpenAI와 같은 형식(Chat Completions)으로 답하는 공급사만 쓸 수 있어요.</p>
-        <label>
-          이름
-          <input autoFocus value={name} maxLength={50} placeholder="예: mistral" onChange={(event) => setName(event.target.value.trim())} />
-        </label>
-        <label>
-          API 주소
-          <input type="text" inputMode="url" value={url} maxLength={300} placeholder="예: https://api.mistral.ai/v1" onChange={(event) => setUrl(event.target.value.trim())} />
-          <span className="small muted">공급사 문서에서 OpenAI 호환 주소(base URL)를 찾아 넣어 주세요. 끝의 /chat/completions는 빼 주세요.</span>
-        </label>
-        <label>
-          키
-          <input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} />
-        </label>
-        <p className="notice warn">질문과 키가 이 주소로 나가요. 믿을 수 있는 공급사인지 확인해 주세요. 이름과 주소는 나중에 바꿀 수 없어요.</p>
-        <Failure error={error} />
-        <div className="actions">
-          <button type="button" onClick={() => dialog.current?.close()}>
-            취소
-          </button>
-          <button type="submit" className="primary" disabled={isSending}>
-            추가
-          </button>
-        </div>
-      </form>
-    </dialog>
-  )
-}
-
-function DeleteDialog({ provider: { provider }, onClose }: { provider: Provider; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const { isSending, error, send } = useSend()
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-  return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="provider-title">
-      <h2 id="provider-title">{provider} 공급사를 지울까요?</h2>
-      <p className="muted policy-warn">저장된 키도 함께 지워요. 다시 쓰려면 주소와 키를 새로 입력해야 해요.</p>
-      <Failure error={error} />
-      <div className="actions">
-        <button autoFocus onClick={() => dialog.current?.close()}>
-          취소
-        </button>
-        <button
-          className="reject"
-          disabled={isSending}
-          onClick={() =>
-            void send(async () => {
-              await consoleApi.deleteProvider(provider)
-              dialog.current?.close()
-            })
-          }
-        >
-          지우기
-        </button>
-      </div>
-    </dialog>
-  )
-}
-
-function ProviderKeyDialog({ provider: { provider, updated_at }, onClose }: { provider: Provider; onClose: () => void }) {
-  const isNew = updated_at === null
+function ProviderKeyDialog({ provider, isNew, onClose }: { provider: 'openai' | 'anthropic'; isNew: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [key, setKey] = useState('')
   const { isSending, error, setError, send } = useSend()
@@ -177,7 +79,7 @@ function ProviderKeyDialog({ provider: { provider, updated_at }, onClose }: { pr
     <dialog ref={dialog} onClose={onClose} aria-labelledby="provider-title">
       <form onSubmit={save} onChange={() => setError('')}>
         <h2 id="provider-title">
-          {providerName(provider)} 키 {isNew ? '등록' : '바꾸기'}
+          {PROVIDERS[provider]} 키 {isNew ? '등록' : '바꾸기'}
         </h2>
         <label>
           키
@@ -208,11 +110,11 @@ const Failure = ({ error }: { error: string }) =>
 
 const price = (value: string) => `$${Number(value)}`
 
-function Models({ loaded, providers }: { loaded: Loading<Model[]>; providers: Provider[] | null }) {
+function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[] | null }) {
   const [isOpen, setIsOpen] = useState(false)
   const { isSending, error, send } = useSend()
   const { data } = loaded
-  const isKeyless = ({ provider }: Model) => providers !== null && !hasKey(providers, provider)
+  const isKeyless = ({ provider }: Model) => keys !== null && !provider.startsWith('fake') && !keys.some((k) => k.provider === provider)
   return (
     <section className="card">
       <div className="card-head">
@@ -245,7 +147,7 @@ function Models({ loaded, providers }: { loaded: Loading<Model[]>; providers: Pr
                 <th scope="row">
                   {m.model}
                   <span className="small muted policy-note">
-                    {providerName(m.provider)}
+                    {PROVIDERS[m.provider] ?? m.provider}
                     {isKeyless(m) && ' · 공급사 키 없음'}
                   </span>
                 </th>
@@ -275,7 +177,6 @@ function Models({ loaded, providers }: { loaded: Loading<Model[]>; providers: Pr
       )}
       {isOpen && (
         <ModelDialog
-          providers={providers?.map((p) => p.provider) ?? []}
           onClose={() => {
             setIsOpen(false)
             loaded.retry()
@@ -301,9 +202,9 @@ type Field = (typeof PRICES)[number][0] | (typeof LONG)[number][0]
 const EMPTY: Record<Field, string> = { input_price: '', output_price: '', cached_price: '', cache_write_price: '', long_over: '', long_input_rate: '', long_output_rate: '' }
 
 /** 요금이 틀리면 비용과 예산도 틀리므로, 비어 있는 칸을 0으로 채우지 않는다 */
-function ModelDialog({ providers, onClose }: { providers: string[]; onClose: () => void }) {
+function ModelDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [provider, setProvider] = useState('openai')
+  const [provider, setProvider] = useState<NewModel['provider']>('openai')
   const [name, setName] = useState('')
   const [values, setValues] = useState(EMPTY)
   const [isLong, setIsLong] = useState(false)
@@ -336,10 +237,10 @@ function ModelDialog({ providers, onClose }: { providers: string[]; onClose: () 
         <h2 id="model-title">모델 등록</h2>
         <label>
           공급사
-          <select value={provider} onChange={(event) => setProvider(event.target.value)}>
-            {[...new Set([...providers, ...Object.keys(PROVIDERS)])].map((id) => (
+          <select value={provider} onChange={(event) => setProvider(event.target.value as NewModel['provider'])}>
+            {Object.entries(PROVIDERS).map(([id, label]) => (
               <option key={id} value={id}>
-                {providerName(id)}
+                {label}
               </option>
             ))}
           </select>

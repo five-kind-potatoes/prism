@@ -15,9 +15,6 @@ jobs:
       - name: 코드 받기
         uses: actions/checkout@v7
 
-      - name: 공급사 키를 암호화할 시험용 마스터 키 만들기
-        run: echo "PROVIDER_KEY_SECRET=$(openssl rand -base64 32)" > .env
-
       - name: 이미지를 만들고 서버, PostgreSQL, Redis 켜기
         run: docker compose up -d --build
 

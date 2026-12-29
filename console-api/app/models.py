@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from psycopg import errors
@@ -40,7 +40,8 @@ class NewModel(BaseModel):
         },
     )
 
-    provider: Annotated[str, Field(max_length=50)]  # GET /providers에 있는 이름
+    # gateway-api의 knownProviders와 같아야 한다. fake는 노트북과 CI에서만 쓴다
+    provider: Literal["openai", "anthropic", "fake", "fake-claude"]
     model: Annotated[
         str,
         StringConstraints(
@@ -76,8 +77,6 @@ class ModelSwitch(BaseModel):
     is_enabled: bool
 
 
-FAKE_PROVIDERS = ("fake", "fake-claude")  # 노트북과 CI에서만 쓴다
-
 MODEL_COLUMNS = """
     provider, name AS model, is_enabled, input_price, cached_price, cache_write_price,
     output_price, long_over, long_input_rate, long_output_rate
@@ -112,14 +111,6 @@ def create_model(body: NewModel) -> Model:
     """꺼진 채로 등록된다. 요금을 확인한 뒤 켜고, 별칭에 연결하면 쓸 수 있다."""
     try:
         with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-            if body.provider not in FAKE_PROVIDERS:
-                # 등록하는 사이에 공급사를 지우지 못하게 잠근다
-                cur.execute(
-                    "SELECT 1 FROM providers WHERE name = %s FOR SHARE",
-                    (body.provider,),
-                )
-                if cur.fetchone() is None:
-                    raise HTTPException(422, "등록되지 않은 공급사입니다")
             cur.execute(
                 f"""
                 INSERT INTO models (provider, name, is_enabled, input_price,
