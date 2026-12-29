@@ -1,12 +1,10 @@
 import { Ban, Check, ChevronLeft, Copy, Maximize2, RotateCw, X } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
-import { consoleApi, ConsoleError, REQUEST_LIMIT, type RequestLog } from './consoleApi'
+import { consoleApi, ConsoleError, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
 import { daysSince, exactTime, timeLabel } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
-import { keyState } from './policyExample'
-import { store } from './policyStore'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
@@ -68,10 +66,10 @@ function ago(time: string): string {
 }
 
 /** 7일 안에 만료되는 Prism 키. 이미 교체한 키는 뺀다. 만료되면 그 서비스의 요청이 모두 거절된다. 급한 것부터 */
-const expiringKeys = (team?: string) =>
-  store.keys
-    .filter((key) => (!team || key.team === team) && keyState(key) === '사용 중')
-    .map((key) => ({ ...key, days: -daysSince(key.expires) }))
+const expiringKeys = (all: TeamKey[], team?: string) =>
+  all
+    .filter((key) => (!team || key.team === team) && key.status === '사용 중')
+    .flatMap((key) => (key.expires_at ? [{ ...key, expires: key.expires_at, days: -daysSince(key.expires_at) }] : []))
     .filter(({ days }) => days <= 7)
     .sort((a, b) => a.days - b.days)
 
@@ -80,7 +78,8 @@ export function IssuesCard({ team }: { team?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const requests = useLoad(consoleApi.requests)
   const issues = lastDay(requests.data ?? [], team).filter((r) => result(r).isStopped)
-  const keys = expiringKeys(team)
+  const loadedKeys = useLoad(consoleApi.keys)
+  const keys = expiringKeys(loadedKeys.data ?? [], team)
   return (
     <section className="card request-card">
       <div className="request-head">
@@ -92,7 +91,8 @@ export function IssuesCard({ team }: { team?: string }) {
         </button>
       </div>
       {(!requests.data || requests.error) && <Waiting {...requests} />}
-      {requests.data && issues.length + keys.length === 0 && <p className="muted home-empty">확인할 이슈가 없어요.</p>}
+      {loadedKeys.error && <Waiting {...loadedKeys} />}
+      {requests.data && loadedKeys.data && issues.length + keys.length === 0 && <p className="muted home-empty">확인할 이슈가 없어요.</p>}
       <ul className="request-list">
         {keys.map((key) => (
           <li key={key.id}>
@@ -100,7 +100,7 @@ export function IssuesCard({ team }: { team?: string }) {
               <span>Prism 키 만료 예정</span>
               <b>{key.days === 0 ? '오늘' : `${key.days}일 남음`}</b>
               <span className="small muted">
-                {key.team} {key.service}
+                {key.team} {key.name}
               </span>
               <span className="small muted">{exactTime(key.expires).slice(0, 10)}</span>
             </a>

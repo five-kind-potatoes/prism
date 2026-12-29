@@ -10,16 +10,18 @@ export class ConsoleError extends Error {
 }
 
 /** 관리자 토큰은 화면을 보내 주는 서버가 붙인다 */
-async function get<T>(path: string): Promise<T> {
+async function call<T>(method: string, path: string, body?: object): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`/api${path}`)
+    response = await fetch(`/api${path}`, { method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
   } catch {
     throw new ConsoleError(0, '서버에 연결할 수 없습니다.')
   }
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    throw new ConsoleError(response.status, typeof data?.detail === 'string' ? data.detail : '서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.')
+    // 입력 형식이 틀리면(422) detail이 글자가 아니라 목록으로 온다
+    const message = response.status === 422 ? '입력한 값을 확인해 주세요.' : '서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.'
+    throw new ConsoleError(response.status, typeof data?.detail === 'string' ? data.detail : message)
   }
   return data as T
 }
@@ -52,10 +54,52 @@ export type RequestLog = {
   created_at: string
 }
 
+export type Team = {
+  id: number
+  name: string
+  /** 달러. 글자로 온다 */
+  monthly_budget_usd: string
+  on_limit: 'block' | 'downgrade' | 'notify'
+  low_cost_alias: string | null
+  requests_per_minute: number
+  tokens_per_minute: number
+  created_at: string
+}
+
+/** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
+export type Key = {
+  id: number
+  /** 키를 쓰는 서비스 이름 */
+  name: string
+  key_prefix: string
+  status: '사용 중' | '교체됨' | '만료됨' | '폐기됨'
+  /** 비어 있으면 모든 별칭을 쓸 수 있다 */
+  allowed_aliases: string[] | null
+  requests_per_minute: number
+  tokens_per_minute: number
+  /** 비어 있으면 만료되지 않는다 */
+  expires_at: string | null
+  created_at: string
+}
+export type TeamKey = Key & { team_id: number; team: string; replaced_at: string | null; revoked_at: string | null }
+export type IssuedKey = Key & { key: string }
+export type KeyLimits = Pick<Key, 'requests_per_minute' | 'tokens_per_minute'>
+
+export type Alias = { alias: string; provider: string; model: string; updated_at: string }
+
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
 export const consoleApi = {
-  requests: () => get<RequestLog[]>(`/requests?limit=${REQUEST_LIMIT}`),
-  request: (id: string) => get<RequestLog>(`/requests/${id}`),
+  requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
+  request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
+
+  teams: () => call<Team[]>('GET', '/teams'),
+  aliases: () => call<Alias[]>('GET', '/aliases'),
+
+  keys: () => call<TeamKey[]>('GET', '/keys'),
+  issueKey: (teamId: number, body: { name: string; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
+  setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
+  rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
+  revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
 }

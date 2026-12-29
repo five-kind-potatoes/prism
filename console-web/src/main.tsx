@@ -3,6 +3,7 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { KEY_PAGE, KeyPage } from './KeyPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
@@ -16,6 +17,7 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [REQUEST_PAGE]: ({ requestId }) => <RequestsPage id={requestId} />,
+  [KEY_PAGE]: () => <KeyPage />,
 }
 
 const ICONS: Record<string, LucideIcon> = {

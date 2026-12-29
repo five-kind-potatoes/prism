@@ -33,6 +33,7 @@ def team():
     ("method", "path"),
     [
         ("GET", "/teams"),
+        ("GET", "/keys"),
         ("POST", "/teams"),
         ("GET", "/teams/1/keys"),
         ("POST", "/teams/1/keys"),
@@ -178,3 +179,20 @@ def test_다른_팀의_키는_바꿀_수_없다(team):
         path = f"/teams/{team['id'] + 1}/keys/{key['id']}/{action}"
         assert client.post(path, json={}).status_code == 404
     assert statuses(team) == ["사용 중"]
+
+
+def test_모든_팀의_키를_한_번에_본다(team):
+    path = f"/teams/{team['id']}/keys"
+    revoked = client.post(path, json={"name": "폐기할 키"}).json()
+    client.post(f"{path}/{revoked['id']}/revoke")
+    old = client.post(path, json={"name": "교체할 키"}).json()
+    new = client.post(f"{path}/{old['id']}/rotate", json={}).json()
+
+    response = client.get("/keys")
+    keys = {k["id"]: k for k in response.json() if k["team_id"] == team["id"]}
+    assert set(keys) == {revoked["id"], old["id"], new["id"]}
+    assert {k["team"] for k in keys.values()} == {team["name"]}
+    assert keys[revoked["id"]]["revoked_at"] is not None
+    assert keys[old["id"]]["replaced_at"] is not None
+    assert keys[new["id"]]["status"] == "사용 중"
+    assert new["key"] not in response.text

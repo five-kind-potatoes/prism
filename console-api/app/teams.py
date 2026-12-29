@@ -15,6 +15,9 @@ from app.db import connect
 
 # 이 파일의 모든 주소는 관리자만 쓸 수 있다
 router = APIRouter(prefix="/teams", dependencies=[Depends(require_admin)])
+keys_router = APIRouter(
+    prefix="/keys", dependencies=[Depends(require_admin)], tags=["Prism 키"]
+)
 
 Name = Annotated[
     str,
@@ -64,6 +67,13 @@ class Key(BaseModel):
     tokens_per_minute: int
     expires_at: datetime | None
     created_at: datetime
+
+
+class TeamKey(Key):
+    team_id: int
+    team: str
+    replaced_at: datetime | None
+    revoked_at: datetime | None
 
 
 class IssuedKey(Key):
@@ -244,3 +254,19 @@ def list_keys(team_id: TeamId) -> list[Key]:
             (team_id,),
         )
         return [Key(**row) for row in cur]
+
+
+@keys_router.get("", summary="모든 팀의 키 목록")
+def list_all_keys() -> list[TeamKey]:
+    """팀마다 따로 부르지 않고 한 번에 본다. 콘솔의 키 관리 화면이 쓴다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SQL(
+                """
+                SELECT {}, team_id, replaced_at, revoked_at,
+                       (SELECT t.name FROM teams t WHERE t.id = team_id) AS team
+                FROM api_keys ORDER BY id
+                """
+            ).format(KEY_COLUMNS)
+        )
+        return [TeamKey(**row) for row in cur]

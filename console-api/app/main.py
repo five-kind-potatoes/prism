@@ -9,6 +9,7 @@ from app.db import connect
 
 app = FastAPI(title="Prism console API")
 app.include_router(teams.router)
+app.include_router(teams.keys_router)
 app.include_router(limits.router)
 app.include_router(models.router)
 app.include_router(providers.router)
