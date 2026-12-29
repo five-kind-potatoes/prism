@@ -10,8 +10,8 @@ export const MENU: { name: string; pages: string[] }[] = [
   { name: '통계', pages: ['통계총괄', '모델별 통계', '조직별통계', '오류통계', '보안통계'] },
 ]
 
-/** 처음 열리는 화면. 홈을 서버와 연결하면 '홈/홈'으로 되돌린다 */
-export const FIRST_PAGE = '감사/AI 사용 기록'
+/** 처음 열리는 화면 */
+export const FIRST_PAGE = '홈/홈'
 
 /** 화면 주소. id를 붙이면 그 신청이나 조직이 바로 열린다. 예: #예산/예산 신청/12 */
 export const pageLink = (page: string, id?: number | string) => `#${encodeURI(page)}${id === undefined ? '' : `/${id}`}`

@@ -82,6 +82,23 @@ export type TeamUsage = {
 }
 export type BudgetAlert = { team: string; month: string; budget_usd: string; used_usd: string; created_at: string }
 
+/** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
+export type Sum = {
+  requests: number
+  /** 고장으로 답하지 못한 요청. 규칙대로 막은 요청은 세지 않는다 */
+  failed: number
+  input_tokens: number
+  output_tokens: number
+  cost_usd: string
+  /** 답변을 마친 요청이 없으면 비어 있다 */
+  average_latency_ms: number | null
+  blocked: number
+  masked: number
+}
+export type DaySum = Sum & { day: string }
+export type NamedSum = Sum & { name: string | null; team: string | null }
+export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: NamedSum[]; models: NamedSum[]; users: NamedSum[] }
+
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
 export type Key = {
   id: number
@@ -127,6 +144,8 @@ export const consoleApi = {
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
   usage: () => call<TeamUsage[]>('GET', '/usage'),
+  /** start부터 end까지(그날도 포함) */
+  stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 
   models: () => call<Model[]>('GET', '/models'),

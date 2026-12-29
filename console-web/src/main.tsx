@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
+import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
@@ -13,6 +14,7 @@ import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
+import { USAGE_PAGE, UsagePage } from './UsagePage'
 
 // 지금 서버와 연결한 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
 // 다른 화면의 코드는 src에 있지만 예시 데이터나 아직 없는 API를 쓰므로, 하나씩 연결할 때 넣는다.
@@ -21,6 +23,8 @@ type PageProps = {
   requestId?: string
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
+  [HOME_PAGE]: () => <HomePage />,
+  [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId }) => <RequestsPage id={requestId} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
   [TEAM_PAGE]: () => <TeamPage />,

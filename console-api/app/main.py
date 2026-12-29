@@ -4,7 +4,7 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app import limits, models, providers, requests, teams
+from app import limits, models, providers, requests, stats, teams
 from app.db import connect
 
 app = FastAPI(title="Prism console API")
@@ -14,6 +14,7 @@ app.include_router(limits.router)
 app.include_router(models.router)
 app.include_router(providers.router)
 app.include_router(requests.router)
+app.include_router(stats.router)
 
 
 @app.exception_handler(psycopg.OperationalError)

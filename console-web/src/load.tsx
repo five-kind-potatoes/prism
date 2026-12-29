@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 export type Loading<T> = { data: T | null; error: string; retry: () => void }
 
 /** 화면이 열릴 때 읽는다. key가 바뀌면 앞의 값은 버리고 다시 읽는다. */
-export function useLoad<T>(load: () => Promise<T>, key = 0): Loading<T> {
-  const [state, setState] = useState<{ key: number; data: T | null; error: string }>({ key, data: null, error: '' })
+export function useLoad<T>(load: () => Promise<T>, key: string | number = 0): Loading<T> {
+  const [state, setState] = useState<{ key: string | number; data: T | null; error: string }>({ key, data: null, error: '' })
   const [version, setVersion] = useState(0)
   // load는 그릴 때마다 새로 만들어져서 넣지 않는다
   useEffect(() => {

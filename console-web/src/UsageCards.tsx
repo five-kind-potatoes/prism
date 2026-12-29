@@ -139,10 +139,10 @@ const METRICS = {
 }
 
 /** 눈금 사이. 1, 2, 5에 0을 붙인 값 가운데 눈금이 5개를 넘지 않는 가장 작은 것 */
-export function tickStep(most: number): number {
-  const rough = Math.max(most, 1) / 4
+export function tickStep(most: number, least = 1): number {
+  const rough = Math.max(most, least) / 4
   const base = 10 ** Math.floor(Math.log10(rough))
-  return Math.max([1, 2, 5, 10].map((n) => n * base).find((step) => step >= rough)!, 1)
+  return Math.max([1, 2, 5, 10].map((n) => n * base).find((step) => step >= rough)!, least)
 }
 
 /** 하루별 막대. 막대에 올리거나 초점을 두면 정확한 값이 나온다. */
