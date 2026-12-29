@@ -12,10 +12,10 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const PORT = Number(process.env.PORT || 80);
 const GATEWAY_TARGET = (process.env.GATEWAY_URL || "http://gateway:80").replace(/\/+$/, "");
 const CONSOLE_TARGET = (process.env.CONSOLE_API_URL || "http://console-api:8000").replace(/\/+$/, "");
-// 화면에서 고른 별칭 대신 따로 쓸 별칭. 비어 있으면 화면에서 고른 별칭을 쓴다
-const CHATBOT_ALIASES = {
-  "it-helpdesk": process.env.PRISM_MODEL_ALIAS_IT,
-};
+// 사내 챗봇이 화면에서 고른 별칭 대신 쓸 별칭. 비어 있으면 화면이 보낸 별칭을 쓴다
+const CHATBOT_ALIAS = process.env.PRISM_CHATBOT_ALIAS;
+// 범용 채팅은 화면에서 고른 별칭을, 보안·법무 챗봇은 chatbots.ts에 정한 고성능 별칭을 그대로 쓴다
+const KEEPS_OWN_ALIAS = new Set(["general", "sec-policy"]);
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
@@ -49,7 +49,8 @@ async function proxyToGateway(req, res) {
     for await (const chunk of req) chunks.push(chunk);
   }
   let body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
-  const alias = CHATBOT_ALIASES[req.headers[SERVICE_HEADER]];
+  const service = req.headers[SERVICE_HEADER] || "general";
+  const alias = KEEPS_OWN_ALIAS.has(service) ? undefined : CHATBOT_ALIAS;
   if (alias && body) body = JSON.stringify({ ...JSON.parse(body.toString("utf8")), model: alias });
 
   const controller = new AbortController();

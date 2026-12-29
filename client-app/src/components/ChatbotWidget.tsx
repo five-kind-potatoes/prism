@@ -50,8 +50,8 @@ interface ChatbotListProps {
   onSelectBot: (bot: DepartmentChatbot) => void;
 }
 
-/** 부서 챗봇 카드 목록. 챗봇 창과 사내 직원 첫 화면이 함께 쓴다. */
-export function ChatbotCardList({ messagesByBot, onSelectBot }: ChatbotListProps) {
+/** 부서 챗봇 카드 목록 */
+function ChatbotCardList({ messagesByBot, onSelectBot }: ChatbotListProps) {
   return (
     <ul className="chatbot-card-list">
       {DEPARTMENT_CHATBOTS.map((bot) => {
@@ -157,6 +157,7 @@ export function ChatbotLauncher({
         title="사내 챗봇"
       >
         {open ? <X size={20} /> : <Bot size={21} />}
+        <span className="chatbot-fab-label">사내 챗봇</span>
       </button>
     </div>
   );
