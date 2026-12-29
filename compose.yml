@@ -1,4 +1,4 @@
-# 노트북과 CI에서 서버 2개와 PostgreSQL, Redis를 한 번에 켜는 설정
+# 노트북과 CI에서 서버들과 PostgreSQL, Redis를 한 번에 켜는 설정
 services:
   db:
     image: postgres:17-alpine
@@ -6,15 +6,23 @@ services:
       POSTGRES_DB: prism
       POSTGRES_USER: prism
       POSTGRES_PASSWORD: local-only   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]   # 5432를 이미 쓰고 있으면 .env에 DB_PORT=5433을 적는다
     volumes: ["db-data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
       interval: 2s
       retries: 15
 
+  # DB 테이블을 최신 상태로 만들고 종료한다. 성공해야 두 서버가 켜진다
+  migrate:
+    build: ./db
+    environment:
+      GOOSE_DBSTRING: postgresql://prism:local-only@db:5432/prism
+    depends_on:
+      db: {condition: service_healthy}
+
   redis:
-    image: redis:8-alpine
+    image: redis:7.0-alpine   # AWS ElastiCache가 지원하는 Redis 7에 맞춘다
     ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -23,21 +31,86 @@ services:
 
   console-api:
     build: ./console-api
-    environment:
+    environment: &console-env
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
+      ADMIN_TOKEN: local-admin-token   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
+      # 공급사 키를 암호화하는 마스터 키. .env에 적는다. 비어 있으면 가짜 LLM만 쓸 수 있다
+      PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}
     ports: ["127.0.0.1:8001:8000"]
-    depends_on:
+    depends_on: &console-needs
       db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
 
+  # docker compose run --rm --build console-test 로 실행할 때만 켜진다
+  console-test:
+    profiles: [test]
+    build: {context: ./console-api, target: test}
+    environment: *console-env
+    depends_on: *console-needs
+
+  # docker compose run --rm gateway-test 로 실행한다. 예산은 진짜 DB로 확인한다
+  gateway-test:
+    profiles: [test]
+    image: golang:1.27-alpine
+    working_dir: /src
+    volumes: ["./gateway-api:/src:ro", "go-cache:/go/cache"]
+    environment:
+      GOMODCACHE: /go/cache/mod
+      GOCACHE: /go/cache/build
+      TEST_DATABASE_URL: postgresql://prism:local-only@db:5432/prism
+    command: sh -c "go vet ./... && go test ./..."
+    depends_on: *console-needs
+
+  # 한 대가 꺼져도 답할 수 있게 두 대를 켠다. 밖에서는 아래의 gateway를 거쳐 접속한다
   gateway-api:
     build: ./gateway-api
+    deploy: {replicas: 2}
     environment:
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
       REDIS_URL: redis://redis:6379
-    ports: ["127.0.0.1:8002:8000"]
+      FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. AWS에서는 설정하지 않는다
+      PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}   # console-api와 같은 값이어야 한다
+    stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
 
+  # 두 gateway-api의 입구. 살아 있는 서버로 요청을 보낸다. AWS에서는 ALB가 이 일을 한다
+  gateway:
+    image: nginx:1.29-alpine
+    volumes: ["./gateway-api/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["127.0.0.1:8002:80"]
+    depends_on: [gateway-api]
+
+  # 비용 없이 시험하기 위한 가짜 LLM
+  fake-llm:
+    build: ./fake-llm
+    ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
+
+  # 사내 직원·개발자용 클라이언트 챗봇 웹 앱 (관리자 환경 변수로 Prism 키·별칭 자동 주입)
+  client-app:
+    build: ./client-app
+    environment:
+      GATEWAY_URL: http://gateway:80
+      CONSOLE_API_URL: http://console-api:8000
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-local-admin-token}
+      PRISM_API_KEY: ${PRISM_API_KEY:-prism-local-only-key}
+      PRISM_MODEL_ALIAS: ${PRISM_MODEL_ALIAS:-prism-fake}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-}
+    ports: ["127.0.0.1:3000:80"]     # http://localhost:3000 에서 챗봇을 연다
+    depends_on: [gateway, console-api]
+
+  # 관리자 콘솔 화면. 관리자 토큰은 이 서버가 붙이므로 브라우저에는 보이지 않는다
+  console-web:
+    build: ./console-web
+    environment:
+      ADMIN_TOKEN: local-admin-token   # console-api와 같은 값
+    ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. 로그인이 없으므로 밖에 열지 않는다
+    depends_on: [console-api, gateway]
+
 volumes:
+  go-cache:
   db-data:

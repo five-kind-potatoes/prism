@@ -25,6 +25,30 @@ jobs:
             curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors "http://localhost:$path"
           done
 
+      - name: 화면과 서버의 연결 확인하기
+        run: |
+          for path in 3000/api/client/config 3001/ 3001/api/health/db 3001/api/usage 3001/api/gateway/models; do
+            echo "확인: $path"
+            curl --fail --silent --show-error --output /dev/null --retry 10 --retry-delay 2 --retry-all-errors "http://localhost:$path"
+          done
+          echo "확인: 다른 사이트가 보낸 요청은 거부"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -H 'Sec-Fetch-Site: cross-site' http://localhost:3001/api/usage)" = 403
+
+      - name: 챗봇 테스트하기
+        run: cd client-app && npm ci && npm test
+
+      - name: gateway-api 테스트하기
+        run: docker compose run --rm gateway-test
+
+      - name: console-api 테스트하기
+        run: docker compose run --rm --build console-test
+
+      - name: 전체 흐름 확인하기
+        run: python3 e2e/check.py
+
+      - name: 서버와 Redis를 꺼 보기
+        run: python3 e2e/check_outage.py
+
       - name: 실패했을 때 서버 로그 보기
         if: failure()
         run: docker compose logs

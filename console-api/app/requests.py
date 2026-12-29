@@ -1,0 +1,78 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg.rows import dict_row
+from pydantic import BaseModel
+
+from app.auth import require_admin
+from app.db import connect
+
+router = APIRouter(
+    prefix="/requests", dependencies=[Depends(require_admin)], tags=["요청 기록"]
+)
+
+SELECT = """
+    SELECT r.id, t.name AS team, k.name AS service, r.user_id, r.task_name, r.prompt_version,
+           r.model_alias, r.provider, r.provider_model, r.is_streaming,
+           r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
+           r.budget_usd, r.attempts,
+           r.personal_info, r.first_token_ms, r.latency_ms, r.created_at
+    FROM request_logs r
+    JOIN teams t ON t.id = r.team_id
+    JOIN api_keys k ON k.id = r.api_key_id
+"""
+
+
+class RequestLog(BaseModel):
+    id: UUID
+    team: str
+    service: str
+    user_id: str | None  # 서비스가 보낸 직원의 내부 ID
+    task_name: str | None
+    prompt_version: str | None
+    model_alias: str
+    provider: str | None
+    provider_model: str | None
+    is_streaming: bool
+    status_code: int
+    error_code: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: Decimal | None  # 정확한 값을 지키려고 JSON에서는 문자열로 보낸다
+    budget_usd: Decimal | None  # 예산에서 뺀 금액
+    attempts: int | None  # LLM을 호출한 횟수
+    personal_info: dict[str, int] | None  # 찾은 번호의 종류와 개수
+    first_token_ms: int | None
+    latency_ms: int
+    created_at: datetime
+
+
+@router.get("", summary="최근 요청 목록")
+def list_requests(
+    team_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[RequestLog]:
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SELECT
+            + """
+            WHERE %(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s
+            ORDER BY r.created_at DESC LIMIT %(limit)s
+            """,
+            {"team_id": team_id, "limit": limit},
+        )
+        return [RequestLog(**row) for row in cur]
+
+
+@router.get("/{request_id}", summary="요청 하나 보기")
+def get_request(request_id: UUID) -> RequestLog:
+    """request_id는 AI 요청의 응답 헤더 X-Request-ID에 있다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(SELECT + "WHERE r.id = %s", (request_id,))
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "요청 기록을 찾을 수 없습니다")
+    return RequestLog(**row)

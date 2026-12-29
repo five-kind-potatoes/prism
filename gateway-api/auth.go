@@ -1,0 +1,138 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// caller는 요청을 보낸 팀과 서비스다.
+type caller struct {
+	KeyID   int64
+	TeamID  int64
+	Team    string
+	Service string
+	Aliases []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
+	Limits  limits
+}
+
+func (c caller) canUse(alias string) bool {
+	return len(c.Aliases) == 0 || slices.Contains(c.Aliases, alias)
+}
+
+var (
+	errKeyNotFound = errors.New("등록되지 않은 키")
+	errKeyRevoked  = errors.New("폐기된 키")
+	errKeyExpired  = errors.New("만료된 키")
+)
+
+// findCaller는 키의 해시로 팀과 서비스를 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
+type findCaller func(ctx context.Context, keyHash []byte) (caller, error)
+
+// findCallerInDB는 요청마다 DB에서 키를 찾는다. 그래서 키를 폐기하면 다음 요청부터 거부한다.
+func findCallerInDB(db *pgxpool.Pool) findCaller {
+	return func(ctx context.Context, keyHash []byte) (caller, error) {
+		var c caller
+		var revoked, expired bool
+		l := &c.Limits
+		err := db.QueryRow(ctx, `
+			SELECT api_keys.id, teams.id, teams.name, api_keys.name, api_keys.allowed_aliases,
+			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false),
+			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
+			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute
+			FROM api_keys
+			JOIN teams ON teams.id = api_keys.team_id
+			WHERE api_keys.key_hash = $1`, keyHash,
+		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.Service, &c.Aliases, &revoked, &expired,
+			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return caller{}, errKeyNotFound
+		case err == nil && revoked:
+			return caller{}, errKeyRevoked
+		case err == nil && expired:
+			return caller{}, errKeyExpired
+		}
+		return c, err
+	}
+}
+
+type callerKey struct{}
+
+// callerFrom은 requireKey가 저장한 팀과 서비스를 꺼낸다. requireKey를 거친 요청에서만 쓴다.
+func callerFrom(ctx context.Context) caller {
+	return ctx.Value(callerKey{}).(caller)
+}
+
+// requireKey는 올바른 Prism 키가 있는 요청만 next로 넘긴다.
+func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, ok := bearerKey(r)
+		if !ok {
+			rejectKey(w, "Authorization 헤더에 'Bearer 키' 형식으로 Prism 키를 보내야 합니다")
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		hash := sha256.Sum256([]byte(key))
+		c, err := find(ctx, hash[:])
+		switch {
+		case errors.Is(err, errKeyNotFound):
+			rejectKey(w, "Prism 키가 올바르지 않습니다")
+			return
+		case errors.Is(err, errKeyRevoked):
+			rejectKey(w, "폐기된 Prism 키입니다. 관리자에게 새 키를 받으세요")
+			return
+		case errors.Is(err, errKeyExpired):
+			rejectKey(w, "만료된 Prism 키입니다. 관리자에게 키 교체를 요청하세요")
+			return
+		}
+		if err != nil {
+			// 키가 틀린 것이 아니라 확인하지 못한 것이므로 401이 아닌 503을 보낸다
+			log.Printf("키 확인 실패: %v", err)
+			writeError(w, http.StatusServiceUnavailable, "server_error", "key_check_unavailable", "지금은 키를 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+			return
+		}
+
+		// 3초 제한은 키 확인에만 적용한다. 그래서 ctx가 아닌 r.Context()에 담는다
+		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+	}
+}
+
+// bearerKey는 "Authorization: Bearer <키>"에서 키를 꺼낸다.
+func bearerKey(r *http.Request) (string, bool) {
+	scheme, key, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	key = strings.TrimSpace(key)
+	return key, strings.EqualFold(scheme, "Bearer") && key != ""
+}
+
+func rejectKey(w http.ResponseWriter, message string) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	writeError(w, http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", message)
+}
+
+// writeError는 OpenAI API와 같은 모양으로 오류를 보낸다.
+func writeError(w http.ResponseWriter, status int, kind, code, message string) {
+	writeJSON(w, status, errorBody(kind, code, message))
+}
+
+func errorBody(kind, code, message string) map[string]any {
+	return map[string]any{
+		"error": map[string]any{"message": message, "type": kind, "param": nil, "code": code},
+	}
+}
+
+// showKey는 요청에 쓴 키가 어느 팀과 서비스의 것인지 보여준다.
+func showKey(w http.ResponseWriter, r *http.Request) {
+	c := callerFrom(r.Context())
+	writeJSON(w, http.StatusOK, map[string]string{"team": c.Team, "service": c.Service})
+}
