@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { type Alias, consoleApi, type Fallbacks, type Model, type Target } from './consoleApi'
+import { type Alias, consoleApi, type Fallbacks, hasKey, type Model, type Provider, type Target } from './consoleApi'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 
@@ -14,14 +14,14 @@ const idOf = ({ provider, model }: Target) => `${provider}/${model}`
 const isSame = (a: Target[], b: Target[]) => a.map(idOf).join() === b.map(idOf).join()
 
 async function load() {
-  const [aliases, models, providers] = await Promise.all([consoleApi.aliases(), consoleApi.models(), consoleApi.providerKeys()])
+  const [aliases, models, providers] = await Promise.all([consoleApi.aliases(), consoleApi.models(), consoleApi.providers()])
   const rows = await Promise.all(
     aliases.map(async (alias): Promise<Row> => {
       const orders = await consoleApi.fallbacks(alias.alias)
       return { ...alias, backups: orders.find((order) => !order.task_name)?.models ?? [], tasks: orders.filter((order) => order.task_name) }
     }),
   )
-  return { rows, models: models.filter((model) => model.is_enabled), keyed: providers.map(({ provider }) => provider) }
+  return { rows, models: models.filter((model) => model.is_enabled), providers }
 }
 
 /** 서비스가 부르는 이름과 연결된 모델, 그 모델이 실패했을 때 쓸 모델의 순서. 바꾸면 다음 요청부터 바로 적용된다 */
@@ -74,7 +74,7 @@ export function AliasPage() {
         <AliasDialog
           row={open.row}
           models={data.models}
-          keyed={data.keyed}
+          providers={data.providers}
           onClose={() => {
             setOpen(null)
             loaded.retry() // 저장하다 실패했어도 일부는 바뀌었을 수 있다
@@ -86,7 +86,7 @@ export function AliasPage() {
 }
 
 /** 별칭은 서비스 코드에 적혀 있어서, 만든 뒤에는 이름을 바꾸지 않고 모델만 바꾼다 */
-function AliasDialog({ row, models, keyed, onClose }: { row?: Row; models: Model[]; keyed: string[]; onClose: () => void }) {
+function AliasDialog({ row, models, providers, onClose }: { row?: Row; models: Model[]; providers: Provider[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(row?.alias ?? '')
   const [picked, setPicked] = useState(row ? idOf(row) : '')
@@ -99,7 +99,7 @@ function AliasDialog({ row, models, keyed, onClose }: { row?: Row; models: Model
   const target = models.find((model) => idOf(model) === picked)
   const rest = models.filter((model) => idOf(model) !== picked && !backups.some((backup) => idOf(backup) === idOf(model)))
   const used = [...(target ? [target] : []), ...backups]
-  const noKey = [...new Set(used.map(({ provider }) => provider))].filter((provider) => !provider.startsWith('fake') && !keyed.includes(provider))
+  const noKey = [...new Set(used.map(({ provider }) => provider))].filter((provider) => !hasKey(providers, provider))
 
   function pick(id: string) {
     setPicked(id)

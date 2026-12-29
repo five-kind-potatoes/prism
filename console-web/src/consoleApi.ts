@@ -124,12 +124,18 @@ export type Alias = Target & { alias: string; updated_at: string }
 /** 요금은 토큰 100만 개당 달러이고 글자로 온다. 꺼진 모델은 별칭에 연결할 수 없다 */
 export type Model = Target & { is_enabled: boolean; input_price: string; cached_price: string; cache_write_price: string; output_price: string }
 export type NewModel = Omit<Model, 'is_enabled' | 'provider'> & {
-  provider: 'openai' | 'anthropic' | 'fake' | 'fake-claude'
+  provider: string
   long_over?: number
   long_input_rate?: string
   long_output_rate?: string
 }
+/** 공급사. 처음부터 있는 공급사는 base_url이, 키가 없는 공급사는 updated_at이 비어 있다 */
+export type Provider = { provider: string; base_url: string | null; updated_at: string | null }
+/** 화면에 보여줄 이름. 관리자가 추가한 공급사는 여기 없으므로 providerName을 쓴다 */
 export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
+export const providerName = (provider: string) => PROVIDERS[provider] ?? provider
+/** 가짜 LLM은 키가 없어도 된다 */
+export const hasKey = (providers: Provider[], provider: string) => provider.startsWith('fake') || providers.some((p) => p.provider === provider && p.updated_at !== null)
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 
@@ -153,7 +159,9 @@ export const consoleApi = {
   switchModel: ({ provider, model }: Target, isEnabled: boolean) => call<Model>('PATCH', `/models/${provider}/${model}`, { is_enabled: isEnabled }),
   /** 게이트웨이가 보고 있는 모델 상태. model은 "공급사/이름"이다 */
   modelStates: () => call<{ model: string; state: string }[]>('GET', '/gateway/models'),
-  providerKeys: () => call<{ provider: string; updated_at: string }[]>('GET', '/providers'),
+  providers: () => call<Provider[]>('GET', '/providers'),
+  createProvider: (body: { name: string; base_url: string; key: string }) => call<Provider>('POST', '/providers', body),
+  deleteProvider: (provider: string) => call<Provider>('DELETE', `/providers/${provider}`),
   setProviderKey: (provider: string, key: string) => call<{ provider: string }>('PUT', `/providers/${provider}/key`, { key }),
 
   aliases: () => call<Alias[]>('GET', '/aliases'),

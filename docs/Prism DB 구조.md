@@ -1,12 +1,14 @@
 # Prism DB 구조
 
-Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서입니다. MVP 피드백 반영까지 만든 것(마이그레이션 `00012`)을 기준으로 합니다. 원본 정의는 [db/migrations](../db/migrations/)에 있습니다.
+Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서입니다. 공급사 추가까지 만든 것(마이그레이션 `00013`)을 기준으로 합니다. 원본 정의는 [db/migrations](../db/migrations/)에 있습니다.
 
 ## ERD
 
 ![팀, 키, 모델, 요청 기록 등 테이블 10개의 컬럼과 관계를 그린 ERD](images/db-erd.png)
 
 글자가 작으면 [SVG 파일](images/db-erd.svg)을 열어 확대하세요.
+
+아직 그림에 없는 `providers`는 `provider_keys.provider`가 가리키는 테이블입니다.
 
 ## 테이블
 
@@ -17,7 +19,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `request_logs` | AI 요청마다 한 줄씩 남기는 기록 | 1, 3, 4 |
 | `models` | 실제로 호출하는 모델과 요금 | 2 |
 | `model_aliases` | 서비스가 부르는 이름(별칭)과 연결된 모델 | 2 |
-| `provider_keys` | OpenAI와 Anthropic의 원본 키 | 3 |
+| `providers` | LLM 공급사의 이름과 관리자가 추가한 공급사의 주소 | 관리 화면 |
+| `provider_keys` | 공급사의 원본 키 | 3 |
 | `budget_alerts` | 예산의 80%를 넘었다는 알림 | 4 |
 | `model_fallbacks` | 원래 모델이 실패했을 때 쓸 모델과 순서 | 4 |
 | `budget_months` | 팀마다 한 달 동안 쓴 금액과 예약한 금액 | 보완 5 |
@@ -38,7 +41,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `models`의 요금은 토큰 100만 개당 달러입니다. 입력이 `long_over`를 넘으면 요청 전체에 `long_*_rate` 배수를 곱합니다.
 - `model_fallbacks`는 `position`이 작은 모델부터 씁니다. `task_name`이 빈 글자면 그 별칭의 기본 순서입니다.
 - 별칭을 지우면 그 별칭의 `model_fallbacks`도 함께 지워집니다.
-- `provider_keys`에는 암호화한 키만 있고, 암호를 푸는 마스터 키는 DB에 없습니다. 다른 테이블과 외래 키로 연결되지 않습니다.
+- `provider_keys`에는 암호화한 키만 있고, 암호를 푸는 마스터 키는 DB에 없습니다.
+- `providers.base_url`은 관리자가 추가한 공급사에만 있습니다. `openai`와 `anthropic`의 주소는 게이트웨이 코드에 있습니다.
+- `models.provider`는 외래 키가 아닙니다. 시험용 `fake`, `fake-claude`가 `providers`에 없기 때문이고, 등록할 때 콘솔 API가 확인합니다.
 
 **예산**
 

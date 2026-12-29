@@ -1,6 +1,6 @@
 import { CircleCheck, CircleX, KeyRound, RotateCw, TriangleAlert } from 'lucide-react'
 import { useEffect } from 'react'
-import { consoleApi, type Target } from './consoleApi'
+import { consoleApi, hasKey, type Target } from './consoleApi'
 import { type Loading, useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 
@@ -14,12 +14,11 @@ type Status = { models: ModelNow[]; routes: Route[] }
 
 /** 게이트웨이 두 대는 상태를 Redis에서 함께 쓰므로 어느 쪽이 답해도 같다 */
 async function load(): Promise<Status> {
-  const [states, models, keys, aliases] = await Promise.all([consoleApi.modelStates(), consoleApi.models(), consoleApi.providerKeys(), consoleApi.aliases()])
+  const [states, models, providers, aliases] = await Promise.all([consoleApi.modelStates(), consoleApi.models(), consoleApi.providers(), consoleApi.aliases()])
   const orders = await Promise.all(aliases.map(({ alias }) => consoleApi.fallbacks(alias)))
   const now = ({ provider, model }: Target): ModelNow => {
     const id = `${provider}/${model}`
-    const isKeyless = !provider.startsWith('fake') && !keys.some((key) => key.provider === provider)
-    return { id, provider, model, state: isKeyless ? '키 없음' : (states.find((s) => s.model === id)?.state ?? '확인 안 됨') }
+    return { id, provider, model, state: !hasKey(providers, provider) ? '키 없음' : (states.find((s) => s.model === id)?.state ?? '확인 안 됨') }
   }
   return {
     models: models.filter((m) => m.is_enabled).map(now),

@@ -312,6 +312,32 @@ check(
 )
 
 
+print("\n[공급사 추가]")
+CUSTOM = {"provider": "e2e-provider", "model": "e2e-custom-model"}
+new_provider = {"name": CUSTOM["provider"], "base_url": "http://fake-llm:8000/v1", "key": "e2e-provider-key"}
+status, _, body, _ = call(f"{CONSOLE}/providers", ADMIN_TOKEN, new_provider)
+if status == 503:
+    print("건너뜀 PROVIDER_KEY_SECRET이 없어 공급사 키를 저장할 수 없음")
+else:
+    check("공급사 추가", status in (201, 409), body)  # 409는 앞선 점검에서 이미 추가한 것이다
+    call(f"{CONSOLE}/providers/{CUSTOM['provider']}/key", ADMIN_TOKEN, {"key": "e2e-provider-key"}, "PUT")
+    status, _, body, _ = call(f"{CONSOLE}/providers", ADMIN_TOKEN, new_provider | {"name": "e2e-bad", "base_url": "http://redis:6379"})
+    check("내부망 주소는 거부", status == 422, body)
+    call(f"{CONSOLE}/models", ADMIN_TOKEN, CUSTOM | prices)
+    call(f"{CONSOLE}/models/{CUSTOM['provider']}/{CUSTOM['model']}", ADMIN_TOKEN, {"is_enabled": True}, "PATCH")
+    set_alias("e2e-custom", **CUSTOM)
+    for stream in (False, True):
+        status, request_id, body, _ = ask(key, "안녕하세요", model="e2e-custom", stream=stream)
+        log = find_log(request_id)
+        check(
+            f"추가한 공급사가 답변하고 비용 기록 ({'스트리밍' if stream else '한 번에'})",
+            status == 200 and log["provider"] == CUSTOM["provider"] and float(log["cost_usd"] or 0) > 0,
+            (body, log),
+        )
+    status = call(f"{CONSOLE}/providers/{CUSTOM['provider']}", ADMIN_TOKEN, method="DELETE")[0]
+    check("모델이 있는 공급사는 지울 수 없음", status == 409, status)
+
+
 CHEAP = {"provider": "fake", "model": "e2e-cheap-model"}  # 예산 점검에서 저비용 모델로 쓴다
 call(f"{CONSOLE}/models", ADMIN_TOKEN, CHEAP | dict.fromkeys(prices, 0.1))
 call(f"{CONSOLE}/models/{CHEAP['provider']}/{CHEAP['model']}", ADMIN_TOKEN, {"is_enabled": True}, "PATCH")

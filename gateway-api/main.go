@@ -67,7 +67,10 @@ func main() {
 	limits, budget := newSharedLimits(store), newDBBudget(db)
 	g := &gateway{
 		providers:       knownProviders(),
+		findProvider:    findProviderInDB(db),
 		client:          newLLMClient(),
+		outside:         newOutsideClient(),
+		fakeURL:         os.Getenv("FAKE_LLM_URL"),
 		findModel:       findModelInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
@@ -109,7 +112,7 @@ func main() {
 // maxRequestTime은 요청 하나에 허용하는 최대 시간이다.
 const maxRequestTime = 5 * time.Minute
 
-// knownProviders는 Prism이 연결할 수 있는 LLM 공급사다. 키는 DB에 암호화해 두고 요청마다 찾는다.
+// knownProviders는 주소와 형식을 코드에 적어 둔 LLM 공급사다. 나머지는 관리자가 콘솔에서 추가한다. 키는 DB에 암호화해 두고 요청마다 찾는다.
 func knownProviders() map[string]provider {
 	providers := map[string]provider{
 		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true},
