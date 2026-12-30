@@ -25,7 +25,7 @@ class CompanyLoginError(Exception):
 
 
 class CompanyRefused(CompanyLoginError):
-    """연결은 됐지만 회사가 거절했다. 대개 번호나 비밀 값이 틀렸다."""
+    """연결은 됐지만 회사가 거절했다. 대개 클라이언트 ID나 비밀 값이 틀렸다."""
 
     code = "refused"
 

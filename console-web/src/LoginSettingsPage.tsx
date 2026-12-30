@@ -104,19 +104,19 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
           <input value={issuer} maxLength={500} placeholder="https://login.company.com" autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setIssuer(event.target.value)} />
         </label>
         <label>
-          프리즘 번호 (Client ID)
+          클라이언트 ID (Client ID)
           <input value={clientId} maxLength={500} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setClientId(event.target.value)} />
         </label>
         {isSecretOpen ? (
           <label>
-            비밀 값 (Client Secret)
+            클라이언트 비밀 값 (Client Secret)
             <input type="password" value={secret} maxLength={1000} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
             <span className="small muted">암호화해서 저장하고 다시 보여주지 않아요. 회사에서 비밀 값을 주지 않았으면 비워 두세요.</span>
           </label>
         ) : (
           <div className="row">
             <span>
-              비밀 값 (Client Secret) <span className="muted">저장돼 있어요</span>
+              클라이언트 비밀 값 (Client Secret) <span className="muted">저장돼 있어요</span>
             </span>
             <button type="button" onClick={() => setIsSecretOpen(true)}>
               새로 입력
