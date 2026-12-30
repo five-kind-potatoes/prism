@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -87,8 +88,11 @@ func main() {
 	go g.health.watch(ctx)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
-	mux.HandleFunc("GET /v1/models", requireKey(find, showAliases(listAliasesInDB(db))))
+	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
+	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
+	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
+	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
 
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -111,11 +115,18 @@ func main() {
 // maxRequestTime은 요청 하나에 허용하는 최대 시간이다.
 const maxRequestTime = 5 * time.Minute
 
+// dialTimeout은 LLM 서버와 연결되기를 기다리는 시간이다. 답변을 기다리는 시간은 따로 있다.
+const dialTimeout = 3 * time.Second
+
 // knownProviders는 Prism이 연결할 수 있는 LLM 공급사다. 키는 DB에 암호화해 두고 요청마다 찾는다.
 func knownProviders() map[string]provider {
 	providers := map[string]provider{
 		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true, Adapter: defaultOpenAIAdapter},
 		"anthropic": {BaseURL: "https://api.anthropic.com/v1", NeedsKey: true, Adapter: defaultClaudeAdapter},
+	}
+	// 회사 서버에서 직접 실행하는 LLM(vLLM). 회사 안에서만 접속하므로 공급사 키가 없다
+	if url := os.Getenv("LOCAL_LLM_URL"); url != "" {
+		providers["local"] = provider{BaseURL: url, Local: true, Adapter: vllmAdapter}
 	}
 	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
 		providers["fake"] = provider{BaseURL: url, Adapter: defaultOpenAIAdapter}
@@ -129,6 +140,8 @@ func knownProviders() map[string]provider {
 func newLLMClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 100
+	// 꺼진 서버는 거절도 하지 않아 계속 기다리게 된다. 빨리 포기하고 대체 모델로 보낸다
+	transport.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext
 	return &http.Client{
 		Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
