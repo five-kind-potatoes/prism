@@ -53,7 +53,9 @@ const countNumbers = (r: RequestLog) => Object.values(r.personal_info ?? {}).red
 export function result(r: RequestLog): { kinds: Kind[]; isStopped: boolean; label: string; reason: string } {
   if (r.error_code) {
     const [kind, reason, label = kind] = ERRORS[r.error_code] ?? ['응답 실패', '모델 공급사의 오류나 시간 초과로 응답을 완료하지 못했어요.']
-    return { kinds: [kind], isStopped: r.error_code !== 'client_disconnected', label, reason }
+    // 개인정보를 가린 뒤 실패한 요청은 두 종류에 모두 넣는다. 통계도 가린 요청으로 센다
+    const kinds: Kind[] = r.personal_info && kind !== '개인정보 차단' ? [kind, '개인정보 마스킹'] : [kind]
+    return { kinds, isStopped: r.error_code !== 'client_disconnected', label, reason }
   }
   const notes: [kind: Kind, label: string, reason: string][] = []
   if ((r.attempts ?? 1) > 1) notes.push(['재시도 후 응답', '재시도 후 응답', '이전 호출이 실패해 재시도하거나 예비 모델로 전환했어요.'])
@@ -160,8 +162,8 @@ export function IssuesCard({ team }: { team?: string }) {
 }
 
 /** 거르기 단추와 요청 목록. 큰 창과 AI 사용 기록 화면이 함께 쓴다 */
-function RequestTable({ requests, team }: { requests: RequestLog[]; team?: string }) {
-  const [kind, setKind] = useState<Kind>() // 비어 있으면 전체
+function RequestTable({ requests, team, first }: { requests: RequestLog[]; team?: string; first?: Kind }) {
+  const [kind, setKind] = useState(first) // 비어 있으면 전체
   const items = ofTeam(requests, team)
   const shown = items.filter((r) => !kind || result(r).kinds.includes(kind))
   return (
@@ -173,14 +175,6 @@ function RequestTable({ requests, team }: { requests: RequestLog[]; team?: strin
           </button>
         ))}
       </div>
-      <RequestRows requests={shown} />
-    </>
-  )
-}
-
-function RequestRows({ requests: shown }: { requests: RequestLog[] }) {
-  return (
-    <>
       {shown.length === 0 && <p className="muted home-empty">해당하는 요청이 없어요.</p>}
       <ul className="rows request-table">
         {shown.length > 0 && (
@@ -219,55 +213,34 @@ function RequestRows({ requests: shown }: { requests: RequestLog[] }) {
 /** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
 export function RequestsPage({ id, section }: { id?: string; section?: string }) {
   if (id !== undefined) return <RequestDetailPage key={id} id={id} />
-  return section === 'blocked' || section === 'masked' ? <PrivacyPage key={section} privacy={section} /> : <RequestListPage />
+  return section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
 }
 
-/** 보안총괄에서 막음이나 가림을 누르면 열린다. 세는 기간이 같아서 건수도 같다 */
+/** 보안총괄의 막음과 가림. 누르면 AI 사용 기록이 이 종류만 고른 채로 열린다 */
 export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '가림' }
+const PRIVACY_KIND: Record<Privacy, Kind> = { blocked: '개인정보 차단', masked: '개인정보 마스킹' }
 export const privacyStart = () => addDays(today(), -6)
 
-function PrivacyPage({ privacy }: { privacy: Privacy }) {
-  const requests = useLoad(() => consoleApi.privacyRequests(privacy, privacyStart()))
-  const { data, error, retry } = requests
-  return (
-    <section className="card">
-      <div className="request-head">
-        <div className="tabs" role="group" aria-label="기록 종류">
-          <button aria-pressed={false} onClick={() => (location.hash = pageLink(REQUEST_PAGE))}>
-            전체
-          </button>
-          {(Object.keys(PRIVACY) as Privacy[]).map((id) => (
-            <button key={id} aria-pressed={id === privacy} onClick={() => (location.hash = pageLink(REQUEST_PAGE, id))}>
-              {PRIVACY[id]}
-            </button>
-          ))}
-        </div>
-        <button className="icon" aria-label="새로 고침" title="새로 고침" onClick={retry}>
-          <RotateCw size={16} aria-hidden />
-        </button>
-      </div>
-      <p className="muted">
-        최근 7일{data && ` ${data.length === REQUEST_LIMIT ? `최근 ${REQUEST_LIMIT}` : data.length}건`}
-      </p>
-      {(!data || error) && <Waiting {...requests} />}
-      {data && <RequestRows requests={data} />}
-    </section>
-  )
+/** 최근 100건에 최근 7일의 막은(가린) 요청을 더한다. 요청이 많은 날에도 보안총괄에서 센 요청이 빠지지 않는다 */
+async function withPrivacy(privacy: Privacy): Promise<RequestLog[]> {
+  const [recent, found] = await Promise.all([consoleApi.requests(), consoleApi.privacyRequests(privacy, privacyStart())])
+  const ids = new Set(recent.map((r) => r.id))
+  return [...recent, ...found.filter((r) => !ids.has(r.id))].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
 }
 
-function RequestListPage() {
-  const requests = useLoad(consoleApi.requests)
+function RequestListPage({ privacy }: { privacy?: Privacy }) {
+  const requests = useLoad(() => (privacy ? withPrivacy(privacy) : consoleApi.requests()))
   const { data, error, retry } = requests
   return (
     <section className="card">
       <div className="request-head">
-        <p className="muted">최근 요청을 {REQUEST_LIMIT}건까지 보여줘요.</p>
+        <p className="muted">{privacy ? `최근 요청 ${REQUEST_LIMIT}건과 최근 7일의 ${PRIVACY_KIND[privacy]} 기록을 보여줘요.` : `최근 요청을 ${REQUEST_LIMIT}건까지 보여줘요.`}</p>
         <button className="icon" aria-label="새로 고침" title="새로 고침" onClick={retry}>
           <RotateCw size={16} aria-hidden />
         </button>
       </div>
       {(!data || error) && <Waiting {...requests} />}
-      {data && <RequestTable requests={data} />}
+      {data && <RequestTable requests={data} first={privacy && PRIVACY_KIND[privacy]} />}
     </section>
   )
 }
