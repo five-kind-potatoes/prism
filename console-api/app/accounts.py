@@ -98,7 +98,8 @@ class NewAccount(BaseModel):
     role: Role = "employee"
     team_id: AccountId | None = None
     position_id: AccountId | None = None
-    login_id: LoginId | None = None  # 비워 두면 사번으로 로그인한다
+    # 비밀번호와 함께 쓰는 아이디. 비워 두면 사번이고, 비밀번호가 없는 계정이면 쓰지 않는다
+    login_id: LoginId | None = None
     email: Email | None = None  # 회사 로그인에서 직원을 찾을 때 쓴다
 
 
@@ -132,7 +133,8 @@ class Account(BaseModel):
 
 
 class AccountWithPassword(Account):
-    password: str  # 비밀번호 원문. 만들 때 한 번만 보낸다
+    # 비밀번호 원문. 만들 때 한 번만 보낸다. 회사 로그인만 쓰는 직원이면 비어 있다
+    password: str | None
 
 
 class AdminAction(BaseModel):
@@ -171,9 +173,20 @@ VIEW_FOR = {
 }
 
 
+def lock_password_setting(cur) -> bool:
+    """직원도 비밀번호를 쓰는 회사인지.
+
+    직원 비밀번호를 끄고 지우는 사이에 새로 생기지 않게 설정을 잠근다.
+    서로 기다리다 멈추지 않도록 계정보다 먼저 부른다.
+    """
+    cur.execute("SELECT is_password_on FROM login_settings FOR SHARE")
+    return cur.fetchone()["is_password_on"]
+
+
 def insert_account(new: NewAccount) -> AccountWithPassword:
-    password = new_password()
+    password = None
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        has_password = lock_password_setting(cur) or new.role == "admin"
         cur.execute(
             "INSERT INTO login_accounts"
             " (employee_no, email, name, role, team_id, position_id)"
@@ -188,11 +201,13 @@ def insert_account(new: NewAccount) -> AccountWithPassword:
             ),
         )
         account_id = cur.fetchone()["id"]
-        cur.execute(
-            "INSERT INTO login_passwords (login_id, account_id, password_hash)"
-            " VALUES (%s, %s, %s)",
-            (new.login_id or new.employee_no, account_id, hash_password(password)),
-        )
+        if has_password:
+            password = new_password()
+            cur.execute(
+                "INSERT INTO login_passwords (login_id, account_id, password_hash)"
+                " VALUES (%s, %s, %s)",
+                (new.login_id or new.employee_no, account_id, hash_password(password)),
+            )
         return AccountWithPassword(**read_account(cur, account_id), password=password)
 
 
@@ -219,7 +234,10 @@ def list_accounts() -> list[Account]:
 
 @router.post("", status_code=201, summary="계정 등록")
 def create_account(body: NewAccount, response: Response) -> AccountWithPassword:
-    """비밀번호는 서버가 만들고 이 응답에서만 보여준다."""
+    """비밀번호는 서버가 만들고 이 응답에서만 보여준다.
+
+    직원 비밀번호를 꺼 두었으면 전체 관리자만 비밀번호를 받는다.
+    """
     try:
         account = insert_account(body)
     except errors.UniqueViolation as error:
@@ -263,6 +281,7 @@ def change_account(
     if account_id == request.state.actor.account_id:
         raise HTTPException(409, "자기 계정은 바꿀 수 없습니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        is_password_on = lock_password_setting(cur)
         # 전체 관리자 두 명이 동시에 서로를 내려 아무도 남지 않는 일을 막는다
         cur.execute("LOCK TABLE login_accounts IN SHARE ROW EXCLUSIVE MODE")
         cur.execute(
@@ -312,32 +331,50 @@ def change_account(
                 set_permissions(cur, account_id, body.permissions)
             except errors.ForeignKeyViolation as error:
                 raise HTTPException(422, "없는 팀이 들어 있습니다") from error
+        if changed["role"] == "employee" and not is_password_on:
+            cur.execute(
+                "DELETE FROM login_passwords WHERE account_id = %s", (account_id,)
+            )
         if not changed["is_active"]:
             close_sessions(cur, account_id)
         return Account(**read_account(cur, account_id))
 
 
-@router.post("/{account_id}/reset-password", summary="비밀번호 재설정")
+@router.post("/{account_id}/reset-password", summary="비밀번호 만들기, 재설정")
 def reset_password(account_id: AccountId, response: Response) -> AccountWithPassword:
     """새 비밀번호를 만들고, 그 사람의 로그인을 모두 끊는다."""
     password = new_password()
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        is_password_on = lock_password_setting(cur)
         # 계정을 잠가 두면, 이전 비밀번호로 막 로그인하던 사람도 아래에서 함께 끊긴다
         cur.execute(
-            "SELECT 1 FROM login_accounts WHERE id = %s FOR UPDATE", (account_id,)
+            "SELECT employee_no, role FROM login_accounts WHERE id = %s FOR UPDATE",
+            (account_id,),
         )
-        cur.execute(
-            "UPDATE login_passwords SET password_hash = %s"
-            " WHERE account_id = %s RETURNING login_id",
-            (hash_password(password), account_id),
-        )
-        row = cur.fetchone()
-        if row is None:
-            raise HTTPException(404, "비밀번호로 로그인하는 계정을 찾을 수 없습니다")
+        found = cur.fetchone()
+        if found is None:
+            raise HTTPException(404, "계정을 찾을 수 없습니다")
+        if found["role"] != "admin" and not is_password_on:
+            raise HTTPException(409, "직원은 회사 계정으로만 로그인합니다")
+        try:
+            # 비밀번호가 없던 계정이면 사번을 아이디로 해서 만든다
+            cur.execute(
+                """
+                INSERT INTO login_passwords (login_id, account_id, password_hash)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (account_id)
+                DO UPDATE SET password_hash = EXCLUDED.password_hash
+                RETURNING login_id
+                """,
+                (found["employee_no"], account_id, hash_password(password)),
+            )
+        except errors.UniqueViolation as error:
+            raise HTTPException(
+                409, "이 사번을 다른 계정이 로그인 아이디로 쓰고 있습니다"
+            ) from error
+        login_id = cur.fetchone()["login_id"]
         close_sessions(cur, account_id)
-        cur.execute(
-            "DELETE FROM login_failures WHERE login_id = %s", (row["login_id"],)
-        )
+        cur.execute("DELETE FROM login_failures WHERE login_id = %s", (login_id,))
         account = read_account(cur, account_id)
     response.headers["Cache-Control"] = "no-store"
     return AccountWithPassword(**account, password=password)

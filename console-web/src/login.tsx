@@ -79,9 +79,12 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState(isEnded ? '로그인이 끝났어요. 다시 로그인해 주세요.' : loginError ? (REASONS[loginError] ?? REASONS.failed) : '')
   // 방식을 읽지 못해도 전체 관리자가 들어올 수 있게 비밀번호 칸은 보여준다
-  const methods = useLoad(() => consoleApi.loginMethods()).data ?? { password: true, company: false }
+  const loaded = useLoad(() => consoleApi.loginMethods())
+  const methods = loaded.data ?? { password: loaded.error !== '', company: false }
   const [isAdminOpen, setIsAdminOpen] = useState(false)
-  const hasForm = methods.password || isAdminOpen
+  // 직원이 쓸 방식이 하나도 없으면 전체 관리자만 들어올 수 있다
+  const isAdminOnly = loaded.data !== null && !methods.password
+  const hasForm = methods.password || isAdminOpen || (isAdminOnly && !methods.company)
   const [isSending, setIsSending] = useState(false)
   async function login(event: FormEvent) {
     event.preventDefault()
@@ -102,6 +105,7 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
         <div>
           <span className="logo">Prism</span> <span className="tag">관리자 콘솔</span>
         </div>
+        {hasForm && isAdminOnly && <p className="muted">전체 관리자의 아이디와 비밀번호로 로그인해 주세요.</p>}
         {hasForm && (
           <>
             <label>
@@ -130,8 +134,8 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
           </a>
         )}
         {hasForm ? (
-          <p className="small muted">비밀번호를 잊었으면 전체 관리자에게 재설정을 요청해 주세요.</p>
-        ) : (
+          <p className="small muted">비밀번호를 잊었으면 {isAdminOnly && '다른 '}전체 관리자에게 재설정을 요청해 주세요.</p>
+        ) : isAdminOnly && (
           <button type="button" className="link small muted" onClick={() => setIsAdminOpen(true)}>
             전체 관리자 비밀번호로 로그인
           </button>

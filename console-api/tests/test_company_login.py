@@ -83,6 +83,8 @@ def company(monkeypatch):
     )
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         before = cur.execute("SELECT * FROM login_settings").fetchone()
+        # 직원 비밀번호를 끄면 개발자가 넣어 둔 직원의 비밀번호까지 지워진다
+        passwords = conn.execute("SELECT * FROM login_passwords").fetchall()
         cur.execute("DELETE FROM login_settings")
         cur.execute("INSERT INTO login_settings DEFAULT VALUES")
     yield found
@@ -93,6 +95,10 @@ def company(monkeypatch):
         conn.execute(
             f"INSERT INTO login_settings ({names}) VALUES ({marks})",
             list(before.values()),
+        )
+        conn.cursor().executemany(
+            "INSERT INTO login_passwords VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+            passwords,
         )
         conn.execute("DELETE FROM login_accounts WHERE employee_no LIKE 'test-%'")
         conn.execute("DELETE FROM admin_actions WHERE employee_no LIKE 'test-%'")
@@ -335,16 +341,58 @@ def test_연결_시험을_통과해야_켤_수_있다(company):
 
 def test_비밀번호_로그인을_꺼도_전체_관리자는_들어온다(company):
     connect_company()
-    none = {"is_password_on": False, "is_company_on": False}
-    assert root.put("/login-settings/methods", json=none).status_code == 409
     turn_on(password=False)
     log_in_admin()
+    # 연결 정보를 바꾸면 회사 로그인은 꺼지지만 직원 비밀번호가 켜지지는 않는다
+    settings = connect_company()
+    assert (settings["is_password_on"], settings["is_company_on"]) == (False, False)
+    log_in_admin()
+
+
+def set_password_on(is_on):
+    body = {"is_password_on": is_on, "is_company_on": False}
+    response = root.put("/login-settings/methods", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def log_in(account, password):
+    body = {"login_id": account["employee_no"], "password": password, "app": "chat"}
+    return TestClient(app).post("/auth/login", json=body).status_code
+
+
+def test_처음에는_직원_비밀번호를_만들지_않는다(company):
+    assert root.get("/login-settings").json()["is_password_on"] is False
     account = make()
-    body = {"login_id": account["login_id"], "password": account["password"]}
-    response = root.post("/auth/login", json=body | {"app": "chat"})
-    assert response.status_code == 403
-    # 연결 정보를 바꾸면 아무도 못 들어오는 일이 없게 비밀번호 로그인을 켠다
-    assert connect_company()["is_password_on"] is True
+    assert account["password"] is None and account["login_id"] is None
+    reset = f"/accounts/{account['id']}/reset-password"
+    assert root.post(reset).status_code == 409
+    # 전체 관리자로 올리면 비밀번호를 만들 수 있고, 다시 내리면 지워진다
+    url = f"/accounts/{account['id']}"
+    assert root.patch(url, json={"role": "admin"}).json()["login_id"] is None
+    password = root.post(reset).json()["password"]
+    assert log_in(account, password) == 200
+    keeper = make("admin")  # 마지막 전체 관리자는 내릴 수 없다
+    assert root.patch(url, json={"role": "employee"}).json()["login_id"] is None
+    assert log_in(account, password) == 401
+    assert log_in(keeper, keeper["password"]) == 200
+
+
+def test_직원_비밀번호를_끄면_직원_것만_지운다(company):
+    old = make()
+    before = set_password_on(True)["password_count"]
+    admin, account = make("admin"), make()
+    assert log_in(account, account["password"]) == 200
+    # 꺼져 있을 때 등록한 직원에게는 따로 만들어 준다
+    made = root.post(f"/accounts/{old['id']}/reset-password").json()
+    assert log_in(old, made["password"]) == 200
+    assert root.get("/login-settings").json()["password_count"] == before + 2
+    assert set_password_on(False)["password_count"] == 0
+    assert log_in(account, account["password"]) == 401
+    assert log_in(admin, admin["password"]) == 200
+    # 다시 켜도 예전 비밀번호는 살아나지 않는다
+    set_password_on(True)
+    assert log_in(account, account["password"]) == 401
 
 
 def test_비밀_값은_암호화해_저장하고_다시_보여주지_않는다(company):
@@ -383,6 +431,7 @@ def test_https가_아닌_주소는_받지_않는다(company, monkeypatch):
 
 
 def test_전체_관리자만_로그인_설정을_다룬다(company):
+    set_password_on(True)
     account = make()
     root.patch(
         f"/accounts/{account['id']}",

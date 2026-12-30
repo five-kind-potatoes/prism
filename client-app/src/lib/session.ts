@@ -48,7 +48,7 @@ export function takeLoginError(): string {
 
 export const COMPANY_LOGIN_URL = "/api/client/company/start";
 
-/** 지금 쓸 수 있는 로그인 방식. 데스크톱 앱은 아직 비밀번호만 된다 */
+/** 직원이 지금 쓸 수 있는 로그인 방식. 데스크톱 앱은 아직 비밀번호만 된다 */
 export async function loadLoginMethods(): Promise<{ password: boolean; company: boolean }> {
   try {
     if (!window.prismDesktop) {

@@ -1,5 +1,5 @@
 import { ClipboardPaste, Copy, Eye, EyeOff } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { type Connection, consoleApi, type LoginSettings, type MatchBy } from './consoleApi'
 import { timeLabel } from './format'
 import { useSend } from './KeyPage'
@@ -42,37 +42,86 @@ const Failure = ({ error }: { error: string }) =>
     </p>
   )
 
+/** 직원은 회사 계정으로 들어온다. 회사 로그인이 없는 회사만 직원 비밀번호를 켠다 */
 function Methods({ settings, onChange }: PartProps) {
+  const [isAsking, setIsAsking] = useState(false)
   const { isSending, error, send } = useSend()
-  const change = (isPasswordOn: boolean, isCompanyOn: boolean) => void send(async () => onChange(await consoleApi.setLoginMethods(isPasswordOn, isCompanyOn)))
-  const { is_password_on, is_company_on } = settings
+  const change = (isPasswordOn: boolean, isCompanyOn: boolean) =>
+    void send(async () => {
+      onChange(await consoleApi.setLoginMethods(isPasswordOn, isCompanyOn))
+      setIsAsking(false)
+    })
+  const { is_password_on, is_company_on, password_count } = settings
   return (
     <section className="card login-methods">
-      <h2>로그인 방식</h2>
+      <h2>직원 로그인 방식</h2>
+      <p className="muted">전체 관리자는 여기서 무엇을 끄든 아이디와 비밀번호로 콘솔에 들어올 수 있어요.</p>
       <ul className="rows">
         <li className="row provider-row">
           <label className="check">
-            <input type="checkbox" checked={is_password_on} disabled={isSending || (is_password_on && !is_company_on)} onChange={() => change(!is_password_on, is_company_on)} />
-            <span>
-              <b>아이디와 비밀번호</b>
-              <span className="small muted policy-note">
-                {is_company_on ? '꺼도 전체 관리자는 비밀번호로 들어올 수 있어요. 회사 로그인이 고장 났을 때 고치기 위해서예요.' : '방식이 하나는 켜져 있어야 해서 지금은 끌 수 없어요.'}
-              </span>
-            </span>
-          </label>
-        </li>
-        <li className="row provider-row">
-          <label className="check">
-            <input type="checkbox" checked={is_company_on} disabled={isSending || (!is_company_on && !settings.tested_at) || (is_company_on && !is_password_on)} onChange={() => change(is_password_on, !is_company_on)} />
+            <input type="checkbox" checked={is_company_on} disabled={isSending || (!is_company_on && !settings.tested_at)} onChange={() => change(is_password_on, !is_company_on)} />
             <span>
               <b>회사 계정 (SSO)</b>
               <span className="small muted policy-note">{settings.tested_at ? '회사에 로그인한 직원은 프리즘에서 다시 로그인하지 않아요.' : '아래에서 연결하고 시험을 통과하면 켤 수 있어요.'}</span>
             </span>
           </label>
         </li>
+        <li className="row provider-row">
+          <label className="check">
+            <input type="checkbox" checked={is_password_on} disabled={isSending} onChange={() => setIsAsking(true)} />
+            <span>
+              <b>직원 아이디와 비밀번호</b>
+              <span className="small muted policy-note">회사 로그인이 없는 회사만 켜 주세요. 켜면 직원 비밀번호를 프리즘이 보관해요.</span>
+            </span>
+          </label>
+        </li>
       </ul>
-      <Failure error={error} />
+      {!is_password_on && !is_company_on && <p className="notice warn">지금은 직원이 새로 로그인할 수 없어요. 회사 계정을 연결해 주세요.</p>}
+      {!isAsking && <Failure error={error} />}
+      {isAsking && (
+        <Ask
+          title={is_password_on ? '직원 비밀번호 로그인을 끌까요?' : '직원 비밀번호 로그인을 켤까요?'}
+          isDanger={is_password_on}
+          isSending={isSending}
+          error={error}
+          onYes={() => change(!is_password_on, is_company_on)}
+          onClose={() => setIsAsking(false)}
+        >
+          {is_password_on ? (
+            <>
+              <p>직원 {password_count}명의 비밀번호가 지워지고 되돌릴 수 없어요. 다시 켜면 직원마다 새로 만들어 줘야 해요.</p>
+              {!is_company_on && <p className="notice warn">회사 계정이 꺼져 있어서, 끄면 직원이 새로 로그인할 수 없어요.</p>}
+            </>
+          ) : (
+            <p>직원 비밀번호를 프리즘이 보관하게 돼서, 지킬 책임도 함께 생겨요. 켠 다음 사용자관리에서 직원마다 비밀번호를 만들어 주세요.</p>
+          )}
+        </Ask>
+      )}
     </section>
+  )
+}
+
+type AskProps = { title: string; isDanger: boolean; isSending: boolean; error: string; onYes: () => void; onClose: () => void; children: ReactNode }
+
+function Ask({ title, isDanger, isSending, error, onYes, onClose, children }: AskProps) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="ask-title">
+      <h2 id="ask-title">{title}</h2>
+      {children}
+      <Failure error={error} />
+      <div className="actions">
+        <button type="button" disabled={isSending} onClick={() => dialog.current?.close()}>
+          취소
+        </button>
+        <button type="button" className={isDanger ? 'danger' : 'primary'} disabled={isSending} onClick={onYes}>
+          {isDanger ? '지우고 끄기' : '켜기'}
+        </button>
+      </div>
+    </dialog>
   )
 }
 
@@ -166,7 +215,7 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
             <span className="small muted">회사가 사번을 어떤 이름으로 보내는지 담당자에게 물어보세요.</span>
           </label>
         )}
-        {isChanged && settings.is_company_on && <p className="notice warn">저장하면 회사 로그인이 꺼지고 비밀번호 로그인이 켜져요. 다시 시험한 뒤 켜 주세요.</p>}
+        {isChanged && settings.is_company_on && <p className="notice warn">저장하면 회사 로그인이 꺼져요. 다시 시험해서 켤 때까지 직원이 새로 로그인할 수 없어요.</p>}
         <Failure error={error} />
         {!isChanged && settings.issuer && <TestResult settings={settings} hasFailed={isFirst && loginTest?.isPassed === false} />}
         <div className="actions">

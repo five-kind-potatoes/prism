@@ -1,4 +1,7 @@
-"""회사 로그인(SSO). 전체 관리자가 콘솔에서 연결하고, 직원은 비밀번호 없이 들어온다."""
+"""회사 로그인(SSO). 전체 관리자가 콘솔에서 연결하고, 직원은 비밀번호 없이 들어온다.
+
+SSO가 없는 회사만 직원 비밀번호를 켠다. 전체 관리자는 언제나 비밀번호로 들어온다.
+"""
 
 import logging
 import os
@@ -69,7 +72,8 @@ class Connection(BaseModel):
 
 
 class Settings(BaseModel):
-    is_password_on: bool
+    is_password_on: bool  # 직원의 비밀번호 로그인
+    password_count: int  # 비밀번호가 있는 직원 수. 끄면 이만큼 지워진다
     is_company_on: bool
     issuer: str | None
     client_id: str | None
@@ -103,8 +107,13 @@ def show(cur) -> Settings:
     if row["test_value"]:
         found = find_by_value(cur, row["match_by"], row["test_value"])
         name = found and found["name"]
+    cur.execute(
+        "SELECT count(*) AS count FROM login_passwords p"
+        " JOIN login_accounts a ON a.id = p.account_id WHERE a.role = 'employee'"
+    )
     return Settings(
         **row,
+        password_count=cur.fetchone()["count"],
         has_secret=row["encrypted_secret"] is not None,
         test_name=name,
         callback_urls=[address(app, "callback") for app in SITES],
@@ -129,7 +138,7 @@ def get_settings() -> Settings:
 
 @settings_router.put("/connection", summary="회사 로그인 연결 정보 변경")
 def set_connection(body: Connection) -> Settings:
-    """바꾸면 회사 로그인을 끄고 비밀번호 로그인을 켠다. 다시 시험해야 켤 수 있다."""
+    """바꾸면 회사 로그인을 끈다. 다시 시험해야 켤 수 있다."""
     if not is_url_allowed(body.issuer) or re.search(r"[\s?#]", body.issuer):
         raise HTTPException(422, "로그인 서버 주소는 https로 시작해야 합니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -148,7 +157,7 @@ def set_connection(body: Connection) -> Settings:
             UPDATE login_settings
             SET issuer = %s, client_id = %s, encrypted_secret = %s, match_by = %s,
                 employee_no_claim = %s, tested_at = NULL, test_value = NULL,
-                is_company_on = false, is_password_on = true
+                is_company_on = false
             """,
             (
                 body.issuer,
@@ -165,15 +174,20 @@ def set_connection(body: Connection) -> Settings:
 
 @settings_router.put("/methods", summary="로그인 방식 켜고 끄기")
 def set_methods(body: MethodChange) -> Settings:
-    if not body.is_password_on and not body.is_company_on:
-        raise HTTPException(409, "로그인 방식이 하나는 켜져 있어야 합니다")
+    """직원 비밀번호를 끄면 저장한 직원 비밀번호를 지운다. 전체 관리자 것은 남긴다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        if body.is_company_on and read_settings(cur, lock=True)["tested_at"] is None:
+        tested_at = read_settings(cur, lock=True)["tested_at"]
+        if body.is_company_on and tested_at is None:
             raise HTTPException(409, "연결 시험을 통과해야 켤 수 있습니다")
         cur.execute(
             "UPDATE login_settings SET is_password_on = %s, is_company_on = %s",
             (body.is_password_on, body.is_company_on),
         )
+        if not body.is_password_on:
+            cur.execute(
+                "DELETE FROM login_passwords p USING login_accounts a"
+                " WHERE a.id = p.account_id AND a.role = 'employee'"
+            )
         return show(cur)
 
 

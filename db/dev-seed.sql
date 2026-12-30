@@ -22,6 +22,9 @@ JOIN teams ON teams.name = seed.team
 ON CONFLICT DO NOTHING;
 
 -- 챗봇과 콘솔의 로그인 계정. 비밀번호는 모두 prism-local이다.
+-- 연습할 때는 회사 로그인(SSO) 없이도 직원으로 들어가 보게 직원 비밀번호를 켠다. 처음 한 번만 한다
+UPDATE login_settings SET is_password_on = true WHERE NOT EXISTS (SELECT 1 FROM login_accounts);
+
 -- 전체 관리자 emp-001은 콘솔을 모두 쓰고, 팀장은 자기 팀의 예산과 통계만 본다. 직원은 필요하면 더 넣는다
 INSERT INTO position_permissions (position_id, permission, is_company)
 SELECT positions.id, permission, false
@@ -47,6 +50,8 @@ SELECT employee_no, id,
        'scrypt$32768$8$3$ItKLt7/mEJVMVHbCRVxLEA==$SviLqjv9E/gN/MwUhwS53qEPEL0iv0vMrl1YVIuqPys='
 FROM login_accounts
 WHERE employee_no IN ('emp-001', 'emp-014', 'emp-022', 'emp-027')
+  -- 직원 비밀번호를 꺼 두었으면 전체 관리자 것만 넣는다
+  AND (role = 'admin' OR (SELECT is_password_on FROM login_settings))
 ON CONFLICT DO NOTHING;
 
 COMMIT;

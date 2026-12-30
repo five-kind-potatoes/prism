@@ -8,7 +8,7 @@ export function LoginScreen({ notice = "" }: { notice?: string }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState(notice);
   const [isSending, setIsSending] = useState(false);
-  const [methods, setMethods] = useState({ password: true, company: false });
+  const [methods, setMethods] = useState<{ password: boolean; company: boolean } | null>(null);
   useEffect(() => {
     void loadLoginMethods().then(setMethods);
   }, []);
@@ -31,8 +31,8 @@ export function LoginScreen({ notice = "" }: { notice?: string }) {
           <CompanyLogo size={28} />
         </span>
         <h1>{APP_NAME}</h1>
-        <p>회사 계정으로 로그인하세요</p>
-        {methods.password && (
+        <p>{methods && !methods.password && !methods.company ? "아직 로그인을 켜지 않았습니다. 전체 관리자에게 문의하세요" : "회사 계정으로 로그인하세요"}</p>
+        {methods?.password && (
           <>
             <label htmlFor="employee-id">아이디(사번)</label>
             <input
@@ -62,12 +62,12 @@ export function LoginScreen({ notice = "" }: { notice?: string }) {
         <span id="login-error" className="login-error" role="alert">
           {error}
         </span>
-        {methods.password && (
+        {methods?.password && (
           <button type="submit" disabled={!id.trim() || !password || isSending}>
             로그인
           </button>
         )}
-        {methods.company && (
+        {methods?.company && (
           <a className={methods.password ? "company-login" : "company-login main"} href={COMPANY_LOGIN_URL}>
             회사 계정으로 로그인
           </a>

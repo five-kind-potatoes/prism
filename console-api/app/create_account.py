@@ -34,7 +34,10 @@ def main() -> None:
     except errors.UniqueViolation:
         sys.exit("같은 사번의 계정이 이미 있습니다")
     print(f"사번: {account.employee_no}")
-    print(f"비밀번호: {account.password}  (다시 볼 수 없습니다)")
+    if account.password:
+        print(f"비밀번호: {account.password}  (다시 볼 수 없습니다)")
+    else:
+        print("비밀번호가 없습니다. 회사 계정으로 로그인하세요")
 
 
 if __name__ == "__main__":

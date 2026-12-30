@@ -114,7 +114,7 @@ def check_by_password(login_id: str, password: str) -> dict:
     # NOBODY의 비밀번호는 아무도 모르므로 여기 오면 계정이 있다
     with connect() as conn:
         conn.execute("DELETE FROM login_failures WHERE login_id = %s", (login_id,))
-    # 회사 로그인이 고장 나도 고칠 수 있게 전체 관리자는 언제나 들어온다
+    # 직원은 회사 로그인만 쓴다. 그것이 고장 나도 고칠 수 있게 전체 관리자는 언제나 들어온다
     if not found["is_allowed"]:
         raise HTTPException(403, "회사 계정으로 로그인하세요")
     return found

@@ -47,7 +47,10 @@ export type Account = Place & { id: number; employee_no: string; login_id: strin
 /** 회사 로그인에서 직원을 찾는 값 */
 export type MatchBy = 'email' | 'employee_no'
 export type LoginSettings = {
+  /** 직원의 비밀번호 로그인. 전체 관리자는 언제나 된다 */
   is_password_on: boolean
+  /** 비밀번호가 있는 직원 수. 직원 비밀번호를 끄면 이만큼 지워진다 */
+  password_count: number
   is_company_on: boolean
   issuer: string | null
   client_id: string | null
@@ -204,7 +207,7 @@ export const consoleApi = {
   startLoginTest: () => call<{ url: string }>('POST', '/login-settings/test'),
   unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
-  createAccount: (employeeNo: string, name: string, loginId: string, email: string, place: Place) => call<Account & { password: string }>('POST', '/accounts', { employee_no: employeeNo, name, login_id: loginId || null, email: email || null, ...place }),
+  createAccount: (employeeNo: string, name: string, loginId: string, email: string, place: Place) => call<Account & { password: string | null }>('POST', '/accounts', { employee_no: employeeNo, name, login_id: loginId || null, email: email || null, ...place }),
   changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
   positions: () => call<Position[]>('GET', '/positions'),
