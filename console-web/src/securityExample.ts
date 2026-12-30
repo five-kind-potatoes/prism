@@ -61,8 +61,6 @@ export const GUARDS: Guard[] = [
   { name: '사내 프로젝트명', offTeams: [] },
 ]
 
-export const WEEK = { blocked: 12, masked: 48 }
-
 /** 보안총괄에서 고른 처리. 작업 기록의 보안 탭에 그대로 남는다 */
 export const RESULTS = ['확인 완료', '잘못 찾음', '사용 중지', '검사 켜기', '꺼진 상태 유지', '다시 열기'] as const
 export type Result = (typeof RESULTS)[number]

@@ -35,7 +35,7 @@ type PageProps = {
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
   [USAGE_PAGE]: () => <UsagePage />,
-  [REQUEST_PAGE]: ({ requestId, me }) => <RequestsPage id={requestId} />,
+  [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
   [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
@@ -87,7 +87,7 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
 }

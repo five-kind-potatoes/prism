@@ -1,8 +1,8 @@
 import { Ban, Check, ChevronLeft, Copy, Maximize2, RotateCw, X } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
-import { consoleApi, ConsoleError, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
+import { consoleApi, ConsoleError, type Privacy, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
 import { employeeName } from './demoEmployees'
-import { daysSince, exactTime, timeLabel } from './format'
+import { addDays, daysSince, exactTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { ifCan } from './login'
 import { pageLink } from './menu'
@@ -173,6 +173,14 @@ function RequestTable({ requests, team }: { requests: RequestLog[]; team?: strin
           </button>
         ))}
       </div>
+      <RequestRows requests={shown} />
+    </>
+  )
+}
+
+function RequestRows({ requests: shown }: { requests: RequestLog[] }) {
+  return (
+    <>
       {shown.length === 0 && <p className="muted home-empty">해당하는 요청이 없어요.</p>}
       <ul className="rows request-table">
         {shown.length > 0 && (
@@ -209,8 +217,42 @@ function RequestTable({ requests, team }: { requests: RequestLog[]; team?: strin
 }
 
 /** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
-export function RequestsPage({ id }: { id?: string }) {
-  return id === undefined ? <RequestListPage /> : <RequestDetailPage key={id} id={id} />
+export function RequestsPage({ id, section }: { id?: string; section?: string }) {
+  if (id !== undefined) return <RequestDetailPage key={id} id={id} />
+  return section === 'blocked' || section === 'masked' ? <PrivacyPage key={section} privacy={section} /> : <RequestListPage />
+}
+
+/** 보안총괄에서 막음이나 가림을 누르면 열린다. 세는 기간이 같아서 건수도 같다 */
+export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '가림' }
+export const privacyStart = () => addDays(today(), -6)
+
+function PrivacyPage({ privacy }: { privacy: Privacy }) {
+  const requests = useLoad(() => consoleApi.privacyRequests(privacy, privacyStart()))
+  const { data, error, retry } = requests
+  return (
+    <section className="card">
+      <div className="request-head">
+        <div className="tabs" role="group" aria-label="기록 종류">
+          <button aria-pressed={false} onClick={() => (location.hash = pageLink(REQUEST_PAGE))}>
+            전체
+          </button>
+          {(Object.keys(PRIVACY) as Privacy[]).map((id) => (
+            <button key={id} aria-pressed={id === privacy} onClick={() => (location.hash = pageLink(REQUEST_PAGE, id))}>
+              {PRIVACY[id]}
+            </button>
+          ))}
+        </div>
+        <button className="icon" aria-label="새로 고침" title="새로 고침" onClick={retry}>
+          <RotateCw size={16} aria-hidden />
+        </button>
+      </div>
+      <p className="muted">
+        최근 7일{data && ` ${data.length === REQUEST_LIMIT ? `최근 ${REQUEST_LIMIT}` : data.length}건`}
+      </p>
+      {(!data || error) && <Waiting {...requests} />}
+      {data && <RequestRows requests={data} />}
+    </section>
+  )
 }
 
 function RequestListPage() {

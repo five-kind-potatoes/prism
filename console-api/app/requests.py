@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -57,16 +57,36 @@ def list_requests(
     teams: AllowedTeams,
     team_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    privacy: Literal["blocked", "masked"] | None = None,
+    start: date | None = None,
 ) -> list[RequestLog]:
+    """privacy는 개인정보를 찾아 막은 요청이나 가린 요청만 고른다. 세는 방법은 stats.py와 같다.
+
+    start를 보내면 그날(한국 시각)부터의 요청만 본다.
+    """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             SELECT
             + """
             WHERE (%(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s)
               AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
+              AND (%(start)s::date IS NULL
+                   OR r.created_at
+                      >= %(start)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+              AND (%(privacy)s::text IS NULL OR CASE %(privacy)s::text
+                   WHEN 'blocked' THEN r.error_code = 'personal_info_blocked'
+                   ELSE r.personal_info IS NOT NULL
+                        AND r.error_code IS DISTINCT FROM 'personal_info_blocked'
+                   END)
             ORDER BY r.created_at DESC LIMIT %(limit)s
             """,
-            {"team_id": team_id, "teams": teams, "limit": limit},
+            {
+                "team_id": team_id,
+                "teams": teams,
+                "limit": limit,
+                "privacy": privacy,
+                "start": start,
+            },
         )
         return [RequestLog(**row) for row in cur]
 

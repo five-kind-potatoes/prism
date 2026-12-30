@@ -1,13 +1,16 @@
 import { CircleCheck, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { consoleApi, type Privacy } from './consoleApi'
+import { today } from './format'
+import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
+import { PRIVACY, privacyStart, REQUEST_PAGE } from './RecentRequests'
 import { securityRecordsLink } from './AccountPage'
 import { Fact, LevelLabel, ReviewDialog, useToast } from './SecurityDialog'
-import { type Task, WEEK } from './securityExample'
+import { type Task } from './securityExample'
 import { finishTask, useSecurity } from './securityStore'
 
 export const SECURITY_PAGE = '보안/보안총괄'
-
 /** 관리자가 판단할 일을 먼저 보여준다. 숫자는 맨 아래에 요약만 두고 자세한 것은 보안통계로 보낸다 */
 export function SecurityPage({ myName }: { myName: string }) {
   const { tasks, guards } = useSecurity()
@@ -15,10 +18,9 @@ export function SecurityPage({ myName }: { myName: string }) {
   const [toast, setMessage] = useToast()
 
   const offGuards = guards.filter(({ offTeams }) => offTeams.length > 0) // 가드레일은 계속 늘어나므로 꺼진 것만 이름을 보여준다
-  const total = WEEK.blocked + WEEK.masked
   return (
     <>
-      <p className="notice info">예시 데이터. 서버 미연결.</p>
+      <p className="notice info">처리할 일, 보호 상태는 예시 데이터.</p>
       <div className="security">
         <section className="card">
           <div className="card-head">
@@ -78,27 +80,7 @@ export function SecurityPage({ myName }: { myName: string }) {
           )}
         </section>
       </div>
-      <section className="card security-week">
-        <div className="card-head">
-          <h2>최근 7일</h2>
-          <a className="fixed" href={pageLink('통계/보안통계')}>
-            보안통계 보기
-          </a>
-        </div>
-        <dl>
-          <div>
-            <dt>막음</dt>
-            <dd>{WEEK.blocked}건</dd>
-          </div>
-          <div>
-            <dt>가림</dt>
-            <dd>{WEEK.masked}건</dd>
-          </div>
-        </dl>
-        <div className="security-bar" aria-hidden>
-          <i style={{ width: `${(WEEK.blocked / total) * 100}%` }} />
-        </div>
-      </section>
+      <Week />
       {review && (
         <ReviewDialog
           task={review}
@@ -112,5 +94,40 @@ export function SecurityPage({ myName }: { myName: string }) {
       )}
       {toast}
     </>
+  )
+}
+
+/** 최근 7일에 막거나 가린 요청 수. 누르면 AI 사용 기록에서 그 요청만 본다 */
+function Week() {
+  const loaded = useLoad(() => consoleApi.stats(privacyStart(), today()))
+  const total = loaded.data?.total
+  const kinds = Object.keys(PRIVACY) as Privacy[]
+  return (
+    <section className="card security-week">
+      <div className="card-head">
+        <h2>최근 7일</h2>
+        <a className="fixed" href={pageLink('통계/보안통계')}>
+          보안통계 보기
+        </a>
+      </div>
+      {(!total || loaded.error) && <Waiting {...loaded} />}
+      {total && (
+        <>
+          <ul>
+            {kinds.map((id) => (
+              <li key={id}>
+                <a className={id} href={pageLink(REQUEST_PAGE, id)}>
+                  {PRIVACY[id]} <b>{total[id].toLocaleString()}건</b>
+                </a>
+              </li>
+            ))}
+          </ul>
+          {/* 위의 글자 링크와 같은 곳으로 간다. 키보드와 화면 읽기에는 한 번만 나오게 한다 */}
+          <div className="security-bar" aria-hidden>
+            {kinds.map((id) => total[id] > 0 && <a key={id} className={id} href={pageLink(REQUEST_PAGE, id)} tabIndex={-1} title={`${PRIVACY[id]} ${total[id]}건`} style={{ flexGrow: total[id] }} />)}
+          </div>
+        </>
+      )}
+    </section>
   )
 }

@@ -1,6 +1,7 @@
 import json
-from datetime import datetime
-from typing import Annotated, Literal
+from datetime import date, datetime
+from typing import Annotated, Literal, Self
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from psycopg import errors
@@ -8,7 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app.auth import BY_TEAM, PLACE, Permission, Teams, require_admin
+from app.auth import BY_TEAM, CAN_LOG_IN, PLACE, Permission, Teams, require_admin
 from app.db import connect
 from app.passwords import hash_password, new_password
 from app.teams import Name
@@ -24,6 +25,7 @@ positions_router = APIRouter(
     prefix="/positions", dependencies=[Depends(require_admin)], tags=["직위"]
 )
 
+KOREA = ZoneInfo("Asia/Seoul")
 Role = Literal["admin", "employee"]
 EmployeeNo = Annotated[
     str,
@@ -117,7 +119,20 @@ class AccountChange(BaseModel):
     email: Email | None = None
     role: Role | None = None
     is_active: bool | None = None
+    # 사용 중지의 마지막 날(한국 시각). is_active=false와 함께 보낸다.
+    # 보내지 않으면 다시 켤 때까지 중지한다
+    suspended_through: date | None = None
     permissions: list[Grant] | None = None
+
+    @model_validator(mode="after")
+    def check_suspension(self) -> Self:
+        if self.suspended_through is None:
+            return self
+        if self.is_active is not False:
+            raise ValueError("종료일은 사용 중지와 함께 입력 필요.")
+        if self.suspended_through < datetime.now(KOREA).date():
+            raise ValueError("종료일은 오늘 이후로 입력 필요.")
+        return self
 
 
 class Account(BaseModel):
@@ -132,7 +147,8 @@ class Account(BaseModel):
     team: str | None
     position_id: int | None
     position: str | None
-    is_active: bool
+    is_active: bool  # 지금 로그인할 수 있는지. 기간이 지난 사용 중지는 true다
+    suspended_through: date | None  # 사용 중지의 마지막 날. 비어 있으면 풀 때까지
     permissions: list[Grant]  # 직위 권한 말고 이 사람에게 따로 준 것만
     created_at: datetime
 
@@ -156,7 +172,9 @@ class AdminAction(BaseModel):
 
 COLUMNS = SQL(
     """
-    id, employee_no, email, name, role, team_id, position_id, is_active, created_at, {},
+    id, employee_no, email, name, role, team_id, position_id, created_at, {},
+    {can_log_in} AS is_active,
+    CASE WHEN NOT {can_log_in} THEN suspended_through END AS suspended_through,
     (SELECT login_id FROM login_passwords WHERE account_id = a.id) AS login_id,
     EXISTS (SELECT 1 FROM company_logins WHERE account_id = a.id) AS is_company_linked,
     (SELECT COALESCE(json_agg(p), '[]') FROM (
@@ -167,7 +185,7 @@ COLUMNS = SQL(
         GROUP BY permission ORDER BY permission
     ) p) AS permissions
     """
-).format(PLACE)
+).format(PLACE, can_log_in=CAN_LOG_IN)
 NO_PLACE = HTTPException(422, "등록되지 않은 팀 또는 직위.")
 # 겹치면 안 되는 값과 그것을 막는 DB 제약의 이름
 TAKEN = {
@@ -316,8 +334,10 @@ def change_account(
         # 전체 관리자 두 명이 동시에 서로를 내려 아무도 남지 않는 일을 막는다
         cur.execute("LOCK TABLE login_accounts IN SHARE ROW EXCLUSIVE MODE")
         cur.execute(
-            "SELECT role = 'admin' AND is_active AS is_admin"
-            " FROM login_accounts WHERE id = %s",
+            SQL(
+                "SELECT role = 'admin' AND {} AS is_admin"
+                " FROM login_accounts WHERE id = %s"
+            ).format(CAN_LOG_IN),
             (account_id,),
         )
         before = cur.fetchone()
@@ -339,16 +359,28 @@ def change_account(
         except errors.UniqueViolation as error:
             raise HTTPException(409, "이미 등록된 이메일.") from error
         cur.execute(
-            """
-            UPDATE login_accounts
-            SET role = COALESCE(%s, role), is_active = COALESCE(%s, is_active)
-            WHERE id = %s RETURNING role, is_active
-            """,
-            (body.role, body.is_active, account_id),
+            SQL(
+                """
+                UPDATE login_accounts
+                SET role = COALESCE(%(role)s, role),
+                    is_active = COALESCE(%(is_active)s, is_active),
+                    suspended_through = CASE WHEN %(is_active)s::boolean IS NULL
+                        THEN suspended_through ELSE %(through)s::date END
+                WHERE id = %(id)s RETURNING role, {} AS is_active
+                """
+            ).format(CAN_LOG_IN),
+            {
+                "role": body.role,
+                "is_active": body.is_active,
+                "through": body.suspended_through,
+                "id": account_id,
+            },
         )
         changed = cur.fetchone()
         cur.execute(
-            "SELECT 1 FROM login_accounts WHERE role = 'admin' AND is_active LIMIT 1"
+            SQL(
+                "SELECT 1 FROM login_accounts WHERE role = 'admin' AND {} LIMIT 1"
+            ).format(CAN_LOG_IN)
         )
         if before["is_admin"] and cur.fetchone() is None:
             raise HTTPException(409, "전체 관리자 최소 1명 필요.")

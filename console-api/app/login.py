@@ -8,6 +8,7 @@ from psycopg.sql import SQL
 from pydantic import BaseModel, Field, SecretStr
 
 from app.auth import (
+    CAN_LOG_IN,
     COOKIES,
     PERMISSION_LIST,
     PLACE,
@@ -99,13 +100,15 @@ def check_by_password(login_id: str, password: str) -> dict:
     count_try(login_id)
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """
+            SQL(
+                """
             SELECT p.account_id AS id, p.password_hash,
                    a.role = 'admin' OR s.is_password_on AS is_allowed
             FROM login_passwords p JOIN login_accounts a ON a.id = p.account_id
             CROSS JOIN login_settings s
-            WHERE p.login_id = %s AND a.is_active
-            """,
+            WHERE p.login_id = %s AND {}
+            """
+            ).format(CAN_LOG_IN),
             (login_id,),
         )
         found = cur.fetchone()
@@ -133,13 +136,13 @@ def start_session(
                 SELECT id, employee_no, name, role, {}, {} AS permissions,
                        %(seconds)s AS expires_in
                 FROM login_accounts a
-                WHERE id = %(id)s AND is_active
+                WHERE id = %(id)s AND {}
                   AND (%(hash)s::text IS NULL OR EXISTS (
                       SELECT 1 FROM login_passwords
                       WHERE account_id = a.id AND password_hash = %(hash)s))
                 FOR SHARE OF a
                 """
-            ).format(PLACE, PERMISSION_LIST),
+            ).format(PLACE, PERMISSION_LIST, CAN_LOG_IN),
             {
                 "id": account_id,
                 "hash": password_hash,

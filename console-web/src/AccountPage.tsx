@@ -1,7 +1,7 @@
 import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Grant, type Permission, type Place, type Position, type PositionGrant, type Role, type Team } from './consoleApi'
-import { exactTime } from './format'
+import { addDays, dayLabel, exactTime, today } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
@@ -42,12 +42,15 @@ const loadAccounts = async () => {
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
 type Work = 'move' | 'password'
+/** 사용 중지할 날수. 오늘도 하루로 센다 */
+const SUSPEND_DAYS = [3, 7, 30]
 
 /** 챗봇과 콘솔에 로그인하는 계정. 콘솔 권한은 권한관리에서 나눠 준다 */
 export function AccountPage({ myNo }: { myNo: string }) {
   const loaded = useLoad(loadAccounts)
   const { data } = loaded
   const [open, setOpen] = useState<{ work: Work; account: Account } | null>(null)
+  const [suspending, setSuspending] = useState<Account | null>(null)
   const [isNewOpen, setIsNewOpen] = useState(false)
   const [isRosterOpen, setIsRosterOpen] = useState(false)
   const { isSending, error, send } = useSend()
@@ -92,7 +95,10 @@ export function AccountPage({ myNo }: { myNo: string }) {
                 </th>
                 <td data-label="팀">{account.team ?? '-'}</td>
                 <td data-label="직위">{account.role === 'admin' ? ROLES.admin : (account.position ?? '-')}</td>
-                <td data-label="상태">{account.is_active ? '사용 중' : <span className="muted">사용 중지</span>}</td>
+                <td data-label="상태">
+                  {account.is_active ? '사용 중' : <span className="muted">사용 중지</span>}
+                  {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
+                </td>
                 <td>
                   <span className="account-buttons">
                     <button aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
@@ -118,16 +124,22 @@ export function AccountPage({ myNo }: { myNo: string }) {
                         비밀번호 {account.login_id ? '재설정' : '발급'}
                       </button>
                     )}
+                    {!account.is_active && (
+                      <button disabled={isSending} aria-label={`${account.name} 사용 중지 기간 변경`} onClick={() => setSuspending(account)}>
+                        기간 변경
+                      </button>
+                    )}
                     <button
                       disabled={isSending || account.employee_no === myNo}
                       title={account.employee_no === myNo ? '본인 계정은 사용 중지 불가' : undefined}
                       aria-label={`${account.name} 계정 ${account.is_active ? '사용 중지' : '사용'}`}
-                      onClick={() =>
+                      onClick={() => {
+                        if (account.is_active) return setSuspending(account)
                         void send(async () => {
-                          await consoleApi.changeAccount(account.id, { is_active: !account.is_active })
+                          await consoleApi.changeAccount(account.id, { is_active: true })
                           loaded.retry()
                         })
-                      }
+                      }}
                     >
                       {account.is_active ? '사용 중지' : '사용'}
                     </button>
@@ -137,6 +149,15 @@ export function AccountPage({ myNo }: { myNo: string }) {
             ))}
           </tbody>
         </table>
+      )}
+      {suspending && (
+        <SuspendDialog
+          account={suspending}
+          onClose={() => {
+            setSuspending(null)
+            loaded.retry()
+          }}
+        />
       )}
       {isRosterOpen && data && (
         <RosterDialog
@@ -170,6 +191,65 @@ export function AccountPage({ myNo }: { myNo: string }) {
         />
       )}
     </section>
+  )
+}
+
+/** 마지막 날이 지나면 저절로 풀린다. 사유는 인사 정보라서 받지 않는다 */
+function SuspendDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [period, setPeriod] = useState(account.suspended_through ? 'date' : account.is_active ? '7' : 'open')
+  const [picked, setPicked] = useState(account.suspended_through ?? '')
+  const { isSending, error, setError, send } = useSend()
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  const through = period === 'open' ? null : period === 'date' ? picked : addDays(today(), Number(period) - 1)
+  function save(event: FormEvent) {
+    event.preventDefault()
+    void send(async () => {
+      await consoleApi.changeAccount(account.id, { is_active: false, suspended_through: through })
+      dialog.current?.close()
+    })
+  }
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="suspend-title">
+      <form onSubmit={save} onChange={() => setError('')}>
+        <h2 id="suspend-title">
+          {account.name} {account.is_active ? '사용 중지' : '사용 중지 기간 변경'}
+        </h2>
+        <label>
+          기간
+          <select value={period} onChange={(event) => setPeriod(event.target.value)}>
+            {SUSPEND_DAYS.map((days) => (
+              <option key={days} value={days}>
+                {days}일
+              </option>
+            ))}
+            <option value="date">종료일 지정</option>
+            <option value="open">직접 풀 때까지</option>
+          </select>
+        </label>
+        {period === 'date' && (
+          <label>
+            종료일
+            <input type="date" required min={today()} value={picked} onChange={(event) => setPicked(event.target.value)} />
+          </label>
+        )}
+        <p className="notice warn">
+          현재 로그인 즉시 종료.
+          {through && ` ${dayLabel(through)}까지 중지, ${dayLabel(addDays(through, 1))}부터 사용 가능.`}
+        </p>
+        <Failure error={error} />
+        <div className="actions">
+          <button type="button" disabled={isSending} onClick={() => dialog.current?.close()}>
+            취소
+          </button>
+          <button type="submit" className="primary reject" disabled={isSending}>
+            {account.is_active ? '사용 중지' : '저장'}
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 

@@ -13,10 +13,11 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from psycopg.rows import dict_row
+from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, SecretStr, StringConstraints
 
 from app import crypto
-from app.auth import App, find_session, require_admin, token_hash
+from app.auth import CAN_LOG_IN, App, find_session, require_admin, token_hash
 from app.db import connect
 from app.login import IS_COOKIE_SECURE, start_session
 from app.oidc import (
@@ -363,7 +364,9 @@ def value_to_match(claims: dict, settings: dict) -> str | None:
 def find_by_value(cur, match_by: str, value: str) -> dict | None:
     column = "email" if match_by == "email" else "employee_no"
     cur.execute(
-        f"SELECT id, name FROM login_accounts WHERE {column} = %s AND is_active",
+        SQL("SELECT id, name FROM login_accounts WHERE {} = %s AND {}").format(
+            Identifier(column), CAN_LOG_IN
+        ),
         (value,),
     )
     return cur.fetchone()
