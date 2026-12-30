@@ -1,0 +1,63 @@
+// 보안총괄의 예시 값. 아직 서버에 연결하지 않았다.
+// 질문 원문은 게이트웨이가 저장하지 않는다(db/migrations/00003). 그래서 시각, 업무, 종류, 개수만 보여준다.
+
+export type Level = '심각' | '주의'
+/** 걸린 요청 하나. request_logs의 created_at, task_name, personal_info와 같은 내용이다 */
+export type Hit = { time: string; task: string; kind: string; count: number }
+type Base = { id: number; level: Level; title: string; team: string; time: string }
+/** 관리자가 판단할 일. 종류마다 고를 수 있는 처리가 다르다 */
+export type Task =
+  | (Base & { type: 'info'; user: string; kind: string; monthCount: number; pastBlocks: number; hits: Hit[] })
+  | (Base & { type: 'login'; user: string; count: number })
+  | (Base & { type: 'guard'; guard: string })
+
+export type Guard = { name: string; offTeams: string[] }
+export type BlockedUser = { id: number; user: string; team: string; reason: string; since: string }
+
+export const TEAM_COUNT = 5
+
+export const TASKS: Task[] = [
+  {
+    id: 1, type: 'info', level: '심각', title: '김OO 주민등록번호 5회 차단', team: '마케팅팀', time: '오늘 14:20', user: '김OO', kind: '주민등록번호', monthCount: 8, pastBlocks: 0,
+    hits: [
+      { time: '14:20', task: '고객 안내문 작성', kind: '주민등록번호', count: 1 },
+      { time: '14:05', task: '고객 정보 정리', kind: '주민등록번호', count: 3 },
+      { time: '13:52', task: '고객 정보 정리', kind: '주민등록번호', count: 12 },
+      { time: '11:30', task: '고객 정보 정리', kind: '주민등록번호', count: 1 },
+      { time: '10:07', task: '신청서 작성', kind: '주민등록번호', count: 1 },
+    ],
+  },
+  { id: 2, type: 'login', level: '심각', title: '박OO 로그인 5회 실패', team: '영업팀', time: '오늘 11:05', user: '박OO', count: 5 },
+  { id: 3, type: 'guard', level: '주의', title: '마케팅팀 금지어 검사 꺼짐', team: '마케팅팀', time: '어제 17:40', guard: '금지어' },
+  {
+    id: 4, type: 'info', level: '주의', title: '이OO 카드번호 3회 차단', team: '개발팀', time: '어제 10:12', user: '이OO', kind: '카드번호', monthCount: 3, pastBlocks: 0,
+    hits: [
+      { time: '10:12', task: '결제 오류 확인', kind: '카드번호', count: 1 },
+      { time: '10:09', task: '결제 오류 확인', kind: '카드번호', count: 1 },
+      { time: '09:58', task: '결제 오류 확인', kind: '카드번호', count: 2 },
+    ],
+  },
+  {
+    id: 5, type: 'info', level: '주의', title: '한OO 주민등록번호 3회 차단', team: '인사팀', time: '12월 28일 16:31', user: '한OO', kind: '주민등록번호', monthCount: 4, pastBlocks: 1,
+    hits: [
+      { time: '16:31', task: '인사 서류 요약', kind: '주민등록번호', count: 1 },
+      { time: '16:20', task: '인사 서류 요약', kind: '주민등록번호', count: 1 },
+      { time: '15:44', task: '인사 서류 요약', kind: '주민등록번호', count: 2 },
+    ],
+  },
+  { id: 6, type: 'login', level: '주의', title: '윤OO 로그인 5회 실패', team: '개발팀', time: '12월 28일 09:02', user: '윤OO', count: 5 },
+]
+
+export const GUARDS: Guard[] = [
+  { name: '주민등록번호', offTeams: [] },
+  { name: '카드번호', offTeams: [] },
+  { name: '전화번호', offTeams: [] },
+  { name: '금지어', offTeams: ['마케팅팀'] },
+]
+
+export const BLOCKED: BlockedUser[] = [
+  { id: 101, user: '최OO', team: '영업팀', reason: '계정 도용 의심', since: '12월 29일' },
+  { id: 102, user: '정OO', team: '개발팀', reason: '카드번호 반복 입력', since: '12월 26일' },
+]
+
+export const WEEK = { blocked: 12, masked: 48 }

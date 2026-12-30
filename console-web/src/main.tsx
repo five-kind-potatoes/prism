@@ -17,6 +17,7 @@ import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
+import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
 import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
@@ -43,6 +44,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
   [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
   [ACTION_PAGE]: () => <ActionPage />,
+  [SECURITY_PAGE]: () => <SecurityPage />, // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
