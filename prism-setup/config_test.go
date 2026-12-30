@@ -213,3 +213,86 @@ func TestVerifyKeyAndFetchAliases(t *testing.T) {
 		t.Errorf("PickDefaultAliases = (%q, %q)", c, x)
 	}
 }
+
+func TestLegacyReconnectThenDisconnectDoesNotKeepPrismSettings(t *testing.T) {
+	// 1. 상태 파일과 백업이 모두 없는 이전 버전 연결 상태 → 재연결 뒤 해제하면 Prism 설정이 완전히 사라져야 한다
+	home := t.TempDir()
+	claudePath := claudeSettingsPath(home)
+	codexPath := codexConfigPath(home)
+	_ = os.MkdirAll(filepath.Dir(claudePath), 0o700)
+	_ = os.MkdirAll(filepath.Dir(codexPath), 0o700)
+
+	legacyClaude := `{"theme":"dark","model":"prism-old","env":{"ANTHROPIC_BASE_URL":"http://localhost:8002","ANTHROPIC_AUTH_TOKEN":"prism-old-key","CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY":"1"}}`
+	legacyCodex := codexPrismMarker + "\nmodel = \"prism-old\"\nmodel_provider = \"prism\"\n\n[model_providers.prism]\nname = \"Prism Gateway\"\nbase_url = \"http://localhost:8002/v1\"\nwire_api = \"responses\"\nhttp_headers = { \"Authorization\" = \"Bearer prism-old-key\" }\n\n[mcp_servers.slack]\ncommand = \"slack-mcp\"\n"
+	_ = os.WriteFile(claudePath, []byte(legacyClaude), 0o600)
+	_ = os.WriteFile(codexPath, []byte(legacyCodex), 0o600)
+
+	if err := ApplyClaudeConfig(home, "http://localhost:8002", "prism-new-key", "prism-claude", []string{"prism-claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyCodexConfig(home, "http://localhost:8002", "prism-new-key", "prism-codex"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := DisconnectClaudeConfig(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := DisconnectCodexConfig(home); err != nil {
+		t.Fatal(err)
+	}
+
+	cRaw, _ := os.ReadFile(claudePath)
+	if strings.Contains(string(cRaw), "prism-old-key") || strings.Contains(string(cRaw), "prism-new-key") || strings.Contains(string(cRaw), "localhost:8002") {
+		t.Fatalf("이전 버전 Claude 재연결 후 해제해도 Prism 설정이 남음: %s", cRaw)
+	}
+	if !strings.Contains(string(cRaw), `"theme": "dark"`) {
+		t.Fatalf("Claude 기존 theme 설정이 유실됨: %s", cRaw)
+	}
+
+	xRaw, _ := os.ReadFile(codexPath)
+	if strings.Contains(string(xRaw), "prism-old-key") || strings.Contains(string(xRaw), "prism-new-key") || strings.Contains(string(xRaw), "[model_providers.prism]") {
+		t.Fatalf("이전 버전 Codex 재연결 후 해제해도 Prism 설정이 남음: %s", xRaw)
+	}
+	if !strings.Contains(string(xRaw), "[mcp_servers.slack]") {
+		t.Fatalf("Codex MCP 설정이 유실됨: %s", xRaw)
+	}
+
+	// 2. 이전 버전 연결 + .prism.bak이 남아 있는 상태 → 재연결 뒤 해제하면 .prism.bak의 원래 값이 복원되어야 한다
+	home2 := t.TempDir()
+	c2 := claudeSettingsPath(home2)
+	x2 := codexConfigPath(home2)
+	_ = os.MkdirAll(filepath.Dir(c2), 0o700)
+	_ = os.MkdirAll(filepath.Dir(x2), 0o700)
+	_ = os.WriteFile(c2+".prism.bak", []byte(`{"model":"opus","env":{"ANTHROPIC_BASE_URL":"https://orig.example"}}`), 0o600)
+	_ = os.WriteFile(c2, []byte(legacyClaude), 0o600)
+	_ = os.WriteFile(x2+".prism.bak", []byte("model = \"o3\"\n"), 0o600)
+	_ = os.WriteFile(x2, []byte(legacyCodex), 0o600)
+
+	_ = ApplyClaudeConfig(home2, "http://localhost:8002", "prism-new-key", "prism-claude", []string{"prism-claude"})
+	_ = ApplyCodexConfig(home2, "http://localhost:8002", "prism-new-key", "prism-codex")
+	_ = DisconnectClaudeConfig(home2)
+	_ = DisconnectCodexConfig(home2)
+
+	c2Raw, _ := os.ReadFile(c2)
+	if !strings.Contains(string(c2Raw), `"model": "opus"`) || !strings.Contains(string(c2Raw), "https://orig.example") {
+		t.Fatalf("백업 기반 Claude 원래 값 복원 실패: %s", c2Raw)
+	}
+	x2Raw, _ := os.ReadFile(x2)
+	if !strings.Contains(string(x2Raw), `model = "o3"`) || !strings.Contains(string(x2Raw), "[mcp_servers.slack]") {
+		t.Fatalf("백업 기반 Codex 원래 값 복원 또는 MCP 보존 실패: %s", x2Raw)
+	}
+
+	// 3. 이전 버전 연결 + .prism.bak이 남아 있는 상태에서 재연결 없이 바로 해제해도 원래 값 복원 + 기존 설정 보존
+	home3 := t.TempDir()
+	c3 := claudeSettingsPath(home3)
+	_ = os.MkdirAll(filepath.Dir(c3), 0o700)
+	_ = os.WriteFile(c3+".prism.bak", []byte(`{"model":"opus","env":{"ANTHROPIC_BASE_URL":"https://orig.example"}}`), 0o600)
+	_ = os.WriteFile(c3, []byte(legacyClaude), 0o600)
+	if err := DisconnectClaudeConfig(home3); err != nil {
+		t.Fatal(err)
+	}
+	c3Raw, _ := os.ReadFile(c3)
+	if !strings.Contains(string(c3Raw), `"model": "opus"`) || !strings.Contains(string(c3Raw), "https://orig.example") || !strings.Contains(string(c3Raw), `"theme": "dark"`) {
+		t.Fatalf("이전 버전 Claude 바로 해제 시 원래 값 복원 실패: %s", c3Raw)
+	}
+}
