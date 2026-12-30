@@ -1043,10 +1043,10 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-items li.rail-none { display: block; }
 .rail-items select { height: 36px; }
 .rail-items .rail-tools { margin: 0 -12px 0 -4px; }
+.rail-buttons { display: flex; gap: 8px; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 280px; margin: 4px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-policies .policy-switch { justify-self: end; }
-.rail-hits li > span:first-child { display: grid; }
 .rail-tabs { margin-top: 12px; }
 .rail-ready { max-height: 340px; margin: 0; overflow-y: auto; }
 @media (max-width: 760px) {

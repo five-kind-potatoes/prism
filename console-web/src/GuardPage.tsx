@@ -22,7 +22,7 @@ function Detail({
   onDelete: () => void
 }) {
   const [draft, setDraft] = useState(guard)
-  const [open, setOpen] = useState<'add' | Item | null>(null)
+  const [open, setOpen] = useState<'add' | 'try' | Item | null>(null)
   const [why, setWhy] = useState('')
   const [error, setError] = useState('')
   const [isNaming, setIsNaming] = useState(false)
@@ -98,9 +98,14 @@ function Detail({
         <h3>
           항목 <span className="muted">{draft.items.length}</span>
         </h3>
-        <button onClick={() => setOpen('add')}>
-          <Plus size={16} aria-hidden /> 항목 추가
-        </button>
+        <span className="rail-buttons">
+          <button disabled={!draft.items.length} onClick={() => setOpen('try')}>
+            <TextSearch size={16} aria-hidden /> 문장 시험
+          </button>
+          <button onClick={() => setOpen('add')}>
+            <Plus size={16} aria-hidden /> 항목 추가
+          </button>
+        </span>
       </div>
       <ul className="rows rail-items" tabIndex={0} aria-label="항목 목록">
         {draft.items.map((i) => (
@@ -199,6 +204,7 @@ function Detail({
           )}
         </form>
       )}
+      {open === 'try' && <TryDialog guard={draft} onClose={() => setOpen(null)} />}
       {open === 'add' && (
         <AddItems
           guard={draft}
@@ -209,7 +215,7 @@ function Detail({
           }}
         />
       )}
-      {open && open !== 'add' && (
+      {open && open !== 'add' && open !== 'try' && (
         <Dialog title={`${open.name} 고치기`} onClose={() => setOpen(null)}>
           <ItemForm
             item={open}
@@ -231,7 +237,7 @@ function Detail({
 export function GuardPage({ myName }: { myName: string }) {
   const guards = useGuards()
   const [picked, setPicked] = useState('info')
-  const [open, setOpen] = useState<'new' | 'try' | null>(null)
+  const [open, setOpen] = useState<'new' | null>(null)
   const [toast, setToast] = useToast()
   const [version, setVersion] = useState(0)
   const guard = guards.find((g) => g.id === picked) ?? guards[0]
@@ -248,9 +254,6 @@ export function GuardPage({ myName }: { myName: string }) {
             <h2>
               가드레일 <span className="muted">{guards.length}</span>
             </h2>
-            <button onClick={() => setOpen('try')}>
-              <TextSearch size={16} aria-hidden /> 문장 시험
-            </button>
           </div>
           <ul className="rail-rows">
             {guards.map((g) => {
@@ -298,7 +301,6 @@ export function GuardPage({ myName }: { myName: string }) {
           />
         )}
       </div>
-      {open === 'try' && <TryDialog guards={guards} onClose={() => setOpen(null)} />}
       {open === 'new' && (
         <NewGuard
           guards={guards}

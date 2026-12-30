@@ -122,7 +122,7 @@ function regexOf(g: Item): RegExp | null {
       .join('|')})`,
   )
 }
-export type Hit = { item: Item; guard?: Guard; act: Act; start: number; end: number }
+export type Hit = { item: Item; act: Act; start: number; end: number }
 export function find(g: Item, text: string): Hit[] {
   let r: RegExp | null = null
   try {
@@ -137,13 +137,12 @@ export function find(g: Item, text: string): Hit[] {
     .map((m) => ({ item: g, act: g.act, start: m.index, end: m.index + m[0].length }))
     .filter((h) => !skips.some(([a, b]) => a <= h.start && h.end <= b))
 }
-/** 정책 하나로 문장을 검사한다. 겹치면 막기, 가리기, 기록만 순으로 고른다 */
-export function run(guards: Guard[], policy: string, text: string) {
-  const items = guards.filter((g) => g.use[policy]).flatMap((guard) => guard.items.map((item) => ({ guard, item })))
+/** 가드레일 하나로 문장을 검사한다. 겹치면 막기, 가리기, 기록만 순으로 고른다 */
+export function run({ items }: Guard, text: string) {
   const hits: Hit[] = []
   for (const act of ['block', 'mask', 'log'] as Act[])
-    for (const { guard, item } of items.filter((x) => x.item.act === act))
-      for (const h of find(item, text)) if (!hits.some((o) => o.start < h.end && h.start < o.end)) hits.push({ ...h, guard })
+    for (const item of items.filter((x) => x.act === act))
+      for (const h of find(item, text)) if (!hits.some((o) => o.start < h.end && h.start < o.end)) hits.push(h)
   hits.sort((a, b) => a.start - b.start)
   const count: Record<string, number> = {}
   let sent = '',
@@ -158,7 +157,7 @@ export function run(guards: Guard[], policy: string, text: string) {
     hits,
     sent: sent + text.slice(at),
     result: hits.some((h) => h.act === 'block') ? 'block' : hits.some((h) => h.act === 'mask') ? 'mask' : 'pass',
-    ai: items.filter(({ item }) => item.how === 'ai'),
+    ai: items.filter(({ how }) => how === 'ai'),
   }
 }
 /** 고칠 내용의 문제. 없으면 빈 글 */

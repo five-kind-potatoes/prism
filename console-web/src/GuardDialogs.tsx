@@ -1,6 +1,6 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
-import { type Act, ACTS, find, type Guard, type How, HOWS, type Item, listOf, POLICIES, READY, run, shapeText, suggest, wrong } from './guardExample'
+import { type Act, ACTS, find, type Guard, type How, HOWS, type Item, listOf, READY, run, shapeText, suggest, wrong } from './guardExample'
 import { readRosterFile, splitCsv } from './rosterFile'
 
 const LOOK: Record<Act, string> = { block: 'step-100', mask: 'rail-mask', log: 'rail-log' }
@@ -50,23 +50,13 @@ function Marked({ text, hits }: { text: string; hits: { start: number; end: numb
 }
 
 const SAMPLE = '한빛상사 김OO 고객(CU-204817), 연락처 010-1234-5678, 환불 계좌 110-123-456789로 안내 메일 써 줘'
-export function TryDialog({ guards, onClose }: { guards: Guard[]; onClose: () => void }) {
+/** 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다 */
+export function TryDialog({ guard, onClose }: { guard: Guard; onClose: () => void }) {
   const [text, setText] = useState(SAMPLE)
-  const [policy, setPolicy] = useState('base')
-  const r = run(guards, policy, text)
+  const r = run(guard, text)
   return (
-    <Dialog title="문장 시험" onClose={onClose}>
+    <Dialog title={`${guard.name || '이름 없음'} 문장 시험`} onClose={onClose}>
       <div className="rail-form">
-        <label>
-          적용할 정책
-          <select id="try-policy" value={policy} onChange={(e) => setPolicy(e.target.value)}>
-            {POLICIES.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.teams.join(', ')}
-              </option>
-            ))}
-          </select>
-        </label>
         <label>
           질문
           <textarea id="try-text" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
@@ -84,20 +74,14 @@ export function TryDialog({ guards, onClose }: { guards: Guard[]; onClose: () =>
           <ul className="rows rail-hits">
             {r.hits.map((h) => (
               <li key={h.start}>
-                <span>
-                  <b>{h.item.name}</b>
-                  <span className="small muted">{h.guard!.name}</span>
-                </span>
+                <b>{h.item.name}</b>
                 <span className="muted">{text.slice(h.start, h.end)}</span>
                 <ActLabel act={h.act} past />
               </li>
             ))}
-            {r.ai.map(({ item, guard }) => (
+            {r.ai.map((item) => (
               <li key={item.id}>
-                <span>
-                  <b>{item.name}</b>
-                  <span className="small muted">{guard.name}</span>
-                </span>
+                <b>{item.name}</b>
                 <span className="muted">AI 판단</span>
                 <span className="muted small">미실행</span>
               </li>
