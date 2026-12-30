@@ -1,6 +1,7 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
-import { type Act, ACTS, find, type Guard, type How, HOWS, type Item, listOf, READY, run, shapeText, suggest, wrong } from './guardExample'
+import { consoleApi, type TrialResult } from './consoleApi'
+import { type Act, ACTS, type Guard, type How, HOWS, type Item, itemBody, listOf, READY, shapeText, wrong } from './guardExample'
 import { useSend } from './KeyPage'
 import { readRosterFile, splitCsv } from './rosterFile'
 
@@ -30,31 +31,51 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   )
 }
 
-function Marked({ text, hits }: { text: string; hits: { start: number; end: number; act: Act }[] }) {
-  const out: ReactNode[] = []
-  let at = 0
-  hits.forEach((h) => {
-    out.push(
-      text.slice(at, h.start),
-      <mark key={h.start} className={LOOK[h.act]}>
-        {text.slice(h.start, h.end)}
-      </mark>,
-    )
-    at = h.end
-  })
-  return (
-    <>
-      {out}
-      {text.slice(at)}
-    </>
+const Marked = ({ parts, items }: { parts: TrialResult['parts']; items: Item[] }) =>
+  parts.map(({ text, item }, i) =>
+    item === null ? (
+      text
+    ) : (
+      <mark key={i} className={LOOK[items[item].act]}>
+        {text}
+      </mark>
+    ),
   )
+
+type Trial = { items: Item[]; result: TrialResult }
+/** 문장을 게이트웨이의 실제 검사로 시험한다. 쓰는 동안에는 기다렸다가 멈추면 보낸다 */
+function useTrial(items: Item[], text: string) {
+  const [trial, setTrial] = useState<Trial | null>(null)
+  const [error, setError] = useState('')
+  const key = JSON.stringify([text, items.map(itemBody)])
+  useEffect(() => {
+    let isOld = false
+    setError('')
+    if (!text.trim()) return setTrial(null)
+    const timer = setTimeout(() => {
+      consoleApi.tryGuardrail(text, items.map(itemBody)).then(
+        (result) => !isOld && setTrial({ items, result }),
+        (reason: Error) => {
+          if (isOld) return
+          setTrial(null)
+          setError(reason.message)
+        },
+      )
+    }, 300)
+    return () => {
+      isOld = true
+      clearTimeout(timer)
+    }
+    // items는 그릴 때마다 새로 만들어져서 내용(key)으로 비교한다
+  }, [key])
+  return { trial, error }
 }
 
 const SAMPLE = '한빛상사 김OO 고객(CU-204817), 연락처 010-1234-5678, 환불 계좌 110-123-456789로 안내 메일 써 줘'
 /** 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다 */
 export function TryDialog({ guard, onClose }: { guard: Guard; onClose: () => void }) {
   const [text, setText] = useState(SAMPLE)
-  const r = run(guard, text)
+  const { trial, error } = useTrial(guard.items, text)
   return (
     <Dialog title={`${guard.name || '이름 없음'} 문장 시험`} onClose={onClose}>
       <div className="rail-form">
@@ -63,40 +84,61 @@ export function TryDialog({ guard, onClose }: { guard: Guard; onClose: () => voi
           <textarea id="try-text" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <section className="rail-result" aria-live="polite">
-          <div className="row">
-            <h3>결과</h3>
-            <span className={`status ${r.result === 'pass' ? 'request-approved' : LOOK[r.result as Act]}`}>
-              {{ block: '막음', mask: '가린 뒤 전송', pass: '그대로 전송' }[r.result]}
-            </span>
-          </div>
-          <p>
-            <Marked text={text} hits={r.hits} />
-          </p>
-          <ul className="rows rail-hits">
-            {r.hits.map((h) => (
-              <li key={h.start}>
-                <b>{h.item.name}</b>
-                <span className="muted">{text.slice(h.start, h.end)}</span>
-                <ActLabel act={h.act} past />
-              </li>
-            ))}
-            {r.ai.map((item) => (
-              <li key={item.id}>
-                <b>{item.name}</b>
-                <span className="muted">AI 판단</span>
-                <span className="muted small">미실행</span>
-              </li>
-            ))}
-          </ul>
-          {r.result !== 'pass' && (
-            <>
-              <h3>{r.result === 'block' ? '직원에게 보일 안내' : 'AI에 보낼 내용'}</h3>
-              <blockquote>{r.result === 'block' ? r.hits.find((h) => h.act === 'block')!.item.msg || '질문 내용 확인 필요' : r.sent}</blockquote>
-            </>
+          {error ? (
+            <p role="alert" className="notice danger">
+              {error}
+            </p>
+          ) : trial ? (
+            <TrialView {...trial} />
+          ) : (
+            <p className="muted">{text.trim() ? '검사 중' : '질문 입력 필요'}</p>
           )}
         </section>
       </div>
     </Dialog>
+  )
+}
+
+function TrialView({ items, result: { result, parts, sent, message } }: Trial) {
+  return (
+    <>
+      <div className="row">
+        <h3>결과</h3>
+        <span className={`status ${result === 'pass' ? 'request-approved' : LOOK[result]}`}>
+          {{ block: '막음', mask: '가린 뒤 전송', pass: '그대로 전송' }[result]}
+        </span>
+      </div>
+      <p>
+        <Marked parts={parts} items={items} />
+      </p>
+      <ul className="rows rail-hits">
+        {parts.map(
+          ({ text, item }, i) =>
+            item !== null && (
+              <li key={i}>
+                <b>{items[item].name}</b>
+                <span className="muted">{text}</span>
+                <ActLabel act={items[item].act} past />
+              </li>
+            ),
+        )}
+        {items
+          .filter(({ how }) => how === 'ai')
+          .map((item) => (
+            <li key={item.id}>
+              <b>{item.name}</b>
+              <span className="muted">AI 판단</span>
+              <span className="muted small">미실행</span>
+            </li>
+          ))}
+      </ul>
+      {result !== 'pass' && (
+        <>
+          <h3>{result === 'block' ? '직원에게 보일 안내' : 'AI에 보낼 내용'}</h3>
+          <blockquote>{result === 'block' ? message : sent}</blockquote>
+        </>
+      )}
+    </>
   )
 }
 
@@ -128,15 +170,19 @@ export function ItemForm({
     setG({ ...g, ...more })
   }
   const [isWriting, setIsWriting] = useState(false)
-  const [tip, setTip] = useState<ReturnType<typeof suggest> | null>(null)
-  const hits = sentence ? find(g, sentence) : []
-  function recommend() {
+  const [tip, setTip] = useState<{ body: string; skip: string; msg: string } | null>(null)
+  // 이름과 찾을 내용을 채우기 전에는 시험할 수 없다
+  const bad = wrong(g, items)
+  const { trial, error: trialError } = useTrial([g], bad || g.how === 'ai' ? '' : sentence)
+  const hits = trial?.result.parts.filter(({ item }) => item !== null).length ?? 0
+  async function recommend() {
     setError('')
     setIsWriting(true)
-    setTimeout(() => {
-      setTip(suggest(g.name))
-      setIsWriting(false)
-    }, 700)
+    await consoleApi.suggestItem(g.name.trim()).then(
+      ({ criteria, exclude, message }) => setTip({ body: criteria, skip: exclude, msg: message }),
+      (reason: Error) => setError(reason.message),
+    )
+    setIsWriting(false)
   }
   return (
     <>
@@ -144,7 +190,6 @@ export function ItemForm({
         className="rail-form"
         onSubmit={(e) => {
           e.preventDefault()
-          const bad = wrong(g, items)
           if (bad) return setError(bad)
           onSave({ ...g, name: g.name.trim() })
         }}
@@ -186,7 +231,7 @@ export function ItemForm({
               <div className="row">
                 <label htmlFor="rail-body">{BODY[g.how][0]}</label>
                 {g.how === 'ai' && (
-                  <button type="button" disabled={!g.name.trim() || isWriting} onClick={recommend}>
+                  <button type="button" disabled={!g.name.trim() || isWriting} onClick={() => void recommend()}>
                     <Sparkles size={16} aria-hidden /> {isWriting ? '작성 중' : 'AI 자동추천'}
                   </button>
                 )}
@@ -234,9 +279,11 @@ export function ItemForm({
             <input id="rail-try" maxLength={300} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />
             {sentence && (
               <span className="rail-live" role="status">
-                {hits.length ? (
+                {bad || trialError || !trial ? (
+                  bad || trialError || '검사 중'
+                ) : hits ? (
                   <>
-                    <b>{hits.length}건 찾음</b> <Marked text={sentence} hits={hits} />
+                    <b>{hits}건 찾음</b> <Marked parts={trial.result.parts} items={trial.items} />
                   </>
                 ) : (
                   '찾은 값 없음'

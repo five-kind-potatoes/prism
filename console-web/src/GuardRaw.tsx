@@ -37,8 +37,8 @@ export function GuardRaw({ item, onChange }: { item: Item; onChange: (item: Item
       {item.built && <Values name="추가한 번호 예시" hint="1588-1234" text={item.more ?? ''} note={shapeText} onSave={(more) => save({ more })} />}
       {rule && item.how === 'shape' && (
         <Part name="찾는 규칙">
-          <code>{rule}</code>
-          {item.check && <p className="small muted">카드번호 검증식을 통과한 번호만 찾음</p>}
+          {item.rule && <p>{item.rule}</p>}
+          {rule !== item.rule && <code>{rule.replace(`${item.rule}\n`, '')}</code>}
         </Part>
       )}
       <Values name="제외할 값" hint={item.how === 'ai' ? '채용 공고 작성' : '예외로 둘 값'} text={item.skip} onSave={(skip) => save({ skip })} />

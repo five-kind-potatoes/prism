@@ -112,6 +112,8 @@ export type RequestLog = {
   /** 이 값을 남기기 전의 기록에는 없다 */
   attempts: number | null
   personal_info: Record<string, number> | null
+  /** 그대로 보내고 기록만 한 값. 가드레일에서 "기록만"으로 정한 항목이다 */
+  logged_info: Record<string, number> | null
   first_token_ms: number | null
   latency_ms: number
   created_at: string
@@ -214,6 +216,8 @@ export type GuardrailItem = {
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
 export type SavedGuardrail = { id: number; name: string; version: number; items: (GuardrailItem & { week: number })[] }
+/** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
+export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
 export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
 
 /** 한 번에 받을 수 있는 가장 많은 수 */
@@ -246,6 +250,8 @@ export const consoleApi = {
   createGuardrail: (name: string, items: GuardrailItem[]) => call<SavedGuardrail>('POST', '/guardrails', { name, items }),
   saveGuardrail: (id: number, body: { name: string; version: number; items: GuardrailItem[]; reason: string }) => call<SavedGuardrail>('PUT', `/guardrails/${id}`, body),
   deleteGuardrail: (id: number) => call<void>('DELETE', `/guardrails/${id}`),
+  tryGuardrail: (text: string, items: GuardrailItem[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
+  suggestItem: (name: string) => call<{ criteria: string; exclude: string; message: string }>('POST', '/guardrails/suggest', { name }),
   guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 

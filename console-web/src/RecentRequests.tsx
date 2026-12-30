@@ -16,7 +16,7 @@ type Kind = (typeof KINDS)[number]
 
 /** 게이트웨이가 남기는 error_code마다 분류와 관리자가 알아야 할 설명을 둔다. 모델 공급사의 오류(provider_로 시작)는 아래에서 "응답 실패"가 된다 */
 const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
-  personal_info_blocked: ['개인정보 차단', '요청에서 주민등록번호 또는 카드번호가 탐지되어 모델 호출을 차단했어요.'],
+  personal_info_blocked: ['개인정보 차단', '가드레일에서 막기로 정한 내용이 탐지되어 모델 호출을 차단했어요.'],
   model_not_allowed: ['모델 권한 없음', '이 Prism 키에 허용되지 않은 모델이라 호출을 차단했어요.'],
   rate_limited: ['호출 한도 초과', '분당 호출 한도를 초과해 모델 호출을 차단했어요. 잠시 뒤 다시 요청할 수 있어요.'],
   request_exceeds_rate_limit: ['호출 한도 초과', '요청 하나가 분당 토큰 한도보다 커서 모델 호출을 차단했어요.'],
@@ -335,7 +335,11 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
         />
         <Facts
           title="개인정보 탐지"
-          items={r.personal_info ? Object.entries(r.personal_info).map(([kind, n]) => [kind, `${n}건 ${r.error_code === 'personal_info_blocked' ? '차단' : '마스킹'}`]) : [['탐지 항목', '없음']]}
+          items={[
+            ...Object.entries(r.personal_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 ${r.error_code === 'personal_info_blocked' ? '차단' : '마스킹'}`]),
+            ...Object.entries(r.logged_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 기록만`]),
+            ...(r.personal_info || r.logged_info ? [] : [['탐지 항목', '없음'] as [string, string]]),
+          ]}
         />
       </div>
       <p className="small muted request-note">요청과 응답의 원문, 탐지된 개인정보는 저장하지 않아요. 응답 코드 {r.status_code}</p>

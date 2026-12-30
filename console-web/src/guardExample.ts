@@ -1,7 +1,6 @@
 import type { BuiltIn, GuardrailItem, SavedGuardrail } from './consoleApi'
 
-// 가드레일의 찾는 규칙과 문장 시험. 가드레일은 콘솔 API에 저장하고, 정책과 AI 추천만 예시다.
-// 실제 질문은 아직 게이트웨이(gateway-api)가 이 설정과 상관없이 검사한다.
+// 가드레일 화면이 쓰는 값과 입력 확인. 가드레일은 콘솔 API에 저장하고, 질문은 게이트웨이(gateway-api)가 검사한다. 정책만 예시다.
 
 export type Act = 'block' | 'mask' | 'log'
 export const ACTS: Record<Act, string> = { block: '막기', mask: '가리기', log: '기록만' }
@@ -29,8 +28,8 @@ export type Item = {
   body: string
   /** 기본 제공 항목에 관리자가 더한 번호 예시 */
   more?: string
-  re?: RegExp
-  check?: (v: string) => boolean
+  /** 기본 제공 항목이 찾는 규칙의 설명 */
+  rule?: string
   act: Act
   skip: string
   msg: string
@@ -38,51 +37,35 @@ export type Item = {
 }
 /** 이름을 붙인 묶음. use는 이 묶음을 켠 정책이다 */
 export type Guard = { id: number; name: string; version: number; items: Item[]; use: Record<string, boolean> }
-const digits = (v: string) => v.replace(/\D/g, '')
-const luhn = (v: string) =>
-  [...digits(v)].reverse().reduce((s, c, i) => {
-    const n = +c * (i % 2 ? 2 : 1)
-    return s + (n > 9 ? n - 9 : n)
-  }, 0) %
-    10 ===
-  0
-// 번호 사이에 올 수 있는 구분 기호
-const G = '(?: ?[-.] ?| )?'
-// 더 긴 번호의 일부는 찾지 않게 앞뒤를 본다
-const L = '(?<![0-9A-Za-z-])',
-  R = '(?![0-9A-Za-z]|-[0-9])'
-const re = (s: string) => new RegExp(L + s + R, 'g')
-const built = (id: BuiltIn, name: string, body: string, r: RegExp, act: Act, check?: Item['check']): Item => ({
+const built = (id: BuiltIn, name: string, body: string, rule: string, act: Act): Item => ({
   id,
   name,
   built: id,
   how: 'shape',
   body,
-  re: r,
-  check,
+  rule,
   act,
   skip: '',
   msg: `${name} 삭제 후 다시 질문`,
   week: 0,
 })
+/** 기본 제공 항목. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go)에 있다 */
 export const READY: Item[] = [
-  built('rrn', '주민등록번호', '900101-1234567', re(`\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])${G}[1-8]\\d{6}`), 'block'),
-  built('card', '카드번호', '4111-1111-1111-1111', re(`[2-69]\\d{3}(?:${G}\\d{4}){3}`), 'block', luhn),
-  built('key', '비밀 키', 'sk-proj-a1B2c3D4e5F6g7H8', /sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}/g, 'block'),
-  built('phone', '전화번호', '010-1234-5678', re(`(?:01[016789]|02|0[3-6][1-5]|070)${G}\\d{3,4}${G}\\d{4}`), 'mask'),
-  built('email', '이메일', 'hong@example.com', /[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g, 'mask'),
-  built('account', '계좌번호', '110-123-456789', re('(?!01[016789]-)\\d{3,6}-\\d{2,6}-\\d{4,8}'), 'mask'),
-  built('passport', '여권번호', 'M123A4567', re('[MSRODG]\\d{3}[0-9A-Z]\\d{4}'), 'block'),
-  built('license', '운전면허번호', '11-12-123456-01', re('\\d{2}-\\d{2}-\\d{6}-\\d{2}'), 'block'),
+  built('rrn', '주민등록번호', '900101-1234567', '생년월일 6자리 + 7자리. 900101[-]1234567처럼 사이에 기호를 끼워도 찾음', 'block'),
+  built('card', '카드번호', '4111-1111-1111-1111', '15~16자리 중 카드번호 검증식을 통과한 번호. 사이에 기호를 끼워도 찾음', 'block'),
+  built('key', '비밀 키', 'sk-proj-a1B2c3D4e5F6…', 'OpenAI, Anthropic, AWS, GitHub, Google, Prism 키의 앞부분과 길이', 'block'),
+  built('phone', '전화번호', '010-1234-5678', '휴대전화, 지역번호, 070, +82로 시작하는 번호. 휴대전화는 사이에 기호를 끼워도 찾음', 'mask'),
+  built('email', '이메일', 'hong@example.com', '아이디@도메인', 'mask'),
+  built('account', '계좌번호', '110-123-456789', '하이픈으로 나눈 11~14자리. 가까이에 은행이나 계좌 같은 단어가 있으면 하이픈이 없어도 찾음', 'mask'),
+  built('passport', '여권번호', 'M123A4567', '영문 1자(M, S, R, O, D, G) + 8자리', 'block'),
+  built('license', '운전면허번호', '11-12-123456-01', '숫자 2-2-6-2자리', 'block'),
 ]
-/** 어느 정책이 켰는지는 예시다. 처음부터 있는 개인정보(1)와 회사 기밀(2)만 쓰는 것으로 둔다 */
-const USED_BY: Record<number, string[]> = { 1: ['base', 'mkt', 'sales'], 2: ['base', 'sales'] }
 /** 서버의 목록 값은 화면에서 쉼표로 이은 글로 다룬다 */
 export const guardOf = ({ id, name, version, items }: SavedGuardrail): Guard => ({
   id,
   name,
   version,
-  use: Object.fromEntries((USED_BY[id] ?? []).map((policy) => [policy, true])),
+  use: Object.fromEntries(POLICIES.map((policy) => [policy.id, true])), // 정책 화면이 생기기 전에는 모든 팀에 적용한다
   items: items.map((i) => {
     const ready = READY.find((r) => r.id === i.built_in)
     return {
@@ -123,67 +106,14 @@ export const shapeText = (ex: string) =>
   parts(ex)
     .map((p) => (/^\d/.test(p) ? `숫자 ${p.length}자` : /^[A-Za-z]/.test(p) ? `영문 ${p.length}자` : p.trim() || '빈칸'))
     .join(' + ')
-/** 예시와 같은 모양을 찾는 식. 숫자와 영문은 글자 수만 본다 */
-const shapeRule = (examples: string) =>
-  re(
-    `(?:${listOf(examples)
-      .map((ex) =>
-        parts(ex)
-          .map((p) => (/^\d/.test(p) ? `\\d{${p.length}}` : /^[A-Za-z]/.test(p) ? `[A-Za-z]{${p.length}}` : plain(p)))
-          .join(''),
-      )
-      .join('|')})`,
+/** 실제로 찾는 규칙. 번호 모양은 게이트웨이가 만드는 정규식과 같다 */
+export function ruleOf(g: Item) {
+  const shapes = listOf((g.built ? g.more : g.body) ?? '').map((ex) =>
+    parts(ex)
+      .map((p) => (/^\d/.test(p) ? `[0-9]{${p.length}}` : /^[A-Za-z]/.test(p) ? `[A-Za-z]{${p.length}}` : plain(p)))
+      .join(''),
   )
-function regexOf(g: Item): RegExp | null {
-  if (g.re) return new RegExp(g.re.source, 'g')
-  if (g.how === 'ai' || !listOf(g.body).length) return null
-  if (g.how === 'regex') return new RegExp(g.body, 'g')
-  if (g.how === 'word') {
-    const words = listOf(g.body).sort((a, b) => b.length - a.length)
-    return new RegExp(words.map(plain).join('|'), 'gi')
-  }
-  return shapeRule(g.body)
-}
-/** 실제로 찾는 식. AI 판단에는 없다 */
-export const ruleOf = (g: Item) => [regexOf(g), g.more ? shapeRule(g.more) : null].flatMap((r) => (r ? [r.source] : [])).join('\n')
-export type Hit = { item: Item; act: Act; start: number; end: number }
-export function find(g: Item, text: string): Hit[] {
-  let r: RegExp | null = null
-  try {
-    r = regexOf(g)
-  } catch {
-    return []
-  }
-  if (!r) return []
-  const skips = listOf(g.skip).flatMap((w) => [...text.matchAll(new RegExp(plain(w), 'gi'))].map((m) => [m.index, m.index + w.length]))
-  const own = [...text.matchAll(r)].filter((m) => m[0] && (!g.check || g.check(m[0])))
-  const more = g.more ? [...text.matchAll(shapeRule(g.more))] : []
-  return [...own, ...more]
-    .map((m) => ({ item: g, act: g.act, start: m.index, end: m.index + m[0].length }))
-    .filter((h) => !skips.some(([a, b]) => a <= h.start && h.end <= b))
-}
-/** 가드레일 하나로 문장을 검사한다. 겹치면 막기, 가리기, 기록만 순으로 고른다 */
-export function run({ items }: Guard, text: string) {
-  const hits: Hit[] = []
-  for (const act of ['block', 'mask', 'log'] as Act[])
-    for (const item of items.filter((x) => x.act === act))
-      for (const h of find(item, text)) if (!hits.some((o) => o.start < h.end && h.start < o.end)) hits.push(h)
-  hits.sort((a, b) => a.start - b.start)
-  const count: Record<string, number> = {}
-  let sent = '',
-    at = 0
-  for (const h of hits) {
-    if (h.act !== 'mask') continue
-    count[h.item.name] = (count[h.item.name] ?? 0) + 1
-    sent += text.slice(at, h.start) + `[${h.item.name}_${count[h.item.name]}]`
-    at = h.end
-  }
-  return {
-    hits,
-    sent: sent + text.slice(at),
-    result: hits.some((h) => h.act === 'block') ? 'block' : hits.some((h) => h.act === 'mask') ? 'mask' : 'pass',
-    ai: items.filter(({ how }) => how === 'ai'),
-  }
+  return [g.rule, ...shapes].filter(Boolean).join('\n')
 }
 /** 고칠 내용의 문제. 없으면 빈 글 */
 export function wrong(g: Item, others: Item[]): string {
@@ -201,27 +131,15 @@ export function wrong(g: Item, others: Item[]): string {
   }
   if (g.how === 'regex' && g.body.length > 500) return '정규식은 500자까지'
   // 게이트웨이의 Go 정규식에는 없는 기능이라 서버도 받지 않는다
-  if (g.how === 'regex' && /\(\?<?[=!]|\\[1-9]|\\k</.test(g.body)) return '앞뒤 확인 (?=)과 역참조 \\1은 사용 불가'
+  if (g.how === 'regex' && /\(\?(?![:i]|P<)|\(\?i(?!\))|\\[1-9kZN]|[*+?}]\+|\{\d*,?\d{4,}/.test(g.body))
+    return '앞뒤 확인 (?=), 역참조 \\1, 1000번 이상 반복은 사용 불가'
   if (g.how === 'regex')
     try {
-      if (new RegExp(g.body).test('')) return '빈 글도 찾는 정규식'
+      // (?i)와 (?P<이름>은 자바스크립트에 없는 문법이라 빼고 확인한다. 나머지는 서버가 다시 본다
+      if (new RegExp(g.body.replaceAll('(?i)', '').replaceAll('(?P<', '(?<')).test('')) return '빈 글도 찾는 정규식'
     } catch {
       return '정규식 오류'
     }
   if (g.how === 'ai' && g.body.trim().length < 8) return '기준을 8자 이상 입력'
   return ''
-}
-
-/** AI 자동추천 흉내. 실제로는 판단 모델이 항목 이름을 보고 쓴다 */
-const TIPS: [RegExp, body: string, skip: string, msg: string][] = [
-  [/채용|합격|면접/, '지원자의 합격 여부, 면접 점수, 평가 내용을 묻거나 적은 질문', '채용 공고 작성, 면접 질문 만들기', '채용 결과는 인사팀에 문의'],
-  [/연봉|급여|임금|성과급/, '특정 직원의 연봉, 급여, 성과급 금액을 묻거나 적은 질문', '급여 제도 설명, 세금 계산 방법', '급여 내용은 인사팀에 문의'],
-  [/인수|합병|투자/, '발표하지 않은 인수, 합병, 투자 계획을 묻거나 적은 질문', '이미 보도된 내용', '미발표 계획 삭제 후 다시 질문'],
-]
-export function suggest(name: string) {
-  const n = name.trim(),
-    tip = TIPS.find(([re]) => re.test(n))
-  return tip
-    ? { body: tip[1], skip: tip[2], msg: tip[3] }
-    : { body: `외부에 공개하지 않은 ${n} 관련 내용을 묻거나 적은 질문`, skip: '이미 공개된 내용, 일반적인 설명', msg: `${n} 관련 내용 삭제 후 다시 질문` }
 }

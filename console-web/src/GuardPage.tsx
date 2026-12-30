@@ -82,21 +82,15 @@ function Detail({
           <Trash2 size={16} aria-hidden />
         </button>
       </div>
-      {isAsking &&
-        (using.length ? (
-          <p className="notice warn rail-ask">
-            <span>정책 {using.length}개에서 사용 중. 정책에서 뺀 뒤 지우기 가능</span>
-            <button onClick={() => setIsAsking(false)}>확인</button>
-          </p>
-        ) : (
-          <p className="notice danger rail-ask">
-            <span>지운 뒤 되돌릴 수 없음</span>
-            <button onClick={() => setIsAsking(false)}>취소</button>
-            <button className="reject" disabled={isSending} onClick={() => void send(onDelete)}>
-              지우기
-            </button>
-          </p>
-        ))}
+      {isAsking && (
+        <p className="notice danger rail-ask">
+          <span>지우면 모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</span>
+          <button onClick={() => setIsAsking(false)}>취소</button>
+          <button className="reject" disabled={isSending} onClick={() => void send(onDelete)}>
+            지우기
+          </button>
+        </p>
+      )}
       <div className="row">
         <h3>
           항목 <span className="muted">{draft.items.length}</span>
@@ -253,7 +247,7 @@ export function GuardPage() {
   }
   return (
     <>
-      <p className="notice info">가드레일 설정은 DB에 저장. 실제 검사에는 아직 미적용, 적용 중인 정책과 AI 추천은 예시.</p>
+      <p className="notice info">저장하면 모든 팀의 질문 검사에 바로 적용. AI 판단은 아직 미실행, 적용 중인 정책은 예시.</p>
       {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
       {loaded.data && (
         <div className="rail-split">
