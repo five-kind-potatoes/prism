@@ -1,0 +1,49 @@
+#!/bin/bash
+# EC2 한 대에 Prism을 배포한다. compose.aws.yml과 같은 폴더에 두고 root로 실행한다
+#   sudo bash deploy.sh 버전 --migrate   DB 테이블을 바꾼 뒤 배포 (서버 중 한 대에서만)
+#   sudo bash deploy.sh 버전             배포만. 이전 버전을 적으면 롤백이 된다
+set -euo pipefail
+cd "$(dirname "$0")"
+
+export TAG="${1:?사용법: sudo bash deploy.sh 버전 [--migrate]}"
+export AWS_DEFAULT_REGION=ap-northeast-2
+
+# 비밀 값은 파일에 쓰지 않고 Parameter Store에서 읽어 환경 변수로만 넘긴다
+param() { aws ssm get-parameter --with-decryption --name "/prism/$1" --query Parameter.Value --output text; }
+DATABASE_URL=$(param DATABASE_URL)
+REDIS_URL=$(param REDIS_URL)
+PROVIDER_KEY_SECRET=$(param PROVIDER_KEY_SECRET)
+ADMIN_TOKEN=$(param ADMIN_TOKEN)
+export DATABASE_URL REDIS_URL PROVIDER_KEY_SECRET ADMIN_TOKEN
+
+REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
+export REGISTRY
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+
+compose() { docker compose --project-name prism --file compose.aws.yml "$@"; }
+
+if [[ "${2:-}" == "--migrate" ]]; then
+  echo "== DB 테이블을 최신 상태로 만듭니다"
+  compose run --rm --pull always migrate
+fi
+
+echo "== $TAG 버전을 받아 실행합니다"
+compose pull
+compose up --detach --remove-orphans
+
+echo "== 서버와 DB, Redis 연결을 확인합니다"
+check() {
+  for _ in $(seq 30); do
+    if curl -fsS -o /dev/null --max-time 5 "$1" 2>/dev/null; then echo "정상: $1"; return; fi
+    sleep 2
+  done
+  echo "실패: $1"
+  compose logs --tail 30 gateway-api console-api
+  exit 1
+}
+check http://localhost:8002/health/db
+check http://localhost:8002/health/redis
+check http://localhost:8001/health/db
+
+docker image prune --all --force --filter "until=168h" >/dev/null   # 7일 지난 이미지를 지워 디스크를 비운다
+echo "== 배포 완료: $TAG"
