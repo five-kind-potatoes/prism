@@ -11,10 +11,9 @@ export type Task =
   | (Base & { type: 'login'; user: string; count: number })
   | (Base & { type: 'guard'; guard: string })
 
+/** 가드레일 하나. offTeams는 적용하기로 한 팀 가운데 꺼진 팀이다. 처음부터 일부 팀에만 쓰는 것은 꺼진 것이 아니다 */
 export type Guard = { name: string; offTeams: string[] }
 export type BlockedUser = { id: number; user: string; team: string; reason: string; since: string }
-
-export const TEAM_COUNT = 5
 
 export const TASKS: Task[] = [
   {
@@ -52,7 +51,15 @@ export const GUARDS: Guard[] = [
   { name: '주민등록번호', offTeams: [] },
   { name: '카드번호', offTeams: [] },
   { name: '전화번호', offTeams: [] },
+  { name: '이메일', offTeams: [] },
+  { name: '계좌번호', offTeams: ['영업팀'] },
+  { name: '여권번호', offTeams: [] },
+  { name: '운전면허번호', offTeams: [] },
+  { name: '비밀 키', offTeams: [] },
   { name: '금지어', offTeams: ['마케팅팀'] },
+  { name: '고객번호', offTeams: [] },
+  { name: '계약번호', offTeams: [] },
+  { name: '사내 프로젝트명', offTeams: [] },
 ]
 
 export const BLOCKED: BlockedUser[] = [
@@ -83,4 +90,5 @@ export const RECORDS: SecurityRecord[] = [
   },
   { id: 2, result: '검사 켜기', title: '개발팀 전화번호 검사 꺼짐', team: '개발팀', by: '관리자', time: '12월 27일 09:30' },
   { id: 1, result: '사용자 차단', title: '정OO 카드번호 6회 차단', team: '개발팀', by: '관리자', time: '12월 26일 17:05', reason: '카드번호 반복 입력' },
+  { id: 0, result: '꺼진 상태 유지', title: '영업팀 계좌번호 검사 꺼짐', team: '영업팀', by: '김지훈', time: '12월 24일 10:20' },
 ]

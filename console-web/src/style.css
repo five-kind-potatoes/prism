@@ -930,7 +930,6 @@ input[aria-invalid='true'] { border-color: var(--red); }
 
 /* 보안총괄 */
 .security { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
-.security > div { display: grid; grid-template-rows: auto 1fr; gap: 16px; }
 .security-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-block: 16px; }
 .security-task > span:nth-child(2) { display: grid; gap: 4px; }
 .security-task + .security-task { border-top: 1px solid var(--line); }
@@ -938,12 +937,11 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-tasks { max-height: 344px; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
 .security-records { max-height: max(320px, calc(100dvh - 360px)); margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
 .security-records thead th { position: sticky; top: 0; background: var(--surface); }
-.security-guard { display: flex; align-items: center; justify-content: space-between; padding-block: 12px; }
-.security-guard > :last-child { display: flex; align-items: center; gap: 8px; }
-.security-guard .on { color: var(--green); }
-.security-guard .off { color: var(--amber); font-weight: var(--strong); }
-.security-person { display: grid; grid-template-columns: auto minmax(0, 1fr) 16px; width: calc(100% + 24px); height: 44px; margin-inline: -12px; border: 0; text-align: left; }
-.security-person svg { color: var(--muted); }
+.security-short { max-height: 256px; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
+.security-guard { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: center; gap: 8px; padding-block: 12px; }
+.security-guard svg { color: var(--amber); }
+.security-guard > :last-child { text-align: right; }
+.security-all-on { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--green); }
 .security-week { margin-top: 16px; }
 .security-week .card-head { margin-bottom: 8px; }
 .security-week dl { display: flex; gap: 32px; }

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { BLOCKED, type BlockedUser, type Guard, GUARDS, RECORDS, type Result, type SecurityRecord, type Task, TASKS } from './securityExample'
 
-// 보안총괄과 작업 기록의 보안 탭이 함께 쓰는 예시 값. 화면을 옮겨 다녀도 남고, 새로고침하면 처음으로 돌아간다.
+// 보안총괄, 차단된 사용자, 작업 기록의 보안 탭이 함께 쓰는 예시 값. 화면을 옮겨 다녀도 남고, 새로고침하면 처음으로 돌아간다.
 // 서버와 연결하면 이 파일 대신 API를 쓴다.
 type State = { tasks: Task[]; guards: Guard[]; blocked: BlockedUser[]; records: SecurityRecord[] }
 let state: State = { tasks: TASKS, guards: GUARDS, blocked: BLOCKED, records: RECORDS }
@@ -40,7 +40,7 @@ export function releaseUser(person: BlockedUser, by: string) {
   })
 }
 
-/** 판단만 남긴 처리는 다시 열 수 있다. 차단은 보안총괄의 차단 해제로, 켠 검사는 다시 끄는 것으로 되돌린다 */
+/** 판단만 남긴 처리는 다시 열 수 있다. 차단은 차단된 사용자 화면의 차단 해제로, 켠 검사는 다시 끄는 것으로 되돌린다 */
 const REOPENABLE: Result[] = ['확인 완료', '잘못 찾음', '꺼진 상태 유지']
 /** 다시 열 할 일. 같은 일이 이미 열려 있거나 그 뒤에 다시 처리했으면 없다 */
 export function reopenable({ tasks, records }: State, { id, result, task }: SecurityRecord): Task | undefined {

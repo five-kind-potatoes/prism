@@ -1,20 +1,20 @@
-import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
+import { CircleCheck, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { pageLink } from './menu'
 import { securityRecordsLink } from './AccountPage'
-import { BlockedDialog, LevelLabel, ReviewDialog, useToast } from './SecurityDialog'
-import { type BlockedUser, type Task, TEAM_COUNT, WEEK } from './securityExample'
-import { finishTask, releaseUser, useSecurity } from './securityStore'
+import { Fact, LevelLabel, ReviewDialog, useToast } from './SecurityDialog'
+import { type Task, WEEK } from './securityExample'
+import { finishTask, useSecurity } from './securityStore'
 
 export const SECURITY_PAGE = '보안/보안총괄'
 
 /** 관리자가 판단할 일을 먼저 보여준다. 숫자는 맨 아래에 요약만 두고 자세한 것은 보안통계로 보낸다 */
 export function SecurityPage({ myName }: { myName: string }) {
-  const { tasks, guards, blocked } = useSecurity()
+  const { tasks, guards } = useSecurity()
   const [review, setReview] = useState<Task | null>(null)
-  const [person, setPerson] = useState<BlockedUser | null>(null)
   const [toast, setMessage] = useToast()
 
+  const offGuards = guards.filter(({ offTeams }) => offTeams.length > 0) // 가드레일은 계속 늘어나므로 꺼진 것만 이름을 보여준다
   const total = WEEK.blocked + WEEK.masked
   return (
     <>
@@ -47,39 +47,36 @@ export function SecurityPage({ myName }: { myName: string }) {
             ))}
           </ul>
         </section>
-        <div>
-          <section className="card">
+        <section className="card">
+          <div className="card-head">
             <h2>보호 상태</h2>
-            <ul className="rows">
-              {guards.map(({ name, offTeams }) => (
+            <a className="fixed" href={pageLink('보안/가드레일')}>
+              가드레일 보기
+            </a>
+          </div>
+          <dl className="security-facts">
+            <Fact name="정상 적용" value={`${guards.length - offGuards.length}개`} />
+            <Fact name="일부 꺼짐" value={`${offGuards.length}개`} />
+          </dl>
+          {offGuards.length === 0 && (
+            <p className="security-all-on">
+              <CircleCheck size={16} aria-hidden /> 꺼진 가드레일 없음
+            </p>
+          )}
+          {offGuards.length > 0 && (
+            <ul className="rows security-short" tabIndex={0} aria-label="꺼진 팀이 있는 가드레일">
+              {offGuards.map(({ name, offTeams }) => (
                 <li key={name} className="security-guard">
+                  <TriangleAlert size={16} aria-hidden />
                   <span>{name}</span>
-                  <span className={offTeams.length ? 'off' : 'on'} title={offTeams.length ? `꺼진 팀: ${offTeams.join(', ')}` : undefined}>
-                    {TEAM_COUNT - offTeams.length}/{TEAM_COUNT}팀
-                    {offTeams.length ? <TriangleAlert size={16} aria-label="꺼진 팀 있음" /> : <CircleCheck size={16} aria-label="모두 켜짐" />}
+                  <span className="muted one-line" title={offTeams.join(', ')}>
+                    {offTeams.join(', ')} 꺼짐
                   </span>
                 </li>
               ))}
             </ul>
-          </section>
-          <section className="card">
-            <h2>
-              차단된 사용자 <span className="muted">{blocked.length}</span>
-            </h2>
-            {blocked.length === 0 && <p className="muted home-empty">차단된 사용자 없음</p>}
-            <ul className="rows">
-              {blocked.map((one) => (
-                <li key={one.id}>
-                  <button className="security-person" onClick={() => setPerson(one)}>
-                    <b>{one.user}</b>
-                    <span className="muted one-line">{one.reason}</span>
-                    <ChevronRight size={16} aria-hidden />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
+          )}
+        </section>
       </div>
       <section className="card security-week">
         <div className="card-head">
@@ -110,17 +107,6 @@ export function SecurityPage({ myName }: { myName: string }) {
             finishTask(review, result, myName, reason)
             setMessage(`${result} · 작업 기록에 저장`)
             setReview(null)
-          }}
-        />
-      )}
-      {person && (
-        <BlockedDialog
-          blocked={person}
-          onClose={() => setPerson(null)}
-          onRelease={() => {
-            releaseUser(person, myName)
-            setMessage('차단 해제 · 작업 기록에 저장')
-            setPerson(null)
           }}
         />
       )}
