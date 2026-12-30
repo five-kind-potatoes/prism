@@ -3,8 +3,10 @@ import { Readable } from "node:stream";
 import { fetchServerAliases } from "./clientUsage.mjs";
 import { prismKeyFor, SERVICE_HEADER } from "./serviceKeys.cjs";
 import {
+  companyLogin,
   findEmployee,
   login,
+  loginMethods,
   LOGIN_REQUIRED,
   LOGIN_UNAVAILABLE,
   logout,
@@ -49,7 +51,13 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, adminTok
     return true;
   }
   const isAi = pathname.startsWith("/v1/");
-  const name = pathname.match(/^\/api\/client\/(login|logout|me|aliases)$/)?.[1];
+  // 회사 홈페이지의 링크와 회사 로그인이 여는 주소라, 다른 사이트에서 와도 받는다
+  const step = pathname.match(/^\/api\/client\/company\/(start|callback)$/)?.[1];
+  if (step && req.method === "GET") {
+    await handleCompanyLogin(req, res, consoleUrl, step, search);
+    return true;
+  }
+  const name = pathname.match(/^\/api\/client\/(login|logout|me|aliases|methods)$/)?.[1];
   const isGitHub = pathname.startsWith("/api/github/");
   if (!isAi && !name && !isGitHub) return false;
 
@@ -78,6 +86,11 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, adminTok
         await upstream.json().catch(() => ({})),
         cookies.length > 0 ? { "Set-Cookie": cookies } : {},
       );
+      return true;
+    }
+    if (name === "methods") {
+      const upstream = await loginMethods(consoleUrl);
+      sendJson(res, upstream.status, await upstream.json());
       return true;
     }
     employee = await findEmployee(consoleUrl, token);
@@ -123,6 +136,20 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, adminTok
     authorization: key && `Bearer ${key}`,
   });
   return true;
+}
+
+async function handleCompanyLogin(req, res, consoleUrl, step, search) {
+  const headers = { "Cache-Control": "no-store", Location: "/?login_error=failed" };
+  try {
+    const upstream = await companyLogin(consoleUrl, step, search, req.headers.cookie);
+    headers.Location = upstream.headers.get("location") || headers.Location;
+    const cookies = upstream.headers.getSetCookie();
+    if (cookies.length > 0) headers["Set-Cookie"] = cookies;
+  } catch {
+    // console-api가 답하지 않으면 로그인 화면에서 안내한다
+  }
+  res.writeHead(303, headers);
+  res.end();
 }
 
 const NOT_FORWARDED = new Set([

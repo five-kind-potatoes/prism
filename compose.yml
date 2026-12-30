@@ -37,6 +37,10 @@ services:
       # 공급사 키를 암호화하는 마스터 키. .env에 적는다. 비어 있으면 가짜 LLM만 쓸 수 있다
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}
       SESSION_COOKIE_SECURE: "false"   # 노트북에는 HTTPS가 없다. AWS에서는 적지 않아 HTTPS에서만 쿠키를 보낸다
+      # 회사 로그인을 마치고 돌아올 주소. 실제 서버에서는 직원이 여는 https 주소를 적는다
+      CONSOLE_URL: http://localhost:3001
+      CHAT_URL: http://localhost:3000
+      COMPANY_LOGIN_ALLOW_HTTP: "true"   # 연습용 회사 로그인(fake-company)에만 필요하다. AWS에서는 적지 않는다
     ports: ["127.0.0.1:8001:8000"]
     depends_on: &console-needs
       db: {condition: service_healthy}
@@ -104,6 +108,13 @@ services:
   fake-llm:
     build: ./fake-llm
     ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
+
+  # 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지. http://company.localhost:3002 에서 연다
+  # 브라우저와 console-api가 같은 주소로 접속해야 해서, Docker 안에서도 같은 이름과 포트를 쓴다
+  fake-company:
+    build: ./fake-company
+    networks: {default: {aliases: [company.localhost]}}
+    ports: ["127.0.0.1:3002:3002"]
 
   # 사내 직원·개발자용 클라이언트 챗봇 웹 앱 (관리자 환경 변수로 Prism 키·별칭 자동 주입)
   client-app:

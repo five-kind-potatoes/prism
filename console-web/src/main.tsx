@@ -12,6 +12,7 @@ import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
 import { can, LoginGate, logout } from './login'
+import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
@@ -39,6 +40,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [KEY_PAGE]: () => <KeyPage />,
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
+  [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
   [ACTION_PAGE]: () => <ActionPage />,
 }
 

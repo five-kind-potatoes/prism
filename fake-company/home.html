@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>정글컴퍼니 사내 홈페이지 (연습용)</title>
+<style>
+  body { margin: 0; font: 16px/1.6 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2937; background: #f3f5f8; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; background: #14532d; color: #fff; }
+  header form { margin: 0; }
+  main { max-width: 640px; margin: 32px auto; padding: 0 16px; }
+  section { padding: 24px; border: 1px solid #dde2ea; border-radius: 12px; background: #fff; }
+  h1 { margin: 0 0 8px; font-size: 20px; }
+  p { margin: 0 0 16px; color: #4b5563; }
+  label { display: block; margin-bottom: 12px; }
+  input { display: block; box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #9ca3af; border-radius: 8px; font: inherit; }
+  button, a.link { display: block; box-sizing: border-box; width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: 8px; background: #166534; color: #fff; font: inherit; text-align: center; text-decoration: none; cursor: pointer; }
+  header button { width: auto; margin: 0; padding: 4px 12px; background: #166534; }
+  .error { color: #b91c1c; }
+</style>
+<header><b>정글컴퍼니</b>{{if .Person}}<form method="post" action="/logout">{{.Person.Name}} 님 <button>로그아웃</button></form>{{end}}</header>
+<main>
+  <section>
+    {{if .Person}}
+    <h1>업무 바로가기</h1>
+    <p>{{.Person.Name}} 님({{.Person.No}})으로 회사에 로그인해 있습니다. 프리즘에서 다시 로그인하지 않아도 됩니다.</p>
+    <a class="link" href="{{.Chat}}/api/client/company/start">사내 AI 챗봇</a>
+    <a class="link" href="{{.Console}}/api/auth/company/start">프리즘 관리자 콘솔</a>
+    {{else}}
+    <h1>회사 로그인</h1>
+    <p>SSO를 연습하는 가짜 회사입니다. 비밀번호는 모두 <code>company-local</code>입니다.</p>
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <label>사번 <input name="no" autofocus required placeholder="emp-027" autocomplete="username"></label>
+      <label>비밀번호 <input name="password" type="password" required autocomplete="current-password"></label>
+      {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+      <button>로그인</button>
+    </form>
+    {{end}}
+  </section>
+</main>
+</html>

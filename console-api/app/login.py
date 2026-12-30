@@ -91,15 +91,17 @@ def count_try(login_id: str) -> None:
 def check_by_password(login_id: str, password: str) -> dict:
     """아이디와 비밀번호로 본인인지 확인하고 계정을 돌려준다.
 
-    회사 로그인(OIDC, SAML)을 붙일 때는 이런 함수를 하나 더 만들어 계정을 찾고
-    start_session에 넘긴다. 직원 정보, 권한, 로그인한 뒤의 코드는 그대로 쓴다.
+    회사 로그인(company_login.py)은 다른 방법으로 계정을 찾는다. 그다음의 start_session,
+    권한, 로그인한 뒤의 코드는 함께 쓴다.
     """
     count_try(login_id)
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT p.account_id AS id, p.password_hash
+            SELECT p.account_id AS id, p.password_hash,
+                   a.role = 'admin' OR s.is_password_on AS is_allowed
             FROM login_passwords p JOIN login_accounts a ON a.id = p.account_id
+            CROSS JOIN login_settings s
             WHERE p.login_id = %s AND a.is_active
             """,
             (login_id,),
@@ -110,6 +112,9 @@ def check_by_password(login_id: str, password: str) -> dict:
     # NOBODY의 비밀번호는 아무도 모르므로 여기 오면 계정이 있다
     with connect() as conn:
         conn.execute("DELETE FROM login_failures WHERE login_id = %s", (login_id,))
+    # 회사 로그인이 고장 나도 고칠 수 있게 전체 관리자는 언제나 들어온다
+    if not found["is_allowed"]:
+        raise HTTPException(403, "회사 계정으로 로그인하세요")
     return found
 
 

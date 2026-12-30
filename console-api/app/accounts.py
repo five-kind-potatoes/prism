@@ -39,6 +39,15 @@ LoginId = Annotated[
         pattern=r"(?i)^[a-z0-9][a-z0-9._@+-]{0,99}$",
     ),
 ]
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=200,
+        pattern=r"^[^@\s]+@[^@\s]+$",
+    ),
+]
 AccountId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
@@ -90,14 +99,16 @@ class NewAccount(BaseModel):
     team_id: AccountId | None = None
     position_id: AccountId | None = None
     login_id: LoginId | None = None  # 비워 두면 사번으로 로그인한다
+    email: Email | None = None  # 회사 로그인에서 직원을 찾을 때 쓴다
 
 
 class AccountChange(BaseModel):
     """바꿀 항목만 보낸다."""
 
-    # 팀이나 직위에 null을 보내면 비운다
+    # 팀, 직위, 이메일에 null을 보내면 비운다
     team_id: AccountId | None = None
     position_id: AccountId | None = None
+    email: Email | None = None
     role: Role | None = None
     is_active: bool | None = None
     permissions: list[Grant] | None = None
@@ -107,6 +118,8 @@ class Account(BaseModel):
     id: int
     employee_no: str
     login_id: str | None  # 비밀번호로 로그인하지 않는 계정이면 비어 있다
+    email: str | None
+    is_company_linked: bool  # 회사 계정으로 로그인한 적이 있다
     name: str
     role: str
     team_id: int | None
@@ -136,8 +149,9 @@ class AdminAction(BaseModel):
 
 COLUMNS = SQL(
     """
-    id, employee_no, name, role, team_id, position_id, is_active, created_at, {},
+    id, employee_no, email, name, role, team_id, position_id, is_active, created_at, {},
     (SELECT login_id FROM login_passwords WHERE account_id = a.id) AS login_id,
+    EXISTS (SELECT 1 FROM company_logins WHERE account_id = a.id) AS is_company_linked,
     (SELECT COALESCE(json_agg(p), '[]') FROM (
         SELECT permission,
                CASE WHEN bool_or(c.team_id IS NULL) THEN NULL
@@ -161,9 +175,17 @@ def insert_account(new: NewAccount) -> AccountWithPassword:
     password = new_password()
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "INSERT INTO login_accounts (employee_no, name, role, team_id, position_id)"
-            " VALUES (%s, %s, %s, %s, %s) RETURNING id",
-            (new.employee_no, new.name, new.role, new.team_id, new.position_id),
+            "INSERT INTO login_accounts"
+            " (employee_no, email, name, role, team_id, position_id)"
+            " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                new.employee_no,
+                new.email,
+                new.name,
+                new.role,
+                new.team_id,
+                new.position_id,
+            ),
         )
         account_id = cur.fetchone()["id"]
         cur.execute(
@@ -202,7 +224,7 @@ def create_account(body: NewAccount, response: Response) -> AccountWithPassword:
         account = insert_account(body)
     except errors.UniqueViolation as error:
         raise HTTPException(
-            409, "같은 사번이나 아이디의 계정이 이미 있습니다"
+            409, "같은 사번, 아이디, 이메일의 계정이 이미 있습니다"
         ) from error
     except errors.ForeignKeyViolation as error:
         raise NO_PLACE from error
@@ -251,7 +273,9 @@ def change_account(
         before = cur.fetchone()
         if before is None:
             raise HTTPException(404, "계정을 찾을 수 없습니다")
-        moved = body.model_dump(include={"team_id", "position_id"}, exclude_unset=True)
+        moved = body.model_dump(
+            include={"team_id", "position_id", "email"}, exclude_unset=True
+        )
         try:
             for column, value in moved.items():
                 cur.execute(
@@ -262,6 +286,8 @@ def change_account(
                 )
         except errors.ForeignKeyViolation as error:
             raise NO_PLACE from error
+        except errors.UniqueViolation as error:
+            raise HTTPException(409, "같은 이메일의 계정이 이미 있습니다") from error
         cur.execute(
             """
             UPDATE login_accounts
@@ -315,6 +341,18 @@ def reset_password(account_id: AccountId, response: Response) -> AccountWithPass
         account = read_account(cur, account_id)
     response.headers["Cache-Control"] = "no-store"
     return AccountWithPassword(**account, password=password)
+
+
+@router.delete("/{account_id}/company-login", summary="회사 계정 연결 끊기")
+def unlink_company_login(account_id: AccountId) -> Account:
+    """로그인을 모두 끊는다. 다음에 회사 계정으로 들어올 때 직원을 다시 찾아 잇는다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("DELETE FROM company_logins WHERE account_id = %s", (account_id,))
+        close_sessions(cur, account_id)
+        account = read_account(cur, account_id)
+    if account is None:
+        raise HTTPException(404, "계정을 찾을 수 없습니다")
+    return Account(**account)
 
 
 POSITIONS = """

@@ -13,6 +13,7 @@ async function serve(handler) {
 
 let base;
 let received; // gateway가 받은 요청
+let companyCall; // console-api가 받은 회사 로그인 요청
 let isConsoleDown = false;
 
 beforeAll(async () => {
@@ -31,6 +32,12 @@ beforeAll(async () => {
     }
     if (req.url === "/auth/me?app=chat" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { employee_no: "emp-027", name: "박민재", team: null });
+    }
+    if (req.url === "/auth/methods") return reply(200, { password: true, company: true });
+    if (req.url.startsWith("/auth/company/")) {
+      companyCall = { url: req.url, cookie: req.headers.cookie };
+      res.writeHead(303, { Location: "https://company.example/x", "Set-Cookie": ["a=1", "b=2"] });
+      return res.end();
     }
     return reply(401, { detail: "로그인이 필요합니다" });
   });
@@ -109,6 +116,21 @@ describe("챗봇 로그인", () => {
     isConsoleDown = true;
     expect((await ask({ cookie })).status).toBe(503);
     expect(received).toBeUndefined();
+  });
+
+  it("회사 로그인은 다른 사이트에서 와도 받고, 이 로그인의 쿠키만 넘긴다", async () => {
+    const res = await fetch(`${base}/api/client/company/callback?code=c&state=s&app=console`, {
+      headers: { cookie: `${cookie}; prism_chat_try=t-1`, "sec-fetch-site": "cross-site" },
+      redirect: "manual",
+    });
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://company.example/x");
+    expect(res.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+    expect(companyCall).toEqual({ url: "/auth/company/callback?code=c&state=s&app=chat", cookie: "prism_chat_try=t-1" });
+    expect(await (await fetch(`${base}/api/client/methods`)).json()).toEqual({ password: true, company: true });
+    isConsoleDown = true;
+    const failed = await fetch(`${base}/api/client/company/start`, { redirect: "manual" });
+    expect(failed.headers.get("location")).toBe("/?login_error=failed");
   });
 
   it("JSON 객체가 아닌 본문은 보내지 않는다", async () => {

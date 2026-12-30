@@ -42,7 +42,26 @@ export type PositionGrant = { permission: Permission; is_company: boolean }
 export type Position = { id: number; name: string; permissions: PositionGrant[] }
 export type Place = { team_id: number | null; position_id: number | null }
 /** permissions에는 직위 권한 말고 이 사람에게 따로 준 것만 들어 있다 */
-export type Account = Place & { id: number; employee_no: string; login_id: string | null; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; permissions: Grant[]; created_at: string }
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; permissions: Grant[]; created_at: string }
+/** 회사 로그인에서 직원을 찾는 값 */
+export type MatchBy = 'email' | 'employee_no'
+export type LoginSettings = {
+  is_password_on: boolean
+  is_company_on: boolean
+  issuer: string | null
+  client_id: string | null
+  /** 비밀 값의 원문은 서버가 다시 보내지 않는다 */
+  has_secret: boolean
+  match_by: MatchBy
+  employee_no_claim: string
+  tested_at: string | null
+  /** 시험할 때 회사가 보낸 값과, 그 값으로 찾은 직원 */
+  test_value: string | null
+  test_name: string | null
+  callback_urls: string[]
+  links: { console: string; chat: string }
+}
+export type Connection = { issuer: string; client_id: string; client_secret?: string; match_by: MatchBy; employee_no_claim: string }
 export type AdminAction = {
   id: number
   /** 비어 있으면 사람이 아니라 관리자 토큰을 쓴 프로그램이다 */
@@ -175,9 +194,15 @@ export const consoleApi = {
   login: (loginId: string, password: string) => call<Me>('POST', '/auth/login', { login_id: loginId, password, app: 'console' }),
   logout: () => call<void>('POST', '/auth/logout?app=console'),
 
+  loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
+  loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
+  setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
+  setLoginMethods: (isPasswordOn: boolean, isCompanyOn: boolean) => call<LoginSettings>('PUT', '/login-settings/methods', { is_password_on: isPasswordOn, is_company_on: isCompanyOn }),
+  startLoginTest: () => call<{ url: string }>('POST', '/login-settings/test'),
+  unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
-  createAccount: (employeeNo: string, name: string, loginId: string, place: Place) => call<Account & { password: string }>('POST', '/accounts', { employee_no: employeeNo, name, login_id: loginId || null, ...place }),
-  changeAccount: (id: number, change: Partial<Place> & { role?: Role; is_active?: boolean; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
+  createAccount: (employeeNo: string, name: string, loginId: string, email: string, place: Place) => call<Account & { password: string }>('POST', '/accounts', { employee_no: employeeNo, name, login_id: loginId || null, email: email || null, ...place }),
+  changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
   positions: () => call<Position[]>('GET', '/positions'),
   createPosition: (name: string) => call<Position>('POST', '/positions', { name }),

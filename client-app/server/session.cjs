@@ -17,7 +17,7 @@ function callAuth(consoleUrl, path, { token, body } = {}) {
   if (token) headers.Cookie = `${COOKIE}=${token}`;
   if (body) headers["Content-Type"] = "application/json";
   return fetch(`${consoleUrl}/auth/${path}`, {
-    method: path.startsWith("me") ? "GET" : "POST",
+    method: /^me/.test(path) ? "GET" : "POST",
     headers,
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
@@ -28,6 +28,24 @@ const login = (consoleUrl, { login_id, password }) =>
   callAuth(consoleUrl, "login", { body: { login_id, password, app: "chat" } });
 
 const logout = (consoleUrl, token) => callAuth(consoleUrl, "logout?app=chat", { token });
+
+// 회사 로그인을 시작한 브라우저인지 확인하는 쿠키
+const TRY_COOKIE = "prism_chat_try";
+
+/** 회사 로그인의 시작과 마침. 브라우저를 보낼 주소와 쿠키를 console-api가 정한다 */
+function companyLogin(consoleUrl, step, search, cookieHeader) {
+  const query = new URLSearchParams(search);
+  query.set("app", "chat");
+  const tried = (cookieHeader || "").match(/(?:^|;\s*)prism_chat_try=([\w-]+)/)?.[1];
+  return fetch(`${consoleUrl}/auth/company/${step}?${query}`, {
+    headers: tried ? { Cookie: `${TRY_COOKIE}=${tried}` } : {},
+    redirect: "manual", // 따라가지 않고 브라우저에 넘긴다
+    signal: AbortSignal.timeout(30_000),
+  });
+}
+
+/** 지금 쓸 수 있는 로그인 방식 */
+const loginMethods = (consoleUrl) => callAuth(consoleUrl, "methods");
 
 /** 로그인한 직원. 로그인하지 않았으면 null이고, console-api가 답하지 못하면 오류를 던진다 */
 async function findEmployee(consoleUrl, token) {
@@ -62,6 +80,8 @@ module.exports = {
   login,
   logout,
   findEmployee,
+  companyLogin,
+  loginMethods,
   withEmployee,
   LOGIN_REQUIRED,
   LOGIN_UNAVAILABLE,

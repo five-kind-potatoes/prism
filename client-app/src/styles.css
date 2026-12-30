@@ -4302,6 +4302,24 @@ button:disabled {
   background: var(--accent-hover);
 }
 
+.login-card .company-login {
+  margin-top: 10px;
+  padding: 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.login-card .company-login.main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
 .login-card button:disabled {
   opacity: 0.5;
   cursor: default;

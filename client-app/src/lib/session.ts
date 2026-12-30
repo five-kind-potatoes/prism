@@ -18,6 +18,39 @@ export async function loadEmployee(): Promise<Employee | null> {
   return current;
 }
 
+/** 회사 로그인을 마치지 못하고 돌아온 까닭. console-api(app/company_login.py)가 주소에 붙여 보낸다 */
+const REASONS: Record<string, string> = {
+  off: "회사 로그인이 꺼져 있습니다.",
+  unknown: "프리즘에 등록되지 않은 직원입니다. 전체 관리자에게 등록을 요청하세요.",
+  other_account: "이미 다른 회사 계정과 연결된 직원입니다. 전체 관리자에게 연결 끊기를 요청하세요.",
+  cancelled: "회사 로그인을 취소했거나 회사에서 거절했습니다.",
+  expired: "로그인을 시작한 지 오래됐거나 다른 창에서 시작했습니다. 다시 시도해 주세요.",
+  failed: "회사 로그인 서버와 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+};
+
+/** 주소에서 결과를 한 번 읽고 지운다. 새로고침하면 다시 나오지 않는다 */
+export function takeLoginError(): string {
+  const code = new URLSearchParams(location.search).get("login_error");
+  if (code === null) return "";
+  history.replaceState(null, "", location.pathname + location.hash);
+  return REASONS[code] ?? REASONS.failed;
+}
+
+export const COMPANY_LOGIN_URL = "/api/client/company/start";
+
+/** 지금 쓸 수 있는 로그인 방식. 데스크톱 앱은 아직 비밀번호만 된다 */
+export async function loadLoginMethods(): Promise<{ password: boolean; company: boolean }> {
+  try {
+    if (!window.prismDesktop) {
+      const res = await fetch("/api/client/methods");
+      if (res.ok) return await res.json();
+    }
+  } catch {
+    // 방식을 읽지 못하면 비밀번호 칸을 보여 준다
+  }
+  return { password: true, company: false };
+}
+
 /** 실패한 까닭. 성공하면 undefined */
 export async function login(loginId: string, password: string): Promise<string | undefined> {
   const body = { login_id: loginId.trim(), password };
