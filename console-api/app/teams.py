@@ -100,19 +100,34 @@ KEY_COLUMNS = SQL(
 
 
 def insert_key(cur, team_id: int, name: str, days: int, aliases: list[str] | None):
-    """새 키를 만들어 해시만 저장하고, 원문은 돌려주기만 한다."""
+    """새 키를 만들어 해시만 저장하고, 원문은 돌려주기만 한다.
+
+    이 팀에 같은 이름의 서비스가 있으면 그 서비스에 연결하고, 없으면 등록한다.
+    """
     key = "prism-" + secrets.token_urlsafe(32)
+    # DO NOTHING은 이미 있는 줄을 돌려주지 않으므로, 값을 바꾸지 않는 UPDATE로 id를 받는다
+    cur.execute(
+        """
+        INSERT INTO services (team_id, name) VALUES (%s, %s)
+        ON CONFLICT (team_id, name) DO UPDATE SET name = EXCLUDED.name
+        RETURNING id
+        """,
+        (team_id, name),
+    )
+    service_id = cur.fetchone()["id"]
     cur.execute(
         SQL(
             """
             INSERT INTO api_keys
-                (team_id, name, key_prefix, key_hash, expires_at, allowed_aliases)
-            VALUES (%s, %s, %s, %s, now() + make_interval(days => %s), %s)
+                (team_id, service_id, name, key_prefix, key_hash, expires_at,
+                 allowed_aliases)
+            VALUES (%s, %s, %s, %s, %s, now() + make_interval(days => %s), %s)
             RETURNING {}
             """
         ).format(KEY_COLUMNS),
         (
             team_id,
+            service_id,
             name,
             key[:12],
             hashlib.sha256(key.encode()).digest(),

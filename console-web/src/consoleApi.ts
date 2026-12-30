@@ -84,6 +84,21 @@ export type TeamUsage = {
   used_percent: number | null
   requests: number
 }
+/** 서비스와 이번 달 사용량. 키를 발급하면 등록된다. 금액은 달러이고 글자로 온다 */
+export type Service = {
+  id: number
+  team_id: number
+  team: string
+  name: string
+  /** 비어 있으면 한도가 없고, 팀 예산만 확인한다 */
+  monthly_limit_usd: string | null
+  used_usd: string
+  cost_usd: string
+  /** 한도가 없거나 0이면 비어 있다 */
+  used_percent: number | null
+  requests: number
+  created_at: string
+}
 export type BudgetAlert = { team: string; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
@@ -148,6 +163,9 @@ export const consoleApi = {
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
   usage: () => call<TeamUsage[]>('GET', '/usage'),
+  services: () => call<Service[]>('GET', '/services'),
+  /** null이면 한도를 없앤다 */
+  setServiceLimit: (serviceId: number, limit: string | null) => call<Service>('PUT', `/services/${serviceId}/limit`, { monthly_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),

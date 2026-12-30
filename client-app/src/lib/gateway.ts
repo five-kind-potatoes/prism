@@ -95,6 +95,14 @@ export function mapGatewayError(
         title: "이번 달 팀 예산 한도를 모두 사용했습니다",
         guidance: "팀 예산이 소진되어 새 요청이 차단되었습니다. 콘솔 관리자에게 예산 증액 또는 정책 변경을 요청하세요.",
       };
+    case "service_limit_exceeded":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "이번 달 이 챗봇의 한도를 모두 사용했습니다",
+        guidance: "이 챗봇만 새 요청이 차단되었고, 다른 챗봇은 계속 쓸 수 있습니다. 콘솔 관리자에게 한도 증액을 요청하세요.",
+      };
     case "rate_limited":
       return {
         status,

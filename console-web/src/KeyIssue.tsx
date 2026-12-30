@@ -72,7 +72,7 @@ function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: 
     <>
       <form className="issue" onSubmit={issue} onChange={() => setError('')}>
         <div className="issue-main">
-          <Part title="사용처" note="키를 쓸 서비스예요. 요청 기록과 비용이 이 팀과 서비스로 쌓여요.">
+          <Part title="사용처" note="키를 쓸 서비스예요. 요청 기록과 비용이 이 팀과 서비스로 쌓여요. 전에 쓰던 이름을 넣으면 그 서비스의 사용액과 한도가 이어져요.">
             <div className="policy-pair">
               <label>
                 팀

@@ -1,0 +1,82 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path
+from psycopg.rows import dict_row
+from psycopg.sql import SQL
+from pydantic import BaseModel, ConfigDict
+
+from app.auth import require_admin
+from app.db import connect
+from app.limits import MONTH_START, Budget
+
+router = APIRouter(
+    prefix="/services", dependencies=[Depends(require_admin)], tags=["서비스"]
+)
+
+ServiceId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
+# service_id가 비어 있으면 모든 서비스를 센다
+SELECT = SQL(
+    """
+    WITH used AS (
+        SELECT k.service_id, sum(r.budget_usd) AS used_usd, sum(r.cost_usd) AS cost_usd,
+               count(*) AS requests
+        FROM request_logs r JOIN api_keys k ON k.id = r.api_key_id
+        WHERE r.created_at >= {} GROUP BY k.service_id
+    )
+    SELECT s.id, s.team_id, t.name AS team, s.name, s.monthly_limit_usd, s.created_at,
+           COALESCE(u.used_usd, 0) AS used_usd, COALESCE(u.cost_usd, 0) AS cost_usd,
+           round(COALESCE(u.used_usd, 0) * 100 / NULLIF(s.monthly_limit_usd, 0), 1)
+               AS used_percent,
+           COALESCE(u.requests, 0) AS requests
+    FROM services s
+    JOIN teams t ON t.id = s.team_id
+    LEFT JOIN used u ON u.service_id = s.id
+    WHERE %(id)s::bigint IS NULL OR s.id = %(id)s
+    ORDER BY t.name, s.name
+    """
+).format(MONTH_START)
+
+
+class Service(BaseModel):
+    id: int
+    team_id: int
+    team: str
+    name: str
+    monthly_limit_usd: Decimal | None  # 비어 있으면 한도가 없다
+    # 아래는 이번 달에 끝난 요청을 더한 값이다
+    used_usd: Decimal  # 한도에서 뺀 금액. 비용을 모르는 요청은 최대 비용으로 센다
+    cost_usd: Decimal  # 공급사가 알려준 실제 비용
+    used_percent: float | None  # 한도가 없거나 0이면 비어 있다
+    requests: int
+    created_at: datetime
+
+
+class ServiceLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    monthly_limit_usd: Budget | None  # null을 보내면 한도를 없앤다
+
+
+@router.get("", summary="서비스 목록과 이번 달 사용량")
+def list_services() -> list[Service]:
+    """서비스는 키를 발급할 때 등록된다. 키를 교체해도 서비스는 그대로다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(SELECT, {"id": None})
+        return [Service(**row) for row in cur]
+
+
+@router.put("/{service_id}/limit", summary="서비스 한도 정하기")
+def set_service_limit(service_id: ServiceId, body: ServiceLimit) -> Service:
+    """다음 요청부터 바로 적용된다. 한도를 다 쓰면 이 서비스의 요청만 막는다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "UPDATE services SET monthly_limit_usd = %s WHERE id = %s",
+            (body.monthly_limit_usd, service_id),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(404, "서비스를 찾을 수 없습니다")
+        cur.execute(SELECT, {"id": service_id})
+        return Service(**cur.fetchone())

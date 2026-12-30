@@ -16,9 +16,10 @@ const (
 	tempFor       = 5 * time.Minute // 임시 한도를 쓰는 최대 시간
 )
 
-// limits는 팀과 키의 한도다. 요청마다 키를 확인할 때 함께 읽는다. 예산은 budget.go에서 확인한다.
+// limits는 팀, 서비스, 키의 한도다. 요청마다 키를 확인할 때 함께 읽는다. 금액은 budget.go에서 확인한다.
 type limits struct {
 	Budget           money
+	Service          *money // 서비스의 한 달 한도. 없으면 nil
 	OnLimit          string
 	LowCostAlias     string
 	TeamRPM, TeamTPM int64 // 분당 요청 수와 토큰 수

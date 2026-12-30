@@ -22,6 +22,7 @@ NOT_FAILED = [
     "rate_limited",
     "request_exceeds_rate_limit",
     "budget_exceeded",
+    "service_limit_exceeded",
     "cost_not_predictable",
     "unsupported_parameter",
     "client_disconnected",

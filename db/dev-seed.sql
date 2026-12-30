@@ -14,10 +14,15 @@ INSERT INTO seed VALUES
 INSERT INTO teams (name) SELECT team FROM seed
 ON CONFLICT DO NOTHING;
 
-INSERT INTO api_keys (team_id, name, key_prefix, key_hash)
-SELECT teams.id, seed.service, 'prism-local', sha256(seed.key::bytea)
+INSERT INTO services (team_id, name)
+SELECT teams.id, seed.service FROM seed JOIN teams ON teams.name = seed.team
+ON CONFLICT DO NOTHING;
+
+INSERT INTO api_keys (team_id, service_id, name, key_prefix, key_hash)
+SELECT teams.id, services.id, seed.service, 'prism-local', sha256(seed.key::bytea)
 FROM seed
 JOIN teams ON teams.name = seed.team
+JOIN services ON services.team_id = teams.id AND services.name = seed.service
 ON CONFLICT DO NOTHING;
 
 COMMIT;

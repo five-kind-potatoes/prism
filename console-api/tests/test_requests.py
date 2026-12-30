@@ -31,6 +31,7 @@ def request_log():
     with connect() as conn:
         conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM api_keys WHERE team_id = %s", (team["id"],))
+        conn.execute("DELETE FROM services WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM teams WHERE id = %s", (team["id"],))
 
 

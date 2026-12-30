@@ -67,7 +67,7 @@ def team():
             )
     yield team
     with connect() as conn:
-        for table in ("request_logs", "api_keys"):
+        for table in ("request_logs", "api_keys", "services"):
             conn.execute(f"DELETE FROM {table} WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM teams WHERE id = %s", (team["id"],))
 

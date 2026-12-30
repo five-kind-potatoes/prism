@@ -479,6 +479,36 @@ check(
 )
 
 team_id, issued = new_team()
+other = json.loads(call(f"{CONSOLE}/teams/{team_id}/keys", ADMIN_TOKEN, {"name": "e2e-other"})[2])
+service = next(
+    s
+    for s in json.loads(call(f"{CONSOLE}/services", ADMIN_TOKEN)[2])
+    if (s["team_id"], s["name"]) == (team_id, "e2e")
+)
+
+
+def set_service_limit(limit):
+    url = f"{CONSOLE}/services/{service['id']}/limit"
+    status, _, text, _ = call(url, ADMIN_TOKEN, {"monthly_limit_usd": limit}, "PUT")
+    assert status == 200, text
+
+
+check("한도가 없는 서비스는 팀 예산만 확인", ask(issued["key"], "안녕하세요")[0] == 200)
+set_service_limit(0)
+status, request_id, body, _ = ask(issued["key"], "안녕하세요")
+check(
+    "서비스 한도를 넘으면 거부하고 기록",
+    (status, code(body)) == (402, "service_limit_exceeded")
+    and find_log(request_id)["error_code"] == "service_limit_exceeded",
+    body,
+)
+check("같은 팀의 다른 서비스는 계속 답변", ask(other["key"], "안녕하세요")[0] == 200)
+rotated = json.loads(call(f"{CONSOLE}/teams/{team_id}/keys/{issued['id']}/rotate", ADMIN_TOKEN, {"overlap_hours": 1})[2])
+check("키를 교체해도 서비스 한도가 이어짐", ask(rotated["key"], "안녕하세요")[0] == 402)
+set_service_limit(None)
+check("한도를 없애면 다시 답변", ask(rotated["key"], "안녕하세요")[0] == 200)
+
+team_id, issued = new_team()
 for user in ({"user": "emp-001"}, {"user": "emp-001"}, {"user": "emp-002"}, {}):
     _, request_id, _, _ = ask(issued["key"], "안녕하세요", prism=user)
     find_log(request_id)
