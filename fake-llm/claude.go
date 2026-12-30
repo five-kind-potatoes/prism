@@ -28,10 +28,13 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 		ToolChoice    any      `json:"tool_choice"`
 		StopSequences []string `json:"stop_sequences"`
 		OutputConfig  any      `json:"output_config"`
-		Metadata      any      `json:"metadata"`
-		Thinking      any      `json:"thinking"`
-		ServiceTier   string   `json:"service_tier"`
-		Stream        bool     `json:"stream"`
+		Metadata          any      `json:"metadata"`
+		Thinking          any      `json:"thinking"`
+		ContextManagement any      `json:"context_management"`
+		Container         any      `json:"container"`
+		MCPServers        any      `json:"mcp_servers"`
+		ServiceTier       string   `json:"service_tier"`
+		Stream            bool     `json:"stream"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields() // temperature처럼 받지 않는 항목이 오면 거부한다
@@ -43,14 +46,21 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 		claudeError(w, http.StatusBadRequest, "anthropic-version, max_tokens, messages가 필요합니다")
 		return
 	}
+	turn := 0
+	lastIdx := len(req.Messages) - 1
 	for i, m := range req.Messages {
-		if want := []string{"user", "assistant"}[i%2]; m.Role != want {
+		if m.Role == "system" {
+			continue // 최신 Claude Code가 messages 안에 넣는 system 컨텍스트 블록 허용
+		}
+		if want := []string{"user", "assistant"}[turn%2]; m.Role != want {
 			claudeError(w, http.StatusBadRequest, fmt.Sprintf("messages.%d: 역할은 %s여야 합니다", i, want))
 			return
 		}
+		lastIdx = i
+		turn++
 	}
 
-	last := req.Messages[len(req.Messages)-1].Content
+	last := req.Messages[lastIdx].Content
 	question, results := textOf(last), []string{}
 	blocks, _ := last.([]any)
 	for _, block := range blocks {

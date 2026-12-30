@@ -154,7 +154,11 @@ func validateAnthropicMessages(fields map[string]json.RawMessage) error {
 }
 
 func buildAnthropicRequest(r *http.Request, p provider, path, apiKey string, body []byte) (*http.Request, error) {
-	out, err := http.NewRequest(http.MethodPost, strings.TrimRight(p.BaseURL, "/")+path, bytes.NewReader(body))
+	target := strings.TrimRight(p.BaseURL, "/") + path
+	if r.URL != nil && r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	out, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
