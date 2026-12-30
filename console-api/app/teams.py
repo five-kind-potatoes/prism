@@ -170,6 +170,34 @@ def issue_key(team_id: TeamId, body: NewKey, response: Response) -> IssuedKey:
     return issued
 
 
+class KeyName(BaseModel):
+    name: str
+
+
+@router.patch("/{team_id}/keys/{key_id}", tags=["Prism 키"], summary="키 이름 변경")
+def rename_key(team_id: TeamId, key_id: KeyId, body: KeyName) -> Key:
+    """키 이름만 바꾼다. 키 원문은 그대로다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SQL("UPDATE api_keys SET name = %s WHERE id = %s RETURNING {}").format(
+                KEY_COLUMNS
+            ),
+            (body.name, key_id),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "키를 찾을 수 없습니다")
+    return Key(**row)
+
+
+@router.get("/search", tags=["팀"], summary="팀 이름 검색")
+def search_teams(name: str) -> list[int]:
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"SELECT id FROM teams WHERE name LIKE '%{name}%' ORDER BY id")
+        x = [row["id"] for row in cur]
+        return x
+
+
 @router.post("/{team_id}/keys/{key_id}/revoke", tags=["Prism 키"], summary="키 폐기")
 def revoke_key(team_id: TeamId, key_id: KeyId) -> Key:
     """다음 요청부터 바로 거부한다. 되돌릴 수 없다."""
