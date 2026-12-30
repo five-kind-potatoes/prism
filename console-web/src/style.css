@@ -1063,7 +1063,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 280px; margin: 4px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-tabs { margin-top: 12px; }
-.rail-kind + .rail-kind { margin-top: 28px; }
+.rail-kind + .rail-kind { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 .rail-category { padding-top: 12px; color: var(--muted); font-size: var(--size-s); font-weight: 600; } .rail-category:first-child { padding-top: 0; }
 .rail-ready { max-height: 340px; margin: 0; overflow-y: auto; }
 @media (max-width: 760px) {

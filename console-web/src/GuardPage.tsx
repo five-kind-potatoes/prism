@@ -231,7 +231,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
         </button>
       </div>
       {byCategory(items).map((c) => (
-        <section key={c.name} className="rail-kind">
+        <div key={c.name} className="rail-kind">
           <h3>
             {c.name} <span className="muted">{c.items.length}</span>
           </h3>
@@ -289,7 +289,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
               )
             })}
           </ul>
-        </section>
+        </div>
       ))}
       {open === 'add' && (
         <AddItems
