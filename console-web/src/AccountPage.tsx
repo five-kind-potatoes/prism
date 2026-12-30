@@ -4,12 +4,16 @@ import { type Account, type AdminAction, consoleApi, type Grant, type Permission
 import { exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { RosterDialog } from './RosterDialog'
+import { SecurityRecords } from './SecurityRecords'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
 export const ACTION_PAGE = '감사/작업 기록'
+/** 작업 기록의 보안 탭 */
+export const securityRecordsLink = pageLink(ACTION_PAGE, 'security')
 
 /** 나눠 줄 수 있는 권한. 서버(app/auth.py)와 같다. byTeam이면 팀을 골라서 줄 수 있다 */
 const PERMISSIONS: { id: Permission; label: string; byTeam?: true; view?: Permission }[] = [
@@ -522,8 +526,25 @@ function resultOf({ status_code }: AdminAction): string {
   return status_code < 400 ? '완료' : `실패 (${status_code})`
 }
 
+/** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
+export function ActionPage({ isSecurity, myName }: { isSecurity: boolean; myName: string }) {
+  return (
+    <>
+      <div className="tabs action-tabs" role="group" aria-label="기록 종류">
+        <button aria-pressed={!isSecurity} onClick={() => (location.hash = pageLink(ACTION_PAGE))}>
+          전체
+        </button>
+        <button aria-pressed={isSecurity} onClick={() => (location.hash = securityRecordsLink)}>
+          보안
+        </button>
+      </div>
+      {isSecurity ? <SecurityRecords myName={myName} /> : <Actions />}
+    </>
+  )
+}
+
 /** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다 */
-export function ActionPage() {
+function Actions() {
   const loaded = useLoad(consoleApi.adminActions)
   const { data } = loaded
   return (

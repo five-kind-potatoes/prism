@@ -1,14 +1,14 @@
 import { X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { pageLink } from './menu'
-import type { BlockedUser, Task } from './securityExample'
+import type { BlockedUser, Hit, Result, Task } from './securityExample'
 
 export function LevelLabel({ level }: { level: Task['level'] }) {
   return <span className={`status ${level === '심각' ? 'step-100' : 'step-80'}`}>{level}</span>
 }
 
 /** 창의 틀. Esc나 X로 닫으면 아무것도 바뀌지 않는다 */
-function Frame({ title, label, note, onClose, children }: { title: string; label?: ReactNode; note: string; onClose: () => void; children: ReactNode }) {
+export function Frame({ title, label, note, onClose, children }: { title: string; label?: ReactNode; note: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -31,13 +31,45 @@ function Frame({ title, label, note, onClose, children }: { title: string; label
 type Props = {
   task: Task
   onClose: () => void
-  /** 할 일을 목록에서 지운다. message는 화면 아래에 잠깐 보인다 */
-  onDone: (message: string) => void
-  onBlock: (reason: string) => void
-  onTurnOn: () => void
+  /** 할 일을 목록에서 지우고 작업 기록에 남긴다 */
+  onDone: (result: Result, reason?: string) => void
 }
 
-export function ReviewDialog({ task, onClose, onDone, onBlock, onTurnOn }: Props) {
+/** 화면 아래에 3초 동안 보이는 안내 */
+export function useToast(): [ReactNode, (message: string) => void] {
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 3000)
+    return () => clearTimeout(timer)
+  }, [message])
+  return [
+    <div className="toast-area" role="status">
+      {message && <p className="toast">{message}</p>}
+    </div>,
+    setMessage,
+  ]
+}
+
+export const Hits = ({ hits }: { hits: Hit[] }) => (
+  <>
+    <h3>차단된 요청</h3>
+    <ul className="rows security-hits">
+      {hits.map((hit) => (
+        <li key={hit.time}>
+          <span className="muted">{hit.time}</span>
+          <span>{hit.task}</span>
+          <span>
+            {hit.kind} {hit.count}건
+          </span>
+        </li>
+      ))}
+    </ul>
+    <p className="small muted">질문 원문 미저장</p>
+  </>
+)
+
+export function ReviewDialog({ task, onClose, onDone }: Props) {
   const [isBlocking, setIsBlocking] = useState(false)
   const [reason, setReason] = useState('')
   const done = (
@@ -47,7 +79,7 @@ export function ReviewDialog({ task, onClose, onDone, onBlock, onTurnOn }: Props
   )
   function block(event: FormEvent) {
     event.preventDefault()
-    if (reason.trim()) onBlock(reason.trim())
+    if (reason.trim()) onDone('사용자 차단', reason.trim())
   }
   return (
     <Frame title={task.title} label={<LevelLabel level={task.level} />} note={`${task.team} · ${task.time}`} onClose={onClose}>
@@ -58,19 +90,7 @@ export function ReviewDialog({ task, onClose, onDone, onBlock, onTurnOn }: Props
             <Fact name="최근 30일" value={`${task.monthCount}회`} />
             <Fact name="이전 사용자 차단" value={task.pastBlocks ? `${task.pastBlocks}회` : '없음'} />
           </dl>
-          <h3>차단된 요청</h3>
-          <ul className="rows security-hits">
-            {task.hits.map((hit) => (
-              <li key={hit.time}>
-                <span className="muted">{hit.time}</span>
-                <span>{hit.task}</span>
-                <span>
-                  {hit.kind} {hit.count}건
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="small muted">질문 원문 미저장</p>
+          <Hits hits={task.hits} />
           {isBlocking ? (
             <form onSubmit={block}>
               <label>
@@ -88,7 +108,7 @@ export function ReviewDialog({ task, onClose, onDone, onBlock, onTurnOn }: Props
             </form>
           ) : (
             <div className="security-actions">
-              <button type="button" className="first" onClick={() => onDone('잘못 찾음으로 표시')}>
+              <button type="button" className="first" onClick={() => onDone('잘못 찾음')}>
                 잘못 찾음
               </button>
               <button type="button" className="security-block" onClick={() => setIsBlocking(true)}>
@@ -123,7 +143,7 @@ export function ReviewDialog({ task, onClose, onDone, onBlock, onTurnOn }: Props
             <button type="button" className="first" onClick={() => onDone('꺼진 상태 유지')}>
               꺼진 상태 유지
             </button>
-            <button type="button" className="primary" onClick={onTurnOn}>
+            <button type="button" className="primary" onClick={() => onDone('검사 켜기')}>
               검사 켜기
             </button>
           </div>
@@ -148,7 +168,7 @@ export function BlockedDialog({ blocked, onClose, onRelease }: { blocked: Blocke
   )
 }
 
-function Fact({ name, value }: { name: string; value: string }) {
+export function Fact({ name, value }: { name: string; value: string }) {
   return (
     <div>
       <dt>{name}</dt>

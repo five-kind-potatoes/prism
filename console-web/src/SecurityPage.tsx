@@ -1,58 +1,37 @@
 import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { pageLink } from './menu'
-import { BlockedDialog, LevelLabel, ReviewDialog } from './SecurityDialog'
-import { BLOCKED, type BlockedUser, GUARDS, type Task, TASKS, TEAM_COUNT, WEEK } from './securityExample'
+import { securityRecordsLink } from './AccountPage'
+import { BlockedDialog, LevelLabel, ReviewDialog, useToast } from './SecurityDialog'
+import { type BlockedUser, type Task, TEAM_COUNT, WEEK } from './securityExample'
+import { finishTask, releaseUser, useSecurity } from './securityStore'
 
 export const SECURITY_PAGE = '보안/보안총괄'
 
-const FIRST_TASKS = 4
-
 /** 관리자가 판단할 일을 먼저 보여준다. 숫자는 맨 아래에 요약만 두고 자세한 것은 보안통계로 보낸다 */
-export function SecurityPage() {
-  // 예시 값이라 이 화면에서만 바뀌고, 새로고침하면 처음으로 돌아간다
-  const [tasks, setTasks] = useState(TASKS)
-  const [guards, setGuards] = useState(GUARDS)
-  const [blocked, setBlocked] = useState(BLOCKED)
-  const [isAllOpen, setIsAllOpen] = useState(false)
+export function SecurityPage({ myName }: { myName: string }) {
+  const { tasks, guards, blocked } = useSecurity()
   const [review, setReview] = useState<Task | null>(null)
   const [person, setPerson] = useState<BlockedUser | null>(null)
-  const [message, setMessage] = useState('')
-  useEffect(() => {
-    if (!message) return
-    const timer = setTimeout(() => setMessage(''), 3000)
-    return () => clearTimeout(timer)
-  }, [message])
+  const [toast, setMessage] = useToast()
 
-  function finish(task: Task, text: string) {
-    setTasks((before) => before.filter(({ id }) => id !== task.id))
-    setReview(null)
-    setMessage(text)
-  }
-  function block(task: Task, reason: string) {
-    if (task.type !== 'info') return
-    setBlocked((before) => [{ id: task.id, user: task.user, team: task.team, reason, since: '오늘' }, ...before])
-    finish(task, `${task.user} 차단 완료`)
-  }
-  function turnOn(task: Task) {
-    if (task.type !== 'guard') return
-    setGuards((before) => before.map((guard) => (guard.name === task.guard ? { ...guard, offTeams: guard.offTeams.filter((team) => team !== task.team) } : guard)))
-    finish(task, `${task.team} ${task.guard} 검사 켜짐`)
-  }
-
-  const shown = isAllOpen ? tasks : tasks.slice(0, FIRST_TASKS)
   const total = WEEK.blocked + WEEK.masked
   return (
     <>
       <p className="notice info">예시 데이터. 서버 미연결.</p>
       <div className="security">
         <section className="card">
-          <h2>
-            처리할 일 <span className="muted">{tasks.length}</span>
-          </h2>
+          <div className="card-head">
+            <h2>
+              처리할 일 <span className="muted">{tasks.length}</span>
+            </h2>
+            <a className="fixed" href={securityRecordsLink}>
+              처리 기록 보기
+            </a>
+          </div>
           {tasks.length === 0 && <p className="muted home-empty">처리할 일 없음</p>}
-          <ul className="rows">
-            {shown.map((task) => (
+          <ul className="rows security-tasks" tabIndex={0} aria-label="처리할 일 목록">
+            {tasks.map((task) => (
               <li key={task.id} className="security-task">
                 <LevelLabel level={task.level} />
                 <span>
@@ -67,11 +46,6 @@ export function SecurityPage() {
               </li>
             ))}
           </ul>
-          {tasks.length > shown.length && (
-            <button className="more" onClick={() => setIsAllOpen(true)}>
-              전체 보기 ({tasks.length})
-            </button>
-          )}
         </section>
         <div>
           <section className="card">
@@ -128,21 +102,29 @@ export function SecurityPage() {
           <i style={{ width: `${(WEEK.blocked / total) * 100}%` }} />
         </div>
       </section>
-      {review && <ReviewDialog task={review} onClose={() => setReview(null)} onDone={(text) => finish(review, text)} onBlock={(reason) => block(review, reason)} onTurnOn={() => turnOn(review)} />}
+      {review && (
+        <ReviewDialog
+          task={review}
+          onClose={() => setReview(null)}
+          onDone={(result, reason) => {
+            finishTask(review, result, myName, reason)
+            setMessage(`${result} · 작업 기록에 저장`)
+            setReview(null)
+          }}
+        />
+      )}
       {person && (
         <BlockedDialog
           blocked={person}
           onClose={() => setPerson(null)}
           onRelease={() => {
-            setBlocked((before) => before.filter(({ id }) => id !== person.id))
-            setMessage(`${person.user} 차단 해제 완료`)
+            releaseUser(person, myName)
+            setMessage('차단 해제 · 작업 기록에 저장')
             setPerson(null)
           }}
         />
       )}
-      <div className="toast-area" role="status">
-        {message && <p className="toast">{message}</p>}
-      </div>
+      {toast}
     </>
   )
 }

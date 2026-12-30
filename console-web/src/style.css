@@ -926,12 +926,18 @@ input[aria-invalid='true'] { border-color: var(--red); }
 /* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+.action-tabs { margin-bottom: 16px; }
+
 /* 보안총괄 */
 .security { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
 .security > div { display: grid; grid-template-rows: auto 1fr; gap: 16px; }
 .security-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-block: 16px; }
 .security-task > span:nth-child(2) { display: grid; gap: 4px; }
 .security-task + .security-task { border-top: 1px solid var(--line); }
+/* 길어지면 목록 안에서만 스크롤한다. 마지막 줄이 반쯤 잘려 더 있다는 것이 보인다 */
+.security-tasks { max-height: 344px; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
+.security-records { max-height: max(320px, calc(100dvh - 360px)); margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
+.security-records thead th { position: sticky; top: 0; background: var(--surface); }
 .security-guard { display: flex; align-items: center; justify-content: space-between; padding-block: 12px; }
 .security-guard > :last-child { display: flex; align-items: center; gap: 8px; }
 .security-guard .on { color: var(--green); }

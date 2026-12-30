@@ -28,6 +28,8 @@ import { USAGE_PAGE, UsagePage } from './UsagePage'
 type PageProps = {
   /** 주소 끝의 요청 ID(UUID) */
   requestId?: string
+  /** 주소 끝에 적힌 화면 안의 탭 */
+  section?: string
   me: Me
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
@@ -43,8 +45,9 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
   [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
-  [ACTION_PAGE]: () => <ActionPage />,
-  [SECURITY_PAGE]: () => <SecurityPage />, // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
+  [ACTION_PAGE]: ({ section, me }) => <ActionPage isSecurity={section === 'security'} myName={me.name} />,
+  // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
+  [SECURITY_PAGE]: ({ me }) => <SecurityPage myName={me.name} />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
@@ -77,16 +80,16 @@ const pagesOf = (menus: MenuList) => menus.flatMap((menu) => menu.pages.map((pag
 const menuFor = (me: Me): MenuList => MENU.map(({ name, pages }) => ({ name, pages: pages.filter((page) => canOpen(`${name}/${page}`, me)) })).filter(({ pages }) => pages.length > 0)
 
 /** 주소의 # 뒤에 적힌 화면. 새로고침하거나 뒤로 가도 보던 화면이 나온다. */
-function usePage(pages: string[]): { page: string; link: string; id?: number; requestId?: string } {
+function usePage(pages: string[]): { page: string; link: string; id?: number; requestId?: string; section?: string } {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
     const update = () => setHash(location.hash)
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
-  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
+  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
 }
 
 function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
@@ -120,7 +123,7 @@ function MenuPath({ menus, name, current }: { menus: MenuList; name: string; cur
 function App({ me }: { me: Me }) {
   const [menus] = useState(() => menuFor(me))
   const [allPages] = useState(() => pagesOf(menus))
-  const { page, link, requestId } = usePage(allPages)
+  const { page, link, requestId, section } = usePage(allPages)
   const [isMenuHidden, setIsMenuHidden] = useState(() => localStorage.getItem('prism-menu') === 'hidden') // 넓은 화면에서만 쓴다
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
   const [menuName, pageName] = page.split('/')
@@ -209,7 +212,7 @@ function App({ me }: { me: Me }) {
             </div>
           </header>
         </div>
-        <div className="content">{READY[page]?.({ requestId, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
+        <div className="content">{READY[page]?.({ requestId, section, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )

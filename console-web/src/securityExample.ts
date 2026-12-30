@@ -61,3 +61,26 @@ export const BLOCKED: BlockedUser[] = [
 ]
 
 export const WEEK = { blocked: 12, masked: 48 }
+
+/** 보안총괄에서 고른 처리. 작업 기록의 보안 탭에 그대로 남는다 */
+export const RESULTS = ['확인 완료', '잘못 찾음', '사용자 차단', '차단 해제', '검사 켜기', '꺼진 상태 유지', '다시 열기'] as const
+export type Result = (typeof RESULTS)[number]
+/** 처리한 일 하나. task는 처리할 때의 내용이고, 차단 해제처럼 할 일에서 시작하지 않은 처리에는 없다 */
+export type SecurityRecord = { id: number; result: Result; title: string; team: string; by: string; time: string; reason?: string; task?: Task }
+
+export const RECORDS: SecurityRecord[] = [
+  { id: 4, result: '사용자 차단', title: '최OO 로그인 5회 실패', team: '영업팀', by: '관리자', time: '12월 29일 15:22', reason: '계정 도용 의심' },
+  {
+    id: 3, result: '잘못 찾음', title: '강OO 카드번호 3회 차단', team: '영업팀', by: '김지훈', time: '12월 28일 13:40',
+    task: {
+      id: 21, type: 'info', level: '주의', title: '강OO 카드번호 3회 차단', team: '영업팀', time: '12월 28일 11:18', user: '강OO', kind: '카드번호', monthCount: 3, pastBlocks: 0,
+      hits: [
+        { time: '11:18', task: '견적서 작성', kind: '카드번호', count: 1 },
+        { time: '11:12', task: '견적서 작성', kind: '카드번호', count: 1 },
+        { time: '11:05', task: '견적서 작성', kind: '카드번호', count: 1 },
+      ],
+    },
+  },
+  { id: 2, result: '검사 켜기', title: '개발팀 전화번호 검사 꺼짐', team: '개발팀', by: '관리자', time: '12월 27일 09:30' },
+  { id: 1, result: '사용자 차단', title: '정OO 카드번호 6회 차단', team: '개발팀', by: '관리자', time: '12월 26일 17:05', reason: '카드번호 반복 입력' },
+]
