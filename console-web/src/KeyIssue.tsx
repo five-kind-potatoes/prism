@@ -4,6 +4,7 @@ import { addDays, shortNumber, today } from './format'
 import { type Alias, consoleApi, ConsoleError, type KeyLimits, type Team } from './consoleApi'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 import { buildResetCommand, buildSetupCommand, defaultGatewayUrl, defaultOs, type OsKind, type ToolKind } from './toolSetup'
 
 const DAYS = [30, 90, 180, 365]
@@ -17,7 +18,7 @@ const toNumber = (text: string) => Number(text.replace(/\D/g, '').slice(0, 9))
 export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () => void }) {
   const loaded = useLoad(async () => {
     const [teams, aliases] = await Promise.all([consoleApi.teams(), consoleApi.aliases()])
-    return { teams, aliases }
+    return { teams: teams.filter(({ id }) => can('key.edit', id)), aliases }
   })
   const teams = loaded.data?.teams ?? []
   const sending = useSend() // 보내는 동안 나가면 키 원문을 볼 수 없어서 뒤로 가기도 잠근다

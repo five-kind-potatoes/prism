@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Alias, consoleApi, type Fallbacks, type Model, needsKey, type Target } from './consoleApi'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 
 export const ALIAS_PAGE = 'AI 모델관리/모델 별칭'
 
@@ -35,9 +36,11 @@ export function AliasPage() {
         <h2>
           모델 별칭 <span className="muted">{data?.rows.length}</span>
         </h2>
-        <button className="primary" disabled={!data} onClick={() => setOpen({})}>
-          <Plus size={16} aria-hidden /> 별칭 추가
-        </button>
+        {can('model.edit') && (
+          <button className="primary" disabled={!data} onClick={() => setOpen({})}>
+            <Plus size={16} aria-hidden /> 별칭 추가
+          </button>
+        )}
       </div>
       <p className="muted">서비스는 모델 이름 대신 별칭으로 요청해요. 연결 모델을 바꾸면 서비스 코드를 고치지 않아도 다음 요청부터 바뀌어요.</p>
       {(!data || loaded.error) && <Waiting {...loaded} />}
@@ -61,9 +64,11 @@ export function AliasPage() {
                   {row.tasks.length > 0 && <span className="policy-note">업무별 순서 {row.tasks.length}개</span>}
                 </span>
                 <span className="guard-edit">
-                  <button className="icon" aria-label={`${row.alias} 수정`} title="모델 바꾸기" onClick={() => setOpen({ row })}>
-                    <Pencil size={16} aria-hidden />
-                  </button>
+                  {can('model.edit') && (
+                    <button className="icon" aria-label={`${row.alias} 수정`} title="모델 바꾸기" onClick={() => setOpen({ row })}>
+                      <Pencil size={16} aria-hidden />
+                    </button>
+                  )}
                 </span>
               </li>
             ))}

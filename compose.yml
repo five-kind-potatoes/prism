@@ -36,6 +36,11 @@ services:
       ADMIN_TOKEN: local-admin-token   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
       # 공급사 키를 암호화하는 마스터 키. .env에 적는다. 비어 있으면 가짜 LLM만 쓸 수 있다
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}
+      SESSION_COOKIE_SECURE: "false"   # 노트북에는 HTTPS가 없다. AWS에서는 적지 않아 HTTPS에서만 쿠키를 보낸다
+      # 회사 로그인을 마치고 돌아올 주소. 실제 서버에서는 직원이 여는 https 주소를 적는다
+      CONSOLE_URL: http://localhost:3001
+      CHAT_URL: http://localhost:3000
+      COMPANY_LOGIN_ALLOW_HTTP: "true"   # 연습용 회사 로그인(fake-company)에만 필요하다. AWS에서는 적지 않는다
     ports: ["127.0.0.1:8001:8000"]
     depends_on: &console-needs
       db: {condition: service_healthy}
@@ -104,11 +109,45 @@ services:
     build: ./fake-llm
     ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
 
+  # 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지. http://company.localhost:3002 에서 연다
+  # 브라우저와 console-api가 같은 주소로 접속해야 해서, Docker 안에서도 같은 이름과 포트를 쓴다
+  fake-company:
+    build: ./fake-company
+    networks: {default: {aliases: [company.localhost]}}
+    ports: ["127.0.0.1:3002:3002"]
+
+  # LDAP만 있는 회사를 Keycloak으로 연결하는 연습. docker compose --profile keycloak up -d 로 켤 때만 켜진다
+  # fake-company처럼 브라우저와 console-api가 같은 주소로 접속한다
+  keycloak:
+    profiles: [keycloak]
+    image: keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      KC_HTTP_PORT: 8180
+      KC_HOSTNAME: http://keycloak.localhost:8180
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-local   # 노트북 전용
+    volumes: ["./practice-keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    networks: {default: {aliases: [keycloak.localhost]}}
+    ports: ["127.0.0.1:8180:8180"]
+    depends_on: [company-ldap]
+
+  company-ldap:
+    profiles: [keycloak]
+    image: osixia/openldap:1.5.0
+    command: --copy-service   # 읽기 전용으로 넣은 직원 파일을 복사해서 쓴다
+    environment:
+      LDAP_ORGANISATION: company
+      LDAP_DOMAIN: company.test
+      LDAP_ADMIN_PASSWORD: admin-local   # 노트북 전용
+    volumes: ["./practice-keycloak/people.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/people.ldif:ro"]
+
   # 사내 직원·개발자용 클라이언트 챗봇 웹 앱 (관리자 환경 변수로 Prism 키·별칭 자동 주입)
   client-app:
     build: ./client-app
     environment:
       GATEWAY_URL: http://gateway:80
+      CONSOLE_API_URL: http://console-api:8000   # 로그인을 확인한다
       # 범용 채팅의 키와 챗봇별 키. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       PRISM_API_KEY: ${PRISM_API_KEY:-}
       PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:-}
@@ -120,14 +159,12 @@ services:
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-}
     ports: ["127.0.0.1:3000:80"]     # http://localhost:3000 에서 챗봇을 연다
-    depends_on: [gateway]
+    depends_on: [gateway, console-api]
 
-  # 관리자 콘솔 화면. 관리자 토큰은 이 서버가 붙이므로 브라우저에는 보이지 않는다
+  # 관리자 콘솔 화면. 관리자 계정으로 로그인해야 쓸 수 있다
   console-web:
     build: ./console-web
-    environment:
-      ADMIN_TOKEN: local-admin-token   # console-api와 같은 값
-    ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. 로그인이 없으므로 밖에 열지 않는다
+    ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. HTTPS를 붙이기 전에는 밖에 열지 않는다
     depends_on: [console-api, gateway]
 
 volumes:

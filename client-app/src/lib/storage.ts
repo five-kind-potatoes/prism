@@ -1,9 +1,9 @@
 import type { ChatThread, Project, UserPreferences } from "../types";
-import { CURRENT_EMPLOYEE } from "./demoEmployees";
+import { currentEmployeeNo } from "./session";
 
 // 대화와 프로젝트는 직원마다 따로 저장한다
-const THREADS_KEY = `prism.client.threads.v1.${CURRENT_EMPLOYEE?.id}`;
-const PROJECTS_KEY = `prism.client.projects.v1.${CURRENT_EMPLOYEE?.id}`;
+const threadsKey = () => `prism.client.threads.v1.${currentEmployeeNo()}`;
+const projectsKey = () => `prism.client.projects.v1.${currentEmployeeNo()}`;
 const PREFS_KEY = "prism.client.prefs.v1";
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -34,7 +34,7 @@ export function savePrefs(prefs: UserPreferences): void {
 
 export function loadThreads(): ChatThread[] {
   try {
-    const raw = localStorage.getItem(THREADS_KEY);
+    const raw = localStorage.getItem(threadsKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -51,7 +51,7 @@ export function loadThreads(): ChatThread[] {
 
 export function saveThreads(threads: ChatThread[]): void {
   try {
-    localStorage.setItem(THREADS_KEY, JSON.stringify(threads));
+    localStorage.setItem(threadsKey(), JSON.stringify(threads));
   } catch {
     // ignore storage quota failures
   }
@@ -59,7 +59,7 @@ export function saveThreads(threads: ChatThread[]): void {
 
 export function loadProjects(): Project[] {
   try {
-    const raw = localStorage.getItem(PROJECTS_KEY);
+    const raw = localStorage.getItem(projectsKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -82,7 +82,7 @@ export function loadProjects(): Project[] {
 
 export function saveProjects(projects: Project[]): void {
   try {
-    localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects));
+    localStorage.setItem(projectsKey(), JSON.stringify(projects));
   } catch {
     // ignore storage quota failures
   }

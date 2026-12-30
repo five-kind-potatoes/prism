@@ -1,6 +1,7 @@
 import base64
 import os
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 NONCE_SIZE = 12
@@ -32,3 +33,18 @@ def seal_key(box: AESGCM, provider: str, key: str) -> bytes:
     """
     nonce = os.urandom(NONCE_SIZE)
     return nonce + box.encrypt(nonce, key.encode(), provider.encode())
+
+
+class CannotOpen(Exception):
+    """마스터 키가 없거나 암호화할 때와 다르다."""
+
+
+def open_key(box: AESGCM | None, name: str, sealed: bytes) -> str:
+    if box is None:
+        raise CannotOpen
+    try:
+        return box.decrypt(
+            sealed[:NONCE_SIZE], sealed[NONCE_SIZE:], name.encode()
+        ).decode()
+    except InvalidTag as error:
+        raise CannotOpen from error

@@ -1,15 +1,27 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { APP_NAME } from "../lib/brand";
-import { login } from "../lib/demoEmployees";
+import { COMPANY_LOGIN_URL, loadLoginMethods, login } from "../lib/session";
 import { CompanyLogo } from "./CompanyLogo";
 
-export function LoginScreen() {
+export function LoginScreen({ notice = "" }: { notice?: string }) {
   const [id, setId] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(notice);
+  const [isSending, setIsSending] = useState(false);
+  const [methods, setMethods] = useState<{ password: boolean; company: boolean } | null>(null);
+  useEffect(() => {
+    void loadLoginMethods().then(setMethods);
+  }, []);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setFailed(!login(id));
+    setError("");
+    setIsSending(true);
+    const failure = await login(id, password);
+    if (failure === undefined) return; // 페이지를 새로 여는 중이다
+    setError(failure);
+    setPassword("");
+    setIsSending(false);
   };
 
   return (
@@ -19,29 +31,47 @@ export function LoginScreen() {
           <CompanyLogo size={28} />
         </span>
         <h1>{APP_NAME}</h1>
-        <p>사번으로 로그인하세요</p>
-        <label htmlFor="employee-id">사번</label>
-        <input
-          id="employee-id"
-          value={id}
-          onChange={(e) => {
-            setId(e.target.value);
-            setFailed(false);
-          }}
-          placeholder="예: emp-000"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoFocus
-          aria-invalid={failed}
-          aria-describedby="login-error"
-        />
+        <p>{methods && !methods.password && !methods.company ? "로그인 사용 중지 상태. 전체 관리자에게 문의 필요." : "회사 계정 로그인"}</p>
+        {methods?.password && (
+          <>
+            <label htmlFor="employee-id">아이디(사번)</label>
+            <input
+              id="employee-id"
+              value={id}
+              onChange={(e) => setId(e.target.value)}
+              placeholder="예: emp-000"
+              maxLength={100}
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+              aria-describedby="login-error"
+            />
+            <label htmlFor="password">비밀번호</label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              maxLength={200}
+              autoComplete="current-password"
+              aria-describedby="login-error"
+            />
+          </>
+        )}
         <span id="login-error" className="login-error" role="alert">
-          {failed && "등록되지 않은 사번입니다. 다시 확인해 주세요."}
+          {error}
         </span>
-        <button type="submit" disabled={!id.trim()}>
-          로그인
-        </button>
+        {methods?.password && (
+          <button type="submit" disabled={!id.trim() || !password || isSending}>
+            로그인
+          </button>
+        )}
+        {methods?.company && (
+          <a className={methods.password ? "company-login" : "company-login main"} href={COMPANY_LOGIN_URL}>
+            회사 계정으로 로그인
+          </a>
+        )}
       </form>
     </main>
   );
