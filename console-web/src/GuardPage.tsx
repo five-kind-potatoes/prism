@@ -1,8 +1,10 @@
-import { Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
+import { ChevronRight, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { actsFor, AddItems, Dialog, ItemForm, NewGuard, TryDialog } from './GuardDialogs'
 import { type Act, ACTS, type Guard, HOWS, type Item, POLICIES } from './guardExample'
+import { GuardRaw } from './GuardRaw'
 import { saveGuards, useGuards } from './guardStore'
+import { pageLink } from './menu'
 import { useToast } from './SecurityDialog'
 import { addRecord } from './securityStore'
 
@@ -23,6 +25,7 @@ function Detail({
 }) {
   const [draft, setDraft] = useState(guard)
   const [open, setOpen] = useState<'add' | 'try' | Item | null>(null)
+  const [shown, setShown] = useState('') // 펼쳐 둔 항목
   const [why, setWhy] = useState('')
   const [error, setError] = useState('')
   const [isNaming, setIsNaming] = useState(false)
@@ -109,12 +112,19 @@ function Detail({
       <ul className="rows rail-items" tabIndex={0} aria-label="항목 목록">
         {draft.items.map((i) => (
           <li key={i.id}>
-            <span className="rail-name">
+            <button
+              className="rail-name"
+              aria-expanded={shown === i.id}
+              aria-controls={shown === i.id ? `raw-${i.id}` : undefined}
+              title={shown === i.id ? '접기' : '찾는 값 보기'}
+              onClick={() => setShown(shown === i.id ? '' : i.id)}
+            >
+              <ChevronRight size={16} aria-hidden />
               <b>{i.name}</b>
               <span className="small muted one-line">
                 {HOWS[i.how][0]} · {i.body}
               </span>
-            </span>
+            </button>
             <span className="muted small rail-week">7일 {i.week}건</span>
             <select aria-label={`${i.name} 처리`} value={i.act} onChange={(e) => setItem({ ...i, act: e.target.value as Act })}>
               {actsFor(i.how).map((a) => (
@@ -131,6 +141,7 @@ function Detail({
                 <X size={16} aria-hidden />
               </button>
             </span>
+            {shown === i.id && <GuardRaw item={i} onChange={setItem} />}
           </li>
         ))}
         {!draft.items.length && <li className="muted home-empty rail-none">항목 없음</li>}
@@ -144,8 +155,12 @@ function Detail({
         <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
           {using.map((p) => (
             <li key={p.id}>
-              <b>{p.name}</b>
-              <span className="muted">{p.teams.join(', ')}</span>
+              {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
+              <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+                <b>{p.name}</b>
+                <span className="muted">{p.teams.join(', ')}</span>
+                <ChevronRight size={16} aria-hidden />
+              </a>
             </li>
           ))}
         </ul>

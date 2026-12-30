@@ -22,6 +22,8 @@ export type Item = {
   built: boolean
   how: How
   body: string
+  /** 기본 제공 항목에 관리자가 더한 번호 예시 */
+  more?: string
   re?: RegExp
   check?: (v: string) => boolean
   act: Act
@@ -100,20 +102,10 @@ export const shapeText = (ex: string) =>
   parts(ex)
     .map((p) => (/^\d/.test(p) ? `숫자 ${p.length}자` : /^[A-Za-z]/.test(p) ? `영문 ${p.length}자` : p.trim() || '빈칸'))
     .join(' + ')
-function regexOf(g: Item): RegExp | null {
-  if (g.re) return new RegExp(g.re.source, 'g')
-  if (g.how === 'ai' || !listOf(g.body).length) return null
-  if (g.how === 'regex') return new RegExp(g.body, 'g')
-  if (g.how === 'word')
-    return new RegExp(
-      listOf(g.body)
-        .sort((a, b) => b.length - a.length)
-        .map(plain)
-        .join('|'),
-      'gi',
-    )
-  return re(
-    `(?:${listOf(g.body)
+/** 예시와 같은 모양을 찾는 식. 숫자와 영문은 글자 수만 본다 */
+const shapeRule = (examples: string) =>
+  re(
+    `(?:${listOf(examples)
       .map((ex) =>
         parts(ex)
           .map((p) => (/^\d/.test(p) ? `\\d{${p.length}}` : /^[A-Za-z]/.test(p) ? `[A-Za-z]{${p.length}}` : plain(p)))
@@ -121,7 +113,18 @@ function regexOf(g: Item): RegExp | null {
       )
       .join('|')})`,
   )
+function regexOf(g: Item): RegExp | null {
+  if (g.re) return new RegExp(g.re.source, 'g')
+  if (g.how === 'ai' || !listOf(g.body).length) return null
+  if (g.how === 'regex') return new RegExp(g.body, 'g')
+  if (g.how === 'word') {
+    const words = listOf(g.body).sort((a, b) => b.length - a.length)
+    return new RegExp(words.map(plain).join('|'), 'gi')
+  }
+  return shapeRule(g.body)
 }
+/** 실제로 찾는 식. AI 판단에는 없다 */
+export const ruleOf = (g: Item) => [regexOf(g), g.more ? shapeRule(g.more) : null].flatMap((r) => (r ? [r.source] : [])).join('\n')
 export type Hit = { item: Item; act: Act; start: number; end: number }
 export function find(g: Item, text: string): Hit[] {
   let r: RegExp | null = null
@@ -132,8 +135,9 @@ export function find(g: Item, text: string): Hit[] {
   }
   if (!r) return []
   const skips = listOf(g.skip).flatMap((w) => [...text.matchAll(new RegExp(plain(w), 'gi'))].map((m) => [m.index, m.index + w.length]))
-  return [...text.matchAll(r)]
-    .filter((m) => m[0] && (!g.check || g.check(m[0])))
+  const own = [...text.matchAll(r)].filter((m) => m[0] && (!g.check || g.check(m[0])))
+  const more = g.more ? [...text.matchAll(shapeRule(g.more))] : []
+  return [...own, ...more]
     .map((m) => ({ item: g, act: g.act, start: m.index, end: m.index + m[0].length }))
     .filter((h) => !skips.some(([a, b]) => a <= h.start && h.end <= b))
 }
