@@ -1,13 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { fetchServerAliases } from "./server/clientUsage.mjs";
+import { fetchAliases } from "./server/aliases.cjs";
 import { handleGitHubApi } from "./server/githubAuth.mjs";
 import { prismKeyFor, SERVICE_HEADER } from "./server/serviceKeys.cjs";
 
 const gatewayTarget = process.env.VITE_GATEWAY_TARGET || process.env.GATEWAY_URL || "http://127.0.0.1:8002";
-const consoleTarget = process.env.CONSOLE_API_URL || "http://127.0.0.1:8001";
 const prismModelAlias = process.env.PRISM_MODEL_ALIAS || "prism-fake";
-const adminToken = process.env.ADMIN_TOKEN || "local-admin-token";
 
 function prismDevPlugin() {
   return {
@@ -20,23 +18,13 @@ function prismDevPlugin() {
           return;
         }
         if (req.url === "/api/client/aliases" && req.method === "GET") {
-          fetchServerAliases({
-            consoleUrl: consoleTarget,
-            gatewayUrl: gatewayTarget,
-            prismApiKey: prismKeyFor("general"),
-            adminToken,
-          })
-            .then((data) => {
-              res.writeHead(200, {
-                "Content-Type": "application/json; charset=utf-8",
-                "Cache-Control": "no-store",
-              });
-              res.end(JSON.stringify(data));
-            })
-            .catch(() => {
-              res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-              res.end(JSON.stringify({ aliases: [], status: "unreachable" }));
+          fetchAliases(gatewayTarget, prismKeyFor("general")).then((data) => {
+            res.writeHead(200, {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
             });
+            res.end(JSON.stringify(data));
+          });
           return;
         }
         if (!req.url?.startsWith("/api/github/")) {
