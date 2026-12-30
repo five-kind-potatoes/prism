@@ -82,10 +82,11 @@ func startNativeGateway(t *testing.T, llm http.HandlerFunc, callerFn func() call
 }
 
 func TestMessagesNonStreamAndHeaders(t *testing.T) {
-	var gotPath, gotAPIKey, gotVersion, gotBeta string
+	var gotPath, gotQuery, gotAPIKey, gotVersion, gotBeta string
 	var gotBody map[string]any
 	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
 		gotAPIKey = r.Header.Get("x-api-key")
 		gotVersion = r.Header.Get("anthropic-version")
 		gotBeta = r.Header.Get("anthropic-beta")
@@ -99,7 +100,7 @@ func TestMessagesNonStreamAndHeaders(t *testing.T) {
 		}`)
 	}, nil)
 
-	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
+	req, _ := http.NewRequest("POST", baseURL+"/v1/messages?beta=true", strings.NewReader(`{
 		"model":"prism-claude",
 		"max_tokens":1024,
 		"messages":[{"role":"user","content":"코드 리뷰해줘"}]
@@ -118,8 +119,8 @@ func TestMessagesNonStreamAndHeaders(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "안녕하세요") {
 		t.Fatalf("응답 = %d %s", resp.StatusCode, body)
 	}
-	if gotPath != "/v1/messages" || gotAPIKey != "real-anthropic-key" || gotVersion != "2023-06-01" || gotBeta != "prompt-caching-2024-07-31" {
-		t.Errorf("공급사 요청 헤더/경로 불일치: path=%q key=%q ver=%q beta=%q", gotPath, gotAPIKey, gotVersion, gotBeta)
+	if gotPath != "/v1/messages" || gotQuery != "beta=true" || gotAPIKey != "real-anthropic-key" || gotVersion != "2023-06-01" || gotBeta != "prompt-caching-2024-07-31" {
+		t.Errorf("공급사 요청 헤더/경로 불일치: path=%q query=%q key=%q ver=%q beta=%q", gotPath, gotQuery, gotAPIKey, gotVersion, gotBeta)
 	}
 	if gotBody["model"] != "claude-sonnet-4-6" {
 		t.Errorf("치환된 모델명 = %v", gotBody["model"])

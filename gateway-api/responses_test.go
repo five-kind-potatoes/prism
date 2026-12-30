@@ -156,7 +156,20 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 	}
 	_ = nextLog(t, logs)
 
-	// 3. previous_response_id가 있으면 대체 모델(gpt-5.4-mini)로 폴백하지 않아야 한다
+	// 3. Codex의 namespace와 캐시 전용 web_search(external_web_access: false)는 예산 차단 팀에서도 허용되어야 한다
+	reqNs, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
+		"model":"prism-codex","input":"안녕","tools":[{"type":"namespace","name":"local","tools":[]},{"type":"web_search","external_web_access":false}]
+	}`))
+	reqNs.Header.Set("Authorization", "Bearer prism-key")
+	respNs, _ := http.DefaultClient.Do(reqNs)
+	respNs.Body.Close()
+	if respNs.StatusCode == 400 {
+		t.Errorf("Codex namespace 도구가 잘못 차단됨: %d", respNs.StatusCode)
+	}
+	_ = nextLog(t, logs)
+	calledModels = nil
+
+	// 4. previous_response_id가 있으면 대체 모델(gpt-5.4-mini)로 폴백하지 않아야 한다
 	req3, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
 		"model":"prism-codex","previous_response_id":"resp_prev_1","input":"이어서 작업해줘"
 	}`))

@@ -70,7 +70,11 @@ func validateOpenAIResponses(fields map[string]json.RawMessage) error {
 }
 
 func buildResponsesRequest(r *http.Request, p provider, _ model, apiKey string, body []byte) (*http.Request, error) {
-	out, err := http.NewRequest(http.MethodPost, strings.TrimRight(p.BaseURL, "/")+"/responses", bytes.NewReader(body))
+	target := strings.TrimRight(p.BaseURL, "/") + "/responses"
+	if r.URL != nil && r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	out, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +89,8 @@ func buildResponsesRequest(r *http.Request, p provider, _ model, apiKey string, 
 }
 
 // unpredictableResponses는 예산 차단 팀에서 사전 최대 비용을 계산할 수 없는 Responses 옵션을 찾아낸다.
+// Codex의 로컬 도구(function, custom, shell, apply_patch, namespace 등)는 추가 요금이 없어 허용하고,
+// 토큰 외 별도 호출 요금이 붙는 OpenAI 서버사이드 툴만 차단한다.
 func unpredictableResponses(fields map[string]json.RawMessage) string {
 	var tier string
 	if raw := fields["service_tier"]; !isNull(raw) {
@@ -93,19 +99,25 @@ func unpredictableResponses(fields map[string]json.RawMessage) string {
 		}
 	}
 	var tools []struct {
-		Type string `json:"type"`
+		Type              string `json:"type"`
+		ExternalWebAccess *bool  `json:"external_web_access"`
 	}
 	if raw := fields["tools"]; !isNull(raw) {
 		if json.Unmarshal(raw, &tools) != nil {
 			return "tools"
 		}
 		for _, tool := range tools {
-			switch tool.Type {
-			case "function", "custom", "local_shell", "shell", "apply_patch":
-			default:
-				if tool.Type != "" {
-					return "tools의 " + tool.Type
-				}
+			// Codex 기본값인 캐시 전용 web_search(external_web_access: false)는 외부 검색 과금이 없어 허용한다.
+			if tool.Type == "web_search" && tool.ExternalWebAccess != nil && !*tool.ExternalWebAccess {
+				continue
+			}
+			switch {
+			case strings.HasPrefix(tool.Type, "web_search"),
+				strings.HasPrefix(tool.Type, "computer_use"),
+				tool.Type == "file_search",
+				tool.Type == "code_interpreter",
+				tool.Type == "image_generation":
+				return "tools의 " + tool.Type
 			}
 		}
 	}
