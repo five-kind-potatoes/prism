@@ -71,7 +71,7 @@ func main() {
 		findModel:       findModelInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
-		check:           maskRequest,
+		check:           checkWith(loadRulesInDB(db)),
 		pickAlias:       newHTTPRouterFromEnv(),
 		limits:          limits,
 		budget:          budget,

@@ -44,7 +44,7 @@ func findKeys(text string) []foundNumber {
 		from = end
 		// 소문자로만 된 글은 "sk-"로 시작하는 긴 이름일 수 있다
 		if strings.ContainsAny(key[4:], "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-			found = append(found, foundNumber{kindKey, start, end})
+			found = append(found, foundNumber{Kind: kindKey, Start: start, End: end})
 		}
 	}
 	return found

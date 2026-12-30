@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,13 +12,18 @@ import (
 	"time"
 )
 
+// checkFixed는 DB 없이 기본 가드레일로 검사한다.
+func checkFixed(_ context.Context, req *chatRequest) (*mask, error) {
+	return maskRequest(req, defaultGuards)
+}
+
 func maskBody(t *testing.T, body string) (chatRequest, *mask, error) {
 	t.Helper()
 	req, err := parseChat([]byte(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := maskRequest(&req)
+	m, err := maskRequest(&req, defaultGuards)
 	return req, m, err
 }
 
@@ -214,14 +220,14 @@ func TestChatNeverSendsWhatItMustNot(t *testing.T) {
 	}{
 		{"차단", blocked, 400, "personal_info_blocked", nil, nil, "emp-1"},
 		{"검사 고장", question, 503, "privacy_check_unavailable", func(g *gateway) {
-			g.check = func(*chatRequest) (*mask, error) { return nil, errors.New("고장") }
+			g.check = func(context.Context, *chatRequest) (*mask, error) { return nil, errors.New("고장") }
 		}, nil, ""},
 		{"허용되지 않은 모델", question, 403, "model_not_allowed", nil, []string{"claude"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := make(chan requestLog, 1)
-			g := &gateway{findModel: findTestModel, check: maskRequest, save: saveTo(logs)}
+			g := &gateway{findModel: findTestModel, check: checkFixed, save: saveTo(logs)}
 			if tt.change != nil {
 				tt.change(g)
 			}
@@ -239,10 +245,10 @@ func TestChatNeverSendsWhatItMustNot(t *testing.T) {
 
 func TestMaskRequestSurvivesPanic(t *testing.T) {
 	req := chatRequest{fields: map[string]json.RawMessage{"messages": json.RawMessage(`["닫히지 않음`)}}
-	if _, err := maskRequest(&req); err == nil {
+	if _, err := maskRequest(&req, defaultGuards); err == nil {
 		t.Error("읽을 수 없는 요청을 통과시켰다")
 	}
-	if m, err := maskRequest(nil); err == nil {
+	if m, err := maskRequest(nil, defaultGuards); err == nil {
 		t.Errorf("검사가 중단됐는데 통과시켰다: %v", m)
 	}
 }

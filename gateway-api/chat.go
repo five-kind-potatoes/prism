@@ -83,8 +83,8 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		g.record(r.Context(), entry)
 	}
 
-	// 3. 개인정보 번호를 찾아 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
-	masked, err := g.check(&req)
+	// 3. 저장된 가드레일로 검사해 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
+	masked, err := g.check(r.Context(), &req)
 	if err != nil {
 		var blocked errBlocked
 		switch {
@@ -92,7 +92,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 			return
 		case errors.As(err, &blocked):
-			entry.PersonalInfo = masked.Counts
+			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 			entry.reject(w, http.StatusBadRequest, "personal_info_blocked", blocked.Error())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
@@ -102,7 +102,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		record()
 		return
 	}
-	entry.PersonalInfo = masked.Counts
+	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 
 	// 3-1. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
 	if req.Alias == autoAlias {

@@ -100,7 +100,7 @@ func numbersInChain(text, before string, chain []digitGroup) []foundNumber {
 			}
 		}
 		if kind != "" {
-			found = append(found, foundNumber{kind, chain[i].start, chain[best].end})
+			found = append(found, foundNumber{Kind: kind, Start: chain[i].start, End: chain[best].end})
 			i = best
 		}
 	}

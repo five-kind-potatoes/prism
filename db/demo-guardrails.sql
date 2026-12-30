@@ -19,4 +19,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM guardrail_items old WHERE old.guardrail_id = guardrails.id AND old.name = item
 );
 
+-- 게이트웨이가 바뀐 것을 알게 한다
+UPDATE guardrails SET version = version + 1, updated_at = now() WHERE name = '회사 기밀';
+
 COMMIT;
