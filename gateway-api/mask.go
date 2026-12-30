@@ -94,6 +94,7 @@ func maskRequest(req *chatRequest, g guards) (m *mask, err error) {
 }
 
 // maskFields는 JSON 요청에서 model과 prism을 뺀 모든 글과 숫자를 검사한다.
+// /v1/messages와 /v1/responses의 요청도 같은 기준으로 검사한다.
 func maskFields(fields map[string]json.RawMessage, g guards) (m *mask, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -274,12 +275,18 @@ func walkRequest(raw []byte, name string, visit func(text, before string, isCont
 var contentKeys = map[string]bool{
 	"content": true, "text": true, "arguments": true, "refusal": true, "description": true,
 	"input": true, "output": true, "system": true, "instructions": true,
+	// 코딩 도구가 명령을 실행하고 파일을 고친 내용
+	"command": true, "commands": true, "stdout": true, "stderr": true, "diff": true,
 }
+
+// notBase64는 파일을 글자로 바꾼 값(base64)에 없는 글자를 찾는다. "data"에는 파일과 글이 모두 올 수 있다.
+var notBase64 = regexp.MustCompile(`[^0-9A-Za-z+/=_-]`)
 
 // place는 JSON에서 지금 보고 있는 자리다.
 type place struct {
-	key string // 바로 앞에 있던 항목 이름
-	all bool   // 이 안의 글은 이름까지 모두 내용이다. 도구 인자나 글 안에 든 JSON이 그렇다
+	key  string // 바로 앞에 있던 항목 이름
+	list bool   // 배열 안이다
+	all  bool   // 이 안의 글은 이름까지 모두 내용이다. 도구 인자나 글 안에 든 JSON이 그렇다
 }
 
 func walkValues(raw []byte, before string, at place, visit func(text, before string, isContent bool) string) ([]byte, error) {
@@ -314,9 +321,11 @@ func walkValues(raw []byte, before string, at place, visit func(text, before str
 			switch c {
 			case '{':
 				outer = append(outer, at)
-				at = place{all: at.all || at.key == "input"}
+				// 도구 인자의 input은 객체이고, /v1/responses의 input은 메시지의 배열이다
+				at = place{all: at.all || at.key == "input" && !at.list}
 			case '[':
 				outer = append(outer, at)
+				at.list = true
 			case '}', ']':
 				if len(outer) > 0 {
 					at, outer = outer[len(outer)-1], outer[:len(outer)-1]
@@ -326,9 +335,9 @@ func walkValues(raw []byte, before string, at place, visit func(text, before str
 			i++
 			continue
 		}
-		isContent := at.all || contentKeys[at.key]
+		isContent := at.all || contentKeys[at.key] || at.key == "data" && notBase64.MatchString(text)
 		if raw[start] == '"' && isKey(raw[i:]) {
-			at.key, isContent = text, at.all
+			at.key, at.list, isContent = text, false, at.all
 		}
 
 		changed := text

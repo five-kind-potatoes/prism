@@ -34,6 +34,8 @@ type object = map[string]any
 func main() {
 	http.HandleFunc("POST /v1/chat/completions", remember(openAIChat))
 	http.HandleFunc("POST /v1/messages", remember(claudeChat))
+	http.HandleFunc("POST /v1/messages/count_tokens", remember(claudeCountTokens))
+	http.HandleFunc("POST /v1/responses", remember(openAIResponses))
 	http.HandleFunc("GET /received", showReceived)
 	http.HandleFunc("POST /break/{model}", setBroken(true))
 	http.HandleFunc("POST /fix/{model}", setBroken(false))

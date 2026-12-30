@@ -22,6 +22,7 @@ services:
       REDIS_URL: ${REDIS_URL}
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. 실제 사용자를 받기 전에 지운다
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}   # GPU 서버의 vLLM 주소. 비어 있으면 사내 LLM을 쓰지 않는다
     ports: ["8002:8000"]
     stop_grace_period: 5m30s   # 답변 하나의 최대 시간(5분)보다 길게 기다린 뒤 끈다
 
@@ -32,9 +33,79 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       ADMIN_TOKEN: ${ADMIN_TOKEN}
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}   # gateway-api와 같은 값이어야 한다
+      CONSOLE_URL: https://console.prism-gateway.site   # 회사 로그인(SSO)을 마치고 돌아올 주소
     ports: ["8001:8000"]
 
   # 비용 없이 시험하기 위한 가짜 LLM. 밖에서는 접속할 수 없다
   fake-llm:
     <<: *common
     image: ${REGISTRY}/prism/fake-llm:${TAG}
+
+  # 관리자 콘솔 화면. ALB가 HTTPS를 풀어 3001 포트로 넘긴다. 로그인 쿠키는 HTTPS로 접속해야 저장된다
+  console-web:
+    <<: *common
+    image: ${REGISTRY}/prism/console-web:${TAG}
+    configs:
+      - source: console-web-nginx
+        target: /etc/nginx/conf.d/default.conf
+    ports: ["3001:80"]
+
+configs:
+  # console-web/nginx.conf 대신 쓴다. localhost가 아니어도 열리는 것만 다르다. $$는 $ 한 글자가 된다
+  console-web-nginx:
+    content: |
+      resolver 127.0.0.11 valid=2s;
+
+      upstream console {
+        zone console 64k;
+        server console-api:8000 resolve;
+      }
+
+      upstream gateway {
+        zone gateway 64k;
+        server gateway-api:8000 resolve;
+      }
+
+      # 다른 사이트가 브라우저를 시켜 관리자 API를 부르는 것을 막는다
+      map $$http_sec_fetch_site $$is_other_site {
+        default     1;
+        ""          0;
+        none        0;
+        same-origin 0;
+      }
+
+      server {
+        listen 80;
+        root /usr/share/nginx/html;
+
+        location / {
+          add_header Cache-Control no-cache;
+          add_header X-Frame-Options DENY;
+        }
+
+        # 모델 상태는 게이트웨이가 알고 있다. 로그인은 콘솔 API에 먼저 물어본다
+        location = /api/gateway/models {
+          auth_request /login-check;
+          proxy_pass http://gateway/health/models;
+        }
+
+        location = /login-check {
+          internal;
+          proxy_pass http://console/auth/me?app=console;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Authorization "";
+        }
+
+        # 회사 홈페이지의 링크와 회사 로그인이 여는 주소라, 다른 사이트에서 와도 받는다
+        location ~ ^/api/auth/company/(start|callback)$$ {
+          proxy_pass http://console/auth/company/$$1?$$args&app=console;
+          proxy_set_header Authorization "";
+        }
+
+        location /api/ {
+          if ($$is_other_site) { return 403; }
+          proxy_pass http://console/;
+          proxy_set_header Authorization "";   # 화면에서는 로그인만 받고 관리자 토큰은 받지 않는다
+        }
+      }

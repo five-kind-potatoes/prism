@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prism — 사내 개발 도구 원클릭 연결</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1117;
+      --card: #161923;
+      --card-2: #1c2130;
+      --border: #2a3144;
+      --text: #eef2ff;
+      --muted: #98a2b8;
+      --accent: #5b7cfa;
+      --accent-hover: #4768eb;
+      --ok: #22c55e;
+      --ok-bg: rgba(34, 197, 94, 0.12);
+      --err: #f87171;
+      --err-bg: rgba(248, 113, 113, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      background: radial-gradient(circle at top, #182038 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "Pretendard", "Malgun Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .shell {
+      width: min(560px, 100%);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+    .logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #5b7cfa, #8b5cf6);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #fff;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .subtitle { margin: 6px 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .status-card {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .status-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--muted);
+    }
+    .badge.on { background: var(--ok-bg); color: var(--ok); }
+    .status-meta {
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-all;
+      line-height: 1.4;
+    }
+    .field { margin-bottom: 14px; }
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 13.5px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .checks {
+      display: flex;
+      gap: 16px;
+      margin: 12px 0 16px;
+      font-size: 13px;
+    }
+    .checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .checks input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .btn-primary { width: 100%; background: var(--accent); color: #fff; padding: 12px 16px; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
+    .btn-danger {
+      background: transparent;
+      color: var(--err);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+    }
+    .btn-danger:hover:not(:disabled) { background: var(--err-bg); }
+    .banner {
+      display: none;
+      margin: 12px 0;
+      padding: 11px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .banner.show { display: block; }
+    .banner.ok { background: var(--ok-bg); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.3); }
+    .banner.err { background: var(--err-bg); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.3); }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+    @media (max-width: 520px) {
+      .status-grid, .two-col { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="brand">
+      <div class="logo">P</div>
+      <h1>Prism 개발 도구 연결</h1>
+    </div>
+    <p class="subtitle">
+      처음 한 번만 설정해 두면, 이후에는 평소처럼 <code>claude</code>나 <code>codex</code>를 실행할 때 자동으로 사내 Prism 게이트웨이에 연결됩니다.
+    </p>
+
+    <section class="status-grid" aria-label="현재 연결 상태">
+      <div class="status-card">
+        <div class="status-head">
+          <span>Claude Code</span>
+          <span id="claudeBadge" class="badge">미연결</span>
+        </div>
+        <div id="claudeMeta" class="status-meta">설정 확인 중...</div>
+      </div>
+      <div class="status-card">
+        <div class="status-head">
+          <span>Codex CLI</span>
+          <span id="codexBadge" class="badge">미연결</span>
+        </div>
+        <div id="codexMeta" class="status-meta">설정 확인 중...</div>
+      </div>
+    </section>
+
+    <div class="field">
+      <label for="gateway">Prism Gateway 주소</label>
+      <input id="gateway" type="text" value="__DEFAULT_GATEWAY__" placeholder="http://localhost:8002" />
+    </div>
+
+    <div class="field">
+      <label for="apiKey">개인 Prism 키</label>
+      <div class="row">
+        <input id="apiKey" type="password" placeholder="prism-..." autocomplete="off" />
+        <button id="verifyBtn" type="button" class="btn-secondary">키 확인</button>
+      </div>
+    </div>
+
+    <div id="verifyBanner" class="banner"></div>
+
+    <div class="checks">
+      <label><input id="enableClaude" type="checkbox" checked /> Claude Code 연결</label>
+      <label><input id="enableCodex" type="checkbox" checked /> Codex CLI 연결</label>
+    </div>
+
+    <button id="applyBtn" type="button" class="btn-primary">Prism 연결 적용</button>
+    <div id="resultBanner" class="banner"></div>
+    <p class="hint">
+      사용 모델은 관리자 콘솔 정책에 따라 자동 적용됩니다. 적용 전 기존 설정 파일은 <code>.prism.bak</code>으로 자동 백업됩니다.
+    </p>
+
+    <div class="footer">
+      <button id="disconnectBtn" type="button" class="btn-danger">연결 해제 (원복)</button>
+      <button id="closeBtn" type="button" class="btn-secondary">완료 · 프로그램 닫기</button>
+    </div>
+  </main>
+
+  <script>
+    const TOKEN = "__SETUP_TOKEN__";
+    const $ = (id) => document.getElementById(id);
+
+    function showBanner(el, kind, msg) {
+      el.className = "banner show " + kind;
+      el.textContent = msg;
+    }
+
+    function renderStatus(st) {
+      $("claudeBadge").textContent = st.claude_connected ? "연결됨" : "미연결";
+      $("claudeBadge").className = "badge" + (st.claude_connected ? " on" : "");
+      $("claudeMeta").textContent = st.claude_connected
+        ? `${st.claude_gateway} (${st.claude_model || "-"})`
+        : "아직 Prism에 연결되지 않았습니다.";
+
+      $("codexBadge").textContent = st.codex_connected ? "연결됨" : "미연결";
+      $("codexBadge").className = "badge" + (st.codex_connected ? " on" : "");
+      $("codexMeta").textContent = st.codex_connected
+        ? `${st.codex_gateway} (${st.codex_model || "-"})`
+        : "아직 Prism에 연결되지 않았습니다.";
+    }
+
+    async function api(path, body) {
+      const opts = {
+        method: body ? "POST" : "GET",
+        headers: { "X-Prism-Setup-Token": TOKEN },
+      };
+      if (body) {
+        opts.headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `요청 실패 (${res.status})`);
+      return data;
+    }
+
+    async function loadStatus() {
+      try {
+        const st = await api("/api/status");
+        renderStatus(st);
+        if (st.claude_connected && st.claude_gateway) $("gateway").value = st.claude_gateway;
+      } catch (e) {
+        showBanner($("resultBanner"), "err", e.message);
+      }
+    }
+
+    $("verifyBtn").addEventListener("click", async () => {
+      $("verifyBtn").disabled = true;
+      try {
+        const res = await api("/api/verify", {
+          gateway_url: $("gateway").value,
+          api_key: $("apiKey").value,
+        });
+        const models = [];
+        if (res.default_claude_alias) models.push(`Claude Code: ${res.default_claude_alias}`);
+        if (res.default_codex_alias) models.push(`Codex: ${res.default_codex_alias}`);
+        const suffix = models.length ? ` (${models.join(" · ")})` : "";
+        showBanner($("verifyBanner"), "ok", `키 확인 완료 — ${res.team} · ${res.service}${suffix}`);
+      } catch (e) {
+        showBanner($("verifyBanner"), "err", e.message);
+      } finally {
+        $("verifyBtn").disabled = false;
+      }
+    });
+
+    $("applyBtn").addEventListener("click", async () => {
+      $("applyBtn").disabled = true;
+      try {
+        const res = await api("/api/apply", {
+          gateway_url: $("gateway").value,
+          api_key: $("apiKey").value,
+          enable_claude: $("enableClaude").checked,
+          enable_codex: $("enableCodex").checked,
+        });
+        renderStatus(res.status);
+        const parts = [];
+        if (res.claude_updated) parts.push("Claude Code");
+        if (res.codex_updated) parts.push("Codex CLI");
+        let msg = `${parts.join(", ")} 설정을 완료했습니다! 이제 평소처럼 실행하면 Prism에 연결됩니다.`;
+        if (res.env_note) msg += " " + res.env_note;
+        showBanner($("resultBanner"), "ok", msg);
+      } catch (e) {
+        showBanner($("resultBanner"), "err", e.message);
+      } finally {
+        $("applyBtn").disabled = false;
+      }
+    });
+
+    $("disconnectBtn").addEventListener("click", async () => {
+      $("disconnectBtn").disabled = true;
+      try {
+        const res = await api("/api/disconnect", {});
+        renderStatus(res.status);
+        showBanner($("resultBanner"), "ok", "Prism 연결을 해제하고 기존 설정으로 복원했습니다.");
+      } catch (e) {
+        showBanner($("resultBanner"), "err", e.message);
+      } finally {
+        $("disconnectBtn").disabled = false;
+      }
+    });
+
+    $("closeBtn").addEventListener("click", async () => {
+      try { await api("/api/shutdown", {}); } catch {}
+      document.body.innerHTML = `<main class="shell"><h1>설정이 완료되었습니다</h1><p class="subtitle">이 브라우저 탭을 닫고 새 터미널에서 <code>claude</code> 또는 <code>codex</code>를 실행하세요.</p></main>`;
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

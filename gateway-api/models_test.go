@@ -65,4 +65,34 @@ func TestShowAliases(t *testing.T) {
 			t.Errorf("응답 = %d %s", w.Code, w.Body)
 		}
 	})
+
+	t.Run("Claude Code 게이트웨이 모델 탐색은 Anthropic 계열 별칭만 반환", func(t *testing.T) {
+		find := func(context.Context, []byte) (caller, error) { return caller{}, nil }
+		infos := func(context.Context) ([]aliasInfo, error) {
+			return []aliasInfo{
+				{Alias: "prism-claude-sonnet", Provider: "anthropic"},
+				{Alias: "prism-claude-demo", Provider: "fake-claude"},
+				{Alias: "prism-codex", Provider: "openai"},
+			}, nil
+		}
+		r := httptest.NewRequest("GET", "/v1/models", nil)
+		r.Header.Set("Authorization", "Bearer key")
+		r.Header.Set("User-Agent", "claude-cli/2.1.332")
+		w := httptest.NewRecorder()
+		requireKey(find, showAliasesWithProviders(nil, infos))(w, r)
+
+		var body struct {
+			Data []struct {
+				ID          string `json:"id"`
+				Type        string `json:"type"`
+				DisplayName string `json:"display_name"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || len(body.Data) != 2 || body.Data[0].ID != "prism-claude-sonnet" || body.Data[0].Type != "model" || body.Data[1].ID != "prism-claude-demo" {
+			t.Fatalf("Claude 탐색 응답 = %d %s", w.Code, w.Body.String())
+		}
+	})
 }

@@ -70,3 +70,36 @@ func TestRequireKey(t *testing.T) {
 		})
 	}
 }
+
+func TestRequireKeyXAPIKeyAndAnthropicError(t *testing.T) {
+	validHash := sha256.Sum256([]byte("claude-prism-key"))
+	find := func(_ context.Context, keyHash []byte) (caller, error) {
+		if bytes.Equal(keyHash, validHash[:]) {
+			return caller{KeyID: 3, TeamID: 4, Team: "개발팀", Service: "노도현-ClaudeCode"}, nil
+		}
+		return caller{}, errKeyNotFound
+	}
+
+	// x-api-key로 통과해야 한다
+	called := false
+	handler := requireKey(find, func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		showKey(w, r)
+	})
+	r := httptest.NewRequest("POST", "/v1/messages", nil)
+	r.Header.Set("x-api-key", "claude-prism-key")
+	w := httptest.NewRecorder()
+	handler(w, r)
+	if w.Code != 200 || !called || !strings.Contains(w.Body.String(), "개발팀") {
+		t.Fatalf("x-api-key 응답 = %d %s (called=%v)", w.Code, w.Body.String(), called)
+	}
+
+	// /v1/messages 인증 실패는 Anthropic 오류 형식이어야 한다
+	r2 := httptest.NewRequest("POST", "/v1/messages", nil)
+	r2.Header.Set("x-api-key", "wrong-key")
+	w2 := httptest.NewRecorder()
+	handler(w2, r2)
+	if w2.Code != 401 || !strings.Contains(w2.Body.String(), `"type":"error"`) || !strings.Contains(w2.Body.String(), `"authentication_error"`) {
+		t.Fatalf("/v1/messages 401 응답 = %d %s", w2.Code, w2.Body.String())
+	}
+}
