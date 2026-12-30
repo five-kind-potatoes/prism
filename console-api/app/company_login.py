@@ -31,7 +31,7 @@ router = APIRouter(prefix="/auth", tags=["로그인"])
 settings_router = APIRouter(
     prefix="/login-settings",
     dependencies=[Depends(require_admin)],
-    tags=["로그인 설정"],
+    tags=["로그인 관리"],
 )
 logger = logging.getLogger("uvicorn.error")
 
@@ -130,7 +130,7 @@ def list_methods(response: Response) -> Methods:
     return Methods(password=row["is_password_on"], company=row["is_company_on"])
 
 
-@settings_router.get("", summary="로그인 설정")
+@settings_router.get("", summary="로그인 관리")
 def get_settings() -> Settings:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         return show(cur)

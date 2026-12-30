@@ -8,7 +8,7 @@ import { useLoad, Waiting } from './load'
 import { loginTest } from './login'
 import { pageLink } from './menu'
 
-export const LOGIN_SETTINGS_PAGE = '설정/로그인 설정'
+export const LOGIN_SETTINGS_PAGE = '보안/로그인 관리'
 const ACCOUNT_PAGE_NAME = ACCOUNT_PAGE.split('/').at(-1) // 화면 이름이나 메뉴 위치가 바뀌면 링크도 따라 바뀐다
 
 /** 로그인 방식을 켜고 끄고, 회사 로그인(SSO)을 연결한다. 전체 관리자만 쓴다 */
