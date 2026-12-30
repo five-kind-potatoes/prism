@@ -33,8 +33,8 @@ const Failure = ({ error }: { error: string }) =>
   )
 
 const loadAccounts = async () => {
-  const [accounts, teams, positions, methods] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions(), consoleApi.loginMethods()])
-  return { accounts, teams, positions, hasPasswords: methods.password }
+  const [accounts, teams, positions, login] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions(), consoleApi.loginSettings()])
+  return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
 type Work = 'new' | 'move' | 'password'
 
@@ -82,6 +82,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
                   <span className="small muted policy-note">{account.employee_no}
                     {account.login_id && account.login_id !== account.employee_no && ` · 아이디 ${account.login_id}`}
                     {account.email && ` · ${account.email}`}
+                    {data.needsEmail && !account.email && !account.is_company_linked && ' · 회사 이메일 없음'}
                   </span>
                 </th>
                 <td data-label="팀">{account.team ?? '-'}</td>
@@ -89,7 +90,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
                 <td data-label="상태">{account.is_active ? '사용 중' : <span className="muted">꺼짐</span>}</td>
                 <td>
                   <span className="account-buttons">
-                    <button disabled={account.employee_no === myNo} aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
+                    <button aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
                       정보 변경
                     </button>
                     {account.is_company_linked && (
@@ -144,6 +145,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
       {open && data && (
         <AccountDialog
           {...open}
+          isOwn={open.account?.employee_no === myNo}
           teams={data.teams}
           positions={data.positions}
           hasPasswords={data.hasPasswords}
@@ -158,7 +160,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
 }
 
 /** 비밀번호는 서버가 만들어 한 번만 보여준다. 직원 비밀번호를 꺼 두었으면 직원을 등록해도 만들지 않는다 */
-function AccountDialog({ work, account, teams, positions, hasPasswords, onClose }: { work: Work; account?: Account; teams: Team[]; positions: Position[]; hasPasswords: boolean; onClose: () => void }) {
+function AccountDialog({ work, account, teams, positions, hasPasswords, isOwn, onClose }: { work: Work; account?: Account; teams: Team[]; positions: Position[]; hasPasswords: boolean; isOwn: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [employeeNo, setEmployeeNo] = useState('')
   const [loginId, setLoginId] = useState('')
@@ -182,7 +184,7 @@ function AccountDialog({ work, account, teams, positions, hasPasswords, onClose 
         else close()
       } else if (work === 'password') setPassword((await consoleApi.resetPassword(account.id)).password)
       else {
-        await consoleApi.changeAccount(account.id, { ...place, email: email.trim() || null })
+        await consoleApi.changeAccount(account.id, { ...(isOwn ? {} : place), email: email.trim() || null })
         close()
       }
     })
@@ -223,8 +225,14 @@ function AccountDialog({ work, account, teams, positions, hasPasswords, onClose 
                 회사 이메일
                 <input type="email" value={email} maxLength={200} placeholder="회사 로그인을 이메일로 연결할 때만" autoComplete="off" onChange={(event) => setEmail(event.target.value)} />
               </label>
-              <PlaceSelect label="팀" items={teams} value={place.team_id} onChange={(team_id) => setPlace({ ...place, team_id })} />
-              <PlaceSelect label="직위" items={positions} value={place.position_id} onChange={(position_id) => setPlace({ ...place, position_id })} />
+              {isOwn ? (
+                <p className="small muted">자기 팀과 직위는 다른 전체 관리자가 바꿀 수 있어요.</p>
+              ) : (
+                <>
+                  <PlaceSelect label="팀" items={teams} value={place.team_id} onChange={(team_id) => setPlace({ ...place, team_id })} />
+                  <PlaceSelect label="직위" items={positions} value={place.position_id} onChange={(position_id) => setPlace({ ...place, position_id })} />
+                </>
+              )}
               {losesOwn && <p className="notice warn">팀을 옮기면 이 직원에게 따로 준 콘솔 권한 {account.permissions.length}개는 꺼져요.</p>}
             </>
           )}

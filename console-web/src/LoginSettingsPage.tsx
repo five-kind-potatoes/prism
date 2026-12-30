@@ -1,12 +1,15 @@
-import { ClipboardPaste, Copy, Eye, EyeOff } from 'lucide-react'
+import { ChevronRight, ClipboardPaste, Copy, Eye, EyeOff } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { ACCOUNT_PAGE } from './AccountPage'
 import { type Connection, consoleApi, type LoginSettings, type MatchBy } from './consoleApi'
 import { timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { loginTest } from './login'
+import { pageLink } from './menu'
 
 export const LOGIN_SETTINGS_PAGE = '설정/로그인 설정'
+const ACCOUNT_PAGE_NAME = ACCOUNT_PAGE.split('/').at(-1) // 화면 이름이나 메뉴 위치가 바뀌면 링크도 따라 바뀐다
 
 /** 로그인 방식을 켜고 끄고, 회사 로그인(SSO)을 연결한다. 전체 관리자만 쓴다 */
 export function LoginSettingsPage() {
@@ -75,6 +78,15 @@ function Methods({ settings, onChange }: PartProps) {
             </span>
           </label>
         </li>
+        <li>
+          <a className="row" href={pageLink(ACCOUNT_PAGE)}>
+            <span>
+              <b>{ACCOUNT_PAGE_NAME}로 가기</b>
+              <span className="small muted policy-note">로그인할 직원을 등록하고 사번, 회사 이메일, 비밀번호를 관리해요.</span>
+            </span>
+            <ChevronRight size={16} aria-hidden />
+          </a>
+        </li>
       </ul>
       {!is_password_on && !is_company_on && <p className="notice warn">지금은 직원이 새로 로그인할 수 없어요. 회사 계정을 연결해 주세요.</p>}
       {!isAsking && <Failure error={error} />}
@@ -93,7 +105,7 @@ function Methods({ settings, onChange }: PartProps) {
               {!is_company_on && <p className="notice warn">회사 계정이 꺼져 있어서, 끄면 직원이 새로 로그인할 수 없어요.</p>}
             </>
           ) : (
-            <p>직원 비밀번호를 프리즘이 보관하게 돼서, 지킬 책임도 함께 생겨요. 켠 다음 사용자관리에서 직원마다 비밀번호를 만들어 주세요.</p>
+            <p>직원 비밀번호를 프리즘이 보관하게 돼서, 지킬 책임도 함께 생겨요. 켠 다음 {ACCOUNT_PAGE_NAME}에서 직원마다 비밀번호를 만들어 주세요.</p>
           )}
         </Ask>
       )}
@@ -205,7 +217,7 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
             <option value="email">회사 이메일</option>
           </select>
           <span className="small muted">
-            {matchBy === 'email' ? '사용자관리에 적은 회사 이메일과 같은 직원으로 로그인해요.' : '사용자관리의 사번과 같은 직원으로 로그인해요. 이메일은 적지 않아도 돼요.'} 등록하지 않은 사람은 들어올 수 없어요.
+            {matchBy === 'email' ? `${ACCOUNT_PAGE_NAME}에 적은 회사 이메일과 같은 직원으로 로그인해요.` : `${ACCOUNT_PAGE_NAME}의 사번과 같은 직원으로 로그인해요. 이메일은 적지 않아도 돼요.`} 등록하지 않은 사람은 들어올 수 없어요.
           </span>
         </label>
         {matchBy === 'employee_no' && (

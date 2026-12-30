@@ -486,11 +486,16 @@ def test_비밀번호를_재설정하면_이전_로그인과_비밀번호를_못
     assert log_in(account, new)[1].status_code == 200
 
 
-def test_자기_권한은_내릴_수_없다(make):
+def test_자기_계정은_이메일만_바꿀_수_있다(make):
     account, password = make("admin")
     browser, _ = log_in(account, password)
     path = f"/accounts/{account['id']}"
-    assert browser.patch(path, json={"is_active": False}).status_code == 409
+    email = f"{account['employee_no']}@example.com"
+    for refused in ({"is_active": False}, {"role": "employee"}, {"team_id": None}):
+        assert browser.patch(path, json=refused).status_code == 409
+        assert browser.patch(path, json=refused | {"email": email}).status_code == 409
+    changed = browser.patch(path, json={"email": email})
+    assert changed.json() == account | {"email": email}
 
 
 def test_계정은_사번이_겹칠_수_없고_대소문자를_구분하지_않는다(make):

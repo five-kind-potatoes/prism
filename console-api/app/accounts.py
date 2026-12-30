@@ -278,8 +278,9 @@ def change_account(
 
     팀이 바뀌면 이 사람에게 따로 준 권한은 DB가 지운다.
     """
-    if account_id == request.state.actor.account_id:
-        raise HTTPException(409, "자기 계정은 바꿀 수 없습니다")
+    is_own = account_id == request.state.actor.account_id
+    if is_own and body.model_fields_set - {"email"}:
+        raise HTTPException(409, "자기 계정은 이메일만 바꿀 수 있습니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         is_password_on = lock_password_setting(cur)
         # 전체 관리자 두 명이 동시에 서로를 내려 아무도 남지 않는 일을 막는다
