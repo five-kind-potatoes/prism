@@ -22,9 +22,8 @@ type sseEvent struct {
 }
 
 // nativeStreamHook은 프로토콜별 SSE 이벤트를 검사·복원하고 사용량과 종료 여부를 추적한다.
-// progress는 생각 중(thinking/reasoning/ping) 등 클라이언트에 바로 흘려보내야 할 진행 신호인지 나타낸다.
 type nativeStreamHook interface {
-	process(ev sseEvent) (out []sseEvent, hasContent bool, progress bool, done bool, errMsg string, err error)
+	process(ev sseEvent) (out []sseEvent, hasContent bool, done bool, errMsg string, err error)
 	usage() *usage
 }
 
@@ -447,7 +446,7 @@ func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, h
 	}
 
 	dispatch := func(ev sseEvent) (done bool, failed *failure, err error) {
-		out, hasContent, progress, finished, errMsg, err := hook.process(ev)
+		out, hasContent, finished, errMsg, err := hook.process(ev)
 		if err != nil {
 			return false, nil, err
 		}
@@ -459,8 +458,13 @@ func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, h
 			ms := time.Since(c.start).Milliseconds()
 			c.entry.FirstTokenMS = &ms
 		}
-		if !begun && !hasContent && !progress && !finished {
-			early = append(early, out...)
+		if !begun && !hasContent && !finished {
+			// 실제 글자나 도구 호출이 나오기 전에는 c.open()을 열지 않아 ping·생각 중 오류 시에도 대체 모델로 넘어갈 수 있다.
+			for _, item := range out {
+				if item.Event != "ping" {
+					early = append(early, item)
+				}
+			}
 			return false, nil, nil
 		}
 		if !begun {

@@ -400,3 +400,59 @@ func TestMessagesClientStopMidStreamDoesNotBillOneToken(t *testing.T) {
 		t.Errorf("중간 중단 예산(%s)이 1토큰 비용(%s) 이하로 적게 빠졌다", e.Budget.String(), oneTokenCost.String())
 	}
 }
+
+func TestMessagesFallbackAfterPingOverloadedError(t *testing.T) {
+	var seenModels []string
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		m, _ := body["model"].(string)
+		seenModels = append(seenModels, m)
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(name, data string) {
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
+			w.(http.Flusher).Flush()
+		}
+		if m == "claude-sonnet-4-6" {
+			// 첫 모델은 ping과 빈 thinking 뒤에 overloaded_error를 낸다 -> 스트림이 아직 안 열렸으므로 대체 모델로 넘어가야 한다
+			send("message_start", `{"type":"message_start","message":{"id":"msg_err","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":50,"output_tokens":1}}}`)
+			send("ping", `{"type":"ping"}`)
+			send("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`)
+			send("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}`)
+			send("error", `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
+			return
+		}
+		send("message_start", `{"type":"message_start","message":{"id":"msg_fb","type":"message","role":"assistant","model":"claude-haiku-4-5","content":[],"usage":{"input_tokens":50,"output_tokens":1}}}`)
+		send("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
+		send("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"대체 모델 답변"}}`)
+		send("content_block_stop", `{"type":"content_block_stop","index":0}`)
+		send("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}`)
+		send("message_stop", `{"type":"message_stop"}`)
+	}, nil, func(g *gateway) {
+		g.findFallbacks = func(context.Context, string, string) ([]model, error) {
+			return []model{{
+				Provider: "fake-claude", Name: "claude-haiku-4-5",
+				Price: price{Input: 1, CachedInput: 0.1, CacheWrite: 1.25, Output: 5},
+			}}, nil
+		}
+	})
+
+	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
+		"model":"prism-claude","max_tokens":512,"stream":true,"messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req.Header.Set("x-api-key", "prism-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "대체 모델 답변") {
+		t.Fatalf("ping 뒤 오류에서 대체 모델로 넘어가지 못함: status=%d models=%v body=%s", resp.StatusCode, seenModels, body)
+	}
+	e := nextLog(t, logs)
+	if e.Status != 200 || e.Model.Name != "claude-haiku-4-5" || e.Attempts != 2 {
+		t.Errorf("폴백 로그 불일치: %+v", e)
+	}
+}

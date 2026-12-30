@@ -245,16 +245,13 @@ func (h *anthropicStreamHook) usage() *usage {
 	return &u
 }
 
-func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent bool, progress bool, done bool, errMsg string, err error) {
+func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent bool, done bool, errMsg string, err error) {
 	var meta struct {
 		Type    string `json:"type"`
 		Index   int    `json:"index"`
 		Message struct {
 			Usage *claudeUsage `json:"usage"`
 		} `json:"message"`
-		ContentBlock struct {
-			Type string `json:"type"`
-		} `json:"content_block"`
 		Delta struct {
 			Type        string `json:"type"`
 			Text        string `json:"text"`
@@ -267,7 +264,7 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(ev.Data, &meta); err != nil {
-		return nil, false, false, false, "", err
+		return nil, false, false, "", err
 	}
 
 	eventType := meta.Type
@@ -285,33 +282,24 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		if meta.Message.Usage != nil {
 			h.used = *meta.Message.Usage
 		}
-		return []sseEvent{ev}, false, false, false, "", nil
-
-	case "ping":
-		return []sseEvent{ev}, false, true, false, "", nil
-
-	case "content_block_start":
-		// thinking 블록 시작 등 진행 신호는 클라이언트에 즉시 흘려보낸다
-		return []sseEvent{ev}, false, meta.ContentBlock.Type == "thinking" || meta.ContentBlock.Type == "redacted_thinking", false, "", nil
+		return []sseEvent{ev}, false, false, "", nil
 
 	case "content_block_delta":
 		hasContent = meta.Delta.Text != "" || meta.Delta.PartialJSON != "" || meta.Delta.Thinking != ""
-		// 최신 Claude는 생각하는 동안 빈 thinking_delta("")나 signature_delta를 보내므로 progress=true로 즉시 전달한다
-		isProgress := meta.Delta.Type == "thinking_delta" || meta.Delta.Type == "signature_delta"
 		if len(h.mask.numbers) == 0 {
-			return []sseEvent{ev}, hasContent, isProgress, false, "", nil
+			return []sseEvent{ev}, hasContent, false, "", nil
 		}
 		if meta.Delta.Type != "text_delta" && meta.Delta.Type != "input_json_delta" {
-			return []sseEvent{ev}, hasContent, isProgress, false, "", nil
+			return []sseEvent{ev}, hasContent, false, "", nil
 		}
 		restored, suppress, err := h.restoreDelta(ev, meta.Index, meta.Delta.Type)
 		if err != nil {
-			return nil, false, false, false, "", err
+			return nil, false, false, "", err
 		}
 		if suppress {
-			return nil, false, false, false, "", nil
+			return nil, false, false, "", nil
 		}
-		return []sseEvent{restored}, true, false, false, "", nil
+		return []sseEvent{restored}, true, false, "", nil
 
 	case "content_block_stop":
 		var events []sseEvent
@@ -326,29 +314,29 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 			}
 		}
 		events = append(events, ev)
-		return events, hasContent, false, false, "", nil
+		return events, hasContent, false, "", nil
 
 	case "message_delta":
 		if !isNull(meta.Usage) {
 			if err := json.Unmarshal(meta.Usage, &h.used); err != nil {
-				return nil, false, false, false, "", err
+				return nil, false, false, "", err
 			}
 			h.hasFinalUsage = true
 		}
-		return []sseEvent{ev}, false, false, false, "", nil
+		return []sseEvent{ev}, false, false, "", nil
 
 	case "message_stop":
-		return []sseEvent{ev}, false, false, true, "", nil
+		return []sseEvent{ev}, false, true, "", nil
 
 	case "error":
 		msg := meta.Error.Message
 		if msg == "" {
 			msg = "LLM 공급사에서 오류가 발생했습니다"
 		}
-		return nil, false, false, false, msg, nil
+		return nil, false, false, msg, nil
 	}
 
-	return []sseEvent{ev}, false, false, false, "", nil
+	return []sseEvent{ev}, false, false, "", nil
 }
 
 func (h *anthropicStreamHook) restoreDelta(ev sseEvent, index int, deltaType string) (sseEvent, bool, error) {
