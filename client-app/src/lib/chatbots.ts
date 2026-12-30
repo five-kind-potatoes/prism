@@ -7,6 +7,8 @@ export interface DepartmentChatbot {
   name: string;
   team: string;
   description: string;
+  /** 이 챗봇이 늘 쓰는 모델 별칭. 범용 채팅에서 고른 모델은 따르지 않는다 */
+  alias: string;
   icon: ChatbotIconKey;
   accent: "emerald" | "violet" | "blue" | "amber";
   greeting: string;
@@ -20,6 +22,7 @@ export const DEPARTMENT_CHATBOTS: DepartmentChatbot[] = [
     id: "hr-leave",
     name: "연차·근태 챗봇",
     team: "인사팀",
+    alias: "prism-fast",
     description: "연차 발생 기준, 반차·반반차, 경조사 휴가와 신청 절차를 안내합니다.",
     icon: "calendar",
     accent: "emerald",
@@ -59,40 +62,10 @@ export const DEPARTMENT_CHATBOTS: DepartmentChatbot[] = [
     ],
   },
   {
-    id: "mkt-copy",
-    name: "마케팅 카피 챗봇",
-    team: "마케팅팀",
-    description: "브랜드 톤에 맞춘 SNS 문구, 뉴스레터 제목, 이벤트 카피를 제안합니다.",
-    icon: "megaphone",
-    accent: "violet",
-    greeting:
-      "안녕하세요! 마케팅팀 카피 챗봇입니다.\n홍보할 기능이나 이벤트, 타깃 고객을 알려주시면 브랜드 톤에 맞는 문구 시안을 바로 만들어 드릴게요.",
-    quickPrompts: [
-      "신규 기능 출시 뉴스레터 제목 5개 뽑아줘",
-      "B2B 세미나 초대 이메일 초안 써줘",
-      "SNS 론칭 홍보 문구 3가지 버전 만들어줘",
-    ],
-    systemPrompt:
-      "당신은 사내 마케팅팀이 운영하는 '마케팅 카피 챗봇'입니다. 첨부된 브랜드 톤앤매너 가이드를 반영해 실무에 바로 쓸 수 있는 카피·이메일·SNS 문구 시안을 한국어로 제안하세요. 모바일 채팅창에서 비교하기 쉽게 2~3개 옵션으로 간결하게 제시하세요.",
-    references: [
-      {
-        id: "mkt-brand-guide",
-        version: "2026-Q4",
-        source: "manual",
-        text: [
-          "[사내 마케팅 브랜드 톤앤매너 가이드]",
-          "- 핵심 톤: 명확하고 신뢰감 있는 실무 파트너 ('과장된 감탄사 남발 금지', '구체적 효익 중심')",
-          "- 이메일 제목 권장 길이: 24~36자 이내, 숫자·핵심 이점을 앞부분에 배치",
-          "- 금지 표현: '업계 최초'(법무 검증 없이 사용 금지), '100% 보장', '무조건'",
-          "- CTA 문구: '지금 바로 체험하기', '도입 사례 확인하기', '데모 일정 잡기'",
-        ].join("\n"),
-      },
-    ],
-  },
-  {
     id: "it-helpdesk",
     name: "IT·총무 지원 챗봇",
     team: "IT·총무팀",
+    alias: "prism-fast",
     description: "VPN 접속, 사내 계정, 장비 신청, 법인카드·경비 정산 절차를 안내합니다.",
     icon: "laptop",
     accent: "blue",
@@ -129,6 +102,7 @@ export const DEPARTMENT_CHATBOTS: DepartmentChatbot[] = [
     id: "sec-policy",
     name: "보안·법무 챗봇",
     team: "법무·보안팀",
+    alias: "prism-smart", // 계약은 틀리면 손해가 커서 고성능 모델을 쓴다
     description: "외부 파일 공유 기준, 개인정보 취급 수칙, NDA 체크포인트를 확인합니다.",
     icon: "shield",
     accent: "amber",

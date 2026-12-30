@@ -18,6 +18,8 @@ type requestLog struct {
 	Caller       caller
 	Prism        prismInfo
 	Alias        string
+	Requested    string // 라우터를 거친 요청이 처음 부른 별칭. 거치지 않았으면 비어 있다
+	RouteReason  string // 라우터가 Alias를 고른 이유
 	Model        model
 	Stream       bool
 	Status       int
@@ -68,13 +70,16 @@ func insertLog(ctx context.Context, db execer, e requestLog) error {
 				id, team_id, api_key_id, task_name, prompt_version,
 				model_alias, provider, provider_model, is_streaming,
 				status_code, error_code, input_tokens, output_tokens, cost_usd,
-				first_token_ms, latency_ms, user_id, personal_info, budget_usd, attempts
+				first_token_ms, latency_ms, user_id, personal_info, budget_usd, attempts,
+				requested_alias, route_reason
 			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
-				NULLIF($17, ''), $18::jsonb, $19::numeric, $20)`,
+				NULLIF($17, ''), $18::jsonb, $19::numeric, $20,
+				NULLIF($21, ''), NULLIF($22, ''))`,
 		e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
 		e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
 		e.Status, e.ErrorCode, input, output, cost,
-		e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts)
+		e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts,
+		e.Requested, e.RouteReason)
 	return err
 }
 

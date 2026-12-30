@@ -120,6 +120,11 @@ func TestAutoRoutingEasyAndHard(t *testing.T) {
 	if len(logs) != 2 || logs[0].Alias != "prism-fast" || logs[1].Alias != "prism-smart" {
 		t.Fatalf("기록된 별칭이 다름: %+v", logs)
 	}
+	for _, e := range logs {
+		if e.Requested != "prism-auto" || e.RouteReason != "embedding_router" {
+			t.Errorf("라우터의 판단이 기록되지 않음: 요청한 별칭 %q, 이유 %q", e.Requested, e.RouteReason)
+		}
+	}
 }
 
 func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
@@ -140,6 +145,7 @@ func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
 	}))
 	defer llmSrv.Close()
 
+	var logged requestLog
 	g := &gateway{
 		providers:     map[string]provider{"fake": {BaseURL: llmSrv.URL}},
 		client:        llmSrv.Client(),
@@ -155,7 +161,7 @@ func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
 		pickAlias:     newHTTPRouter(slowRouter.URL, "prism-smart", 30*time.Millisecond, slowRouter.Client()),
 		limits:        noopLimiter{},
 		budget:        noopBudget{},
-		save:          func(_ context.Context, _ requestLog) error { return nil },
+		save:          func(_ context.Context, e requestLog) error { logged = e; return nil },
 		timeout:       5 * time.Second,
 		answerLimit:   5 * time.Second,
 	}
@@ -173,6 +179,9 @@ func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
 	}
 	if got := rec.Header().Get("X-Prism-Route-Reason"); got != "router_fallback" {
 		t.Fatalf("폴백 사유는 router_fallback이어야 함, 실제 %q", got)
+	}
+	if logged.Requested != "prism-auto" || logged.Alias != "prism-smart" || logged.RouteReason != "router_fallback" {
+		t.Errorf("폴백이 기록되지 않음: %+v", logged)
 	}
 }
 
