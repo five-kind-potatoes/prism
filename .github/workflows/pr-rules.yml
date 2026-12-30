@@ -1,0 +1,39 @@
+# PR이 팀 규칙에 맞는지 검사한다. PR 제목을 고치면 다시 실행된다
+name: pr-rules
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  rules:
+    name: 규칙 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 브랜치와 PR 제목 확인하기
+        env:
+          FROM: ${{ github.head_ref }}
+          TO: ${{ github.base_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          kinds='feat|fix|docs|refactor|chore'
+          name_rule="^($kinds)/.+"
+          title_rule="^($kinds): .+"
+          result=0
+          fail() { echo "::error::$1"; result=1; }
+
+          case "$TO" in
+            dev)
+              [[ "$FROM" =~ $name_rule ]] || fail "브랜치 이름은 '종류/작업-내용' 형식이어야 한다. 예: feat/base-servers"
+              [[ "$TITLE" =~ $title_rule ]] || fail "PR 제목은 '종류: 내용' 형식이어야 한다. 예: feat: 기본 서버 추가"
+              ;;
+            deploy)
+              [[ "$FROM" == dev ]] || fail "deploy에는 dev만 합칠 수 있다"
+              ;;
+            main)
+              [[ "$FROM" == deploy ]] || fail "main에는 deploy만 합칠 수 있다"
+              ;;
+          esac
+          exit $result

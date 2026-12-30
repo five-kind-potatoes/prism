@@ -1,0 +1,53 @@
+# deploy 브랜치에 합쳐지면 이미지를 만들어 AWS 서버에 1대씩 배포한다
+# 롤백: Actions 탭 > deploy > Run workflow에서 deploy 브랜치를 고르고 이전 버전을 적는다
+name: deploy
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 되돌릴 버전 (커밋 앞 7자리)
+        required: true
+
+permissions:
+  contents: read
+  id-token: write   # AWS에 신원을 증명할 토큰을 받는다. 액세스 키는 저장하지 않는다
+
+# 배포가 겹치지 않게 앞의 배포가 끝난 뒤 시작한다
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: AWS에 배포
+    if: github.ref == 'refs/heads/deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AWS_REGION: ap-northeast-2
+      ROLLBACK_VERSION: ${{ inputs.version }}
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+
+      - name: AWS에서 prism-deploy 역할 받기
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          mask-aws-account-id: true
+          role-duration-seconds: 3600
+
+      - name: 이미지를 만들어 ECR에 올리기
+        if: github.event_name == 'push'
+        run: bash deploy/push-images.sh
+
+      - name: 서버에 1대씩 배포하기
+        if: github.event_name == 'push'
+        run: bash deploy/rollout.sh "${GITHUB_SHA::7}" --migrate
+
+      - name: 이전 버전으로 되돌리기
+        if: github.event_name == 'workflow_dispatch'
+        run: bash deploy/rollout.sh "$ROLLBACK_VERSION"   # DB는 되돌리지 않는다

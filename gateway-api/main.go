@@ -1,0 +1,151 @@
+package main
+
+import (
+	"context"
+	"crypto/cipher"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+)
+
+func main() {
+	// 종료 신호(SIGTERM, Ctrl+C)를 받으면 ctx가 취소된다
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+
+	// 여기서는 주소 형식만 확인한다. 실제 연결은 /health/db, /health/redis에서 확인한다.
+	db, err := pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal("DATABASE_URL 형식이 잘못되었습니다")
+	}
+	defer db.Close()
+
+	redisURL := os.Getenv("REDIS_URL")
+	if redisURL == "" {
+		redisURL = "redis://localhost:6379"
+	}
+	redisOptions, err := redis.ParseURL(redisURL)
+	if err != nil {
+		log.Fatal("REDIS_URL 형식이 잘못되었습니다")
+	}
+	// 고장 났을 때 답변이 늦어지지 않도록 다시 시도하지 않는다. 그동안은 임시 한도를 쓴다
+	redisOptions.MaxRetries, redisOptions.DialerRetries = -1, 1
+	redisOptions.DialTimeout, redisOptions.ReadTimeout, redisOptions.WriteTimeout = sharedTimeout, sharedTimeout, sharedTimeout
+	cache := redis.NewClient(redisOptions)
+	defer cache.Close()
+
+	mux := http.NewServeMux()
+
+	// 서버가 켜져 있는지 확인한다. AWS의 health check가 이 주소로 접속한다.
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "gateway-api"})
+	})
+	mux.HandleFunc("GET /health/db", check("DB", db.Ping))
+	mux.HandleFunc("GET /health/redis", check("Redis", func(ctx context.Context) error {
+		return cache.Ping(ctx).Err()
+	}))
+
+	// 여기부터는 Prism 키가 있어야 한다.
+	var box cipher.AEAD
+	if secret := os.Getenv("PROVIDER_KEY_SECRET"); secret != "" {
+		if box, err = newBox(secret); err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		log.Println("PROVIDER_KEY_SECRET이 없어 실제 LLM은 쓸 수 없습니다")
+	}
+	find := findCallerInDB(db)
+	store := &shared{rdb: cache}
+	limits, budget := newSharedLimits(store), newDBBudget(db)
+	g := &gateway{
+		providers:       knownProviders(),
+		client:          newLLMClient(),
+		findModel:       findModelInDB(db),
+		findFallbacks:   findFallbacksInDB(db),
+		findKey:         findProviderKeyInDB(db, box),
+		check:           maskRequest,
+		pickAlias:       newHTTPRouterFromEnv(),
+		limits:          limits,
+		budget:          budget,
+		save:            saveLogInDB(db),
+		timeout:         maxRequestTime,
+		firstTokenLimit: firstTokenLimit,
+		answerLimit:     answerLimit,
+		retryWaits:      retryWaits,
+	}
+	g.health = newHealth(store, g.probe)
+	go limits.watch(ctx)
+	go budget.watch(ctx)
+	go g.health.watch(ctx)
+	mux.HandleFunc("GET /health/models", showModels(db, g.health))
+	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
+	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
+
+	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		log.Println("gateway-api 시작: 8000번 포트")
+		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	// 종료할 때는 새 요청을 받지 않고, 진행 중인 답변을 마친 뒤 끝낸다
+	<-ctx.Done()
+	log.Println("gateway-api 종료 중: 진행 중인 답변을 기다립니다")
+	wait, cancel := context.WithTimeout(context.Background(), maxRequestTime)
+	defer cancel()
+	if err := server.Shutdown(wait); err != nil {
+		log.Printf("답변을 다 마치지 못하고 종료합니다: %v", err)
+	}
+}
+
+// maxRequestTime은 요청 하나에 허용하는 최대 시간이다.
+const maxRequestTime = 5 * time.Minute
+
+// knownProviders는 Prism이 연결할 수 있는 LLM 공급사다. 키는 DB에 암호화해 두고 요청마다 찾는다.
+func knownProviders() map[string]provider {
+	providers := map[string]provider{
+		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true},
+		"anthropic": {BaseURL: "https://api.anthropic.com/v1", NeedsKey: true, Claude: true},
+	}
+	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
+		providers["fake"] = provider{BaseURL: url}
+		providers["fake-claude"] = provider{BaseURL: url, Claude: true}
+	}
+	return providers
+}
+
+// newLLMClient는 LLM 공급사와의 연결을 여러 요청이 다시 쓰게 한다. 기본값은 공급사마다 2개뿐이다.
+func newLLMClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = 100
+	return &http.Client{Transport: transport}
+}
+
+// check는 3초 안에 연결되는지 확인하는 주소를 만든다.
+func check(name string, ping func(context.Context) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := ping(ctx); err != nil {
+			log.Printf("%s 연결 실패: %v", name, err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": name + "에 연결할 수 없습니다"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}

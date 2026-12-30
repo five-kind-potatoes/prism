@@ -1,0 +1,47 @@
+{
+  "name": "prism-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prism 사내 AI 워크스페이스 데스크톱 앱 (Electron)",
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "cross-env PRISM_DEV_URL=http://127.0.0.1:5173 electron .",
+    "start": "electron .",
+    "build": "electron-builder"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.fivekindpotatoes.prism.desktop",
+    "productName": "Prism",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": ["serviceKeys.cjs"]
+      },
+      {
+        "from": "../dist",
+        "to": "renderer",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": ["nsis"]
+    },
+    "mac": {
+      "target": ["dmg"]
+    },
+    "linux": {
+      "target": ["AppImage"]
+    }
+  }
+}

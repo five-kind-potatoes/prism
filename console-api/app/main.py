@@ -1,0 +1,38 @@
+import logging
+
+import psycopg
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app import limits, models, providers, requests, stats, teams
+from app.db import connect
+
+app = FastAPI(title="Prism console API")
+app.include_router(teams.router)
+app.include_router(teams.keys_router)
+app.include_router(limits.router)
+app.include_router(models.router)
+app.include_router(providers.router)
+app.include_router(requests.router)
+app.include_router(stats.router)
+
+
+@app.exception_handler(psycopg.OperationalError)
+def db_unavailable(request: Request, error: psycopg.OperationalError):
+    """DB에 연결할 수 없으면 어느 주소에서든 503을 보낸다."""
+    logging.getLogger("uvicorn.error").error("DB 연결 실패: %s", error)
+    return JSONResponse({"detail": "DB에 연결할 수 없습니다"}, status_code=503)
+
+
+@app.get("/health", tags=["상태 확인"])
+def health():
+    """서버가 켜져 있는지 확인한다. AWS의 health check가 이 주소로 접속한다."""
+    return {"status": "ok", "service": "console-api"}
+
+
+@app.get("/health/db", tags=["상태 확인"])
+def health_db():
+    """DB에 연결되는지 확인한다."""
+    with connect() as conn:
+        conn.execute("SELECT 1")
+    return {"status": "ok"}

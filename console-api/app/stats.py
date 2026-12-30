@@ -1,0 +1,151 @@
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg.rows import dict_row
+from pydantic import BaseModel
+
+from app.auth import require_admin
+from app.db import connect
+
+router = APIRouter(
+    prefix="/stats", dependencies=[Depends(require_admin)], tags=["통계"]
+)
+
+MAX_DAYS = 92
+
+# 규칙대로 막은 요청과 사용자가 끊은 요청. 고장이 아니므로 실패로 세지 않는다
+NOT_FAILED = [
+    "personal_info_blocked",
+    "model_not_allowed",
+    "rate_limited",
+    "request_exceeds_rate_limit",
+    "budget_exceeded",
+    "cost_not_predictable",
+    "unsupported_parameter",
+    "client_disconnected",
+]
+
+
+class Sum(BaseModel):
+    requests: int = 0
+    failed: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: Decimal = Decimal(0)  # 공급사가 알려준 실제 비용
+    average_latency_ms: int | None = None  # 답변을 마친 요청만. 없으면 비어 있다
+    blocked: int = 0  # 개인정보 때문에 막은 요청
+    masked: int = 0  # 개인정보를 가리고 보낸 요청
+
+
+class DaySum(Sum):
+    day: date
+
+
+class NamedSum(Sum):
+    name: str | None  # 모델을 부르기 전에 끝났거나 직원 ID가 없으면 비어 있다
+    team: str | None = None  # 서비스와 직원에만 있다
+
+
+class Stats(BaseModel):
+    total: Sum
+    days: list[DaySum]  # 요청이 없는 날도 0으로 넣는다
+    teams: list[NamedSum]
+    services: list[NamedSum]
+    models: list[NamedSum]
+    users: list[NamedSum]
+
+
+# GROUPING은 묶는 데 쓰지 않은 열을 1로 표시한다. 어떤 기준으로 묶은 줄인지 이 값으로 안다
+GROUPS = {
+    0b11111: "total",
+    0b01111: "days",
+    0b10111: "teams",
+    0b10011: "services",
+    0b11101: "models",
+    0b10110: "users",
+}
+NAME_COLUMN = {"teams": "team", "services": "service", "models": "model"}
+
+QUERY = """
+    WITH logs AS (
+        SELECT (r.created_at AT TIME ZONE 'Asia/Seoul')::date AS day,
+               t.name AS team, k.name AS service, r.provider_model AS model, r.user_id,
+               r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
+               r.latency_ms, r.personal_info
+        FROM request_logs r
+        JOIN teams t ON t.id = r.team_id
+        JOIN api_keys k ON k.id = r.api_key_id
+        WHERE r.created_at >= %(start)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
+          AND r.created_at < %(until)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
+          AND (%(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s)
+    )
+    SELECT GROUPING(day, team, service, model, user_id) AS kind,
+           day, team, service, model, user_id,
+           count(*) AS requests,
+           count(*) FILTER (WHERE error_code <> ALL(%(not_failed)s)) AS failed,
+           COALESCE(sum(input_tokens), 0) AS input_tokens,
+           COALESCE(sum(output_tokens), 0) AS output_tokens,
+           COALESCE(sum(cost_usd), 0) AS cost_usd,
+           round(avg(latency_ms) FILTER (WHERE error_code IS NULL))::int
+               AS average_latency_ms,
+           count(*) FILTER (WHERE error_code = 'personal_info_blocked') AS blocked,
+           count(*) FILTER (WHERE personal_info IS NOT NULL
+               AND error_code IS DISTINCT FROM 'personal_info_blocked') AS masked
+    FROM logs
+    GROUP BY GROUPING SETS
+        ((), (day), (team), (team, service), (model), (team, user_id))
+    ORDER BY cost_usd DESC, requests DESC, team, service, model, user_id
+"""
+
+
+@router.get("/usage", summary="기간별 사용량 합계")
+def get_stats(
+    start: date,
+    end: date,
+    team_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+) -> Stats:
+    """start부터 end까지(그날도 포함, 한국 시간) 끝난 요청을 더한다.
+
+    전체, 날짜, 팀, 서비스, 모델, 직원별 합계를 비용이 큰 순서로 보낸다.
+    """
+    days = (end - start).days + 1
+    if not 1 <= days <= MAX_DAYS:
+        raise HTTPException(422, f"기간은 1일부터 {MAX_DAYS}일까지 고를 수 있습니다")
+    if end == date.max:
+        raise HTTPException(422, "날짜를 확인해 주세요")
+    found: dict[str, list[dict]] = {name: [] for name in GROUPS.values()}
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            QUERY,
+            {
+                "start": start,
+                "until": end + timedelta(days=1),
+                "team_id": team_id,
+                "not_failed": NOT_FAILED,
+            },
+        )
+        for row in cur:
+            found[GROUPS[row["kind"]]].append(row)
+    by_day = {row["day"]: row for row in found["days"]}
+    every_day = [start + timedelta(days=i) for i in range(days)]
+
+    def named(group: str) -> list[NamedSum]:
+        column = NAME_COLUMN.get(group, "user_id")
+        has_team = group in ("services", "users")
+        return [
+            NamedSum(
+                **row | {"name": row[column], "team": row["team"] if has_team else None}
+            )
+            for row in found[group]
+        ]
+
+    return Stats(
+        total=Sum(**found["total"][0]),
+        days=[DaySum(**by_day.get(day, {}) | {"day": day}) for day in every_day],
+        teams=named("teams"),
+        services=named("services"),
+        models=named("models"),
+        users=named("users"),
+    )

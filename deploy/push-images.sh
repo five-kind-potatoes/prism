@@ -1,0 +1,21 @@
+#!/bin/bash
+# 이미지를 만들어 ECR에 올린다. 저장소의 맨 위 폴더에서 실행한다. 버전은 현재 커밋의 앞 7자리
+set -euo pipefail
+export AWS_DEFAULT_REGION=ap-northeast-2
+TAG=$(git rev-parse HEAD | cut -c1-7)
+REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+
+push() {   # 이미지 이름, 폴더
+  if aws ecr describe-images --repository-name "prism/$1" --image-ids "imageTag=$TAG" >/dev/null 2>&1; then
+    echo "== prism/$1:$TAG 이미 있음"   # 같은 버전은 덮어쓸 수 없으므로 다시 실행하면 건너뛴다
+    return
+  fi
+  echo "== prism/$1:$TAG"
+  docker build --platform linux/amd64 --tag "$REGISTRY/prism/$1:$TAG" "$2"
+  docker push --quiet "$REGISTRY/prism/$1:$TAG"
+}
+push migrate db
+push gateway-api gateway-api
+push console-api console-api
+push fake-llm fake-llm

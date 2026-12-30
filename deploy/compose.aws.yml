@@ -1,0 +1,40 @@
+# AWS EC2에서 Prism을 실행하는 설정. deploy.sh가 이미지 버전과 비밀 값을 환경 변수로 넘긴다
+# DB와 Redis는 RDS와 ElastiCache를 쓰므로 여기에 없다
+x-common: &common
+  restart: unless-stopped   # 오류로 꺼지거나 서버가 재부팅되면 다시 켠다
+  logging:
+    driver: json-file
+    options: {max-size: "50m", max-file: "3"}   # 로그가 디스크를 채우지 않게 한다
+
+services:
+  # DB 테이블을 최신 상태로 만들고 종료한다. deploy.sh에 --migrate를 줄 때만 실행한다
+  migrate:
+    profiles: [migrate]
+    image: ${REGISTRY}/prism/migrate:${TAG}
+    environment:
+      GOOSE_DBSTRING: ${DATABASE_URL}
+
+  gateway-api:
+    <<: *common
+    image: ${REGISTRY}/prism/gateway-api:${TAG}
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}
+      FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. 실제 사용자를 받기 전에 지운다
+    ports: ["8002:8000"]
+    stop_grace_period: 5m30s   # 답변 하나의 최대 시간(5분)보다 길게 기다린 뒤 끈다
+
+  console-api:
+    <<: *common
+    image: ${REGISTRY}/prism/console-api:${TAG}
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}   # gateway-api와 같은 값이어야 한다
+    ports: ["8001:8000"]
+
+  # 비용 없이 시험하기 위한 가짜 LLM. 밖에서는 접속할 수 없다
+  fake-llm:
+    <<: *common
+    image: ${REGISTRY}/prism/fake-llm:${TAG}
