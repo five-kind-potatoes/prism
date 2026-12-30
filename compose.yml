@@ -40,6 +40,9 @@ services:
       # 회사 로그인을 마치고 돌아올 주소. 실제 서버에서는 직원이 여는 https 주소를 적는다
       CONSOLE_URL: http://localhost:3001
       CHAT_URL: http://localhost:3000
+      # 가드레일의 문장 시험과 AI 추천이 쓴다. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
+      GATEWAY_URL: http://gateway:80
+      CONSOLE_PRISM_KEY: ${CONSOLE_PRISM_KEY:-prism-local-console}
       COMPANY_LOGIN_ALLOW_HTTP: "true"   # 연습용 회사 로그인(fake-company)에만 필요하다. AWS에서는 적지 않는다
     ports: ["127.0.0.1:8001:8000"]
     depends_on: &console-needs

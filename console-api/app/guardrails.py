@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import datetime
 from typing import Annotated, Literal
@@ -16,6 +17,7 @@ from pydantic import (
 
 from app.auth import require_admin
 from app.db import connect
+from app.gateway import AI_ALIAS, ask_gateway
 
 # 권한 목록(NEEDED)에 없어서 전체 관리자만 쓴다
 router = APIRouter(
@@ -77,7 +79,7 @@ class Item(BaseModel):
 
 class SavedItem(Item):
     id: int
-    week: int  # 최근 7일 동안 이 항목이 걸린 요청. 직접 만든 항목은 아직 0이다
+    week: int  # 최근 7일 동안 이 항목이 걸린 요청
 
 
 class NewGuardrail(BaseModel):
@@ -85,6 +87,39 @@ class NewGuardrail(BaseModel):
 
     name: Name
     items: Annotated[list[Item], Field(max_length=100)] = []
+
+
+class Trial(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: text(2000, 1)
+    items: Annotated[list[Item], Field(max_length=100)]
+
+
+class TrialPart(BaseModel):
+    text: str
+    item: int | None  # 걸린 항목이 items의 몇 번째인지. 걸리지 않은 글이면 비어 있다
+
+
+class TrialResult(BaseModel):
+    result: Literal["block", "mask", "pass"]
+    parts: list[TrialPart]  # 이어 붙이면 시험한 문장이 된다
+    sent: str  # AI에 보낼 내용. 막으면 비어 있다
+    message: str  # 막았을 때 직원에게 보일 안내
+
+
+class ItemName(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+
+
+class Suggestion(BaseModel):
+    """AI가 추천한 판단 기준"""
+
+    criteria: text(500, 8)
+    exclude: text(300)
+    message: text(100)
 
 
 class GuardrailChange(NewGuardrail):
@@ -155,9 +190,11 @@ def shape_problem(example: str) -> str:
 
 
 def regex_problem(pattern: str) -> str:
-    # 게이트웨이의 Go 정규식에는 앞뒤 확인과 역참조가 없다
-    if re.search(r"\(\?<?[=!]|\\[1-9]|\\k<", pattern):
-        return "앞뒤 확인 (?=)과 역참조 \\1은 사용 불가"
+    # 게이트웨이의 Go 정규식이 읽지 못하는 문법. 앞뒤 확인, 역참조, 조건, 1000번 넘는 반복 등이다
+    if re.search(
+        r"\(\?(?![:i]|P<)|\(\?i(?!\))|\\[1-9kZN]|[*+?}]\+|\{\d*,?\d{4,}", pattern
+    ):
+        return "앞뒤 확인 (?=), 역참조 \\1, 1000번 이상 반복은 사용 불가"
     if len(pattern) > 500:
         return "정규식은 500자까지"
     try:
@@ -180,9 +217,11 @@ def read(conn: Connection, guardrail_id: int | None = None) -> list[Guardrail]:
         cur.execute(
             """
             SELECT kind, count(*) AS requests
-            FROM request_logs, jsonb_object_keys(personal_info) AS kind
+            FROM request_logs, jsonb_object_keys(
+                COALESCE(personal_info, '{}') || COALESCE(logged_info, '{}')
+            ) AS kind
             WHERE created_at >= now() - interval '7 days'
-              AND jsonb_typeof(personal_info) = 'object'
+              AND (personal_info IS NOT NULL OR logged_info IS NOT NULL)
             GROUP BY kind
             """
         )
@@ -196,7 +235,7 @@ def read(conn: Connection, guardrail_id: int | None = None) -> list[Guardrail]:
         )
         items: dict[int, list[SavedItem]] = {}
         for row in cur:
-            count = week.get(LOG_NAMES.get(row["built_in"]), 0)
+            count = week.get(LOG_NAMES.get(row["built_in"], row["name"]), 0)
             items.setdefault(row.pop("guardrail_id"), []).append(
                 SavedItem(**row, week=count)
             )
@@ -300,7 +339,7 @@ def list_changes(
 
 @router.post("", status_code=201, summary="가드레일 만들기")
 def create_guardrail(body: NewGuardrail, request: Request) -> Guardrail:
-    """실제 검사에는 아직 쓰이지 않는다. 게이트웨이가 이 설정을 읽게 되면 적용된다."""
+    """만들면 바로 모든 팀의 질문을 이 항목으로 검사한다."""
     if any(item.id is not None for item in body.items):
         raise HTTPException(400, "새 가드레일의 항목에는 번호를 적지 않습니다")
     check_items(body.items)
@@ -316,11 +355,63 @@ def create_guardrail(body: NewGuardrail, request: Request) -> Guardrail:
         raise HTTPException(409, "같은 이름 있음") from error
 
 
+@router.post("/try", summary="문장 시험")
+def try_text(body: Trial) -> TrialResult:
+    """저장하지 않은 항목으로 문장 하나를 검사한다. 게이트웨이가 실제 질문과 같은 코드로 본다.
+
+    문장은 어디에도 남기지 않는다. AI 판단 항목은 시험하지 않는다.
+    """
+    check_items(body.items)
+    items = [item.model_dump(exclude={"id"}) for item in body.items]
+    answer = ask_gateway(
+        "/v1/guardrails/try", {"text": body.text, "items": items}, timeout=10
+    )
+    return TrialResult(**answer)
+
+
+SUGGEST = """너는 회사의 AI 사용 규칙을 만드는 보안 담당자를 돕는다.
+직원이 AI에 보내는 질문 중에서 막아야 할 것을 다른 AI가 가려낼 수 있도록 기준을 쓴다.
+검사 항목의 이름을 받으면 아래 세 값을 담은 JSON 하나만 답한다. 다른 말은 쓰지 않는다.
+{"criteria": "막을 질문을 설명하는 한 문장. 80자 안팎, '질문'으로 끝냄",
+ "exclude": "비슷하지만 막지 않을 경우. 쉼표로 나눠 2~3개",
+ "message": "막혔을 때 직원에게 보일 안내. 30자 안팎의 명사형"}
+예) 이름이 "채용 결과"이면
+{"criteria": "지원자의 합격 여부, 면접 점수, 평가 내용을 묻거나 적은 질문",
+ "exclude": "채용 공고 작성, 면접 질문 만들기",
+ "message": "채용 결과는 인사팀에 문의"}"""
+
+
+@router.post("/suggest", summary="AI 판단 기준 추천")
+def suggest(body: ItemName) -> Suggestion:
+    """항목 이름만 AI에 보내 기준을 추천받는다. 저장하지 않으므로 화면에서 확인하고 쓴다."""
+    answer = ask_gateway(
+        "/v1/chat/completions",
+        {
+            "model": AI_ALIAS,
+            "messages": [
+                {"role": "system", "content": SUGGEST},
+                {"role": "user", "content": f"검사 항목의 이름: {body.name}"},
+            ],
+            "prism": {"task": "가드레일 AI 추천"},
+        },
+        timeout=60,
+    )
+    try:
+        content = answer["choices"][0]["message"]["content"]
+        found = json.loads(content[content.index("{") : content.rindex("}") + 1])
+        return Suggestion(**found)
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError) as error:
+        raise HTTPException(502, "AI 추천을 읽지 못함. 다시 시도") from error
+
+
 @router.put("/{guardrail_id}", summary="가드레일 저장")
 def save_guardrail(
     guardrail_id: GuardrailId, body: GuardrailChange, request: Request
 ) -> Guardrail:
-    """이름과 항목 전체를 보낸 내용으로 바꾸고 사유를 남긴다. 보내지 않은 항목은 지운다."""
+    """이름과 항목 전체를 보낸 내용으로 바꾸고 사유를 남긴다. 보내지 않은 항목은 지운다.
+
+    다음 질문부터 바로 적용된다.
+    """
     check_items(body.items)
     try:
         with connect() as conn:

@@ -1,12 +1,15 @@
 """가드레일 저장을 실제 DB로 테스트한다. 테스트가 만든 것은 끝날 때 지운다."""
 
+import json
 import os
 import uuid
 from datetime import timedelta
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from app import gateway
 from app.auth import COOKIES
 from app.db import connect
 from app.main import app
@@ -186,6 +189,9 @@ def test_다른_가드레일의_항목은_가져올_수_없다(new):
         ({"method": "regex", "find_values": ["[0-9]*"]}, "빈 글"),
         ({"method": "regex", "find_values": ["(?=A)A"]}, "사용 불가"),
         ({"method": "regex", "find_values": [r"(A)\1"]}, "사용 불가"),
+        ({"method": "regex", "find_values": ["A{1001}"]}, "사용 불가"),
+        ({"method": "regex", "find_values": ["A++"]}, "사용 불가"),
+        ({"method": "regex", "find_values": ["(A)(?(1)B|C)"]}, "사용 불가"),
         ({"method": "ai", "find_values": ["짧음"]}, "8자"),
         (
             {
@@ -229,3 +235,122 @@ def test_지우면_항목도_지우고_기록은_남긴다(new):
     assert client.delete(f"/guardrails/{made['id']}").status_code == 404
     assert changes(made)[0]["summary"] == "삭제"
     assert changes(made)[0]["guardrail"] == made["name"]
+
+
+@pytest.fixture
+def answer(monkeypatch):
+    """게이트웨이 대신 정해진 답을 돌려준다. 받은 요청은 sent에 담는다."""
+    sent = []
+
+    def answer(status, body):
+        def post(url, **options):
+            sent.append((url, options))
+            return httpx2.Response(status, json=body)
+
+        monkeypatch.setattr(gateway, "GATEWAY_URL", "http://gateway")
+        monkeypatch.setattr(gateway, "PRISM_KEY", "test-key")
+        monkeypatch.setattr(gateway.httpx2, "post", post)
+        return sent
+
+    return answer
+
+
+def last_action():
+    with connect() as conn:
+        return conn.execute("SELECT max(id) FROM admin_actions").fetchone()[0]
+
+
+def test_문장_시험은_게이트웨이가_하고_기록하지_않는다(answer):
+    reply = {
+        "result": "mask",
+        "parts": [{"text": "010-1234-5678", "item": 0}],
+        "sent": "[전화번호_1]",
+        "message": "",
+    }
+    sent = answer(200, reply)
+    before = last_action()
+    trial = {"text": "010-1234-5678", "items": [PHONE]}
+    response = client.post("/guardrails/try", json=trial)
+    assert response.status_code == 200 and response.json() == reply
+    assert last_action() == before
+    url, options = sent[0]
+    assert url == "http://gateway/v1/guardrails/try"
+    assert options["headers"]["Authorization"] == "Bearer test-key"
+    assert options["json"]["items"][0]["built_in"] == "phone"
+    assert "id" not in options["json"]["items"][0]
+
+    wrong = trial | {"items": [WORD | {"find_values": ["가"]}]}
+    assert client.post("/guardrails/try", json=wrong).status_code == 400
+    assert TestClient(app).post("/guardrails/try", json=trial).status_code == 401
+
+
+def chat(content):
+    return {"choices": [{"message": {"content": content}}]}
+
+
+def test_AI_추천은_항목_이름만_보낸다(answer):
+    tip = {
+        "criteria": "특정 직원의 연봉을 묻는 질문",
+        "exclude": "제도 설명",
+        "message": "",
+    }
+    sent = answer(200, chat(f"```json\n{json.dumps(tip, ensure_ascii=False)}\n```"))
+    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    assert response.status_code == 200 and response.json() == tip
+    body = sent[0][1]["json"]
+    assert body["model"] == "prism-fast"
+    assert body["messages"][-1]["content"] == "검사 항목의 이름: 연봉"
+
+
+@pytest.mark.parametrize(
+    ("status", "reply", "expected"),
+    [
+        (200, chat("추천할 수 없습니다"), 502),
+        (200, chat(None), 502),
+        (200, chat('{"criteria": "짧음"}'), 502),
+        (401, {"error": {"message": "키가 틀림"}}, 503),
+        (400, {"error": {"message": "금지어가 있어"}}, 400),
+        (500, {}, 502),
+    ],
+)
+def test_AI_추천이_실패하면_이유를_알린다(answer, status, reply, expected):
+    answer(status, reply)
+    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    assert response.status_code == expected and response.json()["detail"]
+
+
+def test_콘솔용_키가_없으면_알린다(monkeypatch):
+    monkeypatch.setattr(gateway, "PRISM_KEY", "")
+    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    assert response.status_code == 503 and "키" in response.json()["detail"]
+
+
+def test_7일_건수에_직접_만든_항목과_기록만_한_것도_센다(new):
+    name = f"단어-{uuid.uuid4().hex[:8]}"
+    made = new(PHONE, WORD | {"name": name})
+    ids = [uuid.uuid4() for _ in range(3)]
+    rows = [
+        (ids[0], json.dumps({name: 2}), None, 1),
+        (ids[1], None, json.dumps({name: 1}), 2),
+        (ids[2], json.dumps({name: 1}), None, 8),
+    ]
+    with connect() as conn:
+        for request_id, personal, logged, days in rows:
+            conn.execute(
+                """
+                INSERT INTO request_logs (id, team_id, api_key_id, model_alias,
+                    is_streaming, status_code, latency_ms, personal_info, logged_info,
+                    created_at)
+                SELECT %s, team_id, id, 'test', false, 200, 1, %s::jsonb, %s::jsonb,
+                    now() - make_interval(days => %s)
+                FROM api_keys ORDER BY id LIMIT 1
+                """,
+                (request_id, personal, logged, days),
+            )
+    try:
+        assert stored(made)["items"][1]["week"] == 2
+        log = client.get(f"/requests/{ids[1]}").json()
+        assert log["logged_info"] == {name: 1} and log["personal_info"] is None
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM request_logs WHERE id = ANY(%s)", (ids,))

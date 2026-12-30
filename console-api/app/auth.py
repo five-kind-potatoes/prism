@@ -94,6 +94,9 @@ FILTERED = {
     "/stats/usage",
 }
 
+# 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다
+NOT_RECORDED = {("POST", "/guardrails/try")}
+
 # 권한이 적용되는 팀. None이면 회사 전체다
 Teams = set[int] | None
 
@@ -279,7 +282,7 @@ def require_admin(
             raise HTTPException(403, "이 작업을 할 권한이 없습니다")
     request.state.teams = teams
     request.state.actor = actor
-    if request.method != "GET":
+    if request.method != "GET" and (request.method, path) not in NOT_RECORDED:
         request.state.action_id = record_action(request, actor, body)
 
 
