@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, Settings, ShieldCheck, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -69,7 +69,6 @@ const ICONS: Record<string, LucideIcon> = {
   보안: ShieldCheck,
   정책: Scale,
   통계: ChartColumn,
-  설정: Settings,
 }
 
 type MenuList = typeof MENU
