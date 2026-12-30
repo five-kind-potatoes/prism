@@ -22,7 +22,8 @@ func findEmails(text string) []foundNumber {
 // 서로 겹치면 차단하는 것을 먼저 고르고, 그다음 이메일을 고른다. "01012345678@…"은 전화번호가 아니라 이메일이다.
 func findSensitive(text, before string) []foundNumber {
 	var blocked, others []foundNumber
-	for _, n := range findNumbers(text, before) {
+	// 기호를 끼운 번호는 보통 모양으로 찾은 번호와 겹치지 않는 것만 더한다
+	for _, n := range addApart(findNumbers(text, before), findDisguised(text, before)) {
 		if isBlocked(n.Kind) {
 			blocked = append(blocked, n)
 		} else {
