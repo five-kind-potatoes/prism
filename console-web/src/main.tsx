@@ -7,6 +7,7 @@ import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE, Pe
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
+import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
@@ -15,6 +16,7 @@ import { can, LoginGate, logout } from './login'
 import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
+import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
 import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
@@ -48,6 +50,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACTION_PAGE]: ({ section, me }) => <ActionPage isSecurity={section === 'security'} myName={me.name} />,
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myName={me.name} />,
+  [GUARDRAIL_PAGE]: ({ me }) => <GuardPage myName={me.name} />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */

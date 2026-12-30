@@ -70,7 +70,7 @@ export function SecurityRecords({ myName }: { myName: string }) {
             <Fact name="처리자" value={open.by} />
             <Fact name="처리 시각" value={open.time} />
           </dl>
-          {open.reason && <p>중지 사유: {open.reason}</p>}
+          {open.reason && <p>{open.result === '계정 중지' ? '중지 사유' : '사유'}: {open.reason}</p>}
           {open.task?.type === 'info' && <Hits hits={open.task.hits} />}
           {open.result === '계정 중지' && (
             <p>

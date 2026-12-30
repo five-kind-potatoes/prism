@@ -63,8 +63,8 @@ export const GUARDS: Guard[] = [
   { name: '사내 프로젝트명', offTeams: [] },
 ]
 
-/** 보안총괄에서 고른 처리. 작업 기록의 보안 탭에 그대로 남는다 */
-export const RESULTS = ['확인 완료', '개인정보 맞음', '개인정보 아님', '계정 중지', '검사 켜기', '꺼진 상태 유지', '다시 열기'] as const
+/** 보안총괄에서 고른 처리와 가드레일을 바꾼 일. 작업 기록의 보안 탭에 그대로 남는다 */
+export const RESULTS = ['확인 완료', '개인정보 맞음', '개인정보 아님', '계정 중지', '검사 켜기', '꺼진 상태 유지', '다시 열기', '가드레일 변경'] as const
 export type Result = (typeof RESULTS)[number]
 /** 처리한 일 하나. task는 처리할 때의 내용이고, 자세한 내용이 없는 예시에는 비어 있다 */
 export type SecurityRecord = { id: number; result: Result; title: string; team: string; by: string; time: string; reason?: string; task?: Task }
