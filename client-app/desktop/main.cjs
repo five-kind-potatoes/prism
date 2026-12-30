@@ -4,10 +4,13 @@ const fs = require("node:fs");
 const { execFile } = require("node:child_process");
 
 // 설치 파일에서는 server 폴더가 이 파일 옆에 있다
-const packagedKeys = path.join(__dirname, "server", "serviceKeys.cjs");
-const { prismKeyFor, SERVICE_HEADER } = require(
-  fs.existsSync(packagedKeys) ? packagedKeys : "../server/serviceKeys.cjs",
-);
+const packagedServer = path.join(__dirname, "server");
+const SERVER_DIR = fs.existsSync(packagedServer) ? packagedServer : path.join(__dirname, "..", "server");
+const { prismKeyFor, SERVICE_HEADER } = require(path.join(SERVER_DIR, "serviceKeys.cjs"));
+const session = require(path.join(SERVER_DIR, "session.cjs"));
+
+// 로그인 값은 화면에 넘기지 않고 여기에만 둔다. 앱을 끄면 다시 로그인한다
+let loginToken;
 
 const activeStreams = new Map();
 const GATEWAY_URL = (process.env.GATEWAY_URL || "http://127.0.0.1:8002").replace(/\/+$/, "");
@@ -255,6 +258,22 @@ ipcMain.handle("prism:githubProxy", async (_event, { apiPath }) => {
   return { status: res.status, ok: res.ok, body };
 });
 
+ipcMain.handle("prism:login", async (_event, body) => {
+  const res = await session.login(CONSOLE_API_URL, body);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) return { ok: false, detail: data?.detail };
+  loginToken = session.sessionToken(res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; "));
+  return { ok: true };
+});
+
+ipcMain.handle("prism:logout", async () => {
+  const token = loginToken;
+  loginToken = undefined;
+  if (token) await session.logout(CONSOLE_API_URL, token).catch(() => {});
+});
+
+ipcMain.handle("prism:me", () => session.findEmployee(CONSOLE_API_URL, loginToken));
+
 ipcMain.handle("prism:clientConfig", async () => {
   return { modelAlias: PRISM_MODEL_ALIAS };
 });
@@ -363,10 +382,17 @@ ipcMain.on("prism:startStream", async (event, { streamId, url, headers = {}, bod
   try {
     const resolved = url.startsWith("/") ? `${GATEWAY_URL}${url}` : url;
     const mergedHeaders = withPrismKey(url, headers);
+    const employee = await session.findEmployee(CONSOLE_API_URL, loginToken);
+    if (!employee) {
+      send(`prism:stream:${streamId}:headers`, { status: 401, ok: false, contentType: "application/json" });
+      send(`prism:stream:${streamId}:chunk`, JSON.stringify(session.LOGIN_REQUIRED));
+      send(`prism:stream:${streamId}:end`, null);
+      return;
+    }
     const res = await fetch(resolved, {
       method: "POST",
       headers: mergedHeaders,
-      body,
+      body: session.withEmployee(body, employee.employee_no),
       signal: controller.signal,
     });
 

@@ -3,6 +3,7 @@ import { type Alias, consoleApi, type Team, type TeamUsage } from './consoleApi'
 import { dollars, monthLabel, shortNumber, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 import { Meter, Status, stepOf } from './Meter'
 import { Rows } from './Rows'
 
@@ -83,9 +84,11 @@ export function BudgetPage() {
                   </span>
                   <Meter percent={percentOf(usage)} step={step} label={`${t.name} 예산 사용률`} />
                 </span>
-                <button aria-label={`${t.name} 예산 변경`} onClick={() => setTeam(t)}>
-                  변경
-                </button>
+                {can('budget.edit', t.id) && (
+                  <button aria-label={`${t.name} 예산 변경`} onClick={() => setTeam(t)}>
+                    변경
+                  </button>
+                )}
               </li>
             )
           })}

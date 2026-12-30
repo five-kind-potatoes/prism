@@ -1,8 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { fetchServerAliases } from "./server/clientUsage.mjs";
+import { handleChatApi } from "./server/chatApi.mjs";
 import { handleGitHubApi } from "./server/githubAuth.mjs";
-import { prismKeyFor, SERVICE_HEADER } from "./server/serviceKeys.cjs";
 
 const gatewayTarget = process.env.VITE_GATEWAY_TARGET || process.env.GATEWAY_URL || "http://127.0.0.1:8002";
 const consoleTarget = process.env.CONSOLE_API_URL || "http://127.0.0.1:8001";
@@ -19,36 +18,18 @@ function prismDevPlugin() {
           res.end(JSON.stringify({ modelAlias: prismModelAlias }));
           return;
         }
-        if (req.url === "/api/client/aliases" && req.method === "GET") {
-          fetchServerAliases({
-            consoleUrl: consoleTarget,
-            gatewayUrl: gatewayTarget,
-            prismApiKey: prismKeyFor("general"),
-            adminToken,
+        handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget, adminToken })
+          .then(async (isDone) => {
+            if (isDone) return;
+            if (!req.url?.startsWith("/api/github/")) next();
+            else await handleGitHubApi(req, res, { enableLocalGh: true });
           })
-            .then((data) => {
-              res.writeHead(200, {
-                "Content-Type": "application/json; charset=utf-8",
-                "Cache-Control": "no-store",
-              });
-              res.end(JSON.stringify(data));
-            })
-            .catch(() => {
-              res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-              res.end(JSON.stringify({ aliases: [], status: "unreachable" }));
-            });
-          return;
-        }
-        if (!req.url?.startsWith("/api/github/")) {
-          next();
-          return;
-        }
-        handleGitHubApi(req, res, { enableLocalGh: true }).catch((err) => {
-          if (!res.headersSent) {
-            res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ error: err instanceof Error ? err.message : "Server error" }));
-          }
-        });
+          .catch((err) => {
+            if (!res.headersSent) {
+              res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ error: err instanceof Error ? err.message : "Server error" }));
+            }
+          });
       });
     },
   };
@@ -60,25 +41,6 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
-    proxy: {
-      "/v1": {
-        target: gatewayTarget,
-        changeOrigin: true,
-        configure(proxy) {
-          proxy.on("proxyReq", (proxyReq) => {
-            const key = prismKeyFor(proxyReq.getHeader(SERVICE_HEADER));
-            proxyReq.removeHeader(SERVICE_HEADER);
-            if (key && !proxyReq.getHeader("authorization")) {
-              proxyReq.setHeader("Authorization", `Bearer ${key}`);
-            }
-          });
-        },
-      },
-      "/health": {
-        target: gatewayTarget,
-        changeOrigin: true,
-      },
-    },
   },
   test: {
     environment: "node",

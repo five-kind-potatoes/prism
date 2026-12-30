@@ -23,7 +23,6 @@ import {
   readGitHubFileAsReference,
 } from "./lib/github";
 import type { DepartmentChatbot } from "./lib/chatbots";
-import type { DemoEmployee } from "./lib/demoEmployees";
 import {
   loadPrefs,
   loadProjects,
@@ -45,6 +44,7 @@ import type {
   AliasLoadStatus,
   ChatMessage,
   ChatThread,
+  Employee,
   GatewayEventItem,
   GitHubAuthStatus,
   GitHubConnection,
@@ -67,7 +67,7 @@ function summarizeTitle(text: string): string {
   return clean.length > 32 ? `${clean.slice(0, 32)}…` : clean || "새 대화";
 }
 
-export function App({ employee }: { employee: DemoEmployee }) {
+export function App({ employee }: { employee: Employee }) {
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadPrefs());
   const [projects, setProjects] = useState<Project[]>(() => loadProjects());
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
@@ -176,7 +176,7 @@ export function App({ employee }: { employee: DemoEmployee }) {
   const scopeKey = effectiveProjectId || GLOBAL_SCOPE;
   const localWorkspace = workspacesByScope[scopeKey] ?? null;
   const githubConn = githubByScope[scopeKey] ?? null;
-  const employeeId = employee.id;
+  const employeeId = employee.employee_no;
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;

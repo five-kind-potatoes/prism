@@ -4,6 +4,7 @@ import { consoleApi, type Model, type NewModel, PROVIDERS } from './consoleApi'
 import { dayLabel } from './format'
 import { useSend } from './KeyPage'
 import { type Loading, useLoad, Waiting } from './load'
+import { can } from './login'
 
 export const MODEL_PAGE = 'AI 모델관리/AI 모델관리'
 
@@ -39,9 +40,11 @@ function ProviderKeys({ loaded }: { loaded: Loading<ProviderKey[]> }) {
                   <b>{PROVIDERS[provider]}</b>
                   <span className="small muted policy-note">{key ? `${dayLabel(key.updated_at)}에 등록` : '등록된 키가 없어서 이 공급사의 모델을 쓸 수 없어요'}</span>
                 </span>
-                <button aria-label={`${PROVIDERS[provider]} 키 ${key ? '바꾸기' : '등록'}`} onClick={() => setOpen({ provider, isNew: !key })}>
-                  {key ? '바꾸기' : '등록'}
-                </button>
+                {can('provider_key.edit') && (
+                  <button aria-label={`${PROVIDERS[provider]} 키 ${key ? '바꾸기' : '등록'}`} onClick={() => setOpen({ provider, isNew: !key })}>
+                    {key ? '바꾸기' : '등록'}
+                  </button>
+                )}
               </li>
             )
           })}
@@ -121,9 +124,11 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
         <h2>
           모델 <span className="muted">{data?.length}</span>
         </h2>
-        <button className="primary" onClick={() => setIsOpen(true)}>
-          <Plus size={16} aria-hidden /> 모델 등록
-        </button>
+        {can('model.edit') && (
+          <button className="primary" onClick={() => setIsOpen(true)}>
+            <Plus size={16} aria-hidden /> 모델 등록
+          </button>
+        )}
       </div>
       <p className="muted">켜진 모델만 별칭에 연결할 수 있어요. 요금은 토큰 100만 개당 달러예요.</p>
       {(!data || loaded.error) && <Waiting {...loaded} />}
@@ -158,7 +163,7 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
                 <td data-label="상태">{m.is_enabled ? '켜짐' : <span className="muted">꺼짐</span>}</td>
                 <td>
                   <button
-                    disabled={isSending}
+                    disabled={isSending || !can('model.edit')}
                     aria-label={`${m.model} ${m.is_enabled ? '끄기' : '켜기'}`}
                     onClick={() =>
                       void send(async () => {

@@ -36,6 +36,7 @@ services:
       ADMIN_TOKEN: local-admin-token   # 노트북 전용. AWS에서는 다른 값을 Secrets Manager에 보관
       # 공급사 키를 암호화하는 마스터 키. .env에 적는다. 비어 있으면 가짜 LLM만 쓸 수 있다
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}
+      SESSION_COOKIE_SECURE: "false"   # 노트북에는 HTTPS가 없다. AWS에서는 적지 않아 HTTPS에서만 쿠키를 보낸다
     ports: ["127.0.0.1:8001:8000"]
     depends_on: &console-needs
       db: {condition: service_healthy}
@@ -125,12 +126,10 @@ services:
     ports: ["127.0.0.1:3000:80"]     # http://localhost:3000 에서 챗봇을 연다
     depends_on: [gateway, console-api]
 
-  # 관리자 콘솔 화면. 관리자 토큰은 이 서버가 붙이므로 브라우저에는 보이지 않는다
+  # 관리자 콘솔 화면. 관리자 계정으로 로그인해야 쓸 수 있다
   console-web:
     build: ./console-web
-    environment:
-      ADMIN_TOKEN: local-admin-token   # console-api와 같은 값
-    ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. 로그인이 없으므로 밖에 열지 않는다
+    ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. HTTPS를 붙이기 전에는 밖에 열지 않는다
     depends_on: [console-api, gateway]
 
 volumes:

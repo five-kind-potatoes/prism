@@ -1,0 +1,191 @@
+import os
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from psycopg.rows import dict_row
+from psycopg.sql import SQL
+from pydantic import BaseModel, Field, SecretStr
+
+from app.auth import (
+    COOKIES,
+    PERMISSION_LIST,
+    PLACE,
+    Actor,
+    App,
+    Teams,
+    can_open_console,
+    find_session,
+    make_actor,
+    refuse_other_site,
+    token_hash,
+)
+from app.db import connect
+from app.passwords import check_password, hash_password
+
+router = APIRouter(prefix="/auth", tags=["로그인"])
+
+SESSION_HOURS = 12
+MAX_FAILURES = 5  # 이만큼 틀리면
+LOCK_MINUTES = 10  # 첫 실패부터 이 시간이 지날 때까지 막는다
+# HTTPS에서만 쿠키를 보낸다. HTTPS가 없는 노트북에서만 false로 둔다
+IS_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "true") != "false"
+
+# 없는 아이디도 똑같이 계산한다. 응답 시간으로 아이디가 있는지 알아내지 못하게 한다
+NOBODY = hash_password(secrets.token_urlsafe())
+# 아이디와 비밀번호 중 무엇이 틀렸는지 알려 주지 않는다
+WRONG = HTTPException(401, "아이디나 비밀번호가 맞지 않습니다")
+
+
+class Login(BaseModel):
+    login_id: Annotated[str, Field(min_length=1, max_length=100)]  # 사번이나 이메일
+    password: Annotated[SecretStr, Field(min_length=1, max_length=200)]
+    app: App
+
+
+class Me(BaseModel):
+    employee_no: str
+    name: str
+    role: str
+    team: str | None
+    position: str | None
+    permissions: dict[str, Teams]  # 권한마다 적용되는 팀 번호. null이면 회사 전체
+
+
+def me(actor: Actor) -> Me:
+    return Me(
+        employee_no=actor.employee_no,
+        name=actor.name,
+        role=actor.role,
+        team=actor.team,
+        position=actor.position,
+        permissions=actor.permissions,
+    )
+
+
+def count_try(login_id: str) -> None:
+    """비밀번호를 확인하기 전에 먼저 센다. 한꺼번에 여러 번 시도해도 한도를 못 넘는다."""
+    with connect() as conn:
+        conn.execute(
+            "DELETE FROM login_failures"
+            " WHERE started_at < now() - make_interval(mins => %s)",
+            (LOCK_MINUTES,),
+        )
+        count = conn.execute(
+            """
+            INSERT INTO login_failures (login_id, count, started_at)
+            VALUES (%s, 1, now())
+            ON CONFLICT (login_id) DO UPDATE SET count = login_failures.count + 1
+            RETURNING count
+            """,
+            (login_id,),
+        ).fetchone()[0]
+    if count > MAX_FAILURES:
+        raise HTTPException(
+            429,
+            f"로그인을 여러 번 실패했습니다. {LOCK_MINUTES}분 뒤에 다시 시도하세요",
+            headers={"Retry-After": str(LOCK_MINUTES * 60)},
+        )
+
+
+def check_by_password(login_id: str, password: str) -> dict:
+    """아이디와 비밀번호로 본인인지 확인하고 계정을 돌려준다.
+
+    회사 로그인(OIDC, SAML)을 붙일 때는 이런 함수를 하나 더 만들어 계정을 찾고
+    start_session에 넘긴다. 직원 정보, 권한, 로그인한 뒤의 코드는 그대로 쓴다.
+    """
+    count_try(login_id)
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT p.account_id AS id, p.password_hash
+            FROM login_passwords p JOIN login_accounts a ON a.id = p.account_id
+            WHERE p.login_id = %s AND a.is_active
+            """,
+            (login_id,),
+        )
+        found = cur.fetchone()
+    if not check_password(password, found["password_hash"] if found else NOBODY):
+        raise WRONG
+    # NOBODY의 비밀번호는 아무도 모르므로 여기 오면 계정이 있다
+    with connect() as conn:
+        conn.execute("DELETE FROM login_failures WHERE login_id = %s", (login_id,))
+    return found
+
+
+def start_session(
+    account_id: int, app: App, response: Response, password_hash: str | None = None
+) -> Me:
+    """본인 확인이 끝난 사람에게 로그인 쿠키를 준다. 어떤 방법으로 확인했든 같다."""
+    token = secrets.token_urlsafe(32)
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        # 확인하는 사이에 계정을 껐거나 비밀번호를 바꿨으면 로그인시키지 않는다
+        cur.execute(
+            SQL(
+                """
+                SELECT id, employee_no, name, role, {}, {} AS permissions
+                FROM login_accounts a
+                WHERE id = %(id)s AND is_active
+                  AND (%(hash)s::text IS NULL OR EXISTS (
+                      SELECT 1 FROM login_passwords
+                      WHERE account_id = a.id AND password_hash = %(hash)s))
+                FOR SHARE OF a
+                """
+            ).format(PLACE, PERMISSION_LIST),
+            {"id": account_id, "hash": password_hash},
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise WRONG
+        actor = make_actor(row)
+        if app == "console" and not can_open_console(actor):
+            raise HTTPException(
+                403, "콘솔 권한이 없습니다. 전체 관리자에게 권한을 요청하세요"
+            )
+        cur.execute("DELETE FROM login_sessions WHERE expires_at < now()")
+        cur.execute(
+            "INSERT INTO login_sessions (token_hash, account_id, app, expires_at)"
+            " VALUES (%s, %s, %s, now() + make_interval(hours => %s))",
+            (token_hash(token), account_id, app, SESSION_HOURS),
+        )
+    response.set_cookie(
+        COOKIES[app],
+        token,
+        max_age=SESSION_HOURS * 3600,
+        httponly=True,  # 화면의 자바스크립트가 읽지 못한다
+        secure=IS_COOKIE_SECURE,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return me(actor)
+
+
+@router.post("/login", summary="로그인")
+def login(body: Login, request: Request, response: Response) -> Me:
+    """성공하면 쿠키를 준다. console에는 권한을 받은 사람만 들어간다."""
+    refuse_other_site(request)
+    login_id = body.login_id.strip().lower()
+    if "\x00" in login_id:
+        raise HTTPException(422, "아이디를 확인하세요")
+    found = check_by_password(login_id, body.password.get_secret_value())
+    return start_session(found["id"], body.app, response, found["password_hash"])
+
+
+@router.post("/logout", status_code=204, summary="로그아웃")
+def logout(app: App, request: Request, response: Response) -> None:
+    refuse_other_site(request)
+    if token := request.cookies.get(COOKIES[app]):
+        with connect() as conn:
+            conn.execute(
+                "DELETE FROM login_sessions WHERE token_hash = %s", (token_hash(token),)
+            )
+    response.delete_cookie(COOKIES[app])
+
+
+@router.get("/me", summary="지금 로그인한 사람")
+def get_me(app: App, request: Request, response: Response) -> Me:
+    response.headers["Cache-Control"] = "no-store"
+    actor = find_session(request, app)
+    if actor is None:
+        raise HTTPException(401, "로그인이 필요합니다")
+    return me(actor)

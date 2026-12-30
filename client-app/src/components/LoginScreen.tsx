@@ -1,15 +1,23 @@
 import { type FormEvent, useState } from "react";
 import { APP_NAME } from "../lib/brand";
-import { login } from "../lib/demoEmployees";
+import { login } from "../lib/session";
 import { CompanyLogo } from "./CompanyLogo";
 
-export function LoginScreen() {
+export function LoginScreen({ notice = "" }: { notice?: string }) {
   const [id, setId] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(notice);
+  const [isSending, setIsSending] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setFailed(!login(id));
+    setError("");
+    setIsSending(true);
+    const failure = await login(id, password);
+    if (failure === undefined) return; // 페이지를 새로 여는 중이다
+    setError(failure);
+    setPassword("");
+    setIsSending(false);
   };
 
   return (
@@ -19,27 +27,34 @@ export function LoginScreen() {
           <CompanyLogo size={28} />
         </span>
         <h1>{APP_NAME}</h1>
-        <p>사번으로 로그인하세요</p>
-        <label htmlFor="employee-id">사번</label>
+        <p>회사 계정으로 로그인하세요</p>
+        <label htmlFor="employee-id">아이디(사번)</label>
         <input
           id="employee-id"
           value={id}
-          onChange={(e) => {
-            setId(e.target.value);
-            setFailed(false);
-          }}
+          onChange={(e) => setId(e.target.value)}
           placeholder="예: emp-000"
-          autoComplete="off"
+          maxLength={100}
+          autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
           autoFocus
-          aria-invalid={failed}
+          aria-describedby="login-error"
+        />
+        <label htmlFor="password">비밀번호</label>
+        <input
+          id="password"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          maxLength={200}
+          autoComplete="current-password"
           aria-describedby="login-error"
         />
         <span id="login-error" className="login-error" role="alert">
-          {failed && "등록되지 않은 사번입니다. 다시 확인해 주세요."}
+          {error}
         </span>
-        <button type="submit" disabled={!id.trim()}>
+        <button type="submit" disabled={!id.trim() || !password || isSending}>
           로그인
         </button>
       </form>

@@ -4,6 +4,7 @@ import { consoleApi, type TeamUsage } from './consoleApi'
 import { dollars } from './format'
 import { GatewayNumbers } from './GatewayNumbers'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 import { Meter, stepOf } from './Meter'
 import { pageLink } from './menu'
 import { ModelShare } from './ModelShare'
@@ -13,40 +14,58 @@ import { loadMonth, USAGE_PAGE } from './UsagePage'
 
 export const HOME_PAGE = '홈/홈'
 
-/** 홈. 서버가 저장하는 값만 보여준다: 운영 지표, 예산, 주요 이슈, 모델 상태, 가장 많이 쓴 모델 */
+/** 홈. 서버가 저장하는 값만 보여준다: 운영 지표, 예산, 주요 이슈, 모델 상태, 가장 많이 쓴 모델. 권한이 없는 칸은 뺀다 */
 export function HomePage() {
-  const usage = useLoad(consoleApi.usage)
-  const month = useLoad(loadMonth)
+  const [seesStats, seesBudget, seesRecords, seesModels] = [can('stats.view'), can('budget.view'), can('record.view'), can('model.view')]
+  if (!seesStats && !seesBudget && !seesRecords && !seesModels) return <p className="muted">왼쪽 메뉴에서 할 일을 골라 주세요.</p>
   return (
     <>
-      <GatewayNumbers />
-      <div className="home-two">
-        <section className="card budget-card">
-          <div className="card-head">
-            <h2>이번 달 예산</h2>
-            <a className="fixed" href={pageLink(BUDGET_PAGE)}>
-              예산 배분 보기
-            </a>
-          </div>
-          {usage.data ? <Budget usage={usage.data} /> : <Waiting {...usage} />}
-        </section>
-        <IssuesCard />
-      </div>
-      <div className="home-two">
-        <AiStatusCard />
-        <section className="card share-card">
-          <div className="card-head">
-            <h2>
-              가장 많이 쓴 모델 <span className="small muted">이번 달</span>
-            </h2>
-            <a className="fixed" href={pageLink(USAGE_PAGE)}>
-              통계 보기
-            </a>
-          </div>
-          {month.data ? <ModelShare month={month.data} /> : <Waiting {...month} />}
-        </section>
-      </div>
+      {seesStats && <GatewayNumbers />}
+      {(seesBudget || seesRecords) && (
+        <div className="home-two">
+          {seesBudget && <BudgetCard />}
+          {seesRecords && <IssuesCard />}
+        </div>
+      )}
+      {(seesModels || seesStats) && (
+        <div className="home-two">
+          {seesModels && <AiStatusCard />}
+          {seesStats && <ShareCard />}
+        </div>
+      )}
     </>
+  )
+}
+
+function BudgetCard() {
+  const usage = useLoad(consoleApi.usage)
+  return (
+    <section className="card budget-card">
+      <div className="card-head">
+        <h2>이번 달 예산</h2>
+        <a className="fixed" href={pageLink(BUDGET_PAGE)}>
+          예산 배분 보기
+        </a>
+      </div>
+      {usage.data ? <Budget usage={usage.data} /> : <Waiting {...usage} />}
+    </section>
+  )
+}
+
+function ShareCard() {
+  const month = useLoad(loadMonth)
+  return (
+    <section className="card share-card">
+      <div className="card-head">
+        <h2>
+          가장 많이 쓴 모델 <span className="small muted">이번 달</span>
+        </h2>
+        <a className="fixed" href={pageLink(USAGE_PAGE)}>
+          통계 보기
+        </a>
+      </div>
+      {month.data ? <ModelShare month={month.data} /> : <Waiting {...month} />}
+    </section>
   )
 }
 

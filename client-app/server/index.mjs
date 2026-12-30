@@ -2,10 +2,8 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Readable } from "node:stream";
-import { fetchServerAliases } from "./clientUsage.mjs";
+import { handleChatApi } from "./chatApi.mjs";
 import { handleGitHubApi } from "./githubAuth.mjs";
-import { prismKeyFor, SERVICE_HEADER } from "./serviceKeys.cjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
@@ -30,70 +28,6 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
 };
 
-async function proxyToGateway(req, res) {
-  const targetUrl = `${GATEWAY_TARGET}${req.url}`;
-  const headers = {};
-  for (const [k, v] of Object.entries(req.headers)) {
-    if (!v) continue;
-    const lower = k.toLowerCase();
-    if (lower === "host" || lower === "connection" || lower === "content-length" || lower === SERVICE_HEADER) continue;
-    headers[k] = Array.isArray(v) ? v.join(", ") : v;
-  }
-  const key = prismKeyFor(req.headers[SERVICE_HEADER]);
-  if (key && !headers.authorization && !headers.Authorization) {
-    headers.Authorization = `Bearer ${key}`;
-  }
-
-  const chunks = [];
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    for await (const chunk of req) chunks.push(chunk);
-  }
-  let body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
-  const alias = CHATBOT_ALIASES[req.headers[SERVICE_HEADER]];
-  if (alias && body) body = JSON.stringify({ ...JSON.parse(body.toString("utf8")), model: alias });
-
-  const controller = new AbortController();
-  req.on("close", () => controller.abort());
-
-  try {
-    const upstream = await fetch(targetUrl, {
-      method: req.method,
-      headers,
-      body,
-      signal: controller.signal,
-    });
-
-    const outHeaders = {};
-    upstream.headers.forEach((val, key) => {
-      const lower = key.toLowerCase();
-      if (lower === "transfer-encoding" || lower === "connection") return;
-      outHeaders[key] = val;
-    });
-
-    res.writeHead(upstream.status, outHeaders);
-    if (!upstream.body) {
-      res.end();
-      return;
-    }
-
-    const nodeStream = Readable.fromWeb(upstream.body);
-    nodeStream.on("error", () => res.end());
-    nodeStream.pipe(res);
-  } catch (err) {
-    if (!res.headersSent) {
-      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(
-        JSON.stringify({
-          error: {
-            code: "gateway_unreachable",
-            message: err instanceof Error ? err.message : "Gateway에 연결할 수 없습니다.",
-          },
-        }),
-      );
-    }
-  }
-}
-
 function serveStatic(req, res) {
   const urlPath = (req.url || "/").split("?")[0];
   const safePath = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, "");
@@ -117,30 +51,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (url === "/api/client/aliases" && req.method === "GET") {
-      const data = await fetchServerAliases({
-        consoleUrl: CONSOLE_TARGET,
-        gatewayUrl: GATEWAY_TARGET,
-        prismApiKey: prismKeyFor("general"),
-        adminToken: ADMIN_TOKEN,
-      });
-      res.writeHead(200, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-      });
-      res.end(JSON.stringify(data));
-      return;
-    }
+    const isDone = await handleChatApi(req, res, {
+      gatewayUrl: GATEWAY_TARGET,
+      consoleUrl: CONSOLE_TARGET,
+      adminToken: ADMIN_TOKEN,
+      aliasFor: (service) => CHATBOT_ALIASES[service],
+    });
+    if (isDone) return;
 
     const handled = await handleGitHubApi(req, res, {
       enableLocalGh: process.env.ENABLE_LOCAL_GH === "true",
     });
     if (handled) return;
-
-    if (url.startsWith("/v1/") || url.startsWith("/health")) {
-      await proxyToGateway(req, res);
-      return;
-    }
 
     serveStatic(req, res);
   } catch (err) {

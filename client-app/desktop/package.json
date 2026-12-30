@@ -26,7 +26,7 @@
       {
         "from": "../server",
         "to": "server",
-        "filter": ["serviceKeys.cjs"]
+        "filter": ["serviceKeys.cjs", "session.cjs"]
       },
       {
         "from": "../dist",

@@ -4,6 +4,7 @@ import { consoleApi, type TeamKey } from './consoleApi'
 import { daysSince, exactTime, shortNumber } from './format'
 import { IssueForm } from './KeyIssue'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 
 export const KEY_PAGE = '보안/Prism 키 관리'
 
@@ -47,9 +48,11 @@ export function KeyPage() {
     <section className="card">
       <div className="card-head">
         <h2>Prism 키</h2>
-        <button className="primary" onClick={() => setOpen({ type: 'issue' })}>
-          <Plus size={16} aria-hidden /> 키 발급
-        </button>
+        {can('key.edit') && (
+          <button className="primary" onClick={() => setOpen({ type: 'issue' })}>
+            <Plus size={16} aria-hidden /> 키 발급
+          </button>
+        )}
       </div>
       <p className="muted">서비스가 Prism을 호출할 때 쓰는 키예요. 키마다 팀, 만료일, 사용할 수 있는 모델 별칭이 정해져요.</p>
       <div className="filters key-filters">
@@ -106,12 +109,12 @@ export function KeyPage() {
                 </span>
                 <State keyInfo={key} />
                 <span className="key-buttons">
-                  {!key.revoked_at && !key.replaced_at && (
+                  {can('key.edit', key.team_id) && !key.revoked_at && !key.replaced_at && (
                     <button aria-label={`${key.team} ${key.name} 키 교체`} onClick={() => setOpen({ type: 'rotate', key })}>
                       교체
                     </button>
                   )}
-                  {isWorking(key) && (
+                  {can('key.edit', key.team_id) && isWorking(key) && (
                     <button aria-label={`${key.team} ${key.name} 키 폐기`} onClick={() => setOpen({ type: 'revoke', key })}>
                       폐기
                     </button>
@@ -140,13 +143,25 @@ function State({ keyInfo: key }: { keyInfo: TeamKey }) {
   )
 }
 
-/** 발급한 키의 원문을 한 번만 보여준다 */
-export function Secret({ secret, onClose, children }: { secret: string; onClose: () => void; children?: ReactNode }) {
+/** 발급한 키나 비밀번호의 원문을 한 번만 보여준다 */
+export function Secret({
+  secret,
+  onClose,
+  children,
+  title = '새 Prism 키',
+  notice = '이 창을 닫으면 키를 다시 볼 수 없어요. 지금 복사해서 서비스 설정에 넣어 주세요.',
+}: {
+  secret: string
+  onClose: () => void
+  children?: ReactNode
+  title?: string
+  notice?: string
+}) {
   const [copied, setCopied] = useState<boolean>() // 복사하지 못하면 false
   return (
     <>
-      <h2 id="key-title">새 Prism 키</h2>
-      <p className="notice warn policy-warn">이 창을 닫으면 키를 다시 볼 수 없어요. 지금 복사해서 서비스 설정에 넣어 주세요.</p>
+      <h2 id="key-title">{title}</h2>
+      <p className="notice warn policy-warn">{notice}</p>
       <p className="key-secret">
         <span className="request-id">{secret}</span>
         <button autoFocus onClick={() => navigator.clipboard.writeText(secret).then(() => setCopied(true), () => setCopied(false))}>
@@ -155,7 +170,7 @@ export function Secret({ secret, onClose, children }: { secret: string; onClose:
       </p>
       {copied === false && (
         <p role="alert" className="notice danger policy-warn">
-          복사하지 못했어요. 키를 직접 선택해서 복사해 주세요.
+          복사하지 못했어요. 글자를 직접 선택해서 복사해 주세요.
         </p>
       )}
       {children}

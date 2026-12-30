@@ -4267,13 +4267,13 @@ button:disabled {
   font-size: 15px;
 }
 
+.login-card input + label {
+  margin-top: 14px;
+}
+
 .login-card input:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
-}
-
-.login-card input[aria-invalid="true"] {
-  border-color: var(--danger);
 }
 
 .login-error {

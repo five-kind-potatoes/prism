@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier, Placeholder
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.auth import require_admin
+from app.auth import AllowedTeams, require_admin
 from app.db import connect
 from app.teams import KEY_COLUMNS, TEAM_COLUMNS, Key, KeyId, Team, TeamId
 
@@ -141,11 +141,14 @@ def set_key_limits(team_id: TeamId, key_id: KeyId, body: KeyLimits) -> Key:
 
 
 @router.get("/usage", summary="모든 팀의 사용량")
-def list_usage() -> list[TeamUsage]:
+def list_usage(teams: AllowedTeams) -> list[TeamUsage]:
     """팀마다 따로 부르지 않고 한 번에 본다. 콘솔의 예산 화면과 홈이 쓴다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(USAGE, {"team_id": None})
-        return [TeamUsage(**row) for row in cur]
+        rows = cur.fetchall()
+    return [
+        TeamUsage(**row) for row in rows if teams is None or row["team_id"] in teams
+    ]
 
 
 @router.get("/teams/{team_id}/usage", summary="팀 사용량 보기")
@@ -190,15 +193,18 @@ def get_user_usage(team_id: TeamId) -> list[UserUsage]:
 
 
 @router.get("/budget-alerts", summary="예산 알림 목록")
-def list_alerts(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[Alert]:
+def list_alerts(
+    teams: AllowedTeams, limit: Annotated[int, Query(ge=1, le=100)] = 20
+) -> list[Alert]:
     """예산의 80%를 넘은 팀이다. 같은 달에 같은 예산으로는 한 번만 알린다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
             SELECT t.name AS team, a.month, a.budget_usd, a.used_usd, a.created_at
             FROM budget_alerts a JOIN teams t ON t.id = a.team_id
-            ORDER BY a.created_at DESC LIMIT %s
+            WHERE %(teams)s::bigint[] IS NULL OR t.id = ANY(%(teams)s)
+            ORDER BY a.created_at DESC LIMIT %(limit)s
             """,
-            (limit,),
+            {"teams": teams, "limit": limit},
         )
         return [Alert(**row) for row in cur]

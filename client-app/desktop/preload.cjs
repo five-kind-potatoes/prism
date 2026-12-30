@@ -6,6 +6,18 @@ contextBridge.exposeInMainWorld("prismDesktop", {
   platform: process.platform,
   isDesktop: true,
 
+  login(body) {
+    return ipcRenderer.invoke("prism:login", body);
+  },
+
+  logout() {
+    return ipcRenderer.invoke("prism:logout");
+  },
+
+  me() {
+    return ipcRenderer.invoke("prism:me");
+  },
+
   selectFolder() {
     return ipcRenderer.invoke("prism:selectFolder");
   },

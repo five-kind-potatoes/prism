@@ -100,6 +100,12 @@ nav a[aria-current] svg { color: inherit; }
 .soon { flex: none; color: var(--muted); font-size: var(--size-s); font-weight: 400; }
 .login { display: flex; align-items: center; gap: 12px; padding: 16px 12px 0; border-top: 1px solid var(--line); font-size: var(--size-s); color: var(--muted); }
 .login b { color: var(--text); font-size: var(--size-m); font-weight: var(--strong); }
+.login > div { flex: 1; min-width: 0; }
+.login button.icon { flex: none; width: 32px; height: 32px; }
+.login-page { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+.login-page form { display: grid; gap: 16px; width: min(360px, 100%); }
+.login-page button { height: 44px; }
+.login-page form > div { margin-bottom: 8px; }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 main { flex: 1; }
 /* 열어 둔 화면의 탭. 지금 탭은 아래 제목 줄과 이어져 보인다 */
@@ -483,6 +489,7 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
 
 /* 홈의 예산, 최근 요청, 모델 상태 */
 .home-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-bottom: 16px; }
+.home-two > :only-child { grid-column: 1 / -1; }
 .budget-card { container-type: inline-size; }
 .budget-total { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 4px 16px; margin-top: 8px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 .budget-total .muted:first-child { grid-column: 1 / -1; }
@@ -776,6 +783,21 @@ dialog.issued { width: min(600px, calc(100vw - 32px)); }
   .usage-table tbody th { grid-column: 1 / -1; }
   .usage-table td::before { content: attr(data-label) ' '; color: var(--muted); }
 }
+
+/* 계정, 권한, 작업 기록 */
+.account-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.granted { display: block; }
+.permission-dialog { width: min(520px, calc(100vw - 32px)); }
+.permissions { display: grid; gap: 12px; }
+.position-permission { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.position-permission select { flex: none; width: 120px; height: 36px; }
+.permission-card { margin-bottom: 16px; }
+.permissions legend { margin-bottom: 8px; }
+.check { display: flex; align-items: flex-start; gap: 8px; }
+.permission-teams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--ground); }
+.action-table :is(th, td) { vertical-align: top; }
+.action-table td { white-space: nowrap; }
+.action-details { overflow-wrap: anywhere; }
 
 /* 정책관리 */
 fieldset { margin: 0; padding: 0; border: 0; }
