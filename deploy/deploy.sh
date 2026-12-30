@@ -14,7 +14,14 @@ DATABASE_URL=$(param DATABASE_URL)
 REDIS_URL=$(param REDIS_URL)
 PROVIDER_KEY_SECRET=$(param PROVIDER_KEY_SECRET)
 ADMIN_TOKEN=$(param ADMIN_TOKEN)
-LOCAL_LLM_URL=$(param LOCAL_LLM_URL) || { LOCAL_LLM_URL=""; echo "LOCAL_LLM_URL을 읽지 못해 사내 LLM 없이 배포합니다"; }
+# 사내 LLM 주소는 없어도 된다. 값이 없을 때만 비워 두고, 조회에 실패한 것이면 다른 값처럼 배포를 멈춘다
+error=$(mktemp)
+if ! LOCAL_LLM_URL=$(param LOCAL_LLM_URL 2>"$error"); then
+  cat "$error" >&2
+  grep -q ParameterNotFound "$error" || exit 1
+  LOCAL_LLM_URL=""
+  echo "== /prism/LOCAL_LLM_URL이 없어 사내 LLM 없이 배포합니다"
+fi
 export DATABASE_URL REDIS_URL PROVIDER_KEY_SECRET ADMIN_TOKEN LOCAL_LLM_URL
 
 REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
