@@ -87,7 +87,7 @@ func main() {
 	go g.health.watch(ctx)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
-	mux.HandleFunc("GET /v1/models", requireKey(find, showAliases(listAliasesInDB(db))))
+	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
 	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))

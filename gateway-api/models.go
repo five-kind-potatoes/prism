@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -75,13 +76,38 @@ func findFallbacksInDB(db *pgxpool.Pool) findFallbacks {
 	}
 }
 
+// aliasInfo는 등록된 별칭과 연결된 공급사다.
+type aliasInfo struct {
+	Alias    string
+	Provider string
+}
+
 // listAliases는 등록된 별칭을 모두 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
 type listAliases func(ctx context.Context) ([]string, error)
+
+// listAliasInfos는 활성 모델에 연결된 별칭과 공급사 목록을 찾는다.
+type listAliasInfos func(ctx context.Context) ([]aliasInfo, error)
 
 func listAliasesInDB(db *pgxpool.Pool) listAliases {
 	return func(ctx context.Context) ([]string, error) {
 		rows, _ := db.Query(ctx, `SELECT alias FROM model_aliases ORDER BY alias`)
 		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+}
+
+func listAliasInfosInDB(db *pgxpool.Pool) listAliasInfos {
+	return func(ctx context.Context) ([]aliasInfo, error) {
+		rows, _ := db.Query(ctx, `
+			SELECT a.alias, m.provider
+			FROM model_aliases a
+			JOIN models m ON m.id = a.model_id
+			WHERE m.is_enabled
+			ORDER BY a.alias`)
+		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (aliasInfo, error) {
+			var info aliasInfo
+			err := row.Scan(&info.Alias, &info.Provider)
+			return info, err
+		})
 	}
 }
 
@@ -99,11 +125,69 @@ func usableAliases(c caller, all []string) []string {
 	return usable
 }
 
+// isAnthropicDiscovery는 Claude Code / Anthropic SDK가 /v1/models를 호출했는지 판별한다.
+func isAnthropicDiscovery(r *http.Request) bool {
+	if r.URL != nil && strings.EqualFold(r.URL.Query().Get("provider"), "anthropic") {
+		return true
+	}
+	if r.Header.Get("anthropic-version") != "" || r.Header.Get("x-api-key") != "" {
+		return true
+	}
+	ua := strings.ToLower(r.Header.Get("User-Agent"))
+	return strings.Contains(ua, "claude-cli") || strings.Contains(ua, "claude-code")
+}
+
 // showAliases는 이 키로 쓸 수 있는 별칭을 OpenAI의 모델 목록과 같은 모양으로 보여준다. 실제 모델 이름은 알리지 않는다.
 func showAliases(list listAliases) http.HandlerFunc {
+	return showAliasesWithProviders(list, nil)
+}
+
+// showAliasesWithProviders는 Claude Code 게이트웨이 모델 탐색 및 공급사별 필터(?provider=anthropic|openai)를 함께 지원한다.
+func showAliasesWithProviders(list listAliases, listInfos listAliasInfos) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
+
+		caller := callerFrom(r.Context())
+		wantProvider := ""
+		if r.URL != nil {
+			wantProvider = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("provider")))
+		}
+		anthropicReq := isAnthropicDiscovery(r)
+		if anthropicReq && wantProvider == "" {
+			wantProvider = "anthropic"
+		}
+
+		if listInfos != nil && (wantProvider == "anthropic" || wantProvider == "openai") {
+			infos, err := listInfos(ctx)
+			if err != nil {
+				log.Printf("별칭 목록 확인 실패: %v", err)
+				writeProtocolError(w, r, http.StatusServiceUnavailable, "server_error", "models_unavailable", "지금은 모델 목록을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+				return
+			}
+			allow := isOpenAIProvider
+			if wantProvider == "anthropic" {
+				allow = isAnthropicProvider
+			}
+			data := []object{}
+			for _, info := range infos {
+				if info.Alias == autoAlias || !caller.canUse(info.Alias) || !allow(info.Provider) {
+					continue
+				}
+				data = append(data, object{
+					"id":           info.Alias,
+					"type":         "model",
+					"object":       "model",
+					"display_name": info.Alias,
+					"created":      0,
+					"created_at":   "2026-01-01T00:00:00Z",
+					"owned_by":     "prism",
+				})
+			}
+			writeJSON(w, http.StatusOK, object{"object": "list", "data": data, "has_more": false})
+			return
+		}
+
 		all, err := list(ctx)
 		if err != nil {
 			log.Printf("별칭 목록 확인 실패: %v", err)
@@ -111,7 +195,7 @@ func showAliases(list listAliases) http.HandlerFunc {
 			return
 		}
 		data := []object{}
-		for _, alias := range usableAliases(callerFrom(r.Context()), all) {
+		for _, alias := range usableAliases(caller, all) {
 			data = append(data, object{"id": alias, "object": "model", "created": 0, "owned_by": "prism"})
 		}
 		writeJSON(w, http.StatusOK, object{"object": "list", "data": data})
