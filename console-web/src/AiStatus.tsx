@@ -1,6 +1,6 @@
 import { CircleCheck, CircleX, KeyRound, RotateCw, TriangleAlert } from 'lucide-react'
 import { useEffect } from 'react'
-import { consoleApi, type Target } from './consoleApi'
+import { consoleApi, needsKey, type Target } from './consoleApi'
 import { type Loading, useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 
@@ -18,7 +18,7 @@ async function load(): Promise<Status> {
   const orders = await Promise.all(aliases.map(({ alias }) => consoleApi.fallbacks(alias)))
   const now = ({ provider, model }: Target): ModelNow => {
     const id = `${provider}/${model}`
-    const isKeyless = !provider.startsWith('fake') && !keys.some((key) => key.provider === provider)
+    const isKeyless = needsKey(provider) && !keys.some((key) => key.provider === provider)
     return { id, provider, model, state: isKeyless ? '키 없음' : (states.find((s) => s.model === id)?.state ?? '확인 안 됨') }
   }
   return {

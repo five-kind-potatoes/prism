@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { type Alias, consoleApi, type Fallbacks, type Model, type Target } from './consoleApi'
+import { type Alias, consoleApi, type Fallbacks, type Model, needsKey, type Target } from './consoleApi'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 
@@ -99,7 +99,7 @@ function AliasDialog({ row, models, keyed, onClose }: { row?: Row; models: Model
   const target = models.find((model) => idOf(model) === picked)
   const rest = models.filter((model) => idOf(model) !== picked && !backups.some((backup) => idOf(backup) === idOf(model)))
   const used = [...(target ? [target] : []), ...backups]
-  const noKey = [...new Set(used.map(({ provider }) => provider))].filter((provider) => !provider.startsWith('fake') && !keyed.includes(provider))
+  const noKey = [...new Set(used.map(({ provider }) => provider))].filter((provider) => needsKey(provider) && !keyed.includes(provider))
 
   function pick(id: string) {
     setPicked(id)

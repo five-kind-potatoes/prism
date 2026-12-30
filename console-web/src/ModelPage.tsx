@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { consoleApi, type Model, type NewModel, PROVIDERS } from './consoleApi'
+import { consoleApi, type Model, needsKey, type NewModel, PROVIDERS } from './consoleApi'
 import { dayLabel } from './format'
 import { useSend } from './KeyPage'
 import { type Loading, useLoad, Waiting } from './load'
@@ -114,7 +114,7 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
   const [isOpen, setIsOpen] = useState(false)
   const { isSending, error, send } = useSend()
   const { data } = loaded
-  const isKeyless = ({ provider }: Model) => keys !== null && !provider.startsWith('fake') && !keys.some((k) => k.provider === provider)
+  const isKeyless = ({ provider }: Model) => keys !== null && needsKey(provider) && !keys.some((k) => k.provider === provider)
   return (
     <section className="card">
       <div className="card-head">

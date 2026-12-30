@@ -22,6 +22,7 @@ services:
       REDIS_URL: ${REDIS_URL}
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. 실제 사용자를 받기 전에 지운다
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}   # GPU 서버의 vLLM 주소. 비어 있으면 사내 LLM을 쓰지 않는다
     ports: ["8002:8000"]
     stop_grace_period: 5m30s   # 답변 하나의 최대 시간(5분)보다 길게 기다린 뒤 끈다
 
