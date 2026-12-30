@@ -27,7 +27,7 @@ function takeResult(name: string): string | null {
 const loginError = takeResult('login_error')
 /** 연결 시험의 결과. 통과했으면 passed. 시험하고 돌아오면 설정 화면을 다시 연다 */
 const testCode = takeResult('login_test')
-if (testCode !== null) history.replaceState(null, '', location.pathname + pageLink('조직/로그인 설정'))
+if (testCode !== null) history.replaceState(null, '', location.pathname + pageLink('설정/로그인 설정'))
 export const loginTest = testCode === null ? null : { isPassed: testCode === 'passed', reason: REASONS[testCode] ?? REASONS.failed }
 
 /**

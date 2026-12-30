@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react'
+import { ClipboardPaste, Copy, Eye, EyeOff } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { type Connection, consoleApi, type LoginSettings, type MatchBy } from './consoleApi'
 import { timeLabel } from './format'
@@ -6,7 +6,7 @@ import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { loginTest } from './login'
 
-export const LOGIN_SETTINGS_PAGE = '조직/로그인 설정'
+export const LOGIN_SETTINGS_PAGE = '설정/로그인 설정'
 
 /** 로그인 방식을 켜고 끄고, 회사 로그인(SSO)을 연결한다. 전체 관리자만 쓴다 */
 export function LoginSettingsPage() {
@@ -76,6 +76,34 @@ function Methods({ settings, onChange }: PartProps) {
   )
 }
 
+/** 저장하기 전에는 붙여 넣은 값을 볼 수 있다. 저장한 값은 서버가 보내지 않으므로 볼 수 없다 */
+function SecretInput({ value, isFocused, onChange, onError }: { value: string; isFocused: boolean; onChange: (value: string) => void; onError: (error: string) => void }) {
+  const [isShown, setIsShown] = useState(false)
+  async function paste() {
+    try {
+      onChange((await navigator.clipboard.readText()).trim())
+      onError('')
+    } catch {
+      onError('브라우저가 붙여넣기를 막았어요. 칸을 누르고 Ctrl+V로 붙여 넣어 주세요.')
+    }
+  }
+  return (
+    <div className="login-secret">
+      <label htmlFor="client-secret">클라이언트 시크릿 (Client Secret)</label>
+      <div>
+        <input id="client-secret" autoFocus={isFocused} type={isShown ? 'text' : 'password'} value={value} maxLength={1000} autoComplete="new-password" autoCapitalize="none" spellCheck={false} onChange={(event) => onChange(event.target.value)} />
+        <button type="button" onClick={() => void paste()}>
+          <ClipboardPaste size={16} aria-hidden /> 붙여넣기
+        </button>
+        <button type="button" aria-pressed={isShown} onClick={() => setIsShown(!isShown)}>
+          {isShown ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />} {isShown ? '숨기기' : '보기'}
+        </button>
+      </div>
+      <span className="small muted">{value ? `${value.trim().length}글자를 넣었어요. ` : ''}암호화해서 저장하고, 저장한 뒤에는 다시 보여주지 않아요. 회사에서 시크릿을 주지 않았으면 비워 두세요.</span>
+    </div>
+  )
+}
+
 /** isFirst는 화면을 연 뒤 아직 바꾼 것이 없다는 뜻이다. 바꾸면 돌아온 시험의 결과는 옛것이다 */
 function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirst: boolean }) {
   const [issuer, setIssuer] = useState(settings.issuer ?? '')
@@ -90,7 +118,7 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
     event.preventDefault()
     if (!issuer.trim() || !clientId.trim() || !claim.trim()) return setError('비어 있는 칸을 채워 주세요')
     const connection: Connection = { issuer: issuer.trim(), client_id: clientId.trim(), match_by: matchBy, employee_no_claim: claim.trim() }
-    if (isSecretOpen) connection.client_secret = secret
+    if (isSecretOpen) connection.client_secret = secret.trim()
     void send(async () => onChange(await consoleApi.setConnection(connection)))
   }
   const test = () => void send(async () => location.assign((await consoleApi.startLoginTest()).url))
@@ -110,11 +138,7 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
           <span className="small muted">회사가 로그인 서버에 프리즘을 등록하면 나오는 값이에요.</span>
         </label>
         {isSecretOpen ? (
-          <label>
-            클라이언트 시크릿 (Client Secret)
-            <input type="password" value={secret} maxLength={1000} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
-            <span className="small muted">암호화해서 저장하고 다시 보여주지 않아요. 회사에서 비밀 값을 주지 않았으면 비워 두세요.</span>
-          </label>
+          <SecretInput value={secret} isFocused={settings.has_secret} onChange={setSecret} onError={setError} />
         ) : (
           <div className="row">
             <span>

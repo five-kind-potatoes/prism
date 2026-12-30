@@ -116,6 +116,9 @@ nav a[aria-current] svg { color: inherit; }
 .login-timer.soon button.icon:hover { background: #912018; color: #fff; }
 .login-connection { display: grid; gap: 16px; max-width: 560px; margin-top: 16px; }
 .login-connection .actions { margin-top: 0; }
+.login-secret, .login-secret > div { display: grid; gap: 8px; }
+.login-secret > div { grid-template-columns: 1fr auto auto; }
+.login-secret button { height: 40px; }
 .login-methods .rows { margin-top: 8px; }
 .login-methods, .login-company { margin-bottom: 16px; }
 .login-passed { background: var(--green-soft); color: var(--green); }
@@ -435,6 +438,8 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
   .login { padding: 16px 0 8px; margin-top: 8px; }
   header { padding: 0 16px; }
   .content { padding: 16px 16px 48px; }
+  .login-secret > div { grid-template-columns: 1fr 1fr; }
+  .login-secret input { grid-column: 1 / -1; }
   .summary { grid-template-columns: 1fr; }
   .weekday { display: block; }
   .number-cards { grid-template-columns: minmax(0, 1fr); }
