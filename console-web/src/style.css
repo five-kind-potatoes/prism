@@ -120,7 +120,7 @@ nav a[aria-current] svg { color: inherit; }
 .login-secret > div { grid-template-columns: 1fr auto auto; }
 .login-secret button { height: 40px; }
 .login-methods .rows { margin-top: 8px; }
-.login-methods, .login-company { margin-bottom: 16px; }
+.login-methods, .login-company, .login-servers { margin-bottom: 16px; }
 .login-passed { background: var(--green-soft); color: var(--green); }
 .login-address { overflow-wrap: anywhere; }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }

@@ -200,17 +200,25 @@ function TestResult({ settings, hasFailed }: { settings: LoginSettings; hasFaile
 
 function Addresses({ settings }: { settings: LoginSettings }) {
   return (
-    <section className="card">
-      <h2>회사에 알려 줄 주소</h2>
-      <p className="muted">돌아올 주소 두 개를 회사 로그인에 등록하고, 바로가기 링크를 회사 홈페이지에 붙이면 돼요.</p>
-      <ul className="rows">
-        {settings.callback_urls.map((url) => (
-          <Address key={url} label="돌아올 주소 (Redirect URI)" url={url} />
-        ))}
-        <Address label="챗봇 바로가기 링크" url={settings.links.chat} />
-        <Address label="콘솔 바로가기 링크" url={settings.links.console} />
-      </ul>
-    </section>
+    <>
+      <section className="card login-servers">
+        <h2>로그인 서버에 등록할 주소</h2>
+        <p className="muted">로그인을 마친 직원을 프리즘으로 돌려보낼 주소예요. 두 개 모두 로그인 서버의 Redirect URI(Callback URL) 칸에 등록해 주세요.</p>
+        <ul className="rows">
+          {settings.callback_urls.map((url) => (
+            <Address key={url} label={url === settings.links.chat.replace(/start$/, 'callback') ? '챗봇 로그인용' : '콘솔 로그인용'} url={url} />
+          ))}
+        </ul>
+      </section>
+      <section className="card">
+        <h2>회사 홈페이지에 붙일 링크</h2>
+        <p className="muted">직원이 누르면 회사 계정으로 바로 로그인돼요.</p>
+        <ul className="rows">
+          <Address label="챗봇 열기" url={settings.links.chat} />
+          <Address label="콘솔 열기" url={settings.links.console} />
+        </ul>
+      </section>
+    </>
   )
 }
 
