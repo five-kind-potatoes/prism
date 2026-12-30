@@ -48,7 +48,7 @@ beforeAll(async () => {
     res.end("{}");
   });
   base = await serve(async (req, res) => {
-    const isDone = await handleChatApi(req, res, { gatewayUrl, consoleUrl, adminToken: "t" });
+    const isDone = await handleChatApi(req, res, { gatewayUrl, consoleUrl });
     if (!isDone) res.end("화면");
   });
 });

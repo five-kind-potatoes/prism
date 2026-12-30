@@ -121,8 +121,7 @@ services:
     build: ./client-app
     environment:
       GATEWAY_URL: http://gateway:80
-      CONSOLE_API_URL: http://console-api:8000
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-local-admin-token}
+      CONSOLE_API_URL: http://console-api:8000   # 로그인을 확인한다
       # 범용 채팅의 키와 챗봇별 키. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       PRISM_API_KEY: ${PRISM_API_KEY:-}
       PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:-}

@@ -15,7 +15,6 @@ const CHATBOT_ALIAS = process.env.PRISM_CHATBOT_ALIAS;
 // 범용 채팅은 화면에서 고른 별칭을, 보안·법무 챗봇은 chatbots.ts에 정한 고성능 별칭을 그대로 쓴다
 const KEEPS_OWN_ALIAS = new Set(["general", "sec-policy"]);
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -54,7 +53,6 @@ const server = http.createServer(async (req, res) => {
     const isDone = await handleChatApi(req, res, {
       gatewayUrl: GATEWAY_TARGET,
       consoleUrl: CONSOLE_TARGET,
-      adminToken: ADMIN_TOKEN,
       aliasFor: (service) => (KEEPS_OWN_ALIAS.has(service || "general") ? undefined : CHATBOT_ALIAS),
     });
     if (isDone) return;

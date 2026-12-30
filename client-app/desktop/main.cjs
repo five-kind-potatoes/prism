@@ -6,6 +6,7 @@ const { execFile } = require("node:child_process");
 // 설치 파일에서는 server 폴더가 이 파일 옆에 있다
 const packagedServer = path.join(__dirname, "server");
 const SERVER_DIR = fs.existsSync(packagedServer) ? packagedServer : path.join(__dirname, "..", "server");
+const { fetchAliases } = require(path.join(SERVER_DIR, "aliases.cjs"));
 const { prismKeyFor, SERVICE_HEADER } = require(path.join(SERVER_DIR, "serviceKeys.cjs"));
 const session = require(path.join(SERVER_DIR, "session.cjs"));
 
@@ -15,9 +16,7 @@ let loginToken;
 const activeStreams = new Map();
 const GATEWAY_URL = (process.env.GATEWAY_URL || "http://127.0.0.1:8002").replace(/\/+$/, "");
 const CONSOLE_API_URL = (process.env.CONSOLE_API_URL || "http://127.0.0.1:8001").replace(/\/+$/, "");
-const PRISM_API_KEY = prismKeyFor("general");
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "local-admin-token";
 
 const IGNORED_DIRS = new Set([
   ".git",
@@ -278,76 +277,7 @@ ipcMain.handle("prism:clientConfig", async () => {
   return { modelAlias: PRISM_MODEL_ALIAS };
 });
 
-ipcMain.handle("prism:clientAliases", async () => {
-  if (!ADMIN_TOKEN) {
-    return { aliases: [], status: "unreachable" };
-  }
-  try {
-    const res = await fetch(`${CONSOLE_API_URL}/aliases`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!res.ok) return { aliases: [], status: "unreachable" };
-    const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) return { aliases: [], status: "empty" };
-    let names = Array.from(
-      new Set(
-        rows
-          .map((r) => (typeof r?.alias === "string" ? r.alias.trim() : ""))
-          .filter(Boolean),
-      ),
-    );
-    if (names.length === 0) return { aliases: [], status: "empty" };
-
-    // Optional key-level allowed_aliases filtering
-    if (PRISM_API_KEY) {
-      try {
-        const keyRes = await fetch(`${GATEWAY_URL}/v1/key`, {
-          headers: { Authorization: `Bearer ${PRISM_API_KEY}` },
-          signal: AbortSignal.timeout(2000),
-        });
-        if (keyRes.ok) {
-          const keyInfo = await keyRes.json();
-          const teamsRes = await fetch(`${CONSOLE_API_URL}/teams`, {
-            headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-            signal: AbortSignal.timeout(2000),
-          });
-          if (teamsRes.ok) {
-            const teams = await teamsRes.json();
-            const matchedTeam = Array.isArray(teams)
-              ? teams.find((t) => t?.name === keyInfo?.team)
-              : null;
-            if (matchedTeam) {
-              const keysRes = await fetch(`${CONSOLE_API_URL}/teams/${matchedTeam.id}/keys`, {
-                headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-                signal: AbortSignal.timeout(2000),
-              });
-              if (keysRes.ok) {
-                const keys = await keysRes.json();
-                const matchedKey = Array.isArray(keys)
-                  ? keys.find((k) => k?.name === keyInfo?.service && k?.status === "사용 중") ||
-                    keys.find((k) => k?.name === keyInfo?.service)
-                  : null;
-                if (matchedKey && Array.isArray(matchedKey.allowed_aliases)) {
-                  const allowed = new Set(matchedKey.allowed_aliases);
-                  names = names.filter((alias) => allowed.has(alias));
-                }
-              }
-            }
-          }
-        }
-      } catch {
-        // Keep console aliases if optional key filtering fails
-      }
-    }
-
-    return names.length > 0
-      ? { aliases: names, status: "ok" }
-      : { aliases: [], status: "empty" };
-  } catch {
-    return { aliases: [], status: "unreachable" };
-  }
-});
+ipcMain.handle("prism:clientAliases", () => fetchAliases(GATEWAY_URL, prismKeyFor("general")));
 
 function withPrismKey(url, { [SERVICE_HEADER]: service, ...headers }) {
   const key = prismKeyFor(service);

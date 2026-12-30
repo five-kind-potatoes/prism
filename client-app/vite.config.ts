@@ -6,7 +6,6 @@ import { handleGitHubApi } from "./server/githubAuth.mjs";
 const gatewayTarget = process.env.VITE_GATEWAY_TARGET || process.env.GATEWAY_URL || "http://127.0.0.1:8002";
 const consoleTarget = process.env.CONSOLE_API_URL || "http://127.0.0.1:8001";
 const prismModelAlias = process.env.PRISM_MODEL_ALIAS || "prism-fake";
-const adminToken = process.env.ADMIN_TOKEN || "local-admin-token";
 
 function prismDevPlugin() {
   return {
@@ -18,7 +17,7 @@ function prismDevPlugin() {
           res.end(JSON.stringify({ modelAlias: prismModelAlias }));
           return;
         }
-        handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget, adminToken })
+        handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget })
           .then(async (isDone) => {
             if (isDone) return;
             if (!req.url?.startsWith("/api/github/")) next();

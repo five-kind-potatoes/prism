@@ -1,6 +1,6 @@
 // 로그인 API와, 로그인한 사람의 요청만 gateway로 넘기는 일. 배포한 서버(index.mjs)와 개발 서버(vite.config.ts)가 함께 쓴다.
 import { Readable } from "node:stream";
-import { fetchServerAliases } from "./clientUsage.mjs";
+import { fetchAliases } from "./aliases.cjs";
 import { prismKeyFor, SERVICE_HEADER } from "./serviceKeys.cjs";
 import {
   companyLogin,
@@ -44,7 +44,7 @@ const isOtherSite = (req) =>
  * 로그인, 별칭 목록, AI 요청을 처리한다. 다른 주소면 false를 돌려준다.
  * 주소는 "/health/../v1"처럼 돌려 쓴 것까지 정리한 뒤에 비교한다.
  */
-export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, adminToken, aliasFor }) {
+export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor }) {
   const { pathname, search } = new URL(req.url || "/", "http://localhost");
   if (pathname === "/health" || pathname.startsWith("/health/")) {
     await proxyToGateway(req, res, `${gatewayUrl}${pathname}${search}`);
@@ -112,8 +112,7 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, adminTok
     return true;
   }
   if (name === "aliases") {
-    const prismApiKey = prismKeyFor("general");
-    sendJson(res, 200, await fetchServerAliases({ consoleUrl, gatewayUrl, prismApiKey, adminToken }));
+    sendJson(res, 200, await fetchAliases(gatewayUrl, prismKeyFor("general")));
     return true;
   }
 
