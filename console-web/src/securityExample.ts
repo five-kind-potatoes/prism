@@ -46,6 +46,8 @@ export const TASKS: Task[] = [
   { id: 6, type: 'login', level: '주의', title: '윤OO 로그인 5회 실패', team: '개발팀', time: '12월 28일 09:02', user: '윤OO', count: 5 },
 ]
 
+/** 회사의 팀 수. 예시 가드레일은 모든 팀에 적용하기로 한 것이다 */
+export const TEAM_COUNT = 7
 export const GUARDS: Guard[] = [
   { name: '주민등록번호', offTeams: [] },
   { name: '카드번호', offTeams: [] },

@@ -7,7 +7,7 @@ import { pageLink } from './menu'
 import { PRIVACY, privacyStart, REQUEST_PAGE } from './RecentRequests'
 import { securityRecordsLink } from './AccountPage'
 import { Fact, LevelLabel, ReviewDialog, useToast } from './SecurityDialog'
-import { type Task } from './securityExample'
+import { type Task, TEAM_COUNT } from './securityExample'
 import { finishTask, useSecurity } from './securityStore'
 
 export const SECURITY_PAGE = '보안/보안총괄'
@@ -63,8 +63,8 @@ export function SecurityPage({ myName }: { myName: string }) {
                 <li key={name} className="security-guard">
                   <TriangleAlert size={16} aria-hidden />
                   <span>{name}</span>
-                  <span className="muted one-line" title={offTeams.join(', ')}>
-                    {offTeams.join(', ')} 꺼짐
+                  <span className="muted" title={`${offTeams.join(', ')} 꺼짐`}>
+                    {TEAM_COUNT - offTeams.length}/{TEAM_COUNT}팀 적용 중
                   </span>
                 </li>
               ))}
