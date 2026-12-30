@@ -35,9 +35,9 @@ ORDER=""
 for id in $SERVERS; do [[ "$UP" == *" $id "* ]] || ORDER+="$id "; done
 for id in $SERVERS; do [[ "$UP" == *" $id "* ]] && ORDER+="$id "; done
 
-# 서버가 읽을 배포 파일을 올린다
-aws ssm put-parameter --name /prism/deploy/compose --value file://compose.aws.yml --type String --overwrite >/dev/null
-aws ssm put-parameter --name /prism/deploy/script --value file://deploy.sh --type String --overwrite >/dev/null
+# 서버가 읽을 배포 파일을 올린다. Parameter Store는 4KB가 넘거나 {{}}가 든 값을 받지 않으므로 압축해서 넣는다
+aws ssm put-parameter --name /prism/deploy/compose --value "$(gzip -9 < compose.aws.yml | base64 -w0)" --type String --overwrite >/dev/null
+aws ssm put-parameter --name /prism/deploy/script --value "$(gzip -9 < deploy.sh | base64 -w0)" --type String --overwrite >/dev/null
 
 run_on() {   # 서버 ID, deploy.sh에 넘길 값
   local params command status
@@ -45,8 +45,8 @@ run_on() {   # 서버 ID, deploy.sh에 넘길 값
     "set -e",
     "mkdir -p /opt/prism && cd /opt/prism",
     "export AWS_DEFAULT_REGION=ap-northeast-2",
-    "aws ssm get-parameter --name /prism/deploy/compose --query Parameter.Value --output text > compose.aws.yml",
-    "aws ssm get-parameter --name /prism/deploy/script --query Parameter.Value --output text > deploy.sh",
+    "aws ssm get-parameter --name /prism/deploy/compose --query Parameter.Value --output text | base64 -d | gunzip > compose.aws.yml",
+    "aws ssm get-parameter --name /prism/deploy/script --query Parameter.Value --output text | base64 -d | gunzip > deploy.sh",
     "bash deploy.sh \($args)"
   ]}')
   command=$(aws ssm send-command --instance-ids "$1" --document-name AWS-RunShellScript --parameters "$params" --query Command.CommandId --output text)
