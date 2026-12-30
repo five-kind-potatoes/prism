@@ -15,6 +15,7 @@
 | `db` | DB 테이블 변경 관리 | SQL, goose |
 | `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
 | `fake-company` | 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지 | Go |
+| `practice-keycloak` | LDAP만 있는 회사를 연결하는 연습용 Keycloak 설정 | 설정 파일 |
 | `e2e` | 전체 흐름 점검 | Python |
 | `docs` | 기획과 설계 문서 | Markdown |
 
@@ -86,6 +87,24 @@ API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 �
 
 3. **연결 시험**을 누르고 회사 로그인 화면에서 `emp-027`, 비밀번호 `company-local`을 넣습니다. 통과하면 **회사 계정 (SSO)** 을 켭니다.
 4. http://company.localhost:3002 에서 **사내 AI 챗봇**을 누르면 다시 로그인하지 않고 챗봇이 열립니다.
+
+### LDAP만 있는 회사 연결 연습하기
+
+프리즘은 OIDC 방식의 로그인 서버와 바로 연결됩니다. 사내 계정 서버(LDAP, Active Directory)만 있는 회사는 Keycloak을 사이에 두고 연결합니다. 연습용 LDAP와 Keycloak으로 해 볼 수 있습니다.
+
+1. `docker compose --profile keycloak up -d`로 켭니다. 평소의 `docker compose up`으로는 켜지지 않습니다.
+2. 콘솔의 **설정 > 로그인 설정**에 아래 값을 넣고 저장합니다. 연결은 하나만 저장되므로 쓰던 값이 있으면 먼저 적어 두세요.
+
+   | 칸 | 값 |
+   |---|---|
+   | 로그인 서버 주소 | `http://keycloak.localhost:8180/realms/company` |
+   | 클라이언트 ID | `prism` |
+   | 클라이언트 시크릿 | `practice-secret` |
+   | 직원을 찾는 방법 | 사번 (항목 이름 `preferred_username`) |
+
+3. **연결 시험**을 누르고 Keycloak 화면에서 `emp-014`나 `emp-027`, 비밀번호 `company-local`로 로그인합니다. 비밀번호는 LDAP에 있는 것으로 확인합니다.
+
+Keycloak 설정은 http://keycloak.localhost:8180/admin 에서 `admin`, `admin-local`로 봅니다. 이메일로 직원을 찾으려면 LDAP 설정의 **Trust Email**이 켜져 있어야 합니다. 꺼져 있으면 확인되지 않은 이메일로 보고 프리즘이 거절합니다.
 
 ### 질문 보내기
 
