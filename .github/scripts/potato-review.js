@@ -2,6 +2,7 @@
 const fs = require("fs");
 
 const MARKER = "<!-- potato-review -->";
+const CLEAN_MARKER = "<!-- potato-review-clean -->";
 const MAX_FINDINGS = 10;
 
 // patch(바뀐 부분)를 한 줄씩 나누고, 바뀐 뒤 파일의 줄 번호를 붙인다. 지워진 줄은 번호가 없다
@@ -60,10 +61,39 @@ async function collect({ github, context }) {
   fs.writeFileSync("/tmp/potato/pr.md", out.join("\n"));
 }
 
+// 문제가 없었다고 알린다. 커밋마다 댓글이 쌓이지 않게 PR에 하나만 두고 내용을 고친다
+async function postClean({ github, context, core }) {
+  const pr = context.payload.pull_request;
+  const issue = { ...context.repo, issue_number: pr.number };
+  // 전에 지적한 문제는 다시 찾지 않으므로, 그런 PR에는 문제가 없다고 말하면 안 된다
+  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...target(context), per_page: 100 });
+  const found = reviews.some((r) => r.body?.includes(MARKER));
+  const body = [
+    CLEAN_MARKER,
+    found
+      ? "🥔 감자 프로그래머가 다시 읽었어요. 새로 찾은 심각한 문제는 없어요. 전에 단 댓글이 해결됐는지는 따로 확인해 주세요."
+      : "🥔 감자 프로그래머가 읽었어요. 심각한 문제는 찾지 못했어요.",
+    `<sub>${pr.head.sha.slice(0, 7)} 커밋까지 봤어요. Claude가 읽은 결과라 놓친 문제가 있을 수 있어요.</sub>`,
+  ].join("\n\n");
+
+  const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
+  const mine = comments.find((c) => c.user?.type === "Bot" && c.body?.includes(CLEAN_MARKER));
+  if (mine) {
+    try {
+      await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
+      return;
+    } catch (error) {
+      // 다른 봇 계정으로 단 댓글은 고칠 수 없다. 그때는 새로 단다
+      core.notice(`전에 단 댓글을 고치지 못해 새로 단다: ${error.message}`);
+    }
+  }
+  await github.rest.issues.createComment({ ...issue, body });
+}
+
 async function post({ github, context, core }) {
   const findings = (JSON.parse(process.env.OUTPUT).findings || []).slice(0, MAX_FINDINGS);
   if (findings.length === 0) {
-    core.notice("심각한 문제를 찾지 못해 댓글을 달지 않았다");
+    await postClean({ github, context, core });
     return;
   }
 

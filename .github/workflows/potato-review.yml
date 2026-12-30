@@ -1,5 +1,5 @@
-# dev로 가는 PR을 Claude가 읽고, 심각한 문제가 있을 때만 해당 줄에 댓글을 단다
-# 문제가 없으면 아무 댓글도 달지 않는다. 이 검사가 실패해도 PR은 합칠 수 있다
+# dev로 가는 PR을 Claude가 읽고, 심각한 문제가 있으면 해당 줄에 댓글을 단다
+# 문제가 없으면 읽었다는 댓글 하나만 남긴다. 이 검사가 실패해도 PR은 합칠 수 있다
 #
 # 필요한 시크릿
 # - CLAUDE_CODE_OAUTH_TOKEN: 없으면 리뷰를 건너뛴다
@@ -79,7 +79,7 @@ jobs:
           private-key: ${{ secrets.PROGRAMMER_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
-      - name: 문제가 있는 줄에 댓글 달기
+      - name: 결과를 댓글로 달기
         if: steps.claude.outputs.structured_output != ''
         uses: actions/github-script@v9
         env:
