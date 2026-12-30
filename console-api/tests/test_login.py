@@ -486,6 +486,36 @@ def test_비밀번호를_재설정하면_이전_로그인과_비밀번호를_못
     assert log_in(account, new)[1].status_code == 200
 
 
+def test_여러_명을_한_번에_등록한다(make):
+    names = [f"test-{uuid.uuid4().hex[:8]}" for _ in range(3)]
+    rows = [{"employee_no": n, "name": "홍길동"} for n in names]
+    try:
+        # 마지막 줄의 사번이 겹치면 앞의 두 명도 등록하지 않는다
+        clash = root.post("/accounts/batch", json={"accounts": [*rows, rows[0]]})
+        assert clash.status_code == 409
+        assert clash.json()["detail"].startswith("4번째 줄")
+        assert "사번" in clash.json()["detail"]
+        lost = rows[1] | {"team_id": 2**31 - 1}
+        lost = root.post("/accounts/batch", json={"accounts": [rows[0], lost]})
+        assert lost.status_code == 422
+        assert lost.json()["detail"].startswith("2번째 줄")
+        found = {a["employee_no"] for a in root.get("/accounts").json()}
+        assert not found & set(names)
+
+        made = root.post("/accounts/batch", json={"accounts": rows})
+        assert made.status_code == 201
+        assert made.headers["Cache-Control"] == "no-store"
+        assert [a["employee_no"] for a in made.json()] == names
+        assert len({a["password"] for a in made.json()}) == 3
+        last = made.json()[2]
+        assert log_in(last, last["password"], "chat")[1].status_code == 200
+    finally:
+        with connect() as conn:
+            conn.execute(
+                "DELETE FROM login_accounts WHERE employee_no = ANY(%s)", (names,)
+            )
+
+
 def test_자기_계정은_이메일만_바꿀_수_있다(make):
     account, password = make("admin")
     browser, _ = log_in(account, password)

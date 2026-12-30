@@ -816,6 +816,20 @@ dialog.issued { width: min(600px, calc(100vw - 32px)); }
 .permission-teams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--ground); }
 .roster-dialog { width: min(640px, calc(100vw - 32px)); }
 .roster-rows { max-height: 320px; margin: 0; overflow-y: auto; }
+/* 한 줄에 직원 한 명 */
+.accounts-dialog { width: min(1040px, calc(100vw - 32px)); }
+.account-rows { display: grid; gap: 8px; max-height: 50vh; margin: 0; padding: 2px; overflow-y: auto; list-style: none; }
+.account-rows li { display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 1.2fr 1fr 40px; align-items: center; gap: 8px; }
+.account-more { justify-self: start; }
+@media (max-width: 720px) {
+  .account-rows .account-names { display: none; }
+  .account-rows li { grid-template-columns: 1fr 1fr; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .account-rows input[type='email'] { grid-column: 1 / -1; }
+  .account-rows li button { justify-self: end; grid-column: 2; }
+}
+.roster-body { display: grid; gap: 16px; }
+.roster-form { display: grid; justify-items: start; gap: 4px; margin: 0; }
+.roster-form a { display: inline-flex; align-items: center; gap: 8px; }
 .roster-file { display: flex; align-items: center; gap: 8px; }
 .roster-file input { flex: 1; height: auto; padding: 0; border: 0; }
 .action-table :is(th, td) { vertical-align: top; }

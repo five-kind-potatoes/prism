@@ -45,6 +45,7 @@ export type Place = { team_id: number | null; position_id: number | null }
 /** permissions에는 직위 권한 말고 이 사람에게 따로 준 것만 들어 있다 */
 export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; permissions: Grant[]; created_at: string }
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
+export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
 export type RosterResult = { employee_no: string; name: string; status: 'new' | 'changed' | 'same' | 'error'; message: string }
 /** 회사 로그인에서 직원을 찾는 값 */
@@ -210,7 +211,7 @@ export const consoleApi = {
   startLoginTest: () => call<{ url: string }>('POST', '/login-settings/test'),
   unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
-  createAccount: (employeeNo: string, name: string, loginId: string, email: string, place: Place) => call<Account & { password: string | null }>('POST', '/accounts', { employee_no: employeeNo, name, login_id: loginId || null, email: email || null, ...place }),
+  createAccounts: (accounts: NewAccount[]) => call<(Account & { password: string | null })[]>('POST', '/accounts/batch', { accounts }),
   changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
   importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),

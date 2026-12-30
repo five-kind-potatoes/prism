@@ -9,10 +9,13 @@ const COLUMNS: Record<keyof RosterRow, string[]> = {
   position: ['직위', '직급', '직책'],
 }
 
+/** 칸 이름만 있는 빈 서식. 예시 직원을 넣으면 그대로 등록될 수 있어 넣지 않는다. 맨 앞의 BOM이 있어야 엑셀에서 한글이 깨지지 않는다 */
+export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF사번,이름,회사 이메일,팀,직위\r\n')}`
+
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 옛 한글 방식(CP949)일 때가 많다 */
 export async function readRosterFile(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('엑셀 파일은 바로 읽을 수 없어요. 엑셀에서 표를 복사해 붙여 넣거나 CSV로 저장해 주세요.')
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('엑셀 파일은 바로 읽을 수 없어요. 엑셀에서 CSV로 저장한 다음 올려 주세요.')
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
@@ -45,7 +48,7 @@ function split(text: string, comma: string): string[][] {
 /** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
 export function parseRoster(text: string): RosterRow[] {
   const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
-  // 엑셀에서 복사하면 칸 사이가 탭이다
+  // 엑셀의 '텍스트(탭으로 분리)' 파일은 칸 사이가 탭이다
   const [header, ...rows] = split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
   const names = (header ?? []).map((name) => name.replace(/\s/g, '').toLowerCase())
   const at = (key: keyof RosterRow) => COLUMNS[key].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? -1

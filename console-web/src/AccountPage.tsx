@@ -4,6 +4,7 @@ import { type Account, type AdminAction, consoleApi, type Grant, type Permission
 import { exactTime } from './format'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { NewAccountsDialog } from './NewAccountsDialog'
 import { RosterDialog } from './RosterDialog'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
@@ -36,13 +37,14 @@ const loadAccounts = async () => {
   const [accounts, teams, positions, login] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions(), consoleApi.loginSettings()])
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
-type Work = 'new' | 'move' | 'password'
+type Work = 'move' | 'password'
 
 /** 챗봇과 콘솔에 로그인하는 계정. 콘솔 권한은 권한관리에서 나눠 준다 */
 export function AccountPage({ myNo }: { myNo: string }) {
   const loaded = useLoad(loadAccounts)
   const { data } = loaded
-  const [open, setOpen] = useState<{ work: Work; account?: Account } | null>(null)
+  const [open, setOpen] = useState<{ work: Work; account: Account } | null>(null)
+  const [isNewOpen, setIsNewOpen] = useState(false)
   const [isRosterOpen, setIsRosterOpen] = useState(false)
   const { isSending, error, send } = useSend()
   return (
@@ -55,7 +57,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
           <button disabled={!data} onClick={() => setIsRosterOpen(true)}>
             <Upload size={16} aria-hidden /> 명단 올리기
           </button>
-          <button className="primary" disabled={!data} onClick={() => setOpen({ work: 'new' })}>
+          <button className="primary" disabled={!data} onClick={() => setIsNewOpen(true)}>
             <Plus size={16} aria-hidden /> 계정 등록
           </button>
         </span>
@@ -142,13 +144,22 @@ export function AccountPage({ myNo }: { myNo: string }) {
           }}
         />
       )}
+      {isNewOpen && data && (
+        <NewAccountsDialog
+          teams={data.teams}
+          positions={data.positions}
+          onClose={() => {
+            setIsNewOpen(false)
+            loaded.retry()
+          }}
+        />
+      )}
       {open && data && (
         <AccountDialog
           {...open}
-          isOwn={open.account?.employee_no === myNo}
+          isOwn={open.account.employee_no === myNo}
           teams={data.teams}
           positions={data.positions}
-          hasPasswords={data.hasPasswords}
           onClose={() => {
             setOpen(null)
             loaded.retry()
@@ -159,14 +170,12 @@ export function AccountPage({ myNo }: { myNo: string }) {
   )
 }
 
-/** 비밀번호는 서버가 만들어 한 번만 보여준다. 직원 비밀번호를 꺼 두었으면 직원을 등록해도 만들지 않는다 */
-function AccountDialog({ work, account, teams, positions, hasPasswords, isOwn, onClose }: { work: Work; account?: Account; teams: Team[]; positions: Position[]; hasPasswords: boolean; isOwn: boolean; onClose: () => void }) {
+/** 비밀번호는 서버가 만들어 한 번만 보여준다 */
+function AccountDialog({ work, account, teams, positions, isOwn, onClose }: { work: Work; account: Account; teams: Team[]; positions: Position[]; isOwn: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [employeeNo, setEmployeeNo] = useState('')
-  const [loginId, setLoginId] = useState('')
-  const [email, setEmail] = useState(account?.email ?? '')
-  const [name, setName] = useState(account?.name ?? '')
-  const [place, setPlace] = useState<Place>({ team_id: account?.team_id ?? null, position_id: account?.position_id ?? null })
+  const [email, setEmail] = useState(account.email ?? '')
+  const { name } = account
+  const [place, setPlace] = useState<Place>({ team_id: account.team_id, position_id: account.position_id })
   const [password, setPassword] = useState('')
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
@@ -175,50 +184,25 @@ function AccountDialog({ work, account, teams, positions, hasPasswords, isOwn, o
   const close = () => dialog.current?.close()
   function save(event: FormEvent) {
     event.preventDefault()
-    if (!account && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(employeeNo.trim())) return setError('사번은 영문, 숫자, 점, 밑줄, 하이픈으로 입력해 주세요')
-    if (!account && !name.trim()) return setError('이름을 입력해 주세요')
     void send(async () => {
-      if (!account) {
-        const made = await consoleApi.createAccount(employeeNo.trim(), name.trim(), loginId.trim(), email.trim(), place)
-        if (made.password) setPassword(made.password)
-        else close()
-      } else if (work === 'password') setPassword((await consoleApi.resetPassword(account.id)).password)
+      if (work === 'password') setPassword((await consoleApi.resetPassword(account.id)).password)
       else {
         await consoleApi.changeAccount(account.id, { ...(isOwn ? {} : place), email: email.trim() || null })
         close()
       }
     })
   }
-  const making = account?.login_id ? '재설정' : '만들기'
-  const title = { new: '계정 등록', move: `${name} 님의 정보`, password: account?.login_id ? `${name} 님의 비밀번호를 재설정할까요?` : `${name} 님의 비밀번호를 만들까요?` }[work]
-  const losesOwn = account !== undefined && account.permissions.length > 0 && place.team_id !== account.team_id
+  const making = account.login_id ? '재설정' : '만들기'
+  const title = { move: `${name} 님의 정보`, password: account.login_id ? `${name} 님의 비밀번호를 재설정할까요?` : `${name} 님의 비밀번호를 만들까요?` }[work]
+  const losesOwn = account.permissions.length > 0 && place.team_id !== account.team_id
   return (
     <dialog ref={dialog} onClose={onClose} onKeyDown={(event) => (password || isSending) && event.key === 'Escape' && event.preventDefault()} aria-labelledby={password ? 'key-title' : 'account-title'}>
       {password ? (
-        <Secret title={`${name.trim()} 님의 비밀번호`} notice="이 창을 닫으면 비밀번호를 다시 볼 수 없어요. 지금 복사해서 본인에게만 전해 주세요." secret={password} onClose={close} />
+        <Secret title={`${name} 님의 비밀번호`} notice="이 창을 닫으면 비밀번호를 다시 볼 수 없어요. 지금 복사해서 본인에게만 전해 주세요." secret={password} onClose={close} />
       ) : (
         <form onSubmit={save} onChange={() => setError('')}>
           <h2 id="account-title">{title}</h2>
-          {work === 'password' && <p className="muted">새 비밀번호를 만들어요. {account?.login_id && '이전 비밀번호는 쓸 수 없고, '}로그인한 화면에서도 모두 나가게 돼요.</p>}
-          {work === 'new' && (
-            <>
-              <label>
-                사번
-                <input autoFocus value={employeeNo} maxLength={50} placeholder="예: emp-001" autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setEmployeeNo(event.target.value)} />
-                <span className="small muted">요청 기록에 남는 이름이라 나중에 바꿀 수 없어요.</span>
-              </label>
-              <label>
-                이름
-                <input value={name} maxLength={100} autoComplete="off" onChange={(event) => setName(event.target.value)} />
-              </label>
-              {hasPasswords && (
-                <label>
-                  로그인 아이디
-                  <input value={loginId} maxLength={100} placeholder="비워 두면 사번" autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setLoginId(event.target.value)} />
-                </label>
-              )}
-            </>
-          )}
+          {work === 'password' && <p className="muted">새 비밀번호를 만들어요. {account.login_id && '이전 비밀번호는 쓸 수 없고, '}로그인한 화면에서도 모두 나가게 돼요.</p>}
           {work !== 'password' && (
             <>
               <label>
@@ -242,7 +226,7 @@ function AccountDialog({ work, account, teams, positions, hasPasswords, isOwn, o
               취소
             </button>
             <button type="submit" className="primary" disabled={isSending}>
-              {{ new: '등록', move: '저장', password: making }[work]}
+              {{ move: '저장', password: making }[work]}
             </button>
           </div>
         </form>

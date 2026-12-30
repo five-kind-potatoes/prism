@@ -103,6 +103,11 @@ class NewAccount(BaseModel):
     email: Email | None = None  # 회사 로그인에서 직원을 찾을 때 쓴다
 
 
+class NewAccounts(BaseModel):
+    # 비밀번호를 하나씩 해시하는 데 시간이 걸려 화면에서 적을 만큼만 받는다
+    accounts: list[NewAccount] = Field(min_length=1, max_length=30)
+
+
 class AccountChange(BaseModel):
     """바꿀 항목만 보낸다."""
 
@@ -164,6 +169,11 @@ COLUMNS = SQL(
     """
 ).format(PLACE)
 NO_PLACE = HTTPException(422, "없는 팀이나 직위입니다")
+# 겹치면 안 되는 값과 그것을 막는 DB 제약의 이름
+TAKEN = {
+    "login_accounts_employee_no_key": "사번",
+    "login_accounts_email_key": "이메일",
+}
 # 바꿀 수 있으면 볼 수도 있어야 한다. 공급사 키는 모델 화면에서 등록한다
 VIEW_FOR = {
     "budget.edit": "budget.view",
@@ -184,31 +194,34 @@ def lock_password_setting(cur) -> bool:
 
 
 def insert_account(new: NewAccount) -> AccountWithPassword:
-    password = None
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        has_password = lock_password_setting(cur) or new.role == "admin"
+        return add_account(cur, new, lock_password_setting(cur))
+
+
+def add_account(cur, new: NewAccount, is_password_on: bool) -> AccountWithPassword:
+    cur.execute(
+        "INSERT INTO login_accounts"
+        " (employee_no, email, name, role, team_id, position_id)"
+        " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (
+            new.employee_no,
+            new.email,
+            new.name,
+            new.role,
+            new.team_id,
+            new.position_id,
+        ),
+    )
+    account_id = cur.fetchone()["id"]
+    password = None
+    if is_password_on or new.role == "admin":
+        password = new_password()
         cur.execute(
-            "INSERT INTO login_accounts"
-            " (employee_no, email, name, role, team_id, position_id)"
-            " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-            (
-                new.employee_no,
-                new.email,
-                new.name,
-                new.role,
-                new.team_id,
-                new.position_id,
-            ),
+            "INSERT INTO login_passwords (login_id, account_id, password_hash)"
+            " VALUES (%s, %s, %s)",
+            (new.login_id or new.employee_no, account_id, hash_password(password)),
         )
-        account_id = cur.fetchone()["id"]
-        if has_password:
-            password = new_password()
-            cur.execute(
-                "INSERT INTO login_passwords (login_id, account_id, password_hash)"
-                " VALUES (%s, %s, %s)",
-                (new.login_id or new.employee_no, account_id, hash_password(password)),
-            )
-        return AccountWithPassword(**read_account(cur, account_id), password=password)
+    return AccountWithPassword(**read_account(cur, account_id), password=password)
 
 
 def read_account(cur, account_id: int) -> dict:
@@ -248,6 +261,27 @@ def create_account(body: NewAccount, response: Response) -> AccountWithPassword:
         raise NO_PLACE from error
     response.headers["Cache-Control"] = "no-store"
     return account
+
+
+@router.post("/batch", status_code=201, summary="계정 여러 개 등록")
+def create_accounts(body: NewAccounts, response: Response) -> list[AccountWithPassword]:
+    """한 줄이라도 등록할 수 없으면 아무도 등록하지 않고, 몇 번째 줄인지 알려준다."""
+    made = []
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        is_password_on = lock_password_setting(cur)
+        for number, new in enumerate(body.accounts, start=1):
+            where = f"{number}번째 줄({new.employee_no})"
+            try:
+                made.append(add_account(cur, new, is_password_on))
+            except errors.UniqueViolation as error:
+                name = TAKEN.get(error.diag.constraint_name, "로그인 아이디")
+                raise HTTPException(
+                    409, f"{where}: 이미 쓰고 있는 {name}입니다"
+                ) from error
+            except errors.ForeignKeyViolation as error:
+                raise HTTPException(422, f"{where}: {NO_PLACE.detail}") from error
+    response.headers["Cache-Control"] = "no-store"
+    return made
 
 
 def set_permissions(cur, account_id: int, grants: list[Grant]) -> None:
