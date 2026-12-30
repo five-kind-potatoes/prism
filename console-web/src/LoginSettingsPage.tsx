@@ -159,7 +159,7 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
   const [clientId, setClientId] = useState(settings.client_id ?? '')
   const [secret, setSecret] = useState('')
   const [isSecretOpen, setIsSecretOpen] = useState(!settings.has_secret)
-  const [matchBy, setMatchBy] = useState<MatchBy>(settings.match_by)
+  const [matchBy, setMatchBy] = useState<MatchBy>(settings.issuer ? settings.match_by : 'employee_no') // 처음에는 이메일을 모으지 않아도 되는 사번을 권한다
   const [claim, setClaim] = useState(settings.employee_no_claim)
   const { isSending, error, setError, send } = useSend()
   const isChanged = issuer.trim() !== (settings.issuer ?? '') || clientId.trim() !== (settings.client_id ?? '') || (isSecretOpen && (secret !== '' || settings.has_secret)) || matchBy !== settings.match_by || claim.trim() !== settings.employee_no_claim
@@ -201,11 +201,11 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
         <label>
           직원을 찾는 방법
           <select value={matchBy} onChange={(event) => setMatchBy(event.target.value as MatchBy)}>
+            <option value="employee_no">사번이나 사내 아이디</option>
             <option value="email">회사 이메일</option>
-            <option value="employee_no">사번</option>
           </select>
           <span className="small muted">
-            {matchBy === 'email' ? '사용자관리에 적은 회사 이메일과 같은 직원으로 로그인해요.' : '사용자관리의 사번과 같은 직원으로 로그인해요.'} 등록하지 않은 사람은 들어올 수 없어요.
+            {matchBy === 'email' ? '사용자관리에 적은 회사 이메일과 같은 직원으로 로그인해요.' : '사용자관리의 사번과 같은 직원으로 로그인해요. 이메일은 적지 않아도 돼요.'} 등록하지 않은 사람은 들어올 수 없어요.
           </span>
         </label>
         {matchBy === 'employee_no' && (

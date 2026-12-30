@@ -12,6 +12,7 @@ from app import (
     models,
     providers,
     requests,
+    roster,
     stats,
     teams,
 )
@@ -24,6 +25,7 @@ app.include_router(login.router)
 app.include_router(company_login.router)
 app.include_router(company_login.settings_router)
 app.include_router(accounts.router)
+app.include_router(roster.router)
 app.include_router(accounts.positions_router)
 app.include_router(accounts.actions_router)
 app.include_router(teams.router)

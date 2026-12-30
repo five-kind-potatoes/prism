@@ -1,0 +1,188 @@
+"""직원 명단을 한 번에 올린다. 사번으로 찾아, 없으면 등록하고 있으면 바뀐 값만 고친다.
+
+명단에 없는 직원은 건드리지 않는다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
+비밀번호는 만들지 않는다. SSO가 없는 회사는 사용자관리에서 직원마다 만든다.
+"""
+
+from collections import Counter
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from psycopg.rows import dict_row
+from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+
+from app.accounts import Email, EmployeeNo
+from app.auth import require_admin
+from app.db import connect
+from app.teams import Name
+
+router = APIRouter(
+    prefix="/accounts/import", dependencies=[Depends(require_admin)], tags=["계정"]
+)
+
+MAX_ROWS = 2000
+Cell = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+CHECKS = [
+    ("employee_no", TypeAdapter(EmployeeNo), "사번은 영문, 숫자, . _ - 로 적으세요"),
+    ("name", TypeAdapter(Name), "이름을 확인하세요"),
+    ("email", TypeAdapter(Email), "이메일을 확인하세요"),
+]
+
+
+class RosterRow(BaseModel):
+    """명단의 한 줄. 이메일, 팀, 직위는 비어 있으면 지금 값을 그대로 둔다."""
+
+    employee_no: Cell
+    name: Cell
+    email: Cell = ""
+    team: Cell = ""
+    position: Cell = ""
+
+
+class Roster(BaseModel):
+    rows: Annotated[list[RosterRow], Field(min_length=1, max_length=MAX_ROWS)]
+
+
+class RowResult(BaseModel):
+    employee_no: str
+    name: str
+    status: Literal["new", "changed", "same", "error"]
+    message: str = ""
+
+
+def clean(row: RosterRow) -> tuple[dict, str]:
+    """형식을 맞춘 값과, 틀렸으면 그 까닭"""
+    values = row.model_dump()
+    for name, adapter, message in CHECKS:
+        if name == "email" and not values[name]:
+            continue
+        try:
+            values[name] = adapter.validate_python(values[name])
+        except ValidationError:
+            return values, message
+    return values, ""
+
+
+def plan(cur, roster: Roster) -> tuple[list[RowResult], list[dict]]:
+    """줄마다 어떻게 되는지와, 실제로 넣거나 고칠 값"""
+    ids = {}
+    for table in ("teams", "positions"):
+        cur.execute(f"SELECT id, name FROM {table}")
+        ids[table] = {row["name"]: row["id"] for row in cur}
+    names = {
+        table: {number: name for name, number in found.items()}
+        for table, found in ids.items()
+    }
+    cur.execute(
+        "SELECT id, employee_no, name, email, team_id, position_id,"
+        " EXISTS (SELECT 1 FROM console_permissions WHERE account_id = a.id) AS has_own"
+        " FROM login_accounts a"
+    )
+    accounts = {row["employee_no"]: row for row in cur}
+    cleaned = [clean(row) for row in roster.rows]
+    numbers = Counter(values["employee_no"] for values, _ in cleaned)
+    # 명단대로 바꾼 뒤의 이메일이 겹치는지 본다. 명단 안에서 서로 바꾸는 것은 괜찮다
+    emails = {number: row["email"] for number, row in accounts.items() if row["email"]}
+    emails |= {v["employee_no"]: v["email"] for v, _ in cleaned if v["email"]}
+    owners = Counter(emails.values())
+
+    results, changes = [], []
+    for values, error in cleaned:
+        before = accounts.get(values["employee_no"])
+        after = {
+            "email": values["email"] or None,
+            "team_id": ids["teams"].get(values["team"]),
+            "position_id": ids["positions"].get(values["position"]),
+        }
+        if not error and numbers[values["employee_no"]] > 1:
+            error = "명단에 같은 사번이 여러 번 있습니다"
+        elif not error and before and before["name"] != values["name"]:
+            error = f"이미 등록된 사번입니다. 등록된 이름은 {before['name']}입니다"
+        elif not error and values["email"] and owners[values["email"]] > 1:
+            error = "같은 이메일을 쓰는 직원이 또 있습니다"
+        elif not error and values["team"] and after["team_id"] is None:
+            error = f"없는 팀입니다: {values['team']}"
+        elif not error and values["position"] and after["position_id"] is None:
+            error = f"없는 직위입니다: {values['position']}"
+        status, message = "error", error
+        if not error and before is None:
+            status = "new"
+            changes.append({"id": None, **values, **after})
+        elif not error:
+            diff = {k: v for k, v in after.items() if v is not None and v != before[k]}
+            status = "changed" if diff else "same"
+            message = describe(before, diff, names)
+            if diff:
+                changes.append({"id": before["id"], "diff": diff})
+        results.append(
+            RowResult(
+                employee_no=values["employee_no"],
+                name=values["name"],
+                status=status,
+                message=message,
+            )
+        )
+    return results, changes
+
+
+def describe(before: dict, diff: dict, names: dict) -> str:
+    parts = []
+    if "email" in diff:
+        parts.append(f"이메일 {before['email'] or '없음'} → {diff['email']}")
+    for column, label, table in (
+        ("team_id", "팀", "teams"),
+        ("position_id", "직위", "positions"),
+    ):
+        if column in diff:
+            old = names[table].get(before[column], "없음")
+            parts.append(f"{label} {old} → {names[table][diff[column]]}")
+    if "team_id" in diff and before["has_own"]:
+        parts.append("개인 추가 권한은 꺼짐")
+    return ", ".join(parts)
+
+
+@router.post("/preview", summary="직원 명단 미리 보기")
+def preview_roster(body: Roster) -> list[RowResult]:
+    """아무것도 바꾸지 않고, 올리면 어떻게 되는지 줄마다 알려 준다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return plan(cur, body)[0]
+
+
+@router.post("", summary="직원 명단 올리기")
+def import_roster(body: Roster) -> list[RowResult]:
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        # 미리 본 뒤에 다른 사람이 바꿨을 수 있어, 잠그고 다시 확인한다
+        cur.execute("LOCK TABLE login_accounts IN SHARE ROW EXCLUSIVE MODE")
+        results, changes = plan(cur, body)
+        if wrong := sum(result.status == "error" for result in results):
+            raise HTTPException(
+                409, f"확인할 줄이 {wrong}개 있어 아무것도 바꾸지 않았습니다"
+            )
+        old = [change for change in changes if change["id"]]
+        # 두 직원의 이메일을 서로 바꿔도 겹치지 않게 먼저 비운다
+        cur.execute(
+            "UPDATE login_accounts SET email = NULL WHERE id = ANY(%s)",
+            ([change["id"] for change in old if "email" in change["diff"]],),
+        )
+        cur.executemany(
+            """
+            UPDATE login_accounts
+            SET email = COALESCE(%(email)s, email),
+                team_id = COALESCE(%(team_id)s, team_id),
+                position_id = COALESCE(%(position_id)s, position_id)
+            WHERE id = %(id)s
+            """,
+            [
+                {"email": None, "team_id": None, "position_id": None}
+                | change["diff"]
+                | {"id": change["id"]}
+                for change in old
+            ],
+        )
+        cur.executemany(
+            "INSERT INTO login_accounts (employee_no, name, email, team_id, position_id)"
+            " VALUES (%(employee_no)s, %(name)s, %(email)s, %(team_id)s,"
+            " %(position_id)s)",
+            [change for change in changes if not change["id"]],
+        )
+        return results

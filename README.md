@@ -83,7 +83,7 @@ API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 �
    | 로그인 서버 주소 | `http://company.localhost:3002` |
    | 클라이언트 ID | `prism` |
    | 클라이언트 시크릿 | `practice-secret` |
-   | 직원을 찾는 방법 | 사번 (항목 이름 `employee_no`) |
+   | 직원을 찾는 방법 | 사번이나 사내 아이디 (항목 이름 `employee_no`) |
 
 3. **연결 시험**을 누르고 회사 로그인 화면에서 `emp-027`, 비밀번호 `company-local`을 넣습니다. 통과하면 **회사 계정 (SSO)** 을 켭니다.
 4. http://company.localhost:3002 에서 **사내 AI 챗봇**을 누르면 다시 로그인하지 않고 챗봇이 열립니다.
@@ -101,7 +101,7 @@ API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 �
    | 로그인 서버 주소 | `http://keycloak.localhost:8180/realms/company` |
    | 클라이언트 ID | `prism` |
    | 클라이언트 시크릿 | `practice-secret` |
-   | 직원을 찾는 방법 | 사번 (항목 이름 `preferred_username`) |
+   | 직원을 찾는 방법 | 사번이나 사내 아이디 (항목 이름 `preferred_username`) |
 
 3. **연결 시험**을 누르고 Keycloak 화면에서 `emp-014`나 `emp-027`, 비밀번호 `company-local`로 로그인합니다. 비밀번호는 LDAP에 있는 것으로 확인합니다.
 

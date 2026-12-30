@@ -1,9 +1,10 @@
-import { Plus } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Grant, type Permission, type Place, type Position, type PositionGrant, type Role, type Team } from './consoleApi'
 import { exactTime } from './format'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { RosterDialog } from './RosterDialog'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
@@ -42,6 +43,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
   const loaded = useLoad(loadAccounts)
   const { data } = loaded
   const [open, setOpen] = useState<{ work: Work; account?: Account } | null>(null)
+  const [isRosterOpen, setIsRosterOpen] = useState(false)
   const { isSending, error, send } = useSend()
   return (
     <section className="card">
@@ -49,9 +51,14 @@ export function AccountPage({ myNo }: { myNo: string }) {
         <h2>
           계정 <span className="muted">{data?.accounts.length}</span>
         </h2>
-        <button className="primary" disabled={!data} onClick={() => setOpen({ work: 'new' })}>
-          <Plus size={16} aria-hidden /> 계정 등록
-        </button>
+        <span className="account-buttons">
+          <button disabled={!data} onClick={() => setIsRosterOpen(true)}>
+            <Upload size={16} aria-hidden /> 명단 올리기
+          </button>
+          <button className="primary" disabled={!data} onClick={() => setOpen({ work: 'new' })}>
+            <Plus size={16} aria-hidden /> 계정 등록
+          </button>
+        </span>
       </div>
       <p className="muted">{data?.hasPasswords ? '등록한 직원은 챗봇에 로그인할 수 있어요.' : '등록한 직원은 회사 계정으로 로그인해요. 비밀번호는 전체 관리자만 있어요.'} 콘솔 권한은 직위를 따라가고, 팀이나 직위를 바꾸면 바로 바뀌어요.</p>
       {(!data || loaded.error) && <Waiting {...loaded} />}
@@ -124,6 +131,15 @@ export function AccountPage({ myNo }: { myNo: string }) {
             ))}
           </tbody>
         </table>
+      )}
+      {isRosterOpen && data && (
+        <RosterDialog
+          hasPasswords={data.hasPasswords}
+          onClose={() => {
+            setIsRosterOpen(false)
+            loaded.retry()
+          }}
+        />
       )}
       {open && data && (
         <AccountDialog

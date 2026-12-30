@@ -1,0 +1,56 @@
+import type { RosterRow } from './consoleApi'
+
+/** 회사마다 다르게 부르는 칸 이름. 앞에 있는 이름을 먼저 찾는다 */
+const COLUMNS: Record<keyof RosterRow, string[]> = {
+  employee_no: ['사번', '사원번호', '직원번호'],
+  name: ['이름', '성명', '직원명', '사원명'],
+  email: ['회사이메일', '이메일', '메일', 'email', 'e-mail'],
+  team: ['팀', '팀명', '부서', '부서명', '소속'],
+  position: ['직위', '직급', '직책'],
+}
+
+/** 엑셀에서 저장한 CSV는 UTF-8이 아니라 옛 한글 방식(CP949)일 때가 많다 */
+export async function readRosterFile(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('엑셀 파일은 바로 읽을 수 없어요. 엑셀에서 표를 복사해 붙여 넣거나 CSV로 저장해 주세요.')
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder('euc-kr').decode(bytes)
+  }
+}
+
+/** 따옴표로 묶은 칸 안에서는 쉼표와 줄바꿈도 글자다 */
+function split(text: string, comma: string): string[][] {
+  const rows: string[][] = [[]]
+  let cell = ''
+  let isQuoted = false
+  for (let i = 0; i < text.length; i++) {
+    const letter = text[i]
+    if (isQuoted) {
+      if (letter !== '"') cell += letter
+      else if (text[i + 1] === '"') cell += text[++i]
+      else isQuoted = false
+    } else if (letter === '"' && cell === '') isQuoted = true
+    else if (letter === comma || letter === '\n') {
+      rows[rows.length - 1].push(cell.trim())
+      cell = ''
+      if (letter === '\n') rows.push([])
+    } else cell += letter
+  }
+  rows[rows.length - 1].push(cell.trim())
+  return rows.filter((row) => row.some((value) => value !== ''))
+}
+
+/** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
+export function parseRoster(text: string): RosterRow[] {
+  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
+  // 엑셀에서 복사하면 칸 사이가 탭이다
+  const [header, ...rows] = split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
+  const names = (header ?? []).map((name) => name.replace(/\s/g, '').toLowerCase())
+  const at = (key: keyof RosterRow) => COLUMNS[key].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? -1
+  if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번"과 "이름" 칸 이름이 있어야 해요.')
+  if (rows.length === 0) throw new Error('칸 이름 아래에 직원이 없어요.')
+  const cell = (row: string[], key: keyof RosterRow) => row[at(key)] ?? ''
+  return rows.map((row) => ({ employee_no: cell(row, 'employee_no'), name: cell(row, 'name'), email: cell(row, 'email'), team: cell(row, 'team'), position: cell(row, 'position') }))
+}
