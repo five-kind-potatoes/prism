@@ -466,6 +466,7 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
   .card-head { align-items: center; }
   .card-head > button { margin-block: 0; }
   .card-head > a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
+  .security-link a { min-height: 44px; }
   dialog input, dialog select, dialog textarea { font-size: var(--size-l); } /* 아이폰이 입력할 때 화면을 확대하지 않게 한다 */
 }
 @media (prefers-reduced-motion: reduce) {
@@ -943,9 +944,13 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-guard > :last-child { text-align: right; }
 .security-all-on { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--green); }
 .security-week { margin-top: 16px; }
-.security-week .card-head { margin-bottom: 8px; }
+.security-link { margin-bottom: 12px; }
+.card h2.security-link a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -8px; padding: 4px 8px; border-radius: 8px; color: inherit; text-decoration: none; }
+.security-link a:hover { background: var(--ground); }
+.security-link svg { color: var(--muted); }
+.security-week .security-link { margin-bottom: 8px; }
 .security-week ul { display: flex; gap: 16px; margin: 0 -8px; padding: 0; list-style: none; }
-.security-week li a { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; color: var(--muted); text-decoration: none; }
+.card.security-week li a { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; color: var(--muted); text-decoration: none; }
 .security-week li a:hover { background: var(--ground); }
 .security-week li a::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
 .security-week li a.blocked::before { background: var(--red-fill); }

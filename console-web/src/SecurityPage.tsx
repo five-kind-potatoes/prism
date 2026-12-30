@@ -1,5 +1,5 @@
-import { CircleCheck, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { consoleApi, type Privacy } from './consoleApi'
 import { today } from './format'
 import { useLoad, Waiting } from './load'
@@ -23,14 +23,9 @@ export function SecurityPage({ myName }: { myName: string }) {
       <p className="notice info">처리할 일, 보호 상태는 예시 데이터.</p>
       <div className="security">
         <section className="card">
-          <div className="card-head">
-            <h2>
-              처리할 일 <span className="muted">{tasks.length}</span>
-            </h2>
-            <a className="fixed" href={securityRecordsLink}>
-              처리 기록 보기
-            </a>
-          </div>
+          <Title to={securityRecordsLink} hint="처리 기록 보기">
+            처리할 일 <span className="muted">{tasks.length}</span>
+          </Title>
           {tasks.length === 0 && <p className="muted home-empty">처리할 일 없음</p>}
           <ul className="rows security-tasks" tabIndex={0} aria-label="처리할 일 목록">
             {tasks.map((task) => (
@@ -50,12 +45,9 @@ export function SecurityPage({ myName }: { myName: string }) {
           </ul>
         </section>
         <section className="card">
-          <div className="card-head">
-            <h2>보호 상태</h2>
-            <a className="fixed" href={pageLink('보안/가드레일')}>
-              가드레일 보기
-            </a>
-          </div>
+          <Title to={pageLink('보안/가드레일')} hint="가드레일 보기">
+            보호 상태
+          </Title>
           <dl className="security-facts">
             <Fact name="정상 적용" value={`${guards.length - offGuards.length}개`} />
             <Fact name="일부 꺼짐" value={`${offGuards.length}개`} />
@@ -97,6 +89,18 @@ export function SecurityPage({ myName }: { myName: string }) {
   )
 }
 
+/** 카드 제목. 누르면 자세한 화면으로 간다 */
+function Title({ to, hint, children }: { to: string; hint: string; children: ReactNode }) {
+  return (
+    <h2 className="security-link">
+      <a href={to} title={hint}>
+        {children}
+        <ChevronRight size={16} aria-hidden />
+      </a>
+    </h2>
+  )
+}
+
 /** 최근 7일에 막거나 가린 요청 수. 누르면 AI 사용 기록에서 그 요청만 본다 */
 function Week() {
   const loaded = useLoad(() => consoleApi.stats(privacyStart(), today()))
@@ -104,12 +108,9 @@ function Week() {
   const kinds = Object.keys(PRIVACY) as Privacy[]
   return (
     <section className="card security-week">
-      <div className="card-head">
-        <h2>최근 7일</h2>
-        <a className="fixed" href={pageLink('통계/보안통계')}>
-          보안통계 보기
-        </a>
-      </div>
+      <Title to={pageLink('통계/보안통계')} hint="보안통계 보기">
+        최근 7일
+      </Title>
       {(!total || loaded.error) && <Waiting {...loaded} />}
       {total && (
         <>
