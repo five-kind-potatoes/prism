@@ -222,11 +222,11 @@ func parseAnthropicAnswer(body []byte) (*usage, error) {
 // anthropicStreamHook은 Anthropic 네이티브 SSE 이벤트를 그대로 중계하면서
 // 토큰 사용량(캐시 포함)을 누적하고, 마스킹된 개인정보 이름표를 조각 경계에서도 복원한다.
 type anthropicStreamHook struct {
-	mask     *mask
-	used     claudeUsage
-	hasUsage bool
-	held     map[int]string // 블록 인덱스별로 이름표 시작일 수 있어 보류한 글자
-	heldType map[int]string // "text_delta" 또는 "input_json_delta"
+	mask          *mask
+	used          claudeUsage
+	hasFinalUsage bool // message_delta의 최종 output_tokens를 받았는지 (message_start의 임시 1토큰은 제외)
+	held          map[int]string // 블록 인덱스별로 이름표 시작일 수 있어 보류한 글자
+	heldType      map[int]string // "text_delta" 또는 "input_json_delta"
 }
 
 func newAnthropicStreamHook(m *mask) *anthropicStreamHook {
@@ -238,20 +238,23 @@ func newAnthropicStreamHook(m *mask) *anthropicStreamHook {
 }
 
 func (h *anthropicStreamHook) usage() *usage {
-	if !h.hasUsage {
+	if !h.hasFinalUsage {
 		return nil
 	}
 	u := h.used.unified()
 	return &u
 }
 
-func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent bool, done bool, errMsg string, err error) {
+func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent bool, progress bool, done bool, errMsg string, err error) {
 	var meta struct {
 		Type    string `json:"type"`
 		Index   int    `json:"index"`
 		Message struct {
 			Usage *claudeUsage `json:"usage"`
 		} `json:"message"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
 		Delta struct {
 			Type        string `json:"type"`
 			Text        string `json:"text"`
@@ -264,7 +267,7 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(ev.Data, &meta); err != nil {
-		return nil, false, false, "", err
+		return nil, false, false, false, "", err
 	}
 
 	eventType := meta.Type
@@ -277,28 +280,38 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 
 	switch eventType {
 	case "message_start":
+		// message_start의 output_tokens(보통 1)는 시작 placeholder이므로 최종 사용량으로 확정하지 않고
+		// 입력·캐시 토큰만 보관해 두었다가 message_delta가 도착했을 때 합산한다.
 		if meta.Message.Usage != nil {
 			h.used = *meta.Message.Usage
-			h.hasUsage = true
 		}
-		return []sseEvent{ev}, false, false, "", nil
+		return []sseEvent{ev}, false, false, false, "", nil
+
+	case "ping":
+		return []sseEvent{ev}, false, true, false, "", nil
+
+	case "content_block_start":
+		// thinking 블록 시작 등 진행 신호는 클라이언트에 즉시 흘려보낸다
+		return []sseEvent{ev}, false, meta.ContentBlock.Type == "thinking" || meta.ContentBlock.Type == "redacted_thinking", false, "", nil
 
 	case "content_block_delta":
 		hasContent = meta.Delta.Text != "" || meta.Delta.PartialJSON != "" || meta.Delta.Thinking != ""
+		// 최신 Claude는 생각하는 동안 빈 thinking_delta("")나 signature_delta를 보내므로 progress=true로 즉시 전달한다
+		isProgress := meta.Delta.Type == "thinking_delta" || meta.Delta.Type == "signature_delta"
 		if len(h.mask.numbers) == 0 {
-			return []sseEvent{ev}, hasContent, false, "", nil
+			return []sseEvent{ev}, hasContent, isProgress, false, "", nil
 		}
 		if meta.Delta.Type != "text_delta" && meta.Delta.Type != "input_json_delta" {
-			return []sseEvent{ev}, hasContent, false, "", nil
+			return []sseEvent{ev}, hasContent, isProgress, false, "", nil
 		}
 		restored, suppress, err := h.restoreDelta(ev, meta.Index, meta.Delta.Type)
 		if err != nil {
-			return nil, false, false, "", err
+			return nil, false, false, false, "", err
 		}
 		if suppress {
-			return nil, false, false, "", nil
+			return nil, false, false, false, "", nil
 		}
-		return []sseEvent{restored}, true, false, "", nil
+		return []sseEvent{restored}, true, false, false, "", nil
 
 	case "content_block_stop":
 		var events []sseEvent
@@ -313,29 +326,29 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 			}
 		}
 		events = append(events, ev)
-		return events, hasContent, false, "", nil
+		return events, hasContent, false, false, "", nil
 
 	case "message_delta":
 		if !isNull(meta.Usage) {
 			if err := json.Unmarshal(meta.Usage, &h.used); err != nil {
-				return nil, false, false, "", err
+				return nil, false, false, false, "", err
 			}
-			h.hasUsage = true
+			h.hasFinalUsage = true
 		}
-		return []sseEvent{ev}, false, false, "", nil
+		return []sseEvent{ev}, false, false, false, "", nil
 
 	case "message_stop":
-		return []sseEvent{ev}, false, true, "", nil
+		return []sseEvent{ev}, false, false, true, "", nil
 
 	case "error":
 		msg := meta.Error.Message
 		if msg == "" {
 			msg = "LLM 공급사에서 오류가 발생했습니다"
 		}
-		return nil, false, false, msg, nil
+		return nil, false, false, false, msg, nil
 	}
 
-	return []sseEvent{ev}, false, false, "", nil
+	return []sseEvent{ev}, false, false, false, "", nil
 }
 
 func (h *anthropicStreamHook) restoreDelta(ev sseEvent, index int, deltaType string) (sseEvent, bool, error) {

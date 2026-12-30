@@ -181,9 +181,9 @@ func newResponsesStreamHook(m *mask) *responsesStreamHook {
 
 func (h *responsesStreamHook) usage() *usage { return h.used }
 
-func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent bool, done bool, errMsg string, err error) {
+func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent bool, progress bool, done bool, errMsg string, err error) {
 	if string(bytes.TrimSpace(ev.Data)) == "[DONE]" {
-		return []sseEvent{ev}, false, true, "", nil
+		return []sseEvent{ev}, false, false, true, "", nil
 	}
 
 	var meta struct {
@@ -191,7 +191,10 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		ItemID       string `json:"item_id"`
 		ContentIndex int    `json:"content_index"`
 		Delta        string `json:"delta"`
-		Response     struct {
+		Item         struct {
+			Type string `json:"type"`
+		} `json:"item"`
+		Response struct {
 			Usage *responsesUsage `json:"usage"`
 			Error *struct {
 				Message string `json:"message"`
@@ -203,7 +206,7 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		Message string `json:"message"`
 	}
 	if err := json.Unmarshal(ev.Data, &meta); err != nil {
-		return nil, false, false, "", err
+		return nil, false, false, false, "", err
 	}
 
 	eventType := meta.Type
@@ -215,24 +218,31 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 	}
 
 	switch eventType {
+	case "response.output_item.added":
+		return []sseEvent{ev}, false, meta.Item.Type == "reasoning", false, "", nil
+
+	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+		"response.reasoning_summary_part.added", "response.reasoning_summary_text.done":
+		return []sseEvent{ev}, false, true, false, "", nil
+
 	case "response.output_text.delta", "response.function_call_arguments.delta":
 		hasContent = meta.Delta != ""
 		if len(h.mask.numbers) == 0 {
-			return []sseEvent{ev}, hasContent, false, "", nil
+			return []sseEvent{ev}, hasContent, false, false, "", nil
 		}
 		key := fmt.Sprintf("%s:%s:%d", eventType, meta.ItemID, meta.ContentIndex)
 		restored, suppress, err := h.restoreDeltaEvent(ev, key)
 		if err != nil {
-			return nil, false, false, "", err
+			return nil, false, false, false, "", err
 		}
 		if suppress {
-			return nil, false, false, "", nil
+			return nil, false, false, false, "", nil
 		}
-		return []sseEvent{restored}, true, false, "", nil
+		return []sseEvent{restored}, true, false, false, "", nil
 
 	case "response.output_text.done", "response.function_call_arguments.done":
 		if len(h.mask.numbers) == 0 {
-			return []sseEvent{ev}, false, false, "", nil
+			return []sseEvent{ev}, false, false, false, "", nil
 		}
 		deltaType := strings.TrimSuffix(eventType, ".done") + ".delta"
 		key := fmt.Sprintf("%s:%s:%d", deltaType, meta.ItemID, meta.ContentIndex)
@@ -247,20 +257,20 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		}
 		restoredData, err := h.mask.restoreAnswer(ev.Data)
 		if err != nil {
-			return nil, false, false, "", err
+			return nil, false, false, false, "", err
 		}
 		events = append(events, sseEvent{Event: ev.Event, Data: restoredData})
-		return events, hasContent, false, "", nil
+		return events, hasContent, false, false, "", nil
 
 	case "response.content_part.done", "response.output_item.done":
 		if len(h.mask.numbers) == 0 {
-			return []sseEvent{ev}, false, false, "", nil
+			return []sseEvent{ev}, false, false, false, "", nil
 		}
 		restoredData, err := h.mask.restoreAnswer(ev.Data)
 		if err != nil {
-			return nil, false, false, "", err
+			return nil, false, false, false, "", err
 		}
-		return []sseEvent{{Event: ev.Event, Data: restoredData}}, false, false, "", nil
+		return []sseEvent{{Event: ev.Event, Data: restoredData}}, false, false, false, "", nil
 
 	case "response.completed", "response.incomplete":
 		if meta.Response.Usage != nil {
@@ -270,11 +280,11 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		if len(h.mask.numbers) > 0 {
 			restoredData, err := h.mask.restoreAnswer(ev.Data)
 			if err != nil {
-				return nil, false, false, "", err
+				return nil, false, false, false, "", err
 			}
 			ev.Data = restoredData
 		}
-		return []sseEvent{ev}, false, true, "", nil
+		return []sseEvent{ev}, false, false, true, "", nil
 
 	case "response.failed":
 		if meta.Response.Usage != nil {
@@ -285,7 +295,7 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		if meta.Response.Error != nil && meta.Response.Error.Message != "" {
 			msg = meta.Response.Error.Message
 		}
-		return nil, false, false, msg, nil
+		return nil, false, false, false, msg, nil
 
 	case "error":
 		msg := "LLM 공급사에서 오류가 발생했습니다"
@@ -294,10 +304,10 @@ func (h *responsesStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 		} else if meta.Message != "" {
 			msg = meta.Message
 		}
-		return nil, false, false, msg, nil
+		return nil, false, false, false, msg, nil
 	}
 
-	return []sseEvent{ev}, false, false, "", nil
+	return []sseEvent{ev}, false, false, false, "", nil
 }
 
 func (h *responsesStreamHook) restoreDeltaEvent(ev sseEvent, key string) (sseEvent, bool, error) {

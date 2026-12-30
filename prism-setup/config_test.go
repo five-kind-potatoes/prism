@@ -18,7 +18,8 @@ func TestClaudeConfigApplyAndDisconnectPreservesExisting(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	orig := `{"theme":"dark","env":{"CUSTOM_FLAG":"keep-me"}}`
+	// 원래 쓰던 모델, 자체 접속 주소, 기타 env가 이미 있던 상태
+	orig := `{"theme":"dark","model":"opus","env":{"CUSTOM_FLAG":"keep-me","ANTHROPIC_BASE_URL":"https://my-original.example"}}`
 	if err := os.WriteFile(path, []byte(orig), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,16 @@ func TestClaudeConfigApplyAndDisconnectPreservesExisting(t *testing.T) {
 		t.Errorf("availableModels 불일치: %v", doc["availableModels"])
 	}
 
-	// 연결 해제 시 기존 설정은 유지하고 Prism 항목만 제거
+	// 연결 뒤에 사용자가 새로 추가한 설정이 재연결·해제 후에도 유지되어야 한다
+	doc["addedAfterConnect"] = true
+	if err := writeJSONFile(path, doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyClaudeConfig(home, "http://localhost:8002", "prism-rotated-key", "prism-claude", []string{"prism-claude"}); err != nil {
+		t.Fatalf("재연결 실패: %v", err)
+	}
+
+	// 연결 해제 시 원래 쓰던 model과 ANTHROPIC_BASE_URL이 정확히 복원되고, 연결 뒤 추가한 설정도 남아야 한다
 	if err := DisconnectClaudeConfig(home); err != nil {
 		t.Fatalf("DisconnectClaudeConfig 실패: %v", err)
 	}
@@ -66,25 +76,41 @@ func TestClaudeConfigApplyAndDisconnectPreservesExisting(t *testing.T) {
 	var doc2 map[string]any
 	_ = json.Unmarshal(raw2, &doc2)
 	env2 := doc2["env"].(map[string]any)
-	if doc2["theme"] != "dark" || env2["CUSTOM_FLAG"] != "keep-me" {
-		t.Errorf("연결 해제 시 기존 설정이 손상됨: %v", doc2)
+	if doc2["theme"] != "dark" || doc2["addedAfterConnect"] != true || doc2["model"] != "opus" {
+		t.Errorf("원래 모델 또는 이후 추가 설정이 손실됨: %v", doc2)
 	}
-	if _, exists := env2["ANTHROPIC_BASE_URL"]; exists {
-		t.Errorf("ANTHROPIC_BASE_URL이 제거되지 않음: %v", env2)
+	if env2["CUSTOM_FLAG"] != "keep-me" || env2["ANTHROPIC_BASE_URL"] != "https://my-original.example" {
+		t.Errorf("원래 접속 주소가 복원되지 않음: %v", env2)
+	}
+	if _, exists := env2["ANTHROPIC_AUTH_TOKEN"]; exists {
+		t.Errorf("원래 없던 ANTHROPIC_AUTH_TOKEN이 제거되지 않음: %v", env2)
+	}
+	if _, exists := doc2["availableModels"]; exists {
+		t.Errorf("원래 없던 availableModels가 제거되지 않음: %v", doc2)
 	}
 }
 
-func TestCodexConfigApplyAndDisconnectRestoresBackup(t *testing.T) {
+func TestCodexConfigPreservesMCPBeforeAndAfterConnect(t *testing.T) {
 	home := t.TempDir()
 	path := codexConfigPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	orig := "model = \"o3\"\n"
+	orig := `model = "o3"
+approval_policy = "on-request"
+
+[mcp_servers.notion]
+command = "npx"
+args = ["-y", "@notionhq/mcp"]
+
+[windows]
+sandbox = "elevated"
+`
 	if err := os.WriteFile(path, []byte(orig), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
+	// 1. 연결해도 기존 MCP 서버와 windows·approval_policy 설정이 그대로 남아야 한다
 	if err := ApplyCodexConfig(home, "http://localhost:8002", "prism-test-key", "prism-codex"); err != nil {
 		t.Fatalf("ApplyCodexConfig 실패: %v", err)
 	}
@@ -93,19 +119,59 @@ func TestCodexConfigApplyAndDisconnectRestoresBackup(t *testing.T) {
 		t.Fatalf("Codex InspectStatus 불일치: %+v", st)
 	}
 	written, _ := os.ReadFile(path)
-	if !strings.Contains(string(written), `http_headers = { "Authorization" = "Bearer prism-test-key" }`) {
-		t.Fatalf("Codex http_headers 누락: %s", written)
+	s1 := string(written)
+	for _, want := range []string{
+		`model = "prism-codex"`,
+		`model_provider = "prism"`,
+		`approval_policy = "on-request"`,
+		`[mcp_servers.notion]`,
+		`args = ["-y", "@notionhq/mcp"]`,
+		`[windows]`,
+		`http_headers = { "Authorization" = "Bearer prism-test-key" }`,
+	} {
+		if !strings.Contains(s1, want) {
+			t.Errorf("연결 후 config.toml에 %q 누락:\n%s", want, s1)
+		}
 	}
 
+	// 2. 연결 뒤에 새 MCP 서버를 추가하고 다시 연결(키 교체)해도 새 MCP 서버가 사라지면 안 된다
+	withNewMCP := s1 + "\n[mcp_servers.github]\ncommand = \"gh-mcp\"\n"
+	if err := os.WriteFile(path, []byte(withNewMCP), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyCodexConfig(home, "http://localhost:8002", "prism-rotated-key", "prism-codex"); err != nil {
+		t.Fatalf("재연결 실패: %v", err)
+	}
+	s2Raw, _ := os.ReadFile(path)
+	s2 := string(s2Raw)
+	if !strings.Contains(s2, `[mcp_servers.github]`) || !strings.Contains(s2, `Bearer prism-rotated-key`) {
+		t.Fatalf("재연결 시 새 MCP가 유실되거나 키가 갱신되지 않음:\n%s", s2)
+	}
+
+	// 3. 연결을 해제하면 원래 model("o3")이 복원되고, 연결 전·후의 MCP 설정이 모두 유지되어야 한다
 	if err := DisconnectCodexConfig(home); err != nil {
 		t.Fatalf("DisconnectCodexConfig 실패: %v", err)
 	}
-	got, err := os.ReadFile(path)
+	gotRaw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != orig {
-		t.Errorf("백업 복원 불일치: got=%q want=%q", string(got), orig)
+	got := string(gotRaw)
+	for _, want := range []string{
+		`model = "o3"`,
+		`approval_policy = "on-request"`,
+		`[mcp_servers.notion]`,
+		`[mcp_servers.github]`,
+		`[windows]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("해제 후 config.toml에 %q 누락:\n%s", want, got)
+		}
+	}
+	for _, forbidden := range []string{`model_provider = "prism"`, `[model_providers.prism]`, `prism-rotated-key`} {
+		if strings.Contains(got, forbidden) {
+			t.Errorf("해제 후에도 Prism 설정 %q가 남음:\n%s", forbidden, got)
+		}
 	}
 	if InspectStatus(home).CodexConnected {
 		t.Error("원복 후에도 CodexConnected=true")
