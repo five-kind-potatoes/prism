@@ -5,6 +5,7 @@ import { timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { loginTest } from './login'
+import { pageLink } from './menu'
 
 export const LOGIN_SETTINGS_PAGE = '설정/로그인 설정'
 
@@ -192,9 +193,22 @@ function TestResult({ settings, hasFailed }: { settings: LoginSettings; hasFaile
   }
   if (!settings.tested_at) return <p className="notice warn">아직 시험하지 않았어요. 연결 시험을 누르면 회사 로그인 화면으로 갔다가 돌아와요.</p>
   return (
-    <p role="status" className="notice login-passed">
-      {timeLabel(settings.tested_at)}에 시험을 통과했어요. 회사가 보낸 값은 {settings.test_value}이고, {settings.test_name ? `${settings.test_name} 님으로 로그인돼요.` : '아직 같은 값으로 등록된 직원이 없어요.'}
-    </p>
+    <>
+      <p role="status" className="notice login-passed">
+        <span>
+          <b>회사 로그인과 잘 연결됐어요.</b> {timeLabel(settings.tested_at)}에 시험을 통과했어요.
+          {settings.test_name && ` 시험에 쓴 계정(${settings.test_value})은 ${settings.test_name} 님으로 로그인돼요.`}
+        </span>
+      </p>
+      {!settings.test_name && (
+        <p className="notice warn">
+          <span>
+            시험에 쓴 계정({settings.test_value})으로 로그인하려면 <a href={pageLink('조직/사용자관리')}>사용자관리</a>에서{' '}
+            {settings.match_by === 'email' ? '그 직원의 회사 이메일에 이 값을 적어 주세요.' : '이 사번으로 직원을 등록해 주세요.'}
+          </span>
+        </p>
+      )}
+    </>
   )
 }
 
