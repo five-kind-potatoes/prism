@@ -108,8 +108,8 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
             </form>
           ) : (
             <div className="security-actions">
-              <button type="button" className="first" onClick={() => onDone('잘못 찾음')}>
-                잘못 찾음
+              <button type="button" className="first" onClick={() => onDone('개인정보 아님')}>
+                개인정보 아님
               </button>
               <button type="button" className="security-block" onClick={() => setIsBlocking(true)}>
                 사용 중지

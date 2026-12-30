@@ -62,7 +62,7 @@ export const GUARDS: Guard[] = [
 ]
 
 /** 보안총괄에서 고른 처리. 작업 기록의 보안 탭에 그대로 남는다 */
-export const RESULTS = ['확인 완료', '잘못 찾음', '사용 중지', '검사 켜기', '꺼진 상태 유지', '다시 열기'] as const
+export const RESULTS = ['확인 완료', '개인정보 아님', '사용 중지', '검사 켜기', '꺼진 상태 유지', '다시 열기'] as const
 export type Result = (typeof RESULTS)[number]
 /** 처리한 일 하나. task는 처리할 때의 내용이고, 자세한 내용이 없는 예시에는 비어 있다 */
 export type SecurityRecord = { id: number; result: Result; title: string; team: string; by: string; time: string; reason?: string; task?: Task }
@@ -70,7 +70,7 @@ export type SecurityRecord = { id: number; result: Result; title: string; team: 
 export const RECORDS: SecurityRecord[] = [
   { id: 4, result: '사용 중지', title: '최OO 로그인 5회 실패', team: '영업팀', by: '관리자', time: '12월 29일 15:22', reason: '계정 도용 의심' },
   {
-    id: 3, result: '잘못 찾음', title: '강OO 카드번호 3회 차단', team: '영업팀', by: '김지훈', time: '12월 28일 13:40',
+    id: 3, result: '개인정보 아님', title: '강OO 카드번호 3회 차단', team: '영업팀', by: '김지훈', time: '12월 28일 13:40',
     task: {
       id: 21, type: 'info', level: '주의', title: '강OO 카드번호 3회 차단', team: '영업팀', time: '12월 28일 11:18', user: '강OO', kind: '카드번호', monthCount: 3, pastBlocks: 0,
       hits: [
