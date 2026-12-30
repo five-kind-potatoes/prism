@@ -14,7 +14,15 @@ DATABASE_URL=$(param DATABASE_URL)
 REDIS_URL=$(param REDIS_URL)
 PROVIDER_KEY_SECRET=$(param PROVIDER_KEY_SECRET)
 ADMIN_TOKEN=$(param ADMIN_TOKEN)
-export DATABASE_URL REDIS_URL PROVIDER_KEY_SECRET ADMIN_TOKEN
+# 사내 LLM 주소는 없어도 된다. 값이 없을 때만 비워 두고, 조회에 실패한 것이면 다른 값처럼 배포를 멈춘다
+error=$(mktemp)
+if ! LOCAL_LLM_URL=$(param LOCAL_LLM_URL 2>"$error"); then
+  cat "$error" >&2
+  grep -q ParameterNotFound "$error" || exit 1
+  LOCAL_LLM_URL=""
+  echo "== /prism/LOCAL_LLM_URL이 없어 사내 LLM 없이 배포합니다"
+fi
+export DATABASE_URL REDIS_URL PROVIDER_KEY_SECRET ADMIN_TOKEN LOCAL_LLM_URL
 
 REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
 export REGISTRY
@@ -44,6 +52,7 @@ check() {
 check http://localhost:8002/health/db
 check http://localhost:8002/health/redis
 check http://localhost:8001/health/db
+check http://localhost:3001/api/gateway/models   # 콘솔 화면
 
 docker image prune --all --force --filter "until=168h" >/dev/null   # 7일 지난 이미지를 지워 디스크를 비운다
 echo "== 배포 완료: $TAG"

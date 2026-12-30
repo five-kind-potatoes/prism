@@ -194,3 +194,47 @@ func (testCustomAdapter) readAnswer(raw []byte) ([]byte, *usage, error) {
 func (testCustomAdapter) newStreamTranslator() func([]byte) ([][]byte, error) {
 	return passThrough
 }
+
+func TestLocalLLM(t *testing.T) {
+	var got struct {
+		Path, Auth string
+		Body       map[string]any
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Path, got.Auth, got.Body = r.URL.Path, r.Header.Get("Authorization"), nil
+		json.NewDecoder(r.Body).Decode(&got.Body)
+		io.WriteString(w, `{"model":"gemma","choices":[{"message":{"content":"사내 답변"}}],"usage":{"prompt_tokens":3,"completion_tokens":2}}`)
+	}))
+	defer upstream.Close()
+
+	t.Setenv("LOCAL_LLM_URL", "")
+	if _, ok := knownProviders()["local"]; ok {
+		t.Fatal("주소가 없으면 사내 LLM이 없어야 한다")
+	}
+	t.Setenv("LOCAL_LLM_URL", upstream.URL+"/v1")
+	local := knownProviders()["local"]
+	if !local.Local || local.NeedsKey {
+		t.Fatalf("사내 LLM 설정 = %+v", local)
+	}
+	url, logs := startGateway(t, nil, time.Second, func(g *gateway) {
+		g.providers = map[string]provider{"local": local}
+		g.findModel = func(context.Context, string) (model, error) { return model{Provider: "local", Name: "gemma"}, nil }
+	})
+
+	for _, tt := range []struct {
+		extra string
+		want  any // vLLM이 받은 상한. 없으면 nil
+	}{{``, nil}, {`"max_completion_tokens":50,`, float64(50)}} {
+		resp := ask(t, context.Background(), url, `{`+tt.extra+`"model":"prism-local","messages":[{"role":"user","content":"안녕"}]}`)
+		answer, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(answer), "사내 답변") {
+			t.Fatalf("답변 = %d %s", resp.StatusCode, answer)
+		}
+		if got.Path != "/v1/chat/completions" || got.Auth != "" || got.Body["model"] != "gemma" || got.Body["max_completion_tokens"] != tt.want {
+			t.Errorf("vLLM이 받은 요청 = %+v", got)
+		}
+		if e := nextLog(t, logs); e.Model.Provider != "local" || e.Usage == nil {
+			t.Errorf("기록 = %+v", e)
+		}
+	}
+}

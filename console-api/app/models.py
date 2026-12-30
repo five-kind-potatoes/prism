@@ -40,8 +40,9 @@ class NewModel(BaseModel):
         },
     )
 
-    # gateway-api의 knownProviders와 같아야 한다. fake는 노트북과 CI에서만 쓴다
-    provider: Literal["openai", "anthropic", "fake", "fake-claude"]
+    # gateway-api의 knownProviders와 같아야 한다. local은 회사 서버에서 실행하는 사내 LLM이다.
+    # fake는 노트북과 CI에서만 쓴다
+    provider: Literal["openai", "anthropic", "local", "fake", "fake-claude"]
     model: Annotated[
         str,
         StringConstraints(

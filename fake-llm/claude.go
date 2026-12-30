@@ -18,15 +18,23 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 			Content any    `json:"content"`
 		} `json:"messages"`
 		Tools []struct {
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			InputSchema json.RawMessage `json:"input_schema"`
-			Strict      bool            `json:"strict"`
+			Type         string          `json:"type"`
+			Name         string          `json:"name"`
+			Description  string          `json:"description"`
+			InputSchema  json.RawMessage `json:"input_schema"`
+			Strict       bool            `json:"strict"`
+			CacheControl any             `json:"cache_control"`
 		} `json:"tools"`
 		ToolChoice    any      `json:"tool_choice"`
 		StopSequences []string `json:"stop_sequences"`
 		OutputConfig  any      `json:"output_config"`
-		Stream        bool     `json:"stream"`
+		Metadata          any      `json:"metadata"`
+		Thinking          any      `json:"thinking"`
+		ContextManagement any      `json:"context_management"`
+		Container         any      `json:"container"`
+		MCPServers        any      `json:"mcp_servers"`
+		ServiceTier       string   `json:"service_tier"`
+		Stream            bool     `json:"stream"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields() // temperature처럼 받지 않는 항목이 오면 거부한다
@@ -38,14 +46,21 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 		claudeError(w, http.StatusBadRequest, "anthropic-version, max_tokens, messages가 필요합니다")
 		return
 	}
+	turn := 0
+	lastIdx := len(req.Messages) - 1
 	for i, m := range req.Messages {
-		if want := []string{"user", "assistant"}[i%2]; m.Role != want {
+		if m.Role == "system" {
+			continue // 최신 Claude Code가 messages 안에 넣는 system 컨텍스트 블록 허용
+		}
+		if want := []string{"user", "assistant"}[turn%2]; m.Role != want {
 			claudeError(w, http.StatusBadRequest, fmt.Sprintf("messages.%d: 역할은 %s여야 합니다", i, want))
 			return
 		}
+		lastIdx = i
+		turn++
 	}
 
-	last := req.Messages[len(req.Messages)-1].Content
+	last := req.Messages[lastIdx].Content
 	question, results := textOf(last), []string{}
 	blocks, _ := last.([]any)
 	for _, block := range blocks {
@@ -114,4 +129,23 @@ func claudeChat(w http.ResponseWriter, r *http.Request) {
 
 func claudeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, object{"type": "error", "error": object{"type": "fake_error", "message": message}})
+}
+
+func claudeCountTokens(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model    string `json:"model"`
+		System   any    `json:"system"`
+		Messages []struct {
+			Content any `json:"content"`
+		} `json:"messages"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) == 0 {
+		claudeError(w, http.StatusBadRequest, "messages가 필요합니다")
+		return
+	}
+	total := tokens(textOf(req.System))
+	for _, m := range req.Messages {
+		total += tokens(textOf(m.Content))
+	}
+	writeJSON(w, http.StatusOK, object{"input_tokens": total})
 }

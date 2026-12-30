@@ -1,10 +1,11 @@
-import { ChevronLeft } from 'lucide-react'
+import { Check, ChevronLeft, Copy } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { addDays, shortNumber, today } from './format'
 import { type Alias, consoleApi, ConsoleError, type KeyLimits, type Team } from './consoleApi'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
+import { buildResetCommand, buildSetupCommand, defaultGatewayUrl, defaultOs, type OsKind, type ToolKind } from './toolSetup'
 
 const DAYS = [30, 90, 180, 365]
 const MOST_DAYS = 3650 // 서버가 받는 가장 긴 기간
@@ -185,7 +186,15 @@ function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: 
           </button>
         </section>
       </form>
-      {issued && <Issued {...issued} alias={aliases[0] ?? 'prism-fast'} onClose={onBack} />}
+      {issued && (
+        <Issued
+          {...issued}
+          alias={aliases[0] ?? 'prism-fast'}
+          claudeAlias={all.find((a) => aliases.includes(a.alias) && (a.provider === 'anthropic' || a.provider === 'fake-claude'))?.alias ?? aliases[0] ?? 'prism-smart'}
+          codexAlias={all.find((a) => aliases.includes(a.alias) && (a.provider === 'openai' || a.provider === 'fake'))?.alias ?? aliases[0] ?? 'prism-fast'}
+          onClose={onBack}
+        />
+      )}
     </>
   )
 }
@@ -223,19 +232,51 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 )
 
-/** 발급한 키와 바로 써 볼 수 있는 호출 예시. 실수로 닫지 않게 Esc로는 닫히지 않는다 */
-function Issued({ secret, isLimited, alias, onClose }: { secret: string; isLimited: boolean; alias: string; onClose: () => void }) {
+/** 발급한 키와 바로 써 볼 수 있는 호출·도구 연결 예시. 실수로 닫지 않게 Esc로는 닫히지 않는다 */
+function Issued({
+  secret,
+  isLimited,
+  alias,
+  claudeAlias,
+  codexAlias,
+  onClose,
+}: {
+  secret: string
+  isLimited: boolean
+  alias: string
+  claudeAlias: string
+  codexAlias: string
+  onClose: () => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [tool, setTool] = useState<ToolKind>('claude')
+  const [os, setOs] = useState<OsKind>(defaultOs)
+  const [gatewayUrl, setGatewayUrl] = useState(defaultGatewayUrl)
+  const [copied, setCopied] = useState<'setup' | 'reset' | null>(null)
+
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  const example = `curl http://localhost:8002/v1/chat/completions \\
-  -H "Authorization: Bearer 발급한_키" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "${alias}",
-    "messages": [{"role": "user", "content": "안녕하세요"}]
-  }'`
+
+  const command = buildSetupCommand(tool, os, {
+    gatewayUrl,
+    apiKey: secret,
+    claudeAlias,
+    codexAlias,
+    chatAlias: alias,
+  })
+  const resetCommand = buildResetCommand(tool, os)
+
+  async function copyText(kind: 'setup' | 'reset', text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(kind)
+      window.setTimeout(() => setCopied((cur) => (cur === kind ? null : cur)), 2000)
+    } catch {
+      // 클립보드 권한이 막혀 있으면 사용자가 코드 블록에서 직접 복사할 수 있다
+    }
+  }
+
   return (
     <dialog ref={dialog} className="issued" onClose={onClose} onKeyDown={(event) => event.key === 'Escape' && event.preventDefault()} aria-labelledby="key-title">
       <Secret secret={secret} onClose={() => dialog.current?.close()}>
@@ -244,8 +285,62 @@ function Issued({ secret, isLimited, alias, onClose }: { secret: string; isLimit
             키는 발급했지만 분당 한도를 저장하지 못해 기본값이 적용돼요.
           </p>
         )}
-        <h3>호출 예시</h3>
-        <pre className="small">{example}</pre>
+        <div className="issued-tools-head">
+          <h3>개발 도구 바로 연결</h3>
+          <div className="tabs" role="group" aria-label="연결 대상">
+            <button type="button" aria-pressed={tool === 'claude'} onClick={() => setTool('claude')}>
+              Claude Code
+            </button>
+            <button type="button" aria-pressed={tool === 'codex'} onClick={() => setTool('codex')}>
+              Codex CLI
+            </button>
+            <button type="button" aria-pressed={tool === 'curl'} onClick={() => setTool('curl')}>
+              curl
+            </button>
+          </div>
+        </div>
+        {tool !== 'curl' && (
+          <div className="issued-tools-bar">
+            <label className="small muted">
+              Gateway 주소
+              <input value={gatewayUrl} onChange={(e) => setGatewayUrl(e.target.value)} />
+            </label>
+            <div className="tabs" role="group" aria-label="운영체제">
+              <button type="button" aria-pressed={os === 'windows'} onClick={() => setOs('windows')}>
+                Windows
+              </button>
+              <button type="button" aria-pressed={os === 'unix'} onClick={() => setOs('unix')}>
+                macOS · Linux
+              </button>
+            </div>
+          </div>
+        )}
+        <p className="small muted">
+          {tool === 'claude'
+            ? '터미널에 붙여넣기 한 번이면 ~/.claude/settings.json에 Prism 주소와 키가 자동 설정돼요.'
+            : tool === 'codex'
+              ? '터미널에 붙여넣으면 ~/.codex/config.toml에 Prism이 연결돼요. 기존 ChatGPT 로그인 상태라면 codex logout을 먼저 실행하세요.'
+              : 'OpenAI 호환 API로 바로 호출하는 예시예요.'}
+        </p>
+        <div className="issued-code-wrap">
+          <pre className="small">{command}</pre>
+          <button type="button" className="issued-copy" onClick={() => void copyText('setup', command)}>
+            {copied === 'setup' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            {copied === 'setup' ? '복사됨' : '명령어 복사'}
+          </button>
+        </div>
+        {resetCommand && (
+          <details className="issued-reset small">
+            <summary className="muted">연결 해제(원복) 명령어 보기</summary>
+            <div className="issued-code-wrap">
+              <pre className="small">{resetCommand}</pre>
+              <button type="button" className="issued-copy" onClick={() => void copyText('reset', resetCommand)}>
+                {copied === 'reset' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                {copied === 'reset' ? '복사됨' : '복사'}
+              </button>
+            </div>
+          </details>
+        )}
       </Secret>
     </dialog>
   )

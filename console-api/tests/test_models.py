@@ -95,6 +95,13 @@ def test_모델을_등록하고_켜야_별칭에_연결할_수_있다(new_model,
     assert client.put(order, json={"models": [new_model]}).status_code == 404
 
 
+def test_사내_LLM은_요금_0으로_등록한다(new_model):
+    prices = dict.fromkeys(PRICES, 0)
+    created = client.post("/models", json=new_model | {"provider": "local"} | prices)
+    assert created.status_code == 201
+    assert created.json()["provider"] == "local"
+
+
 @pytest.mark.parametrize(
     "wrong",
     [

@@ -1,0 +1,616 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// sseEvent는 네이티브 스트리밍(Anthropic Messages, OpenAI Responses)의 SSE 이벤트 한 묶음이다.
+type sseEvent struct {
+	Event string
+	Data  []byte
+}
+
+// nativeStreamHook은 프로토콜별 SSE 이벤트를 검사·복원하고 사용량과 종료 여부를 추적한다.
+type nativeStreamHook interface {
+	process(ev sseEvent) (out []sseEvent, hasContent bool, done bool, errMsg string, err error)
+	usage() *usage
+}
+
+// nativeSpec은 네이티브 Passthrough 엔드포인트(/v1/messages, /v1/responses)의 프로토콜 차이를 정의한다.
+type nativeSpec struct {
+	defaultTask      string
+	maxTokensFields  []string
+	providerMismatch string
+	validate         func(fields map[string]json.RawMessage) error
+	allowProvider    func(provider string) bool
+	allowFallback    func(fields map[string]json.RawMessage) bool
+	unpredictable    func(fields map[string]json.RawMessage) string
+	buildRequest     func(r *http.Request, p provider, m model, apiKey string, body []byte) (*http.Request, error)
+	parseAnswer      func(body []byte) (*usage, error)
+	newStreamHook    func(m *mask) nativeStreamHook
+	writeErr         func(w http.ResponseWriter, status int, kind, code, message string)
+	writeStreamErr   func(w http.ResponseWriter, kind, code, message string)
+}
+
+// nativeRequest는 네이티브 프로토콜 요청에서 Prism이 공통으로 확인하는 최소 메타데이터다.
+type nativeRequest struct {
+	Alias     string
+	Stream    bool
+	MaxTokens int
+	Task      string
+	Fields    map[string]json.RawMessage
+}
+
+func parseNativeRequest(r *http.Request, body []byte, spec nativeSpec) (nativeRequest, error) {
+	var req nativeRequest
+	if err := json.Unmarshal(body, &req.Fields); err != nil || req.Fields == nil {
+		return req, errors.New("요청 본문이 올바른 JSON 객체가 아닙니다")
+	}
+	if json.Unmarshal(req.Fields["model"], &req.Alias) != nil || !validLabel(req.Alias) || req.Alias == "" {
+		return req, errors.New("model에 모델 이름을 적어야 합니다")
+	}
+	if raw, ok := req.Fields["stream"]; ok && !isNull(raw) && json.Unmarshal(raw, &req.Stream) != nil {
+		return req, errors.New("stream은 true 또는 false여야 합니다")
+	}
+	req.MaxTokens = defaultMaxTokens
+	for _, field := range spec.maxTokensFields {
+		if raw := req.Fields[field]; !isNull(raw) {
+			if json.Unmarshal(raw, &req.MaxTokens) != nil || req.MaxTokens < 1 || req.MaxTokens > 1_000_000 {
+				return req, errors.New(field + "는 1부터 1000000까지의 정수여야 합니다")
+			}
+		}
+	}
+	if spec.validate != nil {
+		if err := spec.validate(req.Fields); err != nil {
+			return req, err
+		}
+	}
+	req.Task = detectToolTask(r, spec.defaultTask)
+	return req, nil
+}
+
+// detectToolTask는 User-Agent 헤더로 요청을 보낸 개발 도구(Claude Code, Codex 등)를 식별한다.
+func detectToolTask(r *http.Request, fallback string) string {
+	ua := strings.ToLower(r.Header.Get("User-Agent"))
+	switch {
+	case strings.Contains(ua, "claude-cli") || strings.Contains(ua, "claude-code"):
+		return "claude-code"
+	case strings.Contains(ua, "codex"):
+		return "codex"
+	default:
+		return fallback
+	}
+}
+
+// passthrough는 네이티브 API 요청에 Prism의 인증·별칭·보안·한도·예산·기록 정책을 적용하고 공급사로 전달한다.
+func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativeSpec) {
+	start := time.Now()
+	id := newRequestID()
+	w.Header().Set("X-Request-ID", id)
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			spec.writeErr(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "request_too_large", "요청은 10MB를 넘을 수 없습니다")
+			return
+		}
+		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "요청 본문을 읽지 못했습니다")
+		return
+	}
+
+	req, err := parseNativeRequest(r, body, spec)
+	if err != nil {
+		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
+		return
+	}
+	if req.Alias == autoAlias {
+		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "이 엔드포인트에서는 prism-auto 자동 라우팅을 지원하지 않습니다. 고정 모델 별칭을 지정하세요")
+		return
+	}
+
+	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+	first, err := g.findModel(findCtx, req.Alias)
+	cancelFind()
+	if errors.Is(err, errModelNotFound) {
+		spec.writeErr(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
+		return
+	}
+	if err != nil {
+		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
+		spec.writeErr(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+		return
+	}
+	if !spec.allowProvider(first.Provider) {
+		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", spec.providerMismatch)
+		return
+	}
+
+	entry := requestLog{
+		ID:     id,
+		Caller: callerFrom(r.Context()),
+		Prism:  prismInfo{Task: req.Task},
+		Alias:  req.Alias,
+		Stream: req.Stream,
+	}
+	record := func() {
+		entry.LatencyMS = time.Since(start).Milliseconds()
+		g.record(r.Context(), entry)
+	}
+
+	// 개인정보·API 키를 찾아 차단하거나 이름표로 가린다.
+	masked, err := maskFields(req.Fields)
+	if err != nil {
+		var blocked errBlocked
+		switch {
+		case errors.As(err, &blocked):
+			entry.PersonalInfo = masked.Counts
+			entry.Status, entry.ErrorCode = http.StatusBadRequest, "personal_info_blocked"
+			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.Error())
+		default:
+			log.Printf("번호 검사 실패: id=%s: %v", id, err)
+			entry.Status, entry.ErrorCode = http.StatusServiceUnavailable, "privacy_check_unavailable"
+			spec.writeErr(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "개인정보를 검사하지 못해 요청을 보내지 않았습니다. 잠시 후 다시 시도하세요")
+		}
+		record()
+		return
+	}
+	entry.PersonalInfo = masked.Counts
+
+	if !entry.Caller.canUse(req.Alias) {
+		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
+		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+req.Alias)
+		record()
+		return
+	}
+	if entry.Caller.Limits.hasCap() && spec.unpredictable != nil {
+		if name := spec.unpredictable(req.Fields); name != "" {
+			entry.Status, entry.ErrorCode = http.StatusBadRequest, "cost_not_predictable"
+			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "cost_not_predictable",
+				"최대 비용을 미리 계산할 수 없는 항목이 있어, 예산을 다 쓰면 차단하는 팀에서는 쓸 수 없습니다: "+name)
+			record()
+			return
+		}
+	}
+
+	g.runNative(&nativeConv{
+		w:      w,
+		r:      r,
+		req:    req,
+		masked: masked,
+		entry:  &entry,
+		start:  start,
+		spec:   spec,
+	}, first)
+}
+
+type nativeConv struct {
+	w      http.ResponseWriter
+	r      *http.Request
+	req    nativeRequest
+	masked *mask
+	entry  *requestLog
+	start  time.Time
+	spec   nativeSpec
+
+	opened bool
+	quiet  bool
+}
+
+func (g *gateway) filterModels(models []model, allow func(string) bool) []model {
+	out := make([]model, 0, len(models))
+	for _, m := range models {
+		if allow(m.Provider) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (g *gateway) runNative(c *nativeConv, first model) {
+	ctx, cancel := context.WithTimeout(c.r.Context(), g.timeout)
+	defer cancel()
+
+	caller, entry := c.entry.Caller, c.entry
+	var rate *ticket
+	var held *hold
+	var charged money
+	tokens := int64(0)
+	known := true
+	defer func() {
+		if held != nil {
+			entry.Budget = &charged
+		}
+		entry.LatencyMS = time.Since(c.start).Milliseconds()
+		saved := entry
+		if c.quiet {
+			saved = nil
+		}
+		if held != nil {
+			g.budget.settle(c.r.Context(), held, charged, saved)
+		} else if saved != nil {
+			g.record(c.r.Context(), *saved)
+		}
+		if rate != nil {
+			if !known {
+				tokens = -1
+			}
+			g.limits.finish(c.r.Context(), rate, tokens)
+		}
+	}()
+
+	last := &failure{status: http.StatusServiceUnavailable, code: "no_provider_available", message: "지금은 이 모델에 답할 수 있는 LLM이 없습니다. 잠시 후 다시 시도하세요"}
+	queue := []model{first}
+	if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
+		queue = g.filterModels(g.route(ctx, c.req.Alias, c.req.Task, first), c.spec.allowProvider)
+	}
+	cheaper := false
+
+	for len(queue) > 0 {
+		m := queue[0]
+		queue = queue[1:]
+		p, key, failed := g.connect(ctx, m)
+		if failed != nil {
+			if entry.Attempts == 0 {
+				last = failed
+			}
+			continue
+		}
+
+		outBody, err := marshalNativeBody(c.req.Fields, m.Name)
+		if err != nil {
+			log.Printf("네이티브 요청 직렬화 실패: id=%s: %v", entry.ID, err)
+			last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
+			continue
+		}
+		out, err := c.spec.buildRequest(c.r, p, m, key, outBody)
+		if err != nil {
+			log.Printf("네이티브 요청 만들기 실패: id=%s: %v", entry.ID, err)
+			last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
+			continue
+		}
+
+		most := m.Price.maxCostFor(len(outBody), c.req.MaxTokens, 1)
+		tried, retries := 0, len(g.retryWaits)
+		if len(queue) > 0 {
+			retries = min(retries, 1)
+		}
+		for {
+			if rate == nil {
+				if rate, err = g.limits.take(ctx, caller, likelyTokensFor(len(outBody), c.req.MaxTokens, 1)); err != nil {
+					rate = nil
+					c.fail(limitFailure(err))
+					return
+				}
+			}
+			if held == nil {
+				held, err = g.budget.reserve(ctx, entry, most, caller.Limits.budgetCap(cheaper))
+				if errors.Is(err, errOverBudget) && caller.Limits.OnLimit == onLimitDowngrade && !cheaper {
+					cheaper = true
+					findCtx, cancelFind := context.WithTimeout(ctx, 3*time.Second)
+					low, findErr := g.findModel(findCtx, caller.Limits.LowCostAlias)
+					cancelFind()
+					if findErr == nil && c.spec.allowProvider(low.Provider) {
+						queue = []model{low}
+						if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
+							queue = g.filterModels(g.route(ctx, caller.Limits.LowCostAlias, c.req.Task, low), c.spec.allowProvider)
+						}
+						break
+					}
+					if findErr != nil {
+						log.Printf("저비용 모델 확인 실패, 원래 모델을 씁니다: id=%s alias=%s: %v", entry.ID, caller.Limits.LowCostAlias, findErr)
+					} else {
+						log.Printf("저비용 모델 공급사 불일치(%s), 원래 모델을 씁니다: id=%s alias=%s", low.Provider, entry.ID, caller.Limits.LowCostAlias)
+					}
+					held, err = g.budget.reserve(ctx, entry, most, caller.Limits.budgetCap(true))
+				}
+			} else if more := charged + most - held.Amount; more > 0 {
+				err = g.budget.extend(ctx, held, more, caller.Limits.budgetCap(true))
+			}
+			if err != nil {
+				c.fail(limitFailure(err))
+				return
+			}
+
+			entry.Model, entry.Usage = m, nil
+			entry.Attempts++
+			failed = g.tryNative(ctx, c, m, out)
+			switch {
+			case entry.Usage != nil:
+				charged += m.Price.cost(*entry.Usage)
+				tokens += int64(entry.Usage.PromptTokens + entry.Usage.CompletionTokens)
+			case failed == nil || failed.charged:
+				charged += most
+				known = false
+			}
+			if failed == nil {
+				g.health.report(ctx, m, true)
+				return
+			}
+			if c.r.Context().Err() != nil {
+				c.gone()
+				return
+			}
+			if failed.down {
+				g.health.report(ctx, m, false)
+			}
+			last = failed
+			if ctx.Err() != nil || failed.next == giveUp || c.opened {
+				c.fail(last)
+				return
+			}
+			if failed.next == tryOther || tried >= retries || g.health.percent(m.id()) == 0 {
+				break
+			}
+			if !wait(ctx, failed.waitFor(g.retryWaits[tried])) {
+				if c.r.Context().Err() != nil {
+					c.gone()
+				} else {
+					c.fail(last)
+				}
+				return
+			}
+			tried++
+		}
+	}
+	c.fail(last)
+}
+
+func marshalNativeBody(fields map[string]json.RawMessage, modelName string) ([]byte, error) {
+	copyFields := make(map[string]json.RawMessage, len(fields))
+	for k, v := range fields {
+		copyFields[k] = v
+	}
+	delete(copyFields, "prism")
+	copyFields["model"], _ = json.Marshal(modelName)
+	return json.Marshal(copyFields)
+}
+
+func (g *gateway) tryNative(ctx context.Context, c *nativeConv, m model, out *http.Request) *failure {
+	headerLimit := g.answerLimit
+	if c.req.Stream {
+		headerLimit = g.firstTokenLimit
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(headerLimit, func() { cancel(errTooSlow) })
+	defer timer.Stop()
+
+	again := out.Clone(ctx)
+	again.Body, _ = out.GetBody()
+	resp, err := g.client.Do(again)
+	if err != nil {
+		return c.callFailure(ctx, m, err, false)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return c.providerFailure(m, resp)
+	}
+	if !c.req.Stream {
+		return c.relayAnswer(ctx, m, resp.Body)
+	}
+	// 스트리밍 응답 헤더(200)를 받은 뒤에는 생각(thinking/reasoning) 구간을 감안해 유휴 한도를 answerLimit까지 두고,
+	// 공급사에서 신호(ping·thinking·comment·delta 등)가 올 때마다 타이머를 다시 잰다.
+	idleLimit := max(g.firstTokenLimit, g.answerLimit)
+	touch := func() { timer.Reset(idleLimit) }
+	touch()
+	return c.relayStream(ctx, m, resp.Body, c.spec.newStreamHook(c.masked), touch)
+}
+
+func (c *nativeConv) relayAnswer(ctx context.Context, m model, body io.Reader) *failure {
+	answer, err := io.ReadAll(io.LimitReader(body, maxResponseBytes))
+	if err != nil {
+		return c.callFailure(ctx, m, err, true)
+	}
+	used, err := c.spec.parseAnswer(answer)
+	if err != nil {
+		log.Printf("네이티브 답변 형식 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+		return &failure{status: http.StatusBadGateway, code: "provider_invalid_response", message: "LLM 공급사의 답변 형식이 올바르지 않습니다", next: tryOther, down: true, charged: true}
+	}
+	c.entry.Usage = used
+	restored, err := c.masked.restoreAnswer(answer)
+	if err != nil {
+		log.Printf("네이티브 답변 복원 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+		return &failure{status: http.StatusBadGateway, code: "provider_invalid_response", message: "LLM 공급사의 답변 형식이 올바르지 않습니다", next: tryOther, down: true, charged: true}
+	}
+	c.entry.Status = http.StatusOK
+	c.w.Header().Set("Content-Type", "application/json")
+	c.w.Write(restored)
+	return nil
+}
+
+func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, hook nativeStreamHook, touch func()) *failure {
+	begun := false
+	var early []sseEvent
+	clientGone := &failure{code: "client_disconnected", charged: true}
+
+	send := func(events []sseEvent) bool {
+		for _, ev := range events {
+			if !c.sendEvent(ev) {
+				return false
+			}
+		}
+		return true
+	}
+
+	dispatch := func(ev sseEvent) (done bool, failed *failure, err error) {
+		out, hasContent, finished, errMsg, err := hook.process(ev)
+		if err != nil {
+			return false, nil, err
+		}
+		if errMsg != "" {
+			f := &failure{status: http.StatusBadGateway, code: "provider_error", message: errMsg, next: tryOther, down: true, charged: true}
+			return true, f, nil
+		}
+		if hasContent && c.entry.FirstTokenMS == nil {
+			ms := time.Since(c.start).Milliseconds()
+			c.entry.FirstTokenMS = &ms
+		}
+		if !begun && !hasContent && !finished {
+			// 실제 글자나 도구 호출이 나오기 전에는 c.open()을 열지 않아 ping·생각 중 오류 시에도 대체 모델로 넘어갈 수 있다.
+			for _, item := range out {
+				if item.Event != "ping" {
+					early = append(early, item)
+				}
+			}
+			return false, nil, nil
+		}
+		if !begun {
+			if ctx.Err() != nil {
+				return true, c.callFailure(ctx, m, ctx.Err(), true), nil
+			}
+			begun = true
+			if !c.open() || !send(early) {
+				c.entry.Usage = hook.usage()
+				return true, clientGone, nil
+			}
+		}
+		if !send(out) {
+			c.entry.Usage = hook.usage()
+			return true, clientGone, nil
+		}
+		if finished {
+			c.entry.Usage = hook.usage()
+			return true, nil, nil
+		}
+		return false, nil, nil
+	}
+
+	lines := bufio.NewScanner(body)
+	lines.Buffer(make([]byte, 64<<10), 10<<20)
+	var eventName string
+	var dataBuf bytes.Buffer
+	flushEvent := func() (done bool, failed *failure, err error) {
+		if dataBuf.Len() == 0 {
+			eventName = ""
+			return false, nil, nil
+		}
+		ev := sseEvent{Event: eventName, Data: bytes.Clone(dataBuf.Bytes())}
+		eventName = ""
+		dataBuf.Reset()
+		return dispatch(ev)
+	}
+
+	for lines.Scan() {
+		touch() // 빈 줄·주석(: keep-alive)·ping·thinking 등 어떤 신호든 오면 유휴 타이머를 다시 잰다
+		line := strings.TrimSuffix(lines.Text(), "\r")
+		if line == "" {
+			done, failed, err := flushEvent()
+			if err != nil {
+				log.Printf("네이티브 스트림 파싱 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+				break
+			}
+			if done {
+				return failed
+			}
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		field, val, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		val = strings.TrimPrefix(val, " ")
+		switch field {
+		case "event":
+			eventName = val
+		case "data":
+			if dataBuf.Len() > 0 {
+				dataBuf.WriteByte('\n')
+			}
+			dataBuf.WriteString(val)
+		}
+	}
+	if dataBuf.Len() > 0 {
+		if done, failed, err := flushEvent(); err == nil && done {
+			return failed
+		}
+	}
+
+	if ctx.Err() != nil {
+		c.entry.Usage = hook.usage()
+		return c.callFailure(ctx, m, ctx.Err(), true)
+	}
+	c.entry.Usage = hook.usage()
+	log.Printf("네이티브 스트림 도중 끊김: id=%s provider=%s", c.entry.ID, m.Provider)
+	return &failure{status: http.StatusBadGateway, code: "stream_interrupted", message: "답변이 도중에 끊겼습니다", next: tryOther, down: true, charged: true}
+}
+
+func (c *nativeConv) open() bool {
+	if c.opened {
+		return true
+	}
+	c.opened = true
+	c.entry.Status = http.StatusOK
+	c.w.Header().Set("Content-Type", "text/event-stream")
+	c.w.Header().Set("Cache-Control", "no-cache")
+	c.w.WriteHeader(http.StatusOK)
+	return true
+}
+
+func (c *nativeConv) sendEvent(ev sseEvent) bool {
+	var err error
+	if ev.Event != "" {
+		_, err = fmt.Fprintf(c.w, "event: %s\ndata: %s\n\n", ev.Event, ev.Data)
+	} else {
+		_, err = fmt.Fprintf(c.w, "data: %s\n\n", ev.Data)
+	}
+	return err == nil && http.NewResponseController(c.w).Flush() == nil
+}
+
+func (c *nativeConv) providerFailure(m model, resp *http.Response) *failure {
+	// 기존 conversation.providerFailure와 동일한 오류 분류 기준을 쓴다.
+	tmp := &conversation{entry: c.entry}
+	return tmp.providerFailure(m, resp)
+}
+
+func (c *nativeConv) callFailure(ctx context.Context, m model, err error, answered bool) *failure {
+	if errors.Is(context.Cause(ctx), errTooSlow) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return &failure{status: http.StatusGatewayTimeout, code: "provider_timeout", message: "LLM 공급사가 제한 시간 안에 답하지 않았습니다", next: tryOther, down: true, charged: true}
+	}
+	if ctx.Err() == nil {
+		log.Printf("LLM 호출 실패: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+	}
+	var op *net.OpError
+	connected := answered || !errors.As(err, &op) || op.Op != "dial"
+	return &failure{status: http.StatusBadGateway, code: "provider_unreachable", message: "LLM 공급사에 연결할 수 없습니다", next: tryAgain, down: true, charged: connected}
+}
+
+func (c *nativeConv) fail(f *failure) {
+	kind := f.kind
+	if kind == "" {
+		kind = "server_error"
+	}
+	c.entry.ErrorCode = f.code
+	if c.opened {
+		c.spec.writeStreamErr(c.w, kind, f.code, f.message)
+	} else {
+		c.entry.Status = f.status
+		if f.retryAfter != "" {
+			c.w.Header().Set("Retry-After", f.retryAfter)
+		}
+		c.spec.writeErr(c.w, f.status, kind, f.code, f.message)
+	}
+	c.quiet = f.quiet && c.entry.Attempts == 0
+}
+
+func (c *nativeConv) gone() {
+	c.entry.ErrorCode = "client_disconnected"
+	if !c.opened {
+		c.entry.Status = statusClientGone
+	}
+}

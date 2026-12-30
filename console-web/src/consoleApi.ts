@@ -43,7 +43,7 @@ export type PositionGrant = { permission: Permission; is_company: boolean }
 export type Position = { id: number; name: string; permissions: PositionGrant[] }
 export type Place = { team_id: number | null; position_id: number | null }
 /** permissions에는 직위 권한 말고 이 사람에게 따로 준 것만 들어 있다 */
-export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; permissions: Grant[]; created_at: string }
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; permissions: Grant[]; created_at: string }
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
@@ -185,12 +185,14 @@ export type Alias = Target & { alias: string; updated_at: string }
 /** 요금은 토큰 100만 개당 달러이고 글자로 온다. 꺼진 모델은 별칭에 연결할 수 없다 */
 export type Model = Target & { is_enabled: boolean; input_price: string; cached_price: string; cache_write_price: string; output_price: string }
 export type NewModel = Omit<Model, 'is_enabled' | 'provider'> & {
-  provider: 'openai' | 'anthropic' | 'fake' | 'fake-claude'
+  provider: 'openai' | 'anthropic' | 'local' | 'fake' | 'fake-claude'
   long_over?: number
   long_input_rate?: string
   long_output_rate?: string
 }
-export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
+export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', local: '사내 LLM', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
+/** 공급사 키를 등록해야 쓸 수 있는 공급사인지. 사내 LLM과 가짜 LLM은 키가 없다 */
+export const needsKey = (provider: string) => provider === 'openai' || provider === 'anthropic'
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 

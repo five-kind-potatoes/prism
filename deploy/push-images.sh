@@ -19,3 +19,4 @@ push migrate db
 push gateway-api gateway-api
 push console-api console-api
 push fake-llm fake-llm
+push console-web console-web

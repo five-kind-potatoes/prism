@@ -759,8 +759,17 @@ dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .issue-summary dl { display: grid; gap: 8px; }
 .issue-summary dd { text-align: right; }
 .issue-summary h3 { padding-top: 12px; border-top: 1px solid var(--line); }
-dialog.issued { width: min(600px, calc(100vw - 32px)); }
-.issued pre { margin: 8px 0 16px; padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--ground); font-family: Consolas, Menlo, 'Malgun Gothic', monospace; }
+dialog.issued { width: min(680px, calc(100vw - 32px)); }
+.issued pre { margin: 8px 0 12px; padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--ground); font-family: Consolas, Menlo, 'Malgun Gothic', monospace; white-space: pre-wrap; word-break: break-all; }
+.issued-tools-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.issued-tools-head h3 { margin: 0; }
+.issued-tools-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 10px 0 6px; }
+.issued-tools-bar label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px; }
+.issued-tools-bar input { width: 100%; }
+.issued-code-wrap { position: relative; }
+.issued-copy { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.issued-reset { margin-bottom: 12px; }
+.issued-reset summary { cursor: pointer; user-select: none; margin-bottom: 4px; }
 @media (max-width: 1000px) {
   .issue { grid-template-columns: minmax(0, 1fr); }
   .issue-summary { position: static; }

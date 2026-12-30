@@ -50,9 +50,14 @@ func (p provider) newStreamTranslator() func(data []byte) ([][]byte, error) {
 type openAIAdapter struct {
 	maxTokensField string // 비어 있으면 "max_completion_tokens". 일부 호환 공급사는 "max_tokens" 사용
 	noStreamUsage  bool   // true면 stream_options.include_usage를 보내지 않는다
+	noDefaultLimit bool   // true면 서비스가 정하지 않은 답변 길이 상한을 채우지 않는다
 }
 
 var defaultOpenAIAdapter = openAIAdapter{}
+
+// vllmAdapter는 회사 서버에서 vLLM으로 실행하는 사내 LLM용이다. 상한이 모델의 최대 길이보다 크면 vLLM이 요청을 거부하므로,
+// 서비스가 정하지 않았을 때는 비워 두고 vLLM이 남은 길이에 맞추게 한다.
+var vllmAdapter = openAIAdapter{noDefaultLimit: true}
 
 func (a openAIAdapter) tokenLimitField() string {
 	if a.maxTokensField != "" {

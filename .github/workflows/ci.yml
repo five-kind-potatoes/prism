@@ -14,6 +14,9 @@ jobs:
     steps:
       - name: 코드 받기
         uses: actions/checkout@v7
+      
+      - name: 위험한 DB 변경 경고하기
+        run: python3 db/check_migrations.py
 
       - name: 이미지를 만들고 서버, PostgreSQL, Redis 켜기
         run: docker compose up -d --build

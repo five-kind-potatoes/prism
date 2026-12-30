@@ -22,6 +22,7 @@ services:
       REDIS_URL: ${REDIS_URL}
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. 실제 사용자를 받기 전에 지운다
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}   # GPU 서버의 vLLM 주소. 비어 있으면 사내 LLM을 쓰지 않는다
     ports: ["8002:8000"]
     stop_grace_period: 5m30s   # 답변 하나의 최대 시간(5분)보다 길게 기다린 뒤 끈다
 
@@ -38,3 +39,39 @@ services:
   fake-llm:
     <<: *common
     image: ${REGISTRY}/prism/fake-llm:${TAG}
+
+  # 관리자 콘솔 화면. 로그인이 없으므로 보안 그룹에서 허용한 IP만 ALB의 8080 포트로 접속한다
+  console-web:
+    <<: *common
+    image: ${REGISTRY}/prism/console-web:${TAG}
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+    configs:
+      - source: console-web-nginx
+        target: /etc/nginx/templates/default.conf.template
+    ports: ["3001:80"]
+
+configs:
+  # console-web/nginx.conf 대신 쓴다. localhost가 아니어도 열리고, 조회(GET)만 된다. $$는 $ 한 글자가 된다
+  console-web-nginx:
+    content: |
+      resolver 127.0.0.11 valid=2s;
+      server {
+        listen 80;
+        root /usr/share/nginx/html;
+        set $$console console-api:8000;
+        set $$gateway gateway-api:8000;
+        location / {
+          add_header Cache-Control no-cache;
+          add_header X-Frame-Options DENY;
+        }
+        location = /api/gateway/models {
+          proxy_pass http://$$gateway/health/models;
+        }
+        location /api/ {
+          limit_except GET { deny all; }   # 로그인이 생기면 지운다
+          rewrite ^/api/(.*)$$ /$$1 break;
+          proxy_pass http://$$console;
+          proxy_set_header Authorization "Bearer $${ADMIN_TOKEN}";
+        }
+      }
