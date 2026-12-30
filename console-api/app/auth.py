@@ -112,6 +112,7 @@ class Actor:
     role: str = "admin"
     team: str | None = None
     position: str | None = None
+    expires_in: int = 0  # 로그인이 끝날 때까지 남은 초
     permissions: dict[str, Teams] = field(
         default_factory=lambda: dict.fromkeys(PERMISSIONS)
     )
@@ -180,7 +181,8 @@ def find_session(request: Request, app: App) -> Actor | None:
             SQL(
                 """
             SELECT a.id, a.employee_no, a.name, a.role, {},
-                   {} AS permissions
+                   {} AS permissions,
+                   ceil(extract(epoch FROM s.expires_at - now()))::int AS expires_in
             FROM login_sessions s JOIN login_accounts a ON a.id = s.account_id
             WHERE s.token_hash = %s AND s.app = %s AND s.expires_at > now()
               AND a.is_active
@@ -210,6 +212,7 @@ def make_actor(row: dict) -> Actor:
         role=row["role"],
         team=row["team"],
         position=row["position"],
+        expires_in=row["expires_in"],
         permissions=permissions,
     )
 

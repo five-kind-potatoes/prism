@@ -23,14 +23,17 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `budget_months` | 팀마다 한 달 동안 쓴 금액과 예약한 금액 | 보완 5 |
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
 
-아래 표는 로그인과 권한을 만들며 `00015`에서 추가했고, 위의 그림에는 없습니다.
+아래 표는 로그인과 권한을 만들며 `00015`와 `00016`에서 추가했고, 위의 그림에는 없습니다.
 
 | 테이블 | 저장하는 것 |
 |---|---|
-| `login_accounts` | 로그인할 수 있는 직원. 사번, 이름, 팀, 직위, 전체 관리자 여부 |
+| `login_accounts` | 로그인할 수 있는 직원. 사번, 이름, 이메일, 팀, 직위, 전체 관리자 여부 |
 | `login_passwords` | 아이디와 비밀번호 해시 |
 | `login_sessions` | 로그인해 있는 브라우저 |
 | `login_failures` | 비밀번호를 틀린 횟수 |
+| `login_settings` | 켜 둔 로그인 방식과 회사 로그인 연결 정보. 줄은 하나만 있음 |
+| `company_logins` | 직원과 회사 계정의 연결 |
+| `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
 | `positions`, `position_permissions` | 직위와, 직위에 붙은 콘솔 권한 |
 | `console_permissions` | 직원 한 명에게 따로 준 콘솔 권한 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
@@ -62,7 +65,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 - 직원의 콘솔 권한은 `position_permissions`와 `console_permissions`를 합친 것입니다. 팀이 바뀌면 `console_permissions`는 DB가 지웁니다.
 - 비밀번호와 로그인 쿠키는 해시만 저장합니다. 비밀번호를 5번 틀리면 10분 동안 로그인할 수 없습니다.
-- `login_accounts`에는 로그인 수단이 없습니다. 회사 로그인을 붙여도 직원과 권한은 그대로 씁니다.
+- `login_accounts`에는 비밀번호나 회사 계정 번호가 없습니다. 로그인 방식을 바꿔도 직원과 권한은 그대로 씁니다.
+- 회사 로그인은 처음 한 번만 사번이나 이메일로 직원을 찾고, 그다음부터는 `company_logins`에 남긴 회사의 고유 번호로 찾습니다. 이메일을 다른 사람이 물려받아도 이 직원으로 들어올 수 없습니다.
+- `login_settings.encrypted_secret`은 공급사 키처럼 `PROVIDER_KEY_SECRET`으로 암호화합니다.
 - `request_logs.user_id`에는 `login_accounts.employee_no`와 같은 값이 남지만 외래 키는 아닙니다. 다른 서비스가 보낸 직원 ID도 있기 때문입니다.
 
 **기록과 알림**

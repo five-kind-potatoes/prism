@@ -273,6 +273,11 @@ ipcMain.handle("prism:logout", async () => {
 
 ipcMain.handle("prism:me", () => session.findEmployee(CONSOLE_API_URL, loginToken));
 
+ipcMain.handle("prism:refresh", async () => {
+  const res = await session.refresh(CONSOLE_API_URL, loginToken);
+  return res.ok ? res.json() : null;
+});
+
 ipcMain.handle("prism:clientConfig", async () => {
   return { modelAlias: PRISM_MODEL_ALIAS };
 });

@@ -21,6 +21,14 @@ ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "ES256", "ES384", "EdDSA"]
 class CompanyLoginError(Exception):
     """회사 로그인 서버와 이야기하지 못했거나, 받은 값을 믿을 수 없다."""
 
+    code = "failed"  # 연결 시험을 하는 관리자에게 보일 까닭
+
+
+class CompanyRefused(CompanyLoginError):
+    """연결은 됐지만 회사가 거절했다. 대개 번호나 비밀 값이 틀렸다."""
+
+    code = "refused"
+
 
 def is_url_allowed(url: object) -> bool:
     if not isinstance(url, str):
@@ -47,7 +55,7 @@ def _call(method: str, url: object, **options) -> dict:
     if response.status_code != 200 or not isinstance(data, dict):
         # 표준 오류 이름만 남긴다. 설명에는 무엇이 들어 있을지 모른다
         name = data.get("error") if isinstance(data, dict) else None
-        raise CompanyLoginError(
+        raise CompanyRefused(
             f"회사 로그인 서버가 거절했습니다 ({name or response.status_code})"
         )
     return data

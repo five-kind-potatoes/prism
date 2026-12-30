@@ -291,7 +291,7 @@ def callback(app: App, request: Request, state: str = "", code: str = "") -> Res
         response = go_back(app, error.code)
     except CompanyLoginError as error:
         logger.warning("회사 로그인을 마치지 못했습니다: %s", error)
-        response = go_back(app, "failed")
+        response = go_back(app, error.code if is_test else "failed")
     if is_test and "login_error" in response.headers["Location"]:
         response.headers["Location"] = response.headers["Location"].replace(
             "login_error", "login_test"

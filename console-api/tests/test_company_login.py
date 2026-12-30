@@ -303,10 +303,10 @@ def test_연결_시험을_통과해야_켤_수_있다(company):
     off = browser.get("/auth/company/start?app=chat")
     assert result(off) == "off"
 
-    def test():
+    def test(code="good"):
         response = admin.post("/login-settings/test")
         go(admin, company, response.json()["url"])
-        back = come_back(admin, company, "console").headers["Location"]
+        back = come_back(admin, company, "console", code).headers["Location"]
         return parse_qs(urlsplit(back).query)["login_test"][0]
 
     company.person = {"sub": "s-1"}
@@ -315,6 +315,7 @@ def test_연결_시험을_통과해야_켤_수_있다(company):
     assert test() == "failed"
     assert admin.get("/login-settings").json()["tested_at"] is None
     company.key = KEY
+    assert test(code="bad") == "refused"
     company.person["email"] = "Nobody@company.example"
     assert test() == "passed"
     settings = admin.get("/login-settings").json()

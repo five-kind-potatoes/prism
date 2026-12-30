@@ -47,6 +47,9 @@ function companyLogin(consoleUrl, step, search, cookieHeader) {
 /** 지금 쓸 수 있는 로그인 방식 */
 const loginMethods = (consoleUrl) => callAuth(consoleUrl, "methods");
 
+/** 로그인 시간을 처음으로 되돌린다 */
+const refresh = (consoleUrl, token) => callAuth(consoleUrl, "refresh?app=chat", { token });
+
 /** 로그인한 직원. 로그인하지 않았으면 null이고, console-api가 답하지 못하면 오류를 던진다 */
 async function findEmployee(consoleUrl, token) {
   if (!token) return null;
@@ -82,6 +85,7 @@ module.exports = {
   findEmployee,
   companyLogin,
   loginMethods,
+  refresh,
   withEmployee,
   LOGIN_REQUIRED,
   LOGIN_UNAVAILABLE,

@@ -35,7 +35,8 @@ export type Role = 'admin' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
 export type Permission = 'budget.view' | 'budget.edit' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
 /** permissions는 권한마다 쓸 수 있는 팀 번호다. null이면 회사 전체 */
-export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; permissions: Partial<Record<Permission, number[] | null>> }
+/** expires_in은 로그인이 끝날 때까지 남은 초 */
+export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
 export type Grant = { permission: Permission; team_ids: number[] | null }
 /** 직위에 붙은 권한. is_company가 거짓이면 그 직원의 팀에만 적용한다 */
 export type PositionGrant = { permission: Permission; is_company: boolean }
@@ -194,6 +195,8 @@ export const consoleApi = {
   login: (loginId: string, password: string) => call<Me>('POST', '/auth/login', { login_id: loginId, password, app: 'console' }),
   logout: () => call<void>('POST', '/auth/logout?app=console'),
 
+  /** 로그인 시간을 처음으로 되돌린다 */
+  refreshLogin: () => call<Me>('POST', '/auth/refresh?app=console'),
   loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
   loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
   setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),

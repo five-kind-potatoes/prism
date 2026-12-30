@@ -25,7 +25,7 @@ from app.passwords import check_password, hash_password
 
 router = APIRouter(prefix="/auth", tags=["로그인"])
 
-SESSION_HOURS = 12
+SESSION_HOURS = 3  # 화면의 새로고침 단추를 누르면 이때부터 다시 센다
 MAX_FAILURES = 5  # 이만큼 틀리면
 LOCK_MINUTES = 10  # 첫 실패부터 이 시간이 지날 때까지 막는다
 # HTTPS에서만 쿠키를 보낸다. HTTPS가 없는 노트북에서만 false로 둔다
@@ -49,6 +49,7 @@ class Me(BaseModel):
     role: str
     team: str | None
     position: str | None
+    expires_in: int  # 로그인이 끝날 때까지 남은 초. 화면이 남은 시간을 보여준다
     permissions: dict[str, Teams]  # 권한마다 적용되는 팀 번호. null이면 회사 전체
 
 
@@ -59,6 +60,7 @@ def me(actor: Actor) -> Me:
         role=actor.role,
         team=actor.team,
         position=actor.position,
+        expires_in=actor.expires_in,
         permissions=actor.permissions,
     )
 
@@ -128,7 +130,8 @@ def start_session(
         cur.execute(
             SQL(
                 """
-                SELECT id, employee_no, name, role, {}, {} AS permissions
+                SELECT id, employee_no, name, role, {}, {} AS permissions,
+                       %(seconds)s AS expires_in
                 FROM login_accounts a
                 WHERE id = %(id)s AND is_active
                   AND (%(hash)s::text IS NULL OR EXISTS (
@@ -137,7 +140,11 @@ def start_session(
                 FOR SHARE OF a
                 """
             ).format(PLACE, PERMISSION_LIST),
-            {"id": account_id, "hash": password_hash},
+            {
+                "id": account_id,
+                "hash": password_hash,
+                "seconds": SESSION_HOURS * 3600,
+            },
         )
         row = cur.fetchone()
         if row is None:
@@ -153,6 +160,11 @@ def start_session(
             " VALUES (%s, %s, %s, now() + make_interval(hours => %s))",
             (token_hash(token), account_id, app, SESSION_HOURS),
         )
+    give_cookie(app, token, response)
+    return me(actor)
+
+
+def give_cookie(app: App, token: str, response: Response) -> None:
     response.set_cookie(
         COOKIES[app],
         token,
@@ -162,7 +174,6 @@ def start_session(
         samesite="lax",
     )
     response.headers["Cache-Control"] = "no-store"
-    return me(actor)
 
 
 @router.post("/login", summary="로그인")
@@ -185,6 +196,24 @@ def logout(app: App, request: Request, response: Response) -> None:
                 "DELETE FROM login_sessions WHERE token_hash = %s", (token_hash(token),)
             )
     response.delete_cookie(COOKIES[app])
+
+
+@router.post("/refresh", summary="로그인 시간 늘리기")
+def refresh(app: App, request: Request, response: Response) -> Me:
+    """남은 시간을 처음 로그인했을 때로 되돌린다. 이미 끝난 로그인은 되살리지 않는다."""
+    refuse_other_site(request)
+    token = request.cookies.get(COOKIES[app], "")
+    with connect() as conn:
+        conn.execute(
+            "UPDATE login_sessions SET expires_at = now() + make_interval(hours => %s)"
+            " WHERE token_hash = %s AND app = %s AND expires_at > now()",
+            (SESSION_HOURS, token_hash(token), app),
+        )
+    actor = find_session(request, app)
+    if actor is None:
+        raise HTTPException(401, "로그인이 필요합니다")
+    give_cookie(app, token, response)
+    return me(actor)
 
 
 @router.get("/me", summary="지금 로그인한 사람")

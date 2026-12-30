@@ -14,6 +14,7 @@
 | `client-app` | 직원이 쓰는 챗봇 화면 | React, Node.js |
 | `db` | DB 테이블 변경 관리 | SQL, goose |
 | `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
+| `fake-company` | 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지 | Go |
 | `e2e` | 전체 흐름 점검 | Python |
 | `docs` | 기획과 설계 문서 | Markdown |
 
@@ -43,6 +44,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 | Gateway API (두 대의 입구) | http://localhost:8002 (모델 상태: http://localhost:8002/health/models) |
 | 관리자 콘솔 화면 | http://localhost:3001 |
 | 챗봇 화면 (아래의 테스트용 키를 먼저 넣기) | http://localhost:3000 |
+| 가짜 회사 홈페이지 | http://company.localhost:3002 |
 | 가짜 LLM이 받은 요청 보기 | http://localhost:8003/received |
 
 ### 테스트용 키 만들기
@@ -67,6 +69,23 @@ docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 직접 발급하려면 콘솔(http://localhost:3001)에 `emp-001`로 로그인해, **조직관리**에서 팀을 등록하고 **Prism 키 관리**에서 키를 발급하세요.
 
 API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 누르고 로컬용 관리자 토큰 `local-admin-token`을 넣으세요.
+
+### 회사 로그인(SSO) 연습하기
+
+회사 홈페이지에 로그인한 직원이 링크만 눌러 챗봇으로 들어오는 기능입니다. 가짜 회사 홈페이지로 연습합니다.
+
+1. 아래 "질문 보내기"의 1번처럼 `.env`에 `PROVIDER_KEY_SECRET`을 넣습니다. 회사 로그인의 비밀 값도 이 키로 암호화합니다.
+2. 콘솔에 `emp-001`로 로그인해 **조직 > 로그인 설정**에 아래 값을 넣고 저장합니다.
+
+   | 칸 | 값 |
+   |---|---|
+   | 회사 로그인 주소 | `http://company.localhost:3002` |
+   | 프리즘 번호 | `prism` |
+   | 비밀 값 | `practice-secret` |
+   | 직원을 찾는 방법 | 사번 (항목 이름 `employee_no`) |
+
+3. **연결 시험**을 누르고 회사 로그인 화면에서 `emp-027`, 비밀번호 `company-local`을 넣습니다. 통과하면 **회사 계정 (SSO)** 을 켭니다.
+4. http://company.localhost:3002 에서 **사내 AI 챗봇**을 누르면 다시 로그인하지 않고 챗봇이 열립니다.
 
 ### 질문 보내기
 

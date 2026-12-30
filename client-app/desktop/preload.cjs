@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld("prismDesktop", {
     return ipcRenderer.invoke("prism:me");
   },
 
+  refresh() {
+    return ipcRenderer.invoke("prism:refresh");
+  },
+
   selectFolder() {
     return ipcRenderer.invoke("prism:selectFolder");
   },

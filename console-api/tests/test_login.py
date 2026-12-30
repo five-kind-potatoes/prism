@@ -11,11 +11,22 @@ from psycopg.errors import ForeignKeyViolation
 
 from app.auth import BY_TEAM, COOKIES, FILTERED, NEEDED, PERMISSIONS
 from app.db import connect
-from app.login import MAX_FAILURES
+from app.login import MAX_FAILURES, SESSION_HOURS
 from app.main import app
 from app.passwords import check_password, hash_password
 
 root = TestClient(app, headers={"Authorization": f"Bearer {os.environ['ADMIN_TOKEN']}"})
+
+
+@pytest.fixture(autouse=True)
+def password_on():
+    """개발자가 콘솔에서 비밀번호 로그인을 꺼 두었어도 시험하는 동안은 켠다."""
+    with connect() as conn:
+        row = conn.execute("SELECT is_password_on FROM login_settings").fetchone()
+        conn.execute("UPDATE login_settings SET is_password_on = true")
+    yield
+    with connect() as conn:
+        conn.execute("UPDATE login_settings SET is_password_on = %s", row)
 
 
 @pytest.fixture
@@ -87,6 +98,7 @@ def test_관리자는_로그인하면_콘솔을_쓰고_로그아웃하면_못_�
         "role": "admin",
         "team": None,
         "position": None,
+        "expires_in": SESSION_HOURS * 3600,
         "permissions": dict.fromkeys(PERMISSIONS),
     }
     cookie = response.headers["Set-Cookie"]
@@ -149,6 +161,31 @@ def test_사번과_다른_아이디로도_로그인한다(make):
     assert response.json()["employee_no"] == account["employee_no"]
     by_number = {"login_id": account["employee_no"]}
     assert log_in(by_number, password, "chat")[1].status_code == 401
+
+
+def test_새로고침하면_로그인_시간을_다시_센다(make):
+    account, password = make("admin")
+    browser, _ = log_in(account, password)
+
+    def set_left(seconds):
+        with connect() as conn:
+            conn.execute(
+                "UPDATE login_sessions SET expires_at = now() + make_interval(secs => %s)"
+                " WHERE account_id = %s",
+                (seconds, account["id"]),
+            )
+
+    set_left(60)
+    assert browser.get("/auth/me?app=console").json()["expires_in"] in (59, 60)
+    other_site = {"Sec-Fetch-Site": "cross-site"}
+    url = "/auth/refresh?app=console"
+    assert browser.post(url, headers=other_site).status_code == 403
+    response = browser.post(url)
+    assert response.json()["expires_in"] == SESSION_HOURS * 3600
+    assert f"Max-Age={SESSION_HOURS * 3600}" in response.headers["Set-Cookie"]
+    # 끝난 로그인은 되살리지 않는다
+    set_left(-1)
+    assert browser.post(url).status_code == 401
 
 
 def test_만료된_로그인은_통하지_않는다(make):

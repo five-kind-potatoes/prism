@@ -5,6 +5,7 @@ import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
 import { ProjectModal } from "./components/ProjectModal";
+import { LoginTimer } from "./components/LoginTimer";
 import { Sidebar } from "./components/Sidebar";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import {
@@ -1017,6 +1018,7 @@ export function App({ employee }: { employee: Employee }) {
           </div>
 
           <div className="topbar-right">
+            <LoginTimer seconds={employee.expires_in} />
             <div className="topbar-persona-switch" role="tablist" aria-label="사용자 모드 전환">
               <button
                 type="button"

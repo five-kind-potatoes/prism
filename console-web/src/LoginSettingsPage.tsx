@@ -12,13 +12,22 @@ export const LOGIN_SETTINGS_PAGE = '조직/로그인 설정'
 export function LoginSettingsPage() {
   const loaded = useLoad(() => consoleApi.loginSettings())
   const [changed, setChanged] = useState<LoginSettings | null>(null)
+  const [saves, setSaves] = useState(0)
   const settings = changed ?? loaded.data
   if (!settings) return <Waiting {...loaded} />
   return (
     <>
       <Methods settings={settings} onChange={setChanged} />
       {/* 저장하면 저장된 값으로 칸을 다시 채운다 */}
-      <CompanyConnection key={JSON.stringify([settings.issuer, settings.client_id, settings.has_secret, settings.match_by, settings.employee_no_claim])} settings={settings} isFirst={changed === null} onChange={setChanged} />
+      <CompanyConnection
+        key={saves}
+        settings={settings}
+        isFirst={changed === null}
+        onChange={(after) => {
+          setChanged(after)
+          setSaves(saves + 1)
+        }}
+      />
       <Addresses settings={settings} />
     </>
   )
@@ -86,7 +95,7 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
   }
   const test = () => void send(async () => location.assign((await consoleApi.startLoginTest()).url))
   return (
-    <section className="card">
+    <section className="card login-company">
       <h2>회사 로그인 연결</h2>
       <p className="muted">회사 로그인 담당자에게 받은 값을 적어 주세요. OIDC를 쓰는 회사 로그인이면 연결할 수 있어요.</p>
       <form className="login-connection" onSubmit={save} onChange={() => setError('')}>

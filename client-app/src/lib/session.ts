@@ -8,14 +8,24 @@ export const currentEmployeeNo = (): string | undefined => current?.employee_no;
 
 /** 로그인하지 않았으면 null. 서버가 답하지 못하면 오류를 던진다 */
 export async function loadEmployee(): Promise<Employee | null> {
-  if (window.prismDesktop) {
-    current = await window.prismDesktop.me();
-    return current;
-  }
-  const res = await fetch("/api/client/me");
-  if (res.status !== 401 && !res.ok) throw new Error("로그인을 확인하지 못했습니다.");
-  current = res.ok ? ((await res.json()) as Employee) : null;
+  current = window.prismDesktop ? await window.prismDesktop.me() : await askEmployee("me", "GET");
   return current;
+}
+
+async function askEmployee(path: string, method: string): Promise<Employee | null> {
+  const res = await fetch(`/api/client/${path}`, { method });
+  if (res.status !== 401 && !res.ok) throw new Error("로그인을 확인하지 못했습니다.");
+  return res.ok ? ((await res.json()) as Employee) : null;
+}
+
+/** 남은 로그인 시간(초). isRefresh면 처음부터 다시 센다. 로그인이 끝났으면 0이다 */
+export async function secondsLeft(isRefresh: boolean): Promise<number> {
+  const desktop = window.prismDesktop;
+  const found = isRefresh
+    ? await (desktop ? desktop.refresh() : askEmployee("refresh", "POST"))
+    : await (desktop ? desktop.me() : askEmployee("me", "GET"));
+  // 다른 탭에서 다른 직원으로 로그인했으면 이 탭의 로그인은 끝난 것이다
+  return found?.employee_no === current?.employee_no ? (found?.expires_in ?? 0) : 0;
 }
 
 /** 회사 로그인을 마치지 못하고 돌아온 까닭. console-api(app/company_login.py)가 주소에 붙여 보낸다 */

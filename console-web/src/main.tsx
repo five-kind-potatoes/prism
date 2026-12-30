@@ -12,6 +12,7 @@ import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
 import { can, LoginGate, logout } from './login'
+import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
@@ -201,6 +202,7 @@ function App({ me }: { me: Me }) {
             )}
             <h1>{pageName}</h1>
             <div className="header-tools">
+              <LoginTimer me={me} />
               <ThemeSwitch />
             </div>
           </header>

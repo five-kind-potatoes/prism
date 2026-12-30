@@ -106,12 +106,18 @@ nav a[aria-current] svg { color: inherit; }
 .login-page form { display: grid; gap: 16px; width: min(360px, 100%); }
 .login-page button { height: 44px; }
 .login-page form > div { margin-bottom: 8px; }
-.login-page form > a { display: grid; place-items: center; height: 44px; border: 1px solid var(--edge); border-radius: 8px; color: var(--text); text-decoration: none; }
-.login-page form > a.primary { border-color: var(--button); background: var(--button); color: var(--on-button); font-weight: var(--strong); }
+.login-page form.card > a { display: grid; place-items: center; height: 44px; border: 1px solid var(--edge); border-radius: 8px; color: var(--text); text-decoration: none; }
+.login-page form.card > a.primary:not(.rows a, .notice a) { border-color: var(--button); background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 .login-page button.link { height: auto; }
+/* 남은 로그인 시간. 10분 남으면 붉게 바뀐다 */
+.login-timer { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: var(--size-s); font-variant-numeric: tabular-nums; }
+.login-timer button.icon { width: 28px; height: 28px; color: inherit; }
+.login-timer.soon { border-color: #b42318; background: #b42318; color: #fff; }
+.login-timer.soon button.icon:hover { background: #912018; color: #fff; }
 .login-connection { display: grid; gap: 16px; max-width: 560px; margin-top: 16px; }
 .login-connection .actions { margin-top: 0; }
 .login-methods .rows { margin-top: 8px; }
+.login-methods, .login-company { margin-bottom: 16px; }
 .login-passed { background: var(--green-soft); color: var(--green); }
 .login-address { overflow-wrap: anywhere; }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
@@ -892,3 +898,6 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .guard-table .guard-users { max-width: 180px; }
   .policy-table > div { margin-top: 0; }
 }
+
+/* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

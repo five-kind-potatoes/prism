@@ -10,6 +10,7 @@ import {
   LOGIN_REQUIRED,
   LOGIN_UNAVAILABLE,
   logout,
+  refresh,
   sessionToken,
   withEmployee,
 } from "./session.cjs";
@@ -57,7 +58,7 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
     await handleCompanyLogin(req, res, consoleUrl, step, search);
     return true;
   }
-  const name = pathname.match(/^\/api\/client\/(login|logout|me|aliases|methods)$/)?.[1];
+  const name = pathname.match(/^\/api\/client\/(login|logout|refresh|me|aliases|methods)$/)?.[1];
   const isGitHub = pathname.startsWith("/api/github/");
   if (!isAi && !name && !isGitHub) return false;
 
@@ -70,7 +71,7 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
   const token = sessionToken(req.headers.cookie);
   let employee;
   try {
-    if (name === "login" || name === "logout") {
+    if (name === "login" || name === "logout" || name === "refresh") {
       if (req.method !== "POST") {
         sendJson(res, 405, { detail: "POST로 보내야 합니다" });
         return true;
@@ -78,7 +79,7 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
       const upstream =
         name === "login"
           ? await login(consoleUrl, JSON.parse(await readBody(req, MAX_LOGIN_BYTES)))
-          : await logout(consoleUrl, token);
+          : await (name === "logout" ? logout : refresh)(consoleUrl, token);
       const cookies = upstream.headers.getSetCookie();
       sendJson(
         res,
