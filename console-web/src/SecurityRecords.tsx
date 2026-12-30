@@ -72,7 +72,7 @@ export function SecurityRecords({ myName }: { myName: string }) {
           </dl>
           {open.reason && <p>중지 사유: {open.reason}</p>}
           {open.task?.type === 'info' && <Hits hits={open.task.hits} />}
-          {open.result === '사용 중지' && (
+          {open.result === '계정 중지' && (
             <p>
               <a href={pageLink('조직/사용자관리')}>사용자관리</a>에서 다시 사용 가능.
             </p>

@@ -79,7 +79,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
   )
   function block(event: FormEvent) {
     event.preventDefault()
-    if (reason.trim()) onDone('사용 중지', reason.trim())
+    if (reason.trim()) onDone('계정 중지', reason.trim())
   }
   return (
     <Frame title={task.title} label={<LevelLabel level={task.level} />} note={`${task.team} · ${task.time}`} onClose={onClose}>
@@ -88,7 +88,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
           <dl className="security-facts">
             <Fact name="이번 차단" value={`${task.hits.length}회`} />
             <Fact name="최근 30일" value={`${task.monthCount}회`} />
-            <Fact name="이전 사용 중지" value={task.pastBlocks ? `${task.pastBlocks}회` : '없음'} />
+            <Fact name="이전 계정 중지" value={task.pastBlocks ? `${task.pastBlocks}회` : '없음'} />
           </dl>
           <Hits hits={task.hits} />
           {isBlocking ? (
@@ -102,19 +102,21 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
                   취소
                 </button>
                 <button type="submit" className="primary reject" disabled={!reason.trim()}>
-                  {task.user} 사용 중지
+                  {task.user} 계정 중지
                 </button>
               </div>
             </form>
           ) : (
             <div className="security-actions">
-              <button type="button" className="first" onClick={() => onDone('개인정보 아님')}>
+              <button type="button" className="first security-block" onClick={() => setIsBlocking(true)}>
+                계정 중지
+              </button>
+              <button type="button" onClick={() => onDone('개인정보 아님')}>
                 개인정보 아님
               </button>
-              <button type="button" className="security-block" onClick={() => setIsBlocking(true)}>
-                사용 중지
+              <button type="button" className="primary" onClick={() => onDone('개인정보 맞음')}>
+                개인정보 맞음
               </button>
-              {done}
             </div>
           )}
         </>
@@ -125,7 +127,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
             <Fact name="실패" value={`${task.count}회`} />
             <Fact name="로그인 잠금" value="10분" />
           </dl>
-          <p>본인 여부 확인 후 비밀번호 재설정 또는 사용 중지.</p>
+          <p>본인 여부 확인 후 비밀번호 재설정 또는 계정 중지.</p>
           <div className="security-actions">
             <a className="first" href={pageLink('조직/사용자관리')}>
               사용자관리

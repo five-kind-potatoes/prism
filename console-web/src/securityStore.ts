@@ -32,8 +32,8 @@ export function finishTask(task: Task, result: Result, by: string, reason?: stri
   change(next)
 }
 
-/** 판단만 남긴 처리는 다시 열 수 있다. 사용 중지는 사용자관리에서, 켠 검사는 다시 끄는 것으로 되돌린다 */
-const REOPENABLE: Result[] = ['확인 완료', '개인정보 아님', '꺼진 상태 유지']
+/** 판단만 남긴 처리는 다시 열 수 있다. 계정 중지는 사용자관리에서, 켠 검사는 다시 끄는 것으로 되돌린다 */
+const REOPENABLE: Result[] = ['확인 완료', '개인정보 맞음', '개인정보 아님', '꺼진 상태 유지']
 /** 다시 열 할 일. 같은 일이 이미 열려 있거나 그 뒤에 다시 처리했으면 없다 */
 export function reopenable({ tasks, records }: State, { id, result, task }: SecurityRecord): Task | undefined {
   if (!task || !REOPENABLE.includes(result) || tasks.some((open) => open.id === task.id)) return

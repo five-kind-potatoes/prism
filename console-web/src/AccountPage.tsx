@@ -42,7 +42,7 @@ const loadAccounts = async () => {
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
 type Work = 'move' | 'password'
-/** 사용 중지할 날수. 오늘도 하루로 센다 */
+/** 계정을 중지할 날수. 오늘도 하루로 센다 */
 const SUSPEND_DAYS = [3, 7, 30]
 
 /** 챗봇과 콘솔에 로그인하는 계정. 콘솔 권한은 권한관리에서 나눠 준다 */
@@ -96,7 +96,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
                 <td data-label="팀">{account.team ?? '-'}</td>
                 <td data-label="직위">{account.role === 'admin' ? ROLES.admin : (account.position ?? '-')}</td>
                 <td data-label="상태">
-                  {account.is_active ? '사용 중' : <span className="muted">사용 중지</span>}
+                  {account.is_active ? '사용 중' : <span className="muted">중지</span>}
                   {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
                 </td>
                 <td>
@@ -125,14 +125,14 @@ export function AccountPage({ myNo }: { myNo: string }) {
                       </button>
                     )}
                     {!account.is_active && (
-                      <button disabled={isSending} aria-label={`${account.name} 사용 중지 기간 변경`} onClick={() => setSuspending(account)}>
+                      <button disabled={isSending} aria-label={`${account.name} 계정 중지 기간 변경`} onClick={() => setSuspending(account)}>
                         기간 변경
                       </button>
                     )}
                     <button
                       disabled={isSending || account.employee_no === myNo}
-                      title={account.employee_no === myNo ? '본인 계정은 사용 중지 불가' : undefined}
-                      aria-label={`${account.name} 계정 ${account.is_active ? '사용 중지' : '사용'}`}
+                      title={account.employee_no === myNo ? '본인 계정은 중지 불가' : undefined}
+                      aria-label={`${account.name} 계정 ${account.is_active ? '중지' : '중지 해제'}`}
                       onClick={() => {
                         if (account.is_active) return setSuspending(account)
                         void send(async () => {
@@ -141,7 +141,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
                         })
                       }}
                     >
-                      {account.is_active ? '사용 중지' : '사용'}
+                      {account.is_active ? '계정 중지' : '중지 해제'}
                     </button>
                   </span>
                 </td>
@@ -215,7 +215,7 @@ function SuspendDialog({ account, onClose }: { account: Account; onClose: () => 
     <dialog ref={dialog} onClose={onClose} aria-labelledby="suspend-title">
       <form onSubmit={save} onChange={() => setError('')}>
         <h2 id="suspend-title">
-          {account.name} {account.is_active ? '사용 중지' : '사용 중지 기간 변경'}
+          {account.name} {account.is_active ? '계정 중지' : '계정 중지 기간 변경'}
         </h2>
         <label>
           기간
@@ -245,7 +245,7 @@ function SuspendDialog({ account, onClose }: { account: Account; onClose: () => 
             취소
           </button>
           <button type="submit" className="primary reject" disabled={isSending}>
-            {account.is_active ? '사용 중지' : '저장'}
+            {account.is_active ? '계정 중지' : '저장'}
           </button>
         </div>
       </form>
