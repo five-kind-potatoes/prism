@@ -120,6 +120,7 @@ nav a[aria-current] svg { color: inherit; }
 .login-secret > div { grid-template-columns: 1fr auto auto; }
 .login-secret button { height: 40px; }
 .login-methods .rows { margin-top: 8px; }
+.login-methods .rows a.side-link { width: auto; margin: -6px -12px -6px 0; padding: 6px 12px; color: var(--blue-dark); }
 .login-methods, .login-company, .login-servers { margin-bottom: 16px; }
 .login-passed { background: var(--green-soft); color: var(--green); }
 .login-address { overflow-wrap: anywhere; }

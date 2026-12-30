@@ -75,11 +75,16 @@ function Methods({ settings, onChange }: PartProps) {
               <b>직원 아이디와 비밀번호</b>
             </span>
           </label>
+          {is_password_on && (
+            <a className="side-link" href={pageLink(ACCOUNT_PAGE)}>
+              비밀번호 재설정
+            </a>
+          )}
         </li>
         <li>
           <a className="row" href={pageLink(ACCOUNT_PAGE)}>
             <span>
-              <b>{ACCOUNT_PAGE_NAME} 바로가기</b>
+              <b>직원 계정 관리</b>
             </span>
             <ChevronRight size={16} aria-hidden />
           </a>
