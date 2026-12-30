@@ -16,9 +16,13 @@ const hiddenTokens = 1_000
 // maxCost는 이 요청에 나올 수 있는 가장 큰 비용이다. 예산에서 이만큼 먼저 뺀다.
 // 토큰 하나는 1바이트보다 작지 않으므로, 입력 토큰은 보내는 본문의 바이트 수를 넘지 않는다고 본다.
 func (p price) maxCost(bodyBytes int, req chatRequest) money {
+	return p.maxCostFor(bodyBytes, req.MaxTokens, req.Answers)
+}
+
+func (p price) maxCostFor(bodyBytes, maxTokens, answers int) money {
 	inputTokens := bodyBytes + hiddenTokens
 	input := float64(inputTokens) * max(p.Input, p.CachedInput, p.CacheWrite)
-	output := float64(req.MaxTokens) * float64(req.Answers) * p.Output
+	output := float64(maxTokens) * float64(answers) * p.Output
 	if p.LongOver > 0 && inputTokens > p.LongOver {
 		input *= max(p.LongInput, 1)
 		output *= max(p.LongOutput, 1)
@@ -29,7 +33,11 @@ func (p price) maxCost(bodyBytes int, req chatRequest) money {
 // likelyTokens는 분당 토큰 한도에서 먼저 뺄 양이다. 속도는 비용만큼 엄격할 필요가 없어
 // 입력을 바이트 수의 절반으로 본다. 답변이 끝나면 실제 사용량으로 바꾼다.
 func likelyTokens(bodyBytes int, req chatRequest) int64 {
-	return int64(bodyBytes/2) + int64(req.MaxTokens)*int64(req.Answers)
+	return likelyTokensFor(bodyBytes, req.MaxTokens, req.Answers)
+}
+
+func likelyTokensFor(bodyBytes, maxTokens, answers int) int64 {
+	return int64(bodyBytes/2) + int64(maxTokens)*int64(answers)
 }
 
 // unpredictable은 최대 비용을 미리 계산할 수 없게 하는 항목의 이름이다. 없으면 빈 글자다.
