@@ -842,6 +842,12 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .dialog-body { display: grid; gap: 16px; }
 .roster-form { display: grid; justify-items: start; gap: 4px; margin: 0; }
 .roster-form a { display: inline-flex; align-items: center; gap: 8px; }
+.file-drop { position: relative; display: grid; justify-items: center; gap: 8px; padding: 32px 24px; border: 1px dashed var(--field); border-radius: 8px; text-align: center; overflow-wrap: anywhere; }
+.file-drop svg { color: var(--muted); }
+.file-drop:hover, .file-drop.dragging { background: var(--selected); }
+.file-drop.dragging { border-color: var(--blue); }
+.file-drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .action-table :is(th, td) { vertical-align: top; }
 .action-table td { white-space: nowrap; }
 .action-details { overflow-wrap: anywhere; }
@@ -1081,9 +1087,3 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-field .row button { height: 32px; }
 .rail-tip { margin: 16px 0 0; }
 .rail-link { display: inline-flex; justify-self: start; align-items: center; gap: 8px; }
-.rail-drop { position: relative; display: grid; justify-items: center; gap: 8px; padding: 32px 24px; border: 1px dashed var(--field); border-radius: 8px; text-align: center; overflow-wrap: anywhere; }
-.rail-drop svg { color: var(--muted); }
-.rail-drop:hover, .rail-drop.dragging { background: var(--selected); }
-.rail-drop.dragging { border-color: var(--blue); }
-.rail-drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
-.rail-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

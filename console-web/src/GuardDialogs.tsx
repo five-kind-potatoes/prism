@@ -533,7 +533,7 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
       <a className="rail-link" href={ITEM_FORM} download="검사_항목_서식.csv">
         <Download size={16} aria-hidden /> CSV 서식 다운로드
       </a>
-      <label className={isOver ? 'rail-drop dragging' : 'rail-drop'}>
+      <label className={isOver ? 'file-drop dragging' : 'file-drop'}>
         <FileUp size={24} aria-hidden />
         <b>{fileName || '파일을 끌어다 놓거나 눌러서 선택'}</b>
         <span className="small muted">{fileName ? '다른 파일로 바꾸기' : 'CSV, 1MB까지'}</span>

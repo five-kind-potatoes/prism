@@ -93,7 +93,7 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
               </a>
               <span className="small muted">0으로 시작하는 사번은 셀 서식 "텍스트" 지정 필요.</span>
             </p>
-            <label className={isOver ? 'rail-drop dragging' : 'rail-drop'}>
+            <label className={isOver ? 'file-drop dragging' : 'file-drop'}>
               <FileUp size={24} aria-hidden />
               <b>{fileName || '파일을 끌어다 놓거나 눌러서 선택'}</b>
               <span className="small muted">{isSending ? '확인 중' : fileName ? '다른 파일로 바꾸기' : 'CSV'}</span>
