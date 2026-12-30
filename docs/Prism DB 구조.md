@@ -23,6 +23,18 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `budget_months` | 팀마다 한 달 동안 쓴 금액과 예약한 금액 | 보완 5 |
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
 
+아래 표는 로그인과 권한을 만들며 `00015`에서 추가했고, 위의 그림에는 없습니다.
+
+| 테이블 | 저장하는 것 |
+|---|---|
+| `login_accounts` | 로그인할 수 있는 직원. 사번, 이름, 팀, 직위, 전체 관리자 여부 |
+| `login_passwords` | 아이디와 비밀번호 해시 |
+| `login_sessions` | 로그인해 있는 브라우저 |
+| `login_failures` | 비밀번호를 틀린 횟수 |
+| `positions`, `position_permissions` | 직위와, 직위에 붙은 콘솔 권한 |
+| `console_permissions` | 직원 한 명에게 따로 준 콘솔 권한 |
+| `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
+
 ## 그림만으로 알기 어려운 규칙
 
 **팀과 키**
@@ -46,9 +58,16 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `budget_months.held_usd`는 그 팀과 달의 `budget_holds`를 더한 값과 같습니다. 두 값은 항상 함께 바뀝니다.
 - 서버가 꺼져 6분 넘게 남은 예약은 최대 비용을 쓴 요청(`error_code`가 `server_stopped`)으로 기록합니다.
 
+**로그인과 권한**
+
+- 직원의 콘솔 권한은 `position_permissions`와 `console_permissions`를 합친 것입니다. 팀이 바뀌면 `console_permissions`는 DB가 지웁니다.
+- 비밀번호와 로그인 쿠키는 해시만 저장합니다. 비밀번호를 5번 틀리면 10분 동안 로그인할 수 없습니다.
+- `login_accounts`에는 로그인 수단이 없습니다. 회사 로그인을 붙여도 직원과 권한은 그대로 씁니다.
+- `request_logs.user_id`에는 `login_accounts.employee_no`와 같은 값이 남지만 외래 키는 아닙니다. 다른 서비스가 보낸 직원 ID도 있기 때문입니다.
+
 **기록과 알림**
 
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
-- `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다.
+- `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다.
 - `budget_alerts`는 팀, 달, 예산 금액이 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다.

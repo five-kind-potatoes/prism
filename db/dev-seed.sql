@@ -8,11 +8,11 @@ INSERT INTO seed VALUES
     -- 터미널에서 질문할 때는 범용 AI 채팅의 키를 쓴다
     ('전사 공용', '범용 AI 채팅', 'prism-local-general'),
     ('인사팀', '연차·근태 챗봇', 'prism-local-hr-leave'),
-    ('마케팅팀', '마케팅 카피 챗봇', 'prism-local-mkt-copy'),
     ('IT·총무팀', 'IT·총무 지원 챗봇', 'prism-local-it-helpdesk'),
     ('법무·보안팀', '보안·법무 챗봇', 'prism-local-sec-policy');
 
 INSERT INTO teams (name) SELECT team FROM seed
+UNION SELECT '마케팅팀'   -- 서비스는 없고 직원 emp-027만 있는 팀
 ON CONFLICT DO NOTHING;
 
 INSERT INTO api_keys (team_id, name, key_prefix, key_hash)

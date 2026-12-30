@@ -1,14 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -17,13 +14,6 @@ const (
 	maxResponseBytes = 50 << 20 // 50MB
 	statusClientGone = 499      // 서비스가 답변을 다 받기 전에 연결을 끊음
 )
-
-// provider는 LLM 공급사의 주소와 형식이다.
-type provider struct {
-	BaseURL  string
-	NeedsKey bool // 등록된 공급사 키가 있어야 한다. 가짜 LLM은 키가 없다
-	Claude   bool // Claude 형식으로 주고받는다. false면 OpenAI 형식이다
-}
 
 // gateway는 질문을 LLM에 전달하는 데 필요한 것을 모아 둔다.
 type gateway struct {
@@ -123,12 +113,13 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		decision := g.chooseAlias(r.Context(), req)
 		writeRouteHeaders(w, decision)
+		req.Alias = decision.Alias
+		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, decision.Alias, decision.Reason
 
 		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
 		m, err = g.findModel(findCtx, decision.Alias)
 		cancelFind()
 		if errors.Is(err, errModelNotFound) {
-			entry.Alias = decision.Alias
 			entry.reject(w, http.StatusNotFound, "model_not_found", "등록되지 않은 모델입니다: "+decision.Alias)
 			record()
 			return
@@ -139,8 +130,6 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			record()
 			return
 		}
-		req.Alias = decision.Alias
-		entry.Alias = decision.Alias
 	}
 
 	// 4. 이 키로 쓸 수 있는 모델인지, 최대 비용을 계산할 수 있는지 확인한다
@@ -159,51 +148,6 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다
 	g.answer(&conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}, m)
-}
-
-// newRequest는 LLM 공급사에 보낼 요청을 만든다. 서비스의 Prism 키 대신 공급사의 키를 쓴다.
-// size는 본문의 바이트 수이고, ignored는 이 공급사가 받지 않아 빼고 보내는 항목이다.
-func (p provider) newRequest(m model, req chatRequest, key string) (out *http.Request, size int, ignored []string, err error) {
-	var body []byte
-	path := "/chat/completions"
-	if p.Claude {
-		path = "/messages"
-		body, ignored, err = req.claudeBody(m)
-	} else {
-		body, err = req.bodyFor(m)
-	}
-	if err != nil {
-		return nil, 0, nil, err
-	}
-	out, err = http.NewRequest(http.MethodPost, strings.TrimRight(p.BaseURL, "/")+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, 0, nil, err
-	}
-	out.Header.Set("Content-Type", "application/json")
-	if p.Claude {
-		out.Header.Set("anthropic-version", "2026-10-21")
-		out.Header.Set("x-api-key", key)
-	} else if key != "" {
-		out.Header.Set("Authorization", "Bearer "+key)
-	}
-	return out, len(body), ignored, nil
-}
-
-// readAnswer는 완성된 답변을 OpenAI 형식으로 읽는다.
-func (p provider) readAnswer(body []byte) ([]byte, *usage, error) {
-	if p.Claude {
-		return answerFromClaude(body)
-	}
-	return answerFromOpenAI(body)
-}
-
-// answerFromOpenAI는 답변을 그대로 두고 사용량만 읽는다. 서비스가 쓰는 형식과 같기 때문이다.
-func answerFromOpenAI(body []byte) ([]byte, *usage, error) {
-	var parsed struct {
-		Usage *usage `json:"usage"`
-	}
-	err := json.Unmarshal(body, &parsed)
-	return body, parsed.Usage, err
 }
 
 // reject는 서비스가 고쳐야 하는 요청을 거부한다.

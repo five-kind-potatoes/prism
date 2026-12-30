@@ -115,10 +115,9 @@ services:
       # 범용 채팅의 키와 챗봇별 키. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       PRISM_API_KEY: ${PRISM_API_KEY:-}
       PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:-}
-      PRISM_KEY_MKT_COPY: ${PRISM_KEY_MKT_COPY:-}
       PRISM_KEY_IT_HELPDESK: ${PRISM_KEY_IT_HELPDESK:-}
       PRISM_KEY_SEC_POLICY: ${PRISM_KEY_SEC_POLICY:-}
-      PRISM_MODEL_ALIAS_IT: ${PRISM_MODEL_ALIAS_IT:-}   # 비어 있으면 화면에서 고른 별칭을 쓴다
+      PRISM_CHATBOT_ALIAS: ${PRISM_CHATBOT_ALIAS:-}   # 사내 챗봇이 쓸 별칭. 비어 있으면 화면에서 고른 별칭을 쓴다
       PRISM_MODEL_ALIAS: ${PRISM_MODEL_ALIAS:-prism-auto}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}

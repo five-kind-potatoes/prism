@@ -66,6 +66,10 @@ export type RequestLog = {
   task_name: string | null
   prompt_version: string | null
   model_alias: string
+  /** 라우터를 거친 요청이 처음 부른 별칭(prism-auto). 거치지 않았으면 없다 */
+  requested_alias: string | null
+  /** 라우터가 model_alias를 고른 이유 */
+  route_reason: string | null
   provider: string | null
   provider_model: string | null
   is_streaming: boolean

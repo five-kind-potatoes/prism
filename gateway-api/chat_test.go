@@ -51,8 +51,8 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration, cha
 	logs = make(chan requestLog, 10)
 	g := &gateway{
 		providers: map[string]provider{
-			"fake":        {BaseURL: upstream.URL + "/v1", NeedsKey: true},
-			"fake-claude": {BaseURL: upstream.URL + "/v1", NeedsKey: true, Claude: true},
+			"fake":        {BaseURL: upstream.URL + "/v1", NeedsKey: true, Adapter: defaultOpenAIAdapter},
+			"fake-claude": {BaseURL: upstream.URL + "/v1", NeedsKey: true, Adapter: defaultClaudeAdapter},
 		},
 		client:    upstream.Client(),
 		findModel: findTestModel,

@@ -21,9 +21,9 @@ def request_log():
             """
             INSERT INTO request_logs (id, team_id, api_key_id, model_alias,
                 is_streaming, status_code, latency_ms, cost_usd,
-                user_id, personal_info)
-            VALUES (%s, %s, %s, 'prism-fake', false, 200, 10, 0.00001234,
-                'emp-1', '{"전화번호": 2}')
+                user_id, personal_info, requested_alias, route_reason)
+            VALUES (%s, %s, %s, 'prism-fast', false, 200, 10, 0.00001234,
+                'emp-1', '{"전화번호": 2}', 'prism-auto', 'embedding_router')
             """,
             (request_id, team["id"], key["id"]),
         )
@@ -41,6 +41,9 @@ def test_요청_ID로_기록을_찾는다(request_log):
     assert found["cost_usd"] == "0.00001234"
     assert found["input_tokens"] is None
     assert found["user_id"] == "emp-1"
+    assert found["model_alias"] == "prism-fast"
+    assert found["requested_alias"] == "prism-auto"
+    assert found["route_reason"] == "embedding_router"
     assert found["personal_info"] == {"전화번호": 2}
 
 

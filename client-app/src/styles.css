@@ -3620,6 +3620,26 @@ button:disabled {
   transition: transform 0.16s ease, background 0.15s ease, box-shadow 0.16s ease;
 }
 
+.chatbot-fab-label {
+  display: none;
+}
+
+/* 입력창과 겹치지 않을 만큼 넓을 때만 버튼에 이름을 함께 보여준다 */
+@media (min-width: 1400px) {
+  .chatbot-fab {
+    width: auto;
+    padding: 0 20px 0 16px;
+    grid-auto-flow: column;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .chatbot-fab-label {
+    display: inline;
+  }
+}
+
 .chatbot-fab:hover {
   background: var(--accent-hover);
   transform: translateY(-2px);
@@ -3892,23 +3912,6 @@ button:disabled {
 .chatbot-card-chevron {
   color: var(--text-muted);
   flex-shrink: 0;
-}
-
-/* 사내 직원 첫 화면의 챗봇 카드. 자리가 넓으면 두 줄로 놓는다 */
-.welcome-chatbots {
-  container-type: inline-size;
-  width: 100%;
-}
-
-@container (min-width: 560px) {
-  .welcome-chatbots .chatbot-card-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .welcome-chatbots .chatbot-card {
-    height: 100%;
-  }
 }
 
 /* Chatbot Conversation View */

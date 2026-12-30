@@ -22,7 +22,7 @@ import {
   getGitHubAuthStatus,
   readGitHubFileAsReference,
 } from "./lib/github";
-import type { DepartmentChatbot } from "./lib/chatbots";
+import { DEPARTMENT_CHATBOTS, type DepartmentChatbot } from "./lib/chatbots";
 import {
   loadPrefs,
   loadProjects,
@@ -1070,8 +1070,6 @@ export function App({ employee }: { employee: Employee }) {
                   githubConn={githubConn}
                   onEditProject={(project) => setProjectModalState({ open: true, project })}
                   onPickFolder={() => void handlePickFolder(false)}
-                  chatbotMessages={chatbotMessagesByBot}
-                  onSelectChatbot={openChatbot}
                 />
               ) : (
                 <div className="messages-container">
@@ -1144,7 +1142,10 @@ export function App({ employee }: { employee: Employee }) {
                 selectedBotId={selectedChatbotId}
                 messagesByBot={chatbotMessagesByBot}
                 setMessagesByBot={setChatbotMessagesByBot}
-                selectedAlias={modelAlias}
+                selectedAlias={pickAvailableAlias(aliases, [
+                  DEPARTMENT_CHATBOTS.find((b) => b.id === selectedChatbotId)?.alias,
+                  modelAlias,
+                ])}
                 aliases={aliases}
                 employeeId={employeeId}
                 onSelectBot={(bot) => {
