@@ -1,7 +1,6 @@
-import { Briefcase, Code2, PanelLeft, Terminal } from "lucide-react";
+import { Briefcase, Code2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatbotLauncher, ChatbotSplitPane } from "./components/ChatbotWidget";
-import { CodingToolModal } from "./components/CodingToolModal";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
@@ -105,7 +104,6 @@ export function App({ employee }: { employee: DemoEmployee }) {
   });
 
   const [githubModalOpen, setGithubModalOpen] = useState(false);
-  const [codingToolModalOpen, setCodingToolModalOpen] = useState(false);
   const [projectModalState, setProjectModalState] = useState<{
     open: boolean;
     project: Project | null;
@@ -1019,17 +1017,6 @@ export function App({ employee }: { employee: DemoEmployee }) {
           </div>
 
           <div className="topbar-right">
-            {persona === "developer" && (
-              <button
-                type="button"
-                className="topbar-tool-btn"
-                onClick={() => setCodingToolModalOpen(true)}
-                title="Claude Code · Codex CLI 연결"
-              >
-                <Terminal size={13} />
-                <span>CLI 연결</span>
-              </button>
-            )}
             <div className="topbar-persona-switch" role="tablist" aria-label="사용자 모드 전환">
               <button
                 type="button"
@@ -1243,12 +1230,6 @@ export function App({ employee }: { employee: DemoEmployee }) {
           setWorkspaceNotice("GitHub 저장소 연결을 해제했습니다.");
         }}
         onClose={() => setGithubModalOpen(false)}
-      />
-
-      <CodingToolModal
-        open={codingToolModalOpen}
-        aliases={aliases}
-        onClose={() => setCodingToolModalOpen(false)}
       />
 
       {!chatbotSplitOpen && (
