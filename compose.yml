@@ -109,8 +109,6 @@ services:
     build: ./client-app
     environment:
       GATEWAY_URL: http://gateway:80
-      CONSOLE_API_URL: http://console-api:8000
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-local-admin-token}
       # 범용 채팅의 키와 챗봇별 키. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       PRISM_API_KEY: ${PRISM_API_KEY:-}
       PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:-}
@@ -122,7 +120,7 @@ services:
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-}
     ports: ["127.0.0.1:3000:80"]     # http://localhost:3000 에서 챗봇을 연다
-    depends_on: [gateway, console-api]
+    depends_on: [gateway]
 
   # 관리자 콘솔 화면. 관리자 토큰은 이 서버가 붙이므로 브라우저에는 보이지 않는다
   console-web:
