@@ -100,7 +100,8 @@ async function postClean({ github, context, core }) {
 }
 
 async function post({ github, context, core }) {
-  const findings = (JSON.parse(process.env.OUTPUT).findings || []).slice(0, MAX_FINDINGS);
+  // Claude가 쓰다가 스스로 문제가 아니라고 본 것(certain: false)은 달지 않는다
+  const findings = (JSON.parse(process.env.OUTPUT).findings || []).filter((f) => f.certain !== false).slice(0, MAX_FINDINGS);
   if (findings.length === 0) {
     await postClean({ github, context, core });
     return;
@@ -113,7 +114,7 @@ async function post({ github, context, core }) {
   const comments = [];
   const rest = [];
   for (const f of findings) {
-    const text = `**🚨 ${f.title}**\n\n${f.problem}\n\n**이렇게 고쳐 보세요:** ${f.fix}`;
+    const text = `**🚨 ${f.title}**\n\n${f.problem}\n\n**이렇게 고쳐라:** ${f.fix}`;
     if (lines.get(f.path)?.has(f.line)) {
       comments.push({ path: f.path, line: f.line, side: "RIGHT", body: `${MARKER}\n${text}` });
     } else {
