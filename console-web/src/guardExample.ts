@@ -39,19 +39,33 @@ export type Item = {
 }
 /** 가드레일에 담은 항목. 처리는 가드레일마다 정한다 */
 export type Member = Item & { act: Act }
-type Ready = Record<BuiltIn, [body: string, rule: string, act: Act]>
-/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있다 */
+type Ready = Record<BuiltIn, [body: string, rule: string, act: Act, name: string, category: Category]>
+/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리, 이름, 카테고리. 이름은 서버의 BUILT_IN_NAMES와 같다. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있다 */
 const READY: Ready = {
-  rrn: ['900101-1234567, 외국인등록번호 포함', '생년월일 6자리 + 7자리. 900101[-]1234567처럼 사이에 기호를 끼워도 찾음', 'block'],
-  card: ['4111-1111-1111-1111', '15~16자리 중 카드번호 검증식을 통과한 번호. 사이에 기호를 끼워도 찾음', 'block'],
-  key: ['sk-proj-a1B2c3D4e5F6…', 'OpenAI, Anthropic, AWS, GitHub, Google, Prism 키의 앞부분과 길이', 'block'],
-  phone: ['010-1234-5678', '휴대전화, 지역번호, 070, +82로 시작하는 번호. 휴대전화는 사이에 기호를 끼워도 찾음', 'mask'],
-  email: ['hong@example.com', '아이디@도메인', 'mask'],
-  account: ['110-123-456789', '하이픈으로 나눈 11~14자리. 가까이에 은행이나 계좌 같은 단어가 있으면 하이픈이 없어도 찾음', 'mask'],
-  passport: ['M123A4567', '영문 1자(M, S, R, O, D, G) + 8자리', 'block'],
-  license: ['11-12-123456-01', '숫자 2-2-6-2자리', 'block'],
-  password: ['비밀번호: abcd1234!', '비밀번호, 비번, 암호, password, pw 뒤에 적은 값. 숫자나 기호가 든 4자 이상만 찾음', 'block'],
+  rrn: [
+    '900101-1234567, 외국인등록번호 포함',
+    '생년월일 6자리 + 7자리. 900101[-]1234567처럼 사이에 기호를 끼워도 찾음',
+    'block',
+    '주민등록번호',
+    '고유식별정보',
+  ],
+  card: ['4111-1111-1111-1111', '15~16자리 중 카드번호 검증식을 통과한 번호. 사이에 기호를 끼워도 찾음', 'block', '카드번호', '금융정보'],
+  key: ['sk-proj-a1B2c3D4e5F6…', 'OpenAI, Anthropic, AWS, GitHub, Google, Prism 키의 앞부분과 길이', 'block', '비밀 키', '인증정보'],
+  phone: ['010-1234-5678', '휴대전화, 지역번호, 070, +82로 시작하는 번호. 휴대전화는 사이에 기호를 끼워도 찾음', 'mask', '전화번호', '연락처'],
+  email: ['hong@example.com', '아이디@도메인', 'mask', '이메일', '연락처'],
+  account: ['110-123-456789', '하이픈으로 나눈 11~14자리. 가까이에 은행이나 계좌 같은 단어가 있으면 하이픈이 없어도 찾음', 'mask', '계좌번호', '금융정보'],
+  passport: ['M123A4567', '영문 1자(M, S, R, O, D, G) + 8자리', 'block', '여권번호', '고유식별정보'],
+  license: ['11-12-123456-01', '숫자 2-2-6-2자리', 'block', '운전면허번호', '고유식별정보'],
+  password: ['비밀번호: abcd1234!', '비밀번호, 비번, 암호, password, pw 뒤에 적은 값. 숫자나 기호가 든 4자 이상만 찾음', 'block', '비밀번호', '인증정보'],
 }
+/** 지워서 목록에 없는 기본 제공 항목. 찾는 규칙이 코드에 있어 직접 만들 수 없으므로 다시 넣게 한다 */
+export const lostItems = (items: Item[]): Item[] =>
+  (Object.keys(READY) as BuiltIn[])
+    .filter((built) => !items.some((i) => i.built === built))
+    .map((built) => {
+      const [body, rule, , name, category] = READY[built]
+      return { id: 0, version: 0, name, category, built, how: 'shape', body, rule, more: '', skip: '', msg: `${name} 삭제 후 다시 질문`, week: 0 }
+    })
 export const firstAct = (i: Item): Act => (i.built ? READY[i.built][2] : 'block')
 /** 서버의 목록 값은 화면에서 쉼표로 이은 글로 다룬다 */
 export const itemOf = (i: SavedItem): Item => ({

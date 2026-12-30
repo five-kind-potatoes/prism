@@ -169,7 +169,7 @@ def test_항목_하나를_여러_가드레일에_담는다(new, new_item):
     assert saved.json()["version"] == word["version"] + 1
     assert stored(first) == first, "처리는 가드레일마다 그대로다"
     change = last_change()
-    assert change["summary"] == f"{word['name']} 변경"
+    assert change["summary"] == f"{word['name']} 변경: 찾는 규칙"
     assert change["guardrail"] == "검사 항목" and change["guardrail_id"] is None
     assert (change["reason"], change["name"]) == ("협력사 요청", "관리자 토큰")
 
@@ -243,29 +243,73 @@ def test_담을_수_없는_항목은_거절한다(new, new_item):
     assert stored(made) == made
 
 
-def test_쓰는_가드레일이_있으면_항목을_지우지_않는다(new, new_item):
-    word = new_item()
-    made = new((word, "block"))
+WHY = {"params": {"reason": "정리"}}
+
+
+def test_항목을_지우면_담은_가드레일에서도_빠진다(new, new_item):
+    word, other = new_item(), new_item()
+    made = new((word, "block"), (other, "log"))
     path = f"/guardrails/items/{word['id']}"
-    refused = client.delete(path)
-    assert refused.status_code == 409 and "먼저 빼기" in refused.json()["detail"]
-    assert client.delete(f"/guardrails/{made['id']}").status_code == 204
-    assert stored(made) is None and stored_item(word) == word
-    assert last_change()["summary"] == "삭제"
-    assert client.delete(path).status_code == 204
+    assert client.delete(path).status_code == 422, "사유가 있어야 한다"
+    assert client.delete(path, **WHY).status_code == 204
     assert stored_item(word) is None
-    assert last_change()["summary"] == f"{word['name']} 삭제"
-    assert client.delete(path).status_code == 404
+    left = stored(made)
+    assert left["items"] == [{"id": other["id"], "action": "log"}]
+    assert left["version"] == made["version"] + 1
+    library, guardrail = client.get("/guardrails/changes").json()[:2]
+    assert library["summary"] == f"{word['name']} 삭제"
+    assert guardrail["summary"] == f"{word['name']} 빼기"
+    assert guardrail["guardrail"] == made["name"]
+    assert library["reason"] == guardrail["reason"] == "정리"
+    assert client.delete(path, **WHY).status_code == 404
+
+    assert client.delete(f"/guardrails/{made['id']}").status_code == 422
+    assert client.delete(f"/guardrails/{made['id']}", **WHY).status_code == 204
+    assert stored(made) is None and stored_item(other) == other
+    change = last_change()
+    assert (change["summary"], change["reason"]) == ("삭제", "정리")
+
+
+def test_기본_제공_항목도_지우고_다시_넣는다(made):
+    license = built_in("license")
+    with connect() as conn:
+        members = conn.execute(
+            "SELECT * FROM guardrail_members WHERE item_id = %s", (license["id"],)
+        ).fetchall()
+    path = f"/guardrails/items/{license['id']}"
+    assert client.delete(path, **WHY).status_code == 204
+    assert "운전면허번호" in client.get("/security").json()["off_checks"][0]
+    fields = {k: v for k, v in license.items() if k not in ("id", "version", "week")}
+    again = client.post("/guardrails/items", json={"items": [fields]})
+    assert again.status_code == 201, again.text
+    assert last_change()["summary"] == "운전면허번호 추가"
+    back = again.json()[0]
+    assert {k: back[k] for k in fields} == fields
+    twice = client.post("/guardrails/items", json={"items": [fields]})
+    assert twice.status_code == 409
+    with connect() as conn:
+        for guardrail, _, position, action in members:
+            conn.execute(
+                "INSERT INTO guardrail_members VALUES (%s, %s, %s, %s)",
+                (guardrail, back["id"], position, action),
+            )
+
+
+def test_무엇을_고쳤는지_칸_이름만_남긴다(new_item):
+    word = new_item()
+    saved = save_item(word, skip_values=["비밀 거래처"], message="확인 필요").json()
+    assert last_change()["summary"] == f"{word['name']} 변경: 제외할 값, 직원 안내"
+    name = only("새이름")
+    assert save_item(saved, name=name, category="금융정보").status_code == 200
+    assert last_change()["summary"] == f"{word['name']} 변경: 이름({name}), 카테고리"
 
 
 def test_기본_제공_항목은_예시만_더한다(new_item):
     passport = built_in("passport")
-    path = f"/guardrails/items/{passport['id']}"
-    assert client.delete(path).status_code in (400, 409)
     assert save_item(passport, name="여권").status_code == 400
     assert save_item(passport, built_in=None).status_code == 400
     again = client.post("/guardrails/items", json={"items": [PHONE]})
-    assert again.status_code == 400
+    assert again.status_code == 409
     assert stored_item(passport) == passport
     word = new_item()
     assert save_item(word, method="regex", find_values=["A1"]).status_code == 400

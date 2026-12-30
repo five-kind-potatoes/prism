@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, ListChecks, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
-import { actsFor, AddItems, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
+import { actsFor, AddItems, DeleteDialog, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
 import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -34,7 +34,7 @@ function Detail({
   names: string[]
   items: Item[]
   onSave: (g: Guard, reason: string) => Promise<void>
-  onDelete: () => Promise<void>
+  onDelete: (reason: string) => Promise<void>
 }) {
   const [draft, setDraft] = useState(guard)
   const [open, setOpen] = useState<'pick' | 'try' | null>(null)
@@ -90,13 +90,10 @@ function Detail({
         </button>
       </div>
       {isAsking && (
-        <p className="notice danger rail-ask">
-          <span>지우면 모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</span>
-          <button onClick={() => setIsAsking(false)}>취소</button>
-          <button className="reject" disabled={isSending} onClick={() => void send(onDelete)}>
-            지우기
-          </button>
-        </p>
+        <DeleteDialog name={guard.name} onClose={() => setIsAsking(false)} onDelete={onDelete}>
+          <p>모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</p>
+          <p>담은 항목은 검사 항목에 그대로 남음</p>
+        </DeleteDialog>
       )}
       <div className="row">
         <h3>
@@ -225,8 +222,7 @@ const COLUMNS: { name: string; value: (i: Row) => string | number }[] = [
 /** 검사 항목을 만들고 고치는 곳. 고치면 담은 가드레일 모두에 바로 적용된다 */
 function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDone: (message: string) => void }) {
   const [open, setOpen] = useState<'add' | Item | null>(null)
-  const [asking, setAsking] = useState(0) // 지울지 묻고 있는 항목
-  const { isSending, error, setError, send } = useSend()
+  const [asking, setAsking] = useState<Row | null>(null) // 지울지 묻고 있는 항목
   const usersOf = (id: number) => guards.filter((g) => g.items.some((i) => i.id === id)).map((g) => g.name)
   // 처음에는 서버가 준 순서(기본 제공 항목 먼저)로 보인다
   const [sort, setSort] = useState<{ column: number; isDown: boolean }>({ column: -1, isDown: false })
@@ -235,7 +231,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
   if (value) rows.sort((a, b) => String(value(a)).localeCompare(String(value(b)), 'ko', { numeric: true }) * (sort.isDown ? -1 : 1))
   const done = (message: string) => {
     setOpen(null)
-    setAsking(0)
+    setAsking(null)
     onDone(message)
   }
   return (
@@ -270,64 +266,42 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
         </thead>
         <tbody>
           {rows.map((i) => (
-            <Fragment key={i.id}>
-              <tr>
-                <th scope="row">{i.name}</th>
-                <td className="one-line" title={exampleOf(i)}>
-                  {exampleOf(i)}
-                </td>
-                <td>{howOf(i)}</td>
-                <td>{i.category}</td>
-                <td className={i.users ? '' : 'muted'}>{i.users || '없음'}</td>
-                <td data-label={WEEK}>{i.week}건</td>
-                <td>
-                  <span className="rail-tools">
-                    <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
-                      <Pencil size={15} aria-hidden />
-                    </button>
-                    {!i.built && (
-                      <button
-                        className="icon"
-                        aria-label={`${i.name} 지우기`}
-                        title={i.users ? '가드레일에서 먼저 빼기 필요' : '지우기'}
-                        disabled={!!i.users}
-                        onClick={() => {
-                          setError('')
-                          setAsking(i.id)
-                        }}
-                      >
-                        <Trash2 size={15} aria-hidden />
-                      </button>
-                    )}
-                  </span>
-                </td>
-              </tr>
-              {asking === i.id && (
-                <tr className="rail-asking">
-                  <td colSpan={COLUMNS.length + 1}>
-                    <p className="notice danger rail-ask">
-                      <span>{error || `${i.name} 삭제. 되돌릴 수 없음`}</span>
-                      <button onClick={() => setAsking(0)}>취소</button>
-                      <button
-                        className="reject"
-                        disabled={isSending}
-                        onClick={() =>
-                          void send(async () => {
-                            await consoleApi.deleteItem(i.id)
-                            done(`${i.name} 삭제 완료`)
-                          })
-                        }
-                      >
-                        지우기
-                      </button>
-                    </p>
-                  </td>
-                </tr>
-              )}
-            </Fragment>
+            <tr key={i.id}>
+              <th scope="row">{i.name}</th>
+              <td className="one-line" title={exampleOf(i)}>
+                {exampleOf(i)}
+              </td>
+              <td>{howOf(i)}</td>
+              <td>{i.category}</td>
+              <td className={i.users ? '' : 'muted'}>{i.users || '없음'}</td>
+              <td data-label={WEEK}>{i.week}건</td>
+              <td>
+                <span className="rail-tools">
+                  <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
+                    <Pencil size={15} aria-hidden />
+                  </button>
+                  <button className="icon" aria-label={`${i.name} 지우기`} title="지우기" onClick={() => setAsking(i)}>
+                    <Trash2 size={15} aria-hidden />
+                  </button>
+                </span>
+              </td>
+            </tr>
           ))}
         </tbody>
       </table>
+      {asking && (
+        <DeleteDialog
+          name={asking.name}
+          onClose={() => setAsking(null)}
+          onDelete={async (reason) => {
+            await consoleApi.deleteItem(asking.id, reason)
+            done(`${asking.name} 삭제 완료`)
+          }}
+        >
+          {asking.users && <p>담은 가드레일: {asking.users}. 여기서도 빠지고 바로 검사 중단</p>}
+          <p>{asking.built ? '검사 항목 추가의 "지운 기본 항목"에서 다시 추가 가능' : '되돌릴 수 없음'}</p>
+        </DeleteDialog>
+      )}
       {open === 'add' && (
         <AddItems
           items={items}
@@ -440,8 +414,8 @@ export function GuardPage() {
                 loaded.retry()
                 setToast('저장 완료 · 작업 기록에 저장')
               }}
-              onDelete={async () => {
-                await consoleApi.deleteGuardrail(guard.id)
+              onDelete={async (reason) => {
+                await consoleApi.deleteGuardrail(guard.id, reason)
                 loaded.retry()
                 setToast(`${guard.name} 삭제 완료`)
               }}

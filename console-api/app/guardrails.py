@@ -56,6 +56,15 @@ RowId = Annotated[int, Path(ge=1, lt=2**63)]
 Action = Literal["block", "mask", "log"]
 # 검사 항목에서 바꾼 기록에는 가드레일 이름 대신 이것을 적는다
 LIBRARY = "검사 항목"
+# 변경 기록에 적는 칸 이름. 찾는 값 자체는 적지 않는다
+FIELD_NAMES = {
+    "name": "이름",
+    "category": "카테고리",
+    "find_values": "찾는 규칙",
+    "extra_examples": "추가할 번호 예시",
+    "skip_values": "제외할 값",
+    "message": "직원 안내",
+}
 MOVED = "다른 관리자가 먼저 저장함. 새로고침 후 다시 수정 필요"
 
 
@@ -73,6 +82,7 @@ def text(max_length: int, min_length: int = 0):
 
 
 Name = text(20, 1)
+Reason = Annotated[text(100, 1), Query()]
 Values = Annotated[list[text(2000, 1)], Field(max_length=1000)]
 
 
@@ -370,9 +380,10 @@ def list_items() -> list[SavedItem]:
 
 @router.post("/items", status_code=201, summary="항목 만들기")
 def create_items(body: NewItems, request: Request) -> list[SavedItem]:
-    """한 번에 여러 개를 만든다. 하나라도 틀리면 모두 만들지 않는다."""
-    if any(item.built_in for item in body.items):
-        raise HTTPException(400, "기본 제공 항목은 이미 있음")
+    """한 번에 여러 개를 만든다. 하나라도 틀리면 모두 만들지 않는다.
+
+    지운 기본 제공 항목도 built_in을 적어 다시 넣는다.
+    """
     check_items(body.items)
     try:
         with connect() as conn:
@@ -380,9 +391,11 @@ def create_items(body: NewItems, request: Request) -> list[SavedItem]:
                 conn.execute(
                     """
                     INSERT INTO guardrail_items
-                        (name, category, method, find_values, skip_values, message)
-                    VALUES (%(name)s, %(category)s, %(method)s, %(find_values)s,
-                        %(skip_values)s, %(message)s)
+                        (name, category, built_in, method, find_values,
+                         extra_examples, skip_values, message)
+                    VALUES (%(name)s, %(category)s, %(built_in)s, %(method)s,
+                        %(find_values)s, %(extra_examples)s, %(skip_values)s,
+                        %(message)s)
                     RETURNING id
                     """,
                     item.model_dump(),
@@ -414,8 +427,14 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
             if (before.built_in, before.method) != (body.built_in, body.method):
                 raise HTTPException(400, "찾는 방법은 변경 불가")
             after = body.model_dump(exclude={"version", "reason"})
-            if after == before.model_dump(exclude={"id", "version", "week"}):
+            old = before.model_dump()
+            changed = [
+                name for key, name in FIELD_NAMES.items() if after[key] != old[key]
+            ]
+            if not changed:
                 raise HTTPException(400, "바뀐 내용 없음")
+            if body.name != before.name:
+                changed[0] = f"이름({body.name})"
             conn.execute(
                 """
                 UPDATE guardrail_items
@@ -428,28 +447,47 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
                 """,
                 after | {"id": item_id},
             )
-            record(conn, request, None, LIBRARY, f"{body.name} 변경", body.reason)
+            summary = f"{before.name} 변경: {', '.join(changed)}"
+            record(conn, request, None, LIBRARY, summary, body.reason)
             return read_items(conn, [item_id])[0]
     except errors.UniqueViolation as error:
         raise HTTPException(409, "같은 이름 있음") from error
 
 
 @router.delete("/items/{item_id}", status_code=204, summary="항목 지우기")
-def delete_item(item_id: RowId, request: Request) -> None:
-    """가드레일에 담긴 항목과 기본 제공 항목은 지울 수 없다."""
+def delete_item(item_id: RowId, reason: Reason, request: Request) -> None:
+    """담은 가드레일에서도 빠지고, 다음 질문부터 바로 검사하지 않는다."""
     try:
         with connect() as conn:
-            row = conn.execute(
-                "DELETE FROM guardrail_items WHERE id = %s RETURNING name, built_in",
+            # 가드레일을 저장하는 쪽과 같은 순서(가드레일, 항목)로 잠근다
+            users = conn.execute(
+                """
+                UPDATE guardrails SET version = version + 1, updated_at = now()
+                WHERE id IN (
+                    SELECT g.id FROM guardrails g
+                    JOIN guardrail_members ON guardrail_id = g.id
+                    WHERE item_id = %s ORDER BY g.id FOR UPDATE OF g
+                )
+                RETURNING id, name
+                """,
                 (item_id,),
+            ).fetchall()
+            conn.execute(
+                "DELETE FROM guardrail_members"
+                " WHERE item_id = %s AND guardrail_id = ANY(%s)",
+                (item_id, [user_id for user_id, _ in users]),
+            )
+            row = conn.execute(
+                "DELETE FROM guardrail_items WHERE id = %s RETURNING name", (item_id,)
             ).fetchone()
             if row is None:
                 raise HTTPException(404, "항목 없음")
-            if row[1]:
-                raise HTTPException(400, "기본 제공 항목은 삭제 불가")
-            record(conn, request, None, LIBRARY, f"{row[0]} 삭제")
+            for user_id, user in sorted(users):
+                record(conn, request, user_id, user, f"{row[0]} 빼기", reason)
+            record(conn, request, None, LIBRARY, f"{row[0]} 삭제", reason)
     except errors.ForeignKeyViolation as error:
-        raise HTTPException(409, "가드레일에서 먼저 빼기 필요") from error
+        # 지우는 사이에 다른 관리자가 가드레일에 담았다
+        raise HTTPException(409, MOVED) from error
 
 
 @router.get("", summary="가드레일 목록")
@@ -572,7 +610,7 @@ def save_guardrail(
 
 
 @router.delete("/{guardrail_id}", status_code=204, summary="가드레일 지우기")
-def delete_guardrail(guardrail_id: RowId, request: Request) -> None:
+def delete_guardrail(guardrail_id: RowId, reason: Reason, request: Request) -> None:
     """담았던 항목은 지우지 않는다."""
     with connect() as conn:
         row = conn.execute(
@@ -580,4 +618,4 @@ def delete_guardrail(guardrail_id: RowId, request: Request) -> None:
         ).fetchone()
         if row is None:
             raise HTTPException(404, "가드레일 없음")
-        record(conn, request, guardrail_id, row[0], "삭제")
+        record(conn, request, guardrail_id, row[0], "삭제", reason)

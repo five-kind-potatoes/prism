@@ -1,7 +1,7 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
-import { type Act, ACTS, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, type Member, shapeText, wrong } from './guardExample'
+import { type Act, ACTS, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, lostItems, type Member, shapeText, wrong } from './guardExample'
 import { useSend } from './KeyPage'
 import { readRosterFile, splitCsv } from './rosterFile'
 
@@ -143,6 +143,61 @@ function TrialView({ items, result: { result, parts, sent, message } }: Trial) {
   )
 }
 
+/** 지우기 전에 한 번 더 묻고 사유를 받는다 */
+export function DeleteDialog({
+  name,
+  children,
+  onClose,
+  onDelete,
+}: {
+  name: string
+  children: ReactNode
+  onClose: () => void
+  onDelete: (reason: string) => Promise<void>
+}) {
+  const [why, setWhy] = useState('')
+  const { isSending, error, setError, send } = useSend()
+  return (
+    <Dialog title={`${name} 삭제`} onClose={onClose}>
+      <form
+        className="rail-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!why.trim()) return setError('사유 입력 필요')
+          void send(() => onDelete(why.trim()))
+        }}
+      >
+        <div className="rail-warn">{children}</div>
+        <label>
+          사유
+          <input
+            id="rail-delete-why"
+            maxLength={100}
+            value={why}
+            onChange={(e) => {
+              setError('')
+              setWhy(e.target.value)
+            }}
+          />
+        </label>
+        {error && (
+          <p role="alert" className="notice danger">
+            {error}
+          </p>
+        )}
+        <div className="security-actions">
+          <button type="button" onClick={onClose}>
+            취소
+          </button>
+          <button className="reject" disabled={isSending}>
+            삭제
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', msg: '', week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
@@ -199,27 +254,13 @@ export function ItemForm({
           void send(() => onSave({ ...g, name: g.name.trim() }, why.trim()))
         }}
       >
-        {!item && (
-          <fieldset>
-            <legend>찾는 방법</legend>
-            <div className="issue-choice rail-hows">
-              {HOW_KEYS.map((h) => (
-                <label key={h}>
-                  <input type="radio" name="how" checked={g.how === h} onChange={() => set({ how: h, body: '' })} />
-                  <span>
-                    <b>{HOWS[h][0]}</b>
-                    <span className="small muted">{HOWS[h][1]}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
         {item && <p className="muted small rail-users">{users.length ? `${users.join(', ')}에 바로 적용` : '담은 가드레일 없음'}</p>}
         {g.built && (
           <>
             <div className="rail-field">
-              <span>찾는 규칙</span>
+              <span>
+                찾는 규칙 <span className="small muted">기본 제공, 변경 불가</span>
+              </span>
               <p className="rail-live">
                 <b>{g.body}</b> {g.rule}
               </p>
@@ -243,9 +284,25 @@ export function ItemForm({
                 onChange={(e) => set({ name: e.target.value })}
               />
             </label>
-            <div className="rail-field">
+            <fieldset className="rail-field">
+              <legend>찾는 규칙 {item && <span className="small muted">{HOWS[g.how][0]}</span>}</legend>
+              {!item && (
+                <div className="issue-choice rail-hows">
+                  {HOW_KEYS.map((h) => (
+                    <label key={h}>
+                      <input type="radio" name="how" checked={g.how === h} onChange={() => set({ how: h, body: '' })} />
+                      <span>
+                        <b>{HOWS[h][0]}</b>
+                        <span className="small muted">{HOWS[h][1]}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
               <div className="row">
-                <label htmlFor="rail-body">{BODY[g.how][0]}</label>
+                <label className="small muted" htmlFor="rail-body">
+                  {BODY[g.how][0]}
+                </label>
                 {g.how === 'ai' && (
                   <button type="button" disabled={!g.name.trim() || isWriting} onClick={() => void recommend()}>
                     <Sparkles size={16} aria-hidden /> {isWriting ? '작성 중' : 'AI 자동추천'}
@@ -254,7 +311,7 @@ export function ItemForm({
               </div>
               <textarea id="rail-body" rows={2} maxLength={2000} value={g.body} placeholder={BODY[g.how][1]} onChange={(e) => set({ body: e.target.value })} />
               {g.how === 'shape' && g.body.trim() && <span className="small muted">{listOf(g.body).map(shapeText).join(' / ')}</span>}
-            </div>
+            </fieldset>
           </>
         )}
         <label>
@@ -523,19 +580,72 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
   )
 }
 
+/** 지운 기본 제공 항목을 골라 다시 넣는다 */
+function LostForm({ lost, onClose, onAdd }: { lost: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
+  const [names, setNames] = useState<string[]>([])
+  const { isSending, error, send } = useSend()
+  return (
+    <div className="rail-form">
+      <ul className="issue-aliases rail-ready">
+        {lost.map((i) => (
+          <li key={i.name}>
+            <label>
+              <input
+                type="checkbox"
+                checked={names.includes(i.name)}
+                onChange={(e) => setNames(e.target.checked ? [...names, i.name] : names.filter((name) => name !== i.name))}
+              />
+              <span>
+                {i.name} <span className="small muted">{i.body}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className="small muted rail-users">추가 후 가드레일에 담아야 검사 시작</p>
+      {error && (
+        <p role="alert" className="notice danger">
+          {error}
+        </p>
+      )}
+      <div className="security-actions">
+        <button type="button" onClick={onClose}>
+          취소
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!names.length || isSending}
+          onClick={() => void send(() => onAdd(lost.filter((i) => names.includes(i.name))))}
+        >
+          {names.length ? `${names.length}개 추가` : '추가'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
-  const [isFile, setIsFile] = useState(false)
+  const [tab, setTab] = useState<'new' | 'file' | 'lost'>('new')
+  const lost = lostItems(items)
   return (
     <Dialog title="검사 항목 추가" onClose={onClose}>
       <div className="tabs rail-tabs">
-        <button type="button" aria-pressed={!isFile} onClick={() => setIsFile(false)}>
+        <button type="button" aria-pressed={tab === 'new'} onClick={() => setTab('new')}>
           직접 만들기
         </button>
-        <button type="button" aria-pressed={isFile} onClick={() => setIsFile(true)}>
+        <button type="button" aria-pressed={tab === 'file'} onClick={() => setTab('file')}>
           파일
         </button>
+        {lost.length > 0 && (
+          <button type="button" aria-pressed={tab === 'lost'} onClick={() => setTab('lost')}>
+            지운 기본 항목 {lost.length}
+          </button>
+        )}
       </div>
-      {isFile ? <FileForm items={items} onClose={onClose} onAdd={onAdd} /> : <ItemForm items={items} onClose={onClose} onSave={(i) => onAdd([i])} />}
+      {tab === 'new' && <ItemForm items={items} onClose={onClose} onSave={(i) => onAdd([i])} />}
+      {tab === 'file' && <FileForm items={items} onClose={onClose} onAdd={onAdd} />}
+      {tab === 'lost' && <LostForm lost={lost} onClose={onClose} onAdd={onAdd} />}
     </Dialog>
   )
 }

@@ -1014,8 +1014,6 @@ button.security-block { border-color: var(--red); color: var(--red); }
 .rail-facts { display: grid; gap: 8px; margin-top: 8px; }
 .rail-facts > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; }
 .rail-facts dt { color: var(--muted); }
-.rail-ask { flex-wrap: wrap; margin-bottom: 12px; }
-.rail-ask span { flex: 1 1 180px; }
 dialog.rail-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .rail-form { display: grid; gap: 16px; margin-top: 16px; }
 .rail-form legend { margin-bottom: 8px; padding: 0; }
@@ -1060,7 +1058,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-library thead :is(button:hover, [aria-sort] button) { color: var(--text); }
 .rail-library td::before { content: none; }
 .rail-library .rail-tools { justify-content: flex-end; margin-block: -8px; }
-.rail-library .rail-asking { border-top: 0; } .rail-library .rail-asking td { width: auto; padding: 0 0 12px; } .rail-library .rail-ask { margin: 0; }
+.rail-warn p { margin: 0; } .rail-warn p + p { margin-top: 4px; color: var(--muted); }
 .rail-users, .rail-field .rail-live { margin: 0; }
 .rail-buttons { display: flex; gap: 8px; }
 .rail-second { margin-top: 24px; }
@@ -1073,7 +1071,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .rail-items li { grid-template-columns: minmax(0, 1fr) 104px 40px; gap: 8px; }
   .rail-library thead { display: block; } .rail-library thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 12px; }
   .rail-library thead th { padding: 0; } .rail-library thead button { margin: 0 -8px; } .rail-library :is(th, td):nth-child(n) { width: auto; }
-  .rail-library tbody td:nth-child(2) { grid-column: 1 / -1; } .rail-library tbody .rail-asking { grid-template-columns: 1fr; }
+  .rail-library tbody td:nth-child(2) { grid-column: 1 / -1; }
   .rail-library td:nth-child(6)::before { content: attr(data-label) ' '; }
   .rail-policies a { grid-template-columns: minmax(0, 1fr) 16px; } .rail-policies a > .muted { grid-column: 1; } .rail-policies svg { grid-area: 1 / 2 / span 2; }
   .rail-save { grid-template-columns: 1fr 1fr; position: static; } .rail-save > label { grid-column: 1 / -1; }
