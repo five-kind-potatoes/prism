@@ -85,7 +85,7 @@ def test_팀을_옮기면_개인_추가_권한이_꺼진다고_알린다(mark):
         json={"permissions": [{"permission": "team.edit"}]},
     )
     moved = [row(mark, 1, team=f"{mark} 나")]
-    assert "개인 추가 권한은 꺼짐" in send(moved, "/preview").json()[0]["message"]
+    assert "개인 추가 권한 해제" in send(moved, "/preview").json()[0]["message"]
     send(moved)
     assert saved(mark)["1"]["permissions"] == []
 

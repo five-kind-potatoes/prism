@@ -31,7 +31,7 @@ export function LoginScreen({ notice = "" }: { notice?: string }) {
           <CompanyLogo size={28} />
         </span>
         <h1>{APP_NAME}</h1>
-        <p>{methods && !methods.password && !methods.company ? "아직 로그인을 켜지 않았습니다. 전체 관리자에게 문의하세요" : "회사 계정으로 로그인하세요"}</p>
+        <p>{methods && !methods.password && !methods.company ? "로그인 사용 중지 상태. 전체 관리자에게 문의 필요." : "회사 계정 로그인"}</p>
         {methods?.password && (
           <>
             <label htmlFor="employee-id">아이디(사번)</label>

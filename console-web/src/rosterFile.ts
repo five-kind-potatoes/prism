@@ -15,7 +15,7 @@ export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\u
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 옛 한글 방식(CP949)일 때가 많다 */
 export async function readRosterFile(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('엑셀 파일은 바로 읽을 수 없어요. 엑셀에서 CSV로 저장한 다음 올려 주세요.')
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('엑셀 파일은 등록 불가. CSV로 저장 후 다시 선택.')
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
@@ -52,8 +52,8 @@ export function parseRoster(text: string): RosterRow[] {
   const [header, ...rows] = split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
   const names = (header ?? []).map((name) => name.replace(/\s/g, '').toLowerCase())
   const at = (key: keyof RosterRow) => COLUMNS[key].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? -1
-  if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번"과 "이름" 칸 이름이 있어야 해요.')
-  if (rows.length === 0) throw new Error('칸 이름 아래에 직원이 없어요.')
+  if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번", "이름" 항목 필요.')
+  if (rows.length === 0) throw new Error('등록할 직원 없음.')
   const cell = (row: string[], key: keyof RosterRow) => row[at(key)] ?? ''
   return rows.map((row) => ({ employee_no: cell(row, 'employee_no'), name: cell(row, 'name'), email: cell(row, 'email'), team: cell(row, 'team'), position: cell(row, 'position') }))
 }

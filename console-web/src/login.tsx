@@ -7,15 +7,15 @@ let me: Me | null = null
 
 /** 회사 로그인을 마치지 못하고 돌아온 까닭. 서버(app/company_login.py)가 주소에 붙여 보낸다 */
 const REASONS: Record<string, string> = {
-  off: '회사 로그인이 꺼져 있어요.',
-  unknown: '프리즘에 등록되지 않은 직원이에요. 전체 관리자에게 등록을 요청해 주세요.',
-  other_account: '이미 다른 회사 계정과 연결된 직원이에요. 전체 관리자에게 연결 끊기를 요청해 주세요.',
-  no_permission: '콘솔 권한이 없어요. 전체 관리자에게 권한을 요청해 주세요.',
-  cancelled: '회사 로그인을 취소했거나 회사에서 거절했어요.',
-  expired: '로그인을 시작한 지 오래됐거나 다른 창에서 시작했어요. 다시 시도해 주세요.',
-  no_value: '회사가 직원을 찾을 이메일이나 사번을 보내지 않았거나, 확인되지 않은 이메일을 보냈어요. 회사 로그인 담당자에게 확인해 주세요.',
-  refused: '회사 로그인 서버가 거절했어요. 클라이언트 ID, 클라이언트 시크릿, 로그인 서버에 등록한 주소를 확인해 주세요.',
-  failed: '회사 로그인 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  off: '회사 로그인 사용 중지 상태.',
+  unknown: '프리즘 미등록 직원. 전체 관리자에게 등록 요청 필요.',
+  other_account: '다른 회사 계정과 연결된 직원. 전체 관리자에게 연결 해제 요청 필요.',
+  no_permission: '콘솔 권한 없음. 전체 관리자에게 권한 요청 필요.',
+  cancelled: '회사 로그인 취소 또는 거절.',
+  expired: '로그인 시간 초과 또는 다른 창에서 시작한 로그인. 재시도 필요.',
+  no_value: '로그인 서버에서 사번·이메일 미전달 또는 미인증 이메일 전달. 회사 로그인 담당자 확인 필요.',
+  refused: '로그인 서버에서 거절. 클라이언트 ID, 클라이언트 시크릿, 등록 주소 확인 필요.',
+  failed: '회사 로그인 서버 연결 실패. 잠시 후 재시도.',
 }
 /** 주소에서 결과를 한 번 읽고 지운다. 새로고침하면 다시 나오지 않는다 */
 function takeResult(name: string): string | null {
@@ -77,7 +77,7 @@ export function LoginGate({ children }: { children: (me: Me) => ReactNode }) {
 function LoginPage({ isEnded }: { isEnded: boolean }) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState(isEnded ? '로그인이 끝났어요. 다시 로그인해 주세요.' : loginError ? (REASONS[loginError] ?? REASONS.failed) : '')
+  const [error, setError] = useState(isEnded ? '로그인 만료. 재로그인 필요.' : loginError ? (REASONS[loginError] ?? REASONS.failed) : '')
   // 방식을 읽지 못해도 전체 관리자가 들어올 수 있게 비밀번호 칸은 보여준다
   const loaded = useLoad(() => consoleApi.loginMethods())
   const methods = loaded.data ?? { password: loaded.error !== '', company: false }
@@ -105,7 +105,7 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
         <div>
           <span className="logo">Prism</span> <span className="tag">관리자 콘솔</span>
         </div>
-        {hasForm && isAdminOnly && <p className="muted">전체 관리자의 아이디와 비밀번호로 로그인해 주세요.</p>}
+        {hasForm && isAdminOnly && <p className="muted">전체 관리자 전용</p>}
         {hasForm && (
           <>
             <label>
@@ -134,7 +134,7 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
           </a>
         )}
         {hasForm ? (
-          <p className="small muted">비밀번호를 잊었으면 {isAdminOnly && '다른 '}전체 관리자에게 재설정을 요청해 주세요.</p>
+          <p className="small muted">비밀번호 분실: {isAdminOnly && '다른 '}전체 관리자에게 문의</p>
         ) : isAdminOnly && (
           <button type="button" className="link small muted" onClick={() => setIsAdminOpen(true)}>
             전체 관리자 비밀번호로 로그인

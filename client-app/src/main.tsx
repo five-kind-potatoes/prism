@@ -18,6 +18,6 @@ loadEmployee().then(
     ),
   () =>
     root.render(
-      <LoginScreen notice="서버에 연결하지 못했습니다. 잠시 후 새로고침해 주세요." />,
+      <LoginScreen notice="서버 연결 실패. 잠시 후 새로고침." />,
     ),
 );

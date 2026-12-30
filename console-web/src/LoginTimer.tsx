@@ -40,7 +40,7 @@ export function LoginTimer({ me }: { me: Me }) {
   async function refresh() {
     setIsSending(true)
     setError('')
-    await update(consoleApi.refreshLogin).catch(() => setError('시간을 늘리지 못했어요. 다시 눌러 주세요.'))
+    await update(consoleApi.refreshLogin).catch(() => setError('로그인 연장 실패. 재시도 필요.'))
     setIsSending(false)
   }
   return (
@@ -48,11 +48,11 @@ export function LoginTimer({ me }: { me: Me }) {
       <span role="timer" aria-label="남은 로그인 시간">
         {clock(left)}
       </span>
-      <button className="icon" disabled={isSending} aria-label="로그인 시간 새로고침" title="로그인 시간을 3시간으로 다시 늘리기" onClick={() => void refresh()}>
+      <button className="icon" disabled={isSending} aria-label="로그인 연장" title="로그인 3시간 연장" onClick={() => void refresh()}>
         <RotateCw size={14} aria-hidden />
       </button>
       <span className="sr-only" role="status">
-        {error || (stage === 'soon' && '로그인이 10분 안에 끝나요')}
+        {error || (stage === 'soon' && '10분 내 로그인 만료')}
       </span>
     </div>
   )

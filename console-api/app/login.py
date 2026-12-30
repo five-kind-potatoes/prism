@@ -34,7 +34,7 @@ IS_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "true") != "false"
 # 없는 아이디도 똑같이 계산한다. 응답 시간으로 아이디가 있는지 알아내지 못하게 한다
 NOBODY = hash_password(secrets.token_urlsafe())
 # 아이디와 비밀번호 중 무엇이 틀렸는지 알려 주지 않는다
-WRONG = HTTPException(401, "아이디나 비밀번호가 맞지 않습니다")
+WRONG = HTTPException(401, "아이디 또는 비밀번호 불일치.")
 
 
 class Login(BaseModel):
@@ -85,7 +85,7 @@ def count_try(login_id: str) -> None:
     if count > MAX_FAILURES:
         raise HTTPException(
             429,
-            f"로그인을 여러 번 실패했습니다. {LOCK_MINUTES}분 뒤에 다시 시도하세요",
+            f"로그인 실패 횟수 초과. {LOCK_MINUTES}분 후 재시도.",
             headers={"Retry-After": str(LOCK_MINUTES * 60)},
         )
 
@@ -116,7 +116,7 @@ def check_by_password(login_id: str, password: str) -> dict:
         conn.execute("DELETE FROM login_failures WHERE login_id = %s", (login_id,))
     # 직원은 회사 로그인만 쓴다. 그것이 고장 나도 고칠 수 있게 전체 관리자는 언제나 들어온다
     if not found["is_allowed"]:
-        raise HTTPException(403, "회사 계정으로 로그인하세요")
+        raise HTTPException(403, "회사 계정으로 로그인 필요.")
     return found
 
 
@@ -151,9 +151,7 @@ def start_session(
             raise WRONG
         actor = make_actor(row)
         if app == "console" and not can_open_console(actor):
-            raise HTTPException(
-                403, "콘솔 권한이 없습니다. 전체 관리자에게 권한을 요청하세요"
-            )
+            raise HTTPException(403, "콘솔 권한 없음. 전체 관리자에게 권한 요청 필요.")
         cur.execute("DELETE FROM login_sessions WHERE expires_at < now()")
         cur.execute(
             "INSERT INTO login_sessions (token_hash, account_id, app, expires_at)"
@@ -182,7 +180,7 @@ def login(body: Login, request: Request, response: Response) -> Me:
     refuse_other_site(request)
     login_id = body.login_id.strip().lower()
     if "\x00" in login_id:
-        raise HTTPException(422, "아이디를 확인하세요")
+        raise HTTPException(422, "아이디 확인 필요.")
     found = check_by_password(login_id, body.password.get_secret_value())
     return start_session(found["id"], body.app, response, found["password_hash"])
 

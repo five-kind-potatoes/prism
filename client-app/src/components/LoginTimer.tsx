@@ -40,9 +40,9 @@ export function LoginTimer({ seconds }: { seconds: number }) {
   if (stage === "ended") {
     return (
       <div className="login-timer soon" role="alert">
-        로그인이 끝났습니다
+        로그인 만료
         <button type="button" onClick={() => location.reload()}>
-          다시 로그인
+          재로그인
         </button>
       </div>
     );
@@ -50,7 +50,7 @@ export function LoginTimer({ seconds }: { seconds: number }) {
   const refresh = async () => {
     setIsSending(true);
     setError("");
-    await update(true).catch(() => setError("시간을 늘리지 못했습니다. 다시 눌러 주세요."));
+    await update(true).catch(() => setError("로그인 연장 실패. 재시도 필요."));
     setIsSending(false);
   };
   return (
@@ -62,13 +62,13 @@ export function LoginTimer({ seconds }: { seconds: number }) {
         type="button"
         disabled={isSending}
         onClick={() => void refresh()}
-        title="로그인 시간을 3시간으로 다시 늘리기"
-        aria-label="로그인 시간 새로고침"
+        title="로그인 3시간 연장"
+        aria-label="로그인 연장"
       >
         <RotateCw size={14} />
       </button>
       <span className="sr-only" role="status">
-        {error || (stage === "soon" && "로그인이 10분 안에 끝납니다")}
+        {error || (stage === "soon" && "10분 내 로그인 만료")}
       </span>
     </div>
   );

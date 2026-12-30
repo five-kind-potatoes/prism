@@ -4,7 +4,7 @@ import { type Account, consoleApi, type Place, type Position, type Team } from '
 import { useSend } from './KeyPage'
 
 type Row = Place & { id: number; employee_no: string; name: string; email: string }
-type Made = Account & { password: string | null }
+export type Made = Account & { password: string | null }
 
 const MAX_ROWS = 30 // 서버(app/accounts.py)와 같다
 const emptyRow = (id: number): Row => ({ id, employee_no: '', name: '', email: '', team_id: null, position_id: null })
@@ -33,10 +33,10 @@ export function NewAccountsDialog({ teams, positions, onClose }: Props) {
     event.preventDefault()
     for (const [index, row] of rows.entries()) {
       if (isEmpty(row)) continue
-      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(row.employee_no.trim())) return setError(`${index + 1}번째 줄: 사번은 영문, 숫자, 점, 밑줄, 하이픈으로 입력해 주세요`)
-      if (!row.name.trim()) return setError(`${index + 1}번째 줄: 이름을 입력해 주세요`)
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(row.employee_no.trim())) return setError(`${index + 1}번째 줄: 사번 형식 오류. 영문, 숫자, 점, 밑줄, 하이픈만 사용 가능.`)
+      if (!row.name.trim()) return setError(`${index + 1}번째 줄: 이름 입력 필요.`)
     }
-    if (filled.length === 0) return setError('등록할 직원을 적어 주세요')
+    if (filled.length === 0) return setError('등록할 직원 입력 필요.')
     void send(async () => {
       const accounts = await consoleApi.createAccounts(
         filled.map(({ id: _, ...row }) => ({ ...row, employee_no: row.employee_no.trim(), name: row.name.trim(), email: row.email.trim() || null })),
@@ -57,11 +57,11 @@ export function NewAccountsDialog({ teams, positions, onClose }: Props) {
       aria-labelledby="accounts-title"
     >
       {made.length > 0 ? (
-        <Passwords made={made} onClose={close} />
+        <Passwords title={`${made.length}명 등록 완료`} made={made} onClose={close} />
       ) : (
         <form onSubmit={save}>
           <h2 id="accounts-title">계정 등록</h2>
-          <p className="muted">한 줄에 한 명씩 적어 주세요. 사번은 요청 기록에 남는 이름이라 나중에 바꿀 수 없어요.</p>
+          <p className="muted">사번은 등록 후 변경 불가.</p>
           <ul className="account-rows">
             <li className="small muted account-names" aria-hidden>
               <span>사번 *</span>
@@ -79,7 +79,7 @@ export function NewAccountsDialog({ teams, positions, onClose }: Props) {
                   <input aria-label={label('회사 이메일')} type="email" value={row.email} maxLength={200} placeholder="회사 이메일 (선택)" autoComplete="off" onChange={(event) => change(row.id, { email: event.target.value })} />
                   <Choice label={label('팀')} empty="팀 없음" items={teams} value={row.team_id} onChange={(team_id) => change(row.id, { team_id })} />
                   <Choice label={label('직위')} empty="직위 없음" items={positions} value={row.position_id} onChange={(position_id) => change(row.id, { position_id })} />
-                  <button type="button" className="icon" aria-label={label('지우기')} disabled={isSending || rows.length === 1} onClick={() => (setRows(rows.filter(({ id }) => id !== row.id)), setError(''))}>
+                  <button type="button" className="icon" aria-label={label('삭제')} disabled={isSending || rows.length === 1} onClick={() => (setRows(rows.filter(({ id }) => id !== row.id)), setError(''))}>
                     <X size={16} aria-hidden />
                   </button>
                 </li>
@@ -89,7 +89,7 @@ export function NewAccountsDialog({ teams, positions, onClose }: Props) {
           <button type="button" className="account-more" disabled={isSending || rows.length >= MAX_ROWS} onClick={() => setRows([...rows, emptyRow(nextId.current++)])}>
             <Plus size={16} aria-hidden /> 직원 추가
           </button>
-          {rows.length >= MAX_ROWS && <p className="small muted">한 번에 {MAX_ROWS}명까지 등록할 수 있어요. 더 많으면 명단 올리기를 써 주세요.</p>}
+          {rows.length >= MAX_ROWS && <p className="small muted">한 번에 최대 {MAX_ROWS}명.</p>}
           {error && (
             <p role="alert" className="notice danger">
               {error}
@@ -123,14 +123,14 @@ const Choice = ({ label, empty, items, value, onChange }: ChoiceProps) => (
 )
 
 /** 비밀번호는 서버가 만들어 한 번만 보여준다 */
-function Passwords({ made, onClose }: { made: Made[]; onClose: () => void }) {
+export function Passwords({ title, made, onClose }: { title: string; made: Made[]; onClose: () => void }) {
   const [copied, setCopied] = useState<number | 'all' | 'failed'>()
   const copy = (text: string, which: number | 'all') => void navigator.clipboard.writeText(text).then(() => setCopied(which), () => setCopied('failed'))
   const icon = (which: number | 'all') => (copied === which ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />)
   return (
-    <div className="roster-body">
-      <h2 id="accounts-title">{made.length}명을 등록했어요</h2>
-      <p className="notice warn">이 창을 닫으면 비밀번호를 다시 볼 수 없어요. 지금 복사해서 본인에게만 전해 주세요.</p>
+    <div className="dialog-body">
+      <h2 id="accounts-title">{title}</h2>
+      <p className="notice warn">창을 닫으면 비밀번호 재확인 불가.</p>
       <ul className="rows roster-rows">
         {made.map((account) => (
           <li key={account.id} className="row provider-row">
@@ -139,20 +139,22 @@ function Passwords({ made, onClose }: { made: Made[]; onClose: () => void }) {
               <span className="policy-note request-id">{account.password}</span>
             </span>
             <button aria-label={`${account.name} 비밀번호 복사`} onClick={() => copy(account.password ?? '', account.id)}>
-              {icon(account.id)} {copied === account.id ? '복사했어요' : '복사'}
+              {icon(account.id)} {copied === account.id ? '복사 완료' : '복사'}
             </button>
           </li>
         ))}
       </ul>
       {copied === 'failed' && (
         <p role="alert" className="notice danger">
-          복사하지 못했어요. 글자를 직접 선택해서 복사해 주세요.
+          복사 실패. 직접 선택해 복사 필요.
         </p>
       )}
       <div className="actions">
-        <button autoFocus onClick={() => copy(made.map((account) => [account.name, account.login_id, account.password].join('\t')).join('\n'), 'all')}>
-          {icon('all')} {copied === 'all' ? '복사했어요' : '모두 복사'}
-        </button>
+        {made.length > 1 && (
+          <button autoFocus onClick={() => copy(made.map((account) => [account.name, account.login_id, account.password].join('\t')).join('\n'), 'all')}>
+            {icon('all')} {copied === 'all' ? '복사 완료' : '모두 복사'}
+          </button>
+        )}
         <button className="primary" onClick={onClose}>
           닫기
         </button>

@@ -140,18 +140,18 @@ def get_settings() -> Settings:
 def set_connection(body: Connection) -> Settings:
     """바꾸면 회사 로그인을 끈다. 다시 시험해야 켤 수 있다."""
     if not is_url_allowed(body.issuer) or re.search(r"[\s?#]", body.issuer):
-        raise HTTPException(422, "로그인 서버 주소는 https로 시작해야 합니다")
+        raise HTTPException(422, "로그인 서버 주소는 https만 가능.")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         before = read_settings(cur, lock=True)
         sealed = before["encrypted_secret"]
         if body.client_secret is not None:
             secret = body.client_secret.get_secret_value().strip()
             if len(secret) > 1000:
-                raise HTTPException(422, "비밀 값이 너무 깁니다")
+                raise HTTPException(422, "클라이언트 시크릿 길이 초과.")
             sealed = seal(secret) if secret else None
         elif sealed and body.issuer != before["issuer"]:
             # 저장한 비밀 값을 새로 적은 주소로 보내지 않는다
-            raise HTTPException(422, "주소를 바꾸면 비밀 값도 다시 입력해야 합니다")
+            raise HTTPException(422, "주소 변경 시 클라이언트 시크릿 재입력 필요.")
         cur.execute(
             """
             UPDATE login_settings
@@ -178,7 +178,7 @@ def set_methods(body: MethodChange) -> Settings:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         tested_at = read_settings(cur, lock=True)["tested_at"]
         if body.is_company_on and tested_at is None:
-            raise HTTPException(409, "연결 시험을 통과해야 켤 수 있습니다")
+            raise HTTPException(409, "연결 시험 통과 후 사용 가능.")
         cur.execute(
             "UPDATE login_settings SET is_password_on = %s, is_company_on = %s",
             (body.is_password_on, body.is_company_on),
@@ -196,7 +196,7 @@ def start_test(request: Request, response: Response) -> TestStart:
     """회사 로그인 화면의 주소를 준다. 실제로 로그인하고 돌아오면 통과다."""
     tester_id = request.state.actor.account_id
     if tester_id is None:
-        raise HTTPException(409, "콘솔에 로그인한 사람만 시험할 수 있습니다")
+        raise HTTPException(409, "콘솔 로그인 후 시험 가능.")
     try:
         return TestStart(url=begin("console", response, tester_id))
     except CompanyLoginError as error:
@@ -206,7 +206,7 @@ def start_test(request: Request, response: Response) -> TestStart:
 def seal(secret: str) -> bytes:
     if crypto.box is None:
         raise HTTPException(
-            503, "마스터 키가 없습니다. .env에 PROVIDER_KEY_SECRET을 넣으세요"
+            503, "마스터 키 없음. .env에 PROVIDER_KEY_SECRET 설정 필요."
         )
     return crypto.seal_key(crypto.box, SECRET_NAME, secret)
 
@@ -217,9 +217,7 @@ def open_secret(sealed: bytes | None) -> str | None:
     try:
         return crypto.open_key(crypto.box, SECRET_NAME, sealed)
     except crypto.CannotOpen as error:
-        raise CompanyLoginError(
-            "저장한 비밀 값을 풀지 못했습니다. 다시 입력하세요"
-        ) from error
+        raise CompanyLoginError("클라이언트 시크릿 확인 실패. 재입력 필요.") from error
 
 
 def begin(app: App, response: Response, tester_id: int | None = None) -> str:
@@ -227,7 +225,7 @@ def begin(app: App, response: Response, tester_id: int | None = None) -> str:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         settings = read_settings(cur)
     if settings["issuer"] is None:
-        raise CompanyLoginError("회사 로그인 연결 정보가 없습니다")
+        raise CompanyLoginError("회사 로그인 연결 정보 없음.")
     server = find_server(settings["issuer"])
     state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
     with connect() as conn:

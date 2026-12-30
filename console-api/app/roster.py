@@ -23,9 +23,13 @@ router = APIRouter(
 MAX_ROWS = 2000
 Cell = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 CHECKS = [
-    ("employee_no", TypeAdapter(EmployeeNo), "사번은 영문, 숫자, . _ - 로 적으세요"),
-    ("name", TypeAdapter(Name), "이름을 확인하세요"),
-    ("email", TypeAdapter(Email), "이메일을 확인하세요"),
+    (
+        "employee_no",
+        TypeAdapter(EmployeeNo),
+        "사번 형식 오류. 영문, 숫자, . _ - 만 가능",
+    ),
+    ("name", TypeAdapter(Name), "이름 확인 필요"),
+    ("email", TypeAdapter(Email), "이메일 형식 확인 필요"),
 ]
 
 
@@ -95,15 +99,15 @@ def plan(cur, roster: Roster) -> tuple[list[RowResult], list[dict]]:
             "position_id": ids["positions"].get(values["position"]),
         }
         if not error and numbers[values["employee_no"]] > 1:
-            error = "명단에 같은 사번이 여러 번 있습니다"
+            error = "명단 내 사번 중복"
         elif not error and before and before["name"] != values["name"]:
-            error = f"이미 등록된 사번입니다. 등록된 이름은 {before['name']}입니다"
+            error = f"이미 등록된 사번. 등록된 이름: {before['name']}"
         elif not error and values["email"] and owners[values["email"]] > 1:
-            error = "같은 이메일을 쓰는 직원이 또 있습니다"
+            error = "이메일 중복"
         elif not error and values["team"] and after["team_id"] is None:
-            error = f"없는 팀입니다: {values['team']}"
+            error = f"등록되지 않은 팀: {values['team']}"
         elif not error and values["position"] and after["position_id"] is None:
-            error = f"없는 직위입니다: {values['position']}"
+            error = f"등록되지 않은 직위: {values['position']}"
         status, message = "error", error
         if not error and before is None:
             status = "new"
@@ -137,7 +141,7 @@ def describe(before: dict, diff: dict, names: dict) -> str:
             old = names[table].get(before[column], "없음")
             parts.append(f"{label} {old} → {names[table][diff[column]]}")
     if "team_id" in diff and before["has_own"]:
-        parts.append("개인 추가 권한은 꺼짐")
+        parts.append("개인 추가 권한 해제")
     return ", ".join(parts)
 
 
@@ -155,9 +159,7 @@ def import_roster(body: Roster) -> list[RowResult]:
         cur.execute("LOCK TABLE login_accounts IN SHARE ROW EXCLUSIVE MODE")
         results, changes = plan(cur, body)
         if wrong := sum(result.status == "error" for result in results):
-            raise HTTPException(
-                409, f"확인할 줄이 {wrong}개 있어 아무것도 바꾸지 않았습니다"
-            )
+            raise HTTPException(409, f"오류 {wrong}건으로 등록 취소.")
         old = [change for change in changes if change["id"]]
         # 두 직원의 이메일을 서로 바꿔도 겹치지 않게 먼저 비운다
         cur.execute(

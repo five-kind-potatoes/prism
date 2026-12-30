@@ -30,12 +30,12 @@ export async function secondsLeft(isRefresh: boolean): Promise<number> {
 
 /** 회사 로그인을 마치지 못하고 돌아온 까닭. console-api(app/company_login.py)가 주소에 붙여 보낸다 */
 const REASONS: Record<string, string> = {
-  off: "회사 로그인이 꺼져 있습니다.",
-  unknown: "프리즘에 등록되지 않은 직원입니다. 전체 관리자에게 등록을 요청하세요.",
-  other_account: "이미 다른 회사 계정과 연결된 직원입니다. 전체 관리자에게 연결 끊기를 요청하세요.",
-  cancelled: "회사 로그인을 취소했거나 회사에서 거절했습니다.",
-  expired: "로그인을 시작한 지 오래됐거나 다른 창에서 시작했습니다. 다시 시도해 주세요.",
-  failed: "회사 로그인 서버와 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  off: "회사 로그인 사용 중지 상태.",
+  unknown: "프리즘 미등록 직원. 전체 관리자에게 등록 요청 필요.",
+  other_account: "다른 회사 계정과 연결된 직원. 전체 관리자에게 연결 해제 요청 필요.",
+  cancelled: "회사 로그인 취소 또는 거절.",
+  expired: "로그인 시간 초과 또는 다른 창에서 시작한 로그인. 재시도 필요.",
+  failed: "회사 로그인 서버 연결 실패. 잠시 후 재시도.",
 };
 
 /** 주소에서 결과를 한 번 읽고 지운다. 새로고침하면 다시 나오지 않는다 */
@@ -86,7 +86,7 @@ export async function login(loginId: string, password: string): Promise<string |
   }
   return typeof result.detail === "string"
     ? `${result.detail}.`
-    : "로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+    : "로그인 실패. 잠시 후 재시도.";
 }
 
 export async function logout(): Promise<void> {

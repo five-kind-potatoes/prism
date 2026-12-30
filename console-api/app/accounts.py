@@ -168,7 +168,7 @@ COLUMNS = SQL(
     ) p) AS permissions
     """
 ).format(PLACE)
-NO_PLACE = HTTPException(422, "없는 팀이나 직위입니다")
+NO_PLACE = HTTPException(422, "등록되지 않은 팀 또는 직위.")
 # 겹치면 안 되는 값과 그것을 막는 DB 제약의 이름
 TAKEN = {
     "login_accounts_employee_no_key": "사번",
@@ -254,9 +254,7 @@ def create_account(body: NewAccount, response: Response) -> AccountWithPassword:
     try:
         account = insert_account(body)
     except errors.UniqueViolation as error:
-        raise HTTPException(
-            409, "같은 사번, 아이디, 이메일의 계정이 이미 있습니다"
-        ) from error
+        raise HTTPException(409, "이미 등록된 사번, 아이디 또는 이메일.") from error
     except errors.ForeignKeyViolation as error:
         raise NO_PLACE from error
     response.headers["Cache-Control"] = "no-store"
@@ -275,9 +273,7 @@ def create_accounts(body: NewAccounts, response: Response) -> list[AccountWithPa
                 made.append(add_account(cur, new, is_password_on))
             except errors.UniqueViolation as error:
                 name = TAKEN.get(error.diag.constraint_name, "로그인 아이디")
-                raise HTTPException(
-                    409, f"{where}: 이미 쓰고 있는 {name}입니다"
-                ) from error
+                raise HTTPException(409, f"{where}: 이미 등록된 {name}.") from error
             except errors.ForeignKeyViolation as error:
                 raise HTTPException(422, f"{where}: {NO_PLACE.detail}") from error
     response.headers["Cache-Control"] = "no-store"
@@ -314,7 +310,7 @@ def change_account(
     """
     is_own = account_id == request.state.actor.account_id
     if is_own and body.model_fields_set - {"email"}:
-        raise HTTPException(409, "자기 계정은 이메일만 바꿀 수 있습니다")
+        raise HTTPException(409, "본인 계정은 이메일만 변경 가능.")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         is_password_on = lock_password_setting(cur)
         # 전체 관리자 두 명이 동시에 서로를 내려 아무도 남지 않는 일을 막는다
@@ -326,7 +322,7 @@ def change_account(
         )
         before = cur.fetchone()
         if before is None:
-            raise HTTPException(404, "계정을 찾을 수 없습니다")
+            raise HTTPException(404, "계정 없음.")
         moved = body.model_dump(
             include={"team_id", "position_id", "email"}, exclude_unset=True
         )
@@ -341,7 +337,7 @@ def change_account(
         except errors.ForeignKeyViolation as error:
             raise NO_PLACE from error
         except errors.UniqueViolation as error:
-            raise HTTPException(409, "같은 이메일의 계정이 이미 있습니다") from error
+            raise HTTPException(409, "이미 등록된 이메일.") from error
         cur.execute(
             """
             UPDATE login_accounts
@@ -355,17 +351,17 @@ def change_account(
             "SELECT 1 FROM login_accounts WHERE role = 'admin' AND is_active LIMIT 1"
         )
         if before["is_admin"] and cur.fetchone() is None:
-            raise HTTPException(409, "전체 관리자가 한 명은 있어야 합니다")
+            raise HTTPException(409, "전체 관리자 최소 1명 필요.")
         if changed["role"] == "admin":
             if body.permissions:
-                raise HTTPException(422, "전체 관리자는 이미 모든 권한이 있습니다")
+                raise HTTPException(422, "전체 관리자는 모든 권한 보유.")
             # 나중에 직원으로 내렸을 때 예전 권한이 되살아나지 않게 한다
             set_permissions(cur, account_id, [])
         elif body.permissions is not None:
             try:
                 set_permissions(cur, account_id, body.permissions)
             except errors.ForeignKeyViolation as error:
-                raise HTTPException(422, "없는 팀이 들어 있습니다") from error
+                raise HTTPException(422, "등록되지 않은 팀 포함.") from error
         if changed["role"] == "employee" and not is_password_on:
             cur.execute(
                 "DELETE FROM login_passwords WHERE account_id = %s", (account_id,)
@@ -388,9 +384,9 @@ def reset_password(account_id: AccountId, response: Response) -> AccountWithPass
         )
         found = cur.fetchone()
         if found is None:
-            raise HTTPException(404, "계정을 찾을 수 없습니다")
+            raise HTTPException(404, "계정 없음.")
         if found["role"] != "admin" and not is_password_on:
-            raise HTTPException(409, "직원은 회사 계정으로만 로그인합니다")
+            raise HTTPException(409, "직원은 회사 계정으로만 로그인 가능.")
         try:
             # 비밀번호가 없던 계정이면 사번을 아이디로 해서 만든다
             cur.execute(
@@ -405,7 +401,7 @@ def reset_password(account_id: AccountId, response: Response) -> AccountWithPass
             )
         except errors.UniqueViolation as error:
             raise HTTPException(
-                409, "이 사번을 다른 계정이 로그인 아이디로 쓰고 있습니다"
+                409, "다른 계정이 로그인 아이디로 사용 중인 사번."
             ) from error
         login_id = cur.fetchone()["login_id"]
         close_sessions(cur, account_id)
@@ -423,7 +419,7 @@ def unlink_company_login(account_id: AccountId) -> Account:
         close_sessions(cur, account_id)
         account = read_account(cur, account_id)
     if account is None:
-        raise HTTPException(404, "계정을 찾을 수 없습니다")
+        raise HTTPException(404, "계정 없음.")
     return Account(**account)
 
 
@@ -454,7 +450,7 @@ def create_position(body: NewPosition) -> Position:
                 "INSERT INTO positions (name) VALUES (%s) RETURNING id", (body.name,)
             ).fetchone()
     except errors.UniqueViolation as error:
-        raise HTTPException(409, "같은 이름의 직위가 이미 있습니다") from error
+        raise HTTPException(409, "이미 등록된 직위.") from error
     return Position(id=row[0], name=body.name, permissions=[])
 
 
@@ -470,7 +466,7 @@ def set_position_permissions(
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT 1 FROM positions WHERE id = %s FOR UPDATE", (position_id,))
         if cur.fetchone() is None:
-            raise HTTPException(404, "직위를 찾을 수 없습니다")
+            raise HTTPException(404, "직위 없음.")
         cur.execute(
             "DELETE FROM position_permissions WHERE position_id = %s", (position_id,)
         )
@@ -490,9 +486,9 @@ def delete_position(position_id: AccountId) -> None:
                 "DELETE FROM positions WHERE id = %s", (position_id,)
             ).rowcount
     except errors.ForeignKeyViolation as error:
-        raise HTTPException(409, "이 직위인 직원이 있어 지울 수 없습니다") from error
+        raise HTTPException(409, "해당 직위의 직원이 있어 삭제 불가.") from error
     if not deleted:
-        raise HTTPException(404, "직위를 찾을 수 없습니다")
+        raise HTTPException(404, "직위 없음.")
 
 
 @actions_router.get("", summary="최근 관리 작업")

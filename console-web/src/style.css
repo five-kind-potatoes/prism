@@ -827,7 +827,7 @@ dialog.issued { width: min(600px, calc(100vw - 32px)); }
   .account-rows input[type='email'] { grid-column: 1 / -1; }
   .account-rows li button { justify-self: end; grid-column: 2; }
 }
-.roster-body { display: grid; gap: 16px; }
+.dialog-body { display: grid; gap: 16px; }
 .roster-form { display: grid; justify-items: start; gap: 4px; margin: 0; }
 .roster-form a { display: inline-flex; align-items: center; gap: 8px; }
 .roster-file { display: flex; align-items: center; gap: 8px; }

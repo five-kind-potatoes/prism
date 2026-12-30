@@ -43,7 +43,7 @@ def is_url_allowed(url: object) -> bool:
 
 def _call(method: str, url: object, **options) -> dict:
     if not is_url_allowed(url):
-        raise CompanyLoginError("회사 로그인 서버가 https가 아닌 주소를 알려 줬습니다")
+        raise CompanyLoginError("로그인 서버가 https가 아닌 주소 전달.")
     try:
         # 비밀 값이 다른 곳으로 가지 않게, 다른 주소로 넘기는 응답은 따라가지 않는다
         response = httpx2.request(
@@ -51,7 +51,7 @@ def _call(method: str, url: object, **options) -> dict:
         )
         data = response.json()
     except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as error:
-        raise CompanyLoginError("회사 로그인 서버의 답을 읽지 못했습니다") from error
+        raise CompanyLoginError("로그인 서버 응답 확인 실패.") from error
     if response.status_code != 200 or not isinstance(data, dict):
         # 표준 오류 이름만 남긴다. 설명에는 무엇이 들어 있을지 모른다
         name = data.get("error") if isinstance(data, dict) else None
@@ -65,10 +65,10 @@ def find_server(issuer: str) -> dict:
     """회사 로그인 서버가 공개한 주소들을 읽는다."""
     found = _call("GET", issuer.rstrip("/") + "/.well-known/openid-configuration")
     if str(found.get("issuer", "")).rstrip("/") != issuer.rstrip("/"):
-        raise CompanyLoginError("적은 주소가 로그인 서버가 알려 준 주소와 다릅니다")
+        raise CompanyLoginError("입력한 주소와 로그인 서버 주소 불일치.")
     for name in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
         if not is_url_allowed(found.get(name)):
-            raise CompanyLoginError("회사 로그인 서버의 주소 목록이 올바르지 않습니다")
+            raise CompanyLoginError("로그인 서버 주소 목록 오류.")
     return found
 
 
@@ -140,7 +140,7 @@ def read_id_token(server: dict, client_id: str, token: object, nonce: str) -> di
             if key.public_key_use in (None, "sig") and kid in (None, key.key_id)
         ]
         if len(usable) != 1:
-            raise CompanyLoginError("회사의 서명 키를 찾지 못했습니다")
+            raise CompanyLoginError("로그인 서버 서명 키 없음.")
         claims = jwt.decode(
             token,
             usable[0],
@@ -151,11 +151,11 @@ def read_id_token(server: dict, client_id: str, token: object, nonce: str) -> di
             options={"require": ["exp", "iat", "iss", "aud", "sub"]},
         )
     except (jwt.PyJWTError, TypeError, ValueError, AttributeError) as error:
-        raise CompanyLoginError("회사가 보낸 로그인 정보를 믿을 수 없습니다") from error
+        raise CompanyLoginError("로그인 정보 검증 실패.") from error
     # nonce가 다르면 다른 로그인에서 쓴 토큰을 다시 보낸 것이다
     is_ours = claims.get("azp", client_id) == client_id and hmac.compare_digest(
         str(claims.get("nonce", "")).encode(), nonce.encode()
     )
     if not is_ours or not claims["sub"]:
-        raise CompanyLoginError("이 로그인에서 받은 정보가 아닙니다")
+        raise CompanyLoginError("로그인 요청 정보 불일치.")
     return claims
