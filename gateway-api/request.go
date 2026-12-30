@@ -93,23 +93,35 @@ func validLabel(s string) bool {
 	return utf8.RuneCountInString(s) <= 100 && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
-// bodyFor는 LLM 공급사에 보낼 본문을 만든다.
+// bodyFor는 기본 OpenAI 어댑터로 LLM 공급사에 보낼 본문을 만든다.
 func (req chatRequest) bodyFor(m model) ([]byte, error) {
+	return req.openAIBody(m, defaultOpenAIAdapter)
+}
+
+// openAIBody는 OpenAI 또는 OpenAI 호환 공급사에 보낼 본문을 만든다.
+func (req chatRequest) openAIBody(m model, adapter openAIAdapter) ([]byte, error) {
 	fields := make(map[string]json.RawMessage, len(req.fields))
 	for name, value := range req.fields {
 		fields[name] = value
 	}
 	delete(fields, "prism")
 	fields["model"], _ = json.Marshal(m.Name)
-	if isNull(fields["max_completion_tokens"]) && isNull(fields["max_tokens"]) {
-		fields["max_completion_tokens"], _ = json.Marshal(req.MaxTokens) // 상한이 있어야 최대 비용을 알 수 있다
+
+	limitField := adapter.tokenLimitField()
+	if limitField == "max_tokens" {
+		if isNull(fields["max_tokens"]) {
+			fields["max_tokens"], _ = json.Marshal(req.MaxTokens)
+		}
+		delete(fields, "max_completion_tokens")
+	} else if isNull(fields["max_completion_tokens"]) && isNull(fields["max_tokens"]) {
+		fields[limitField], _ = json.Marshal(req.MaxTokens) // 상한이 있어야 최대 비용을 알 수 있다
 	}
 
 	if needsNoReasoningForTools(m) && !isNull(fields["tools"]) && isNull(fields["reasoning_effort"]) {
 		fields["reasoning_effort"] = json.RawMessage(`"none"`) // 서비스가 직접 정한 값은 바꾸지 않는다
 	}
 
-	if req.Stream {
+	if req.Stream && !adapter.noStreamUsage {
 		// 비용을 기록하려면 사용량이 필요하므로, 서비스가 요청하지 않아도 항상 받는다
 		options := map[string]json.RawMessage{}
 		if raw, ok := fields["stream_options"]; ok {
