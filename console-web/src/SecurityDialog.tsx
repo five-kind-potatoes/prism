@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { pageLink } from './menu'
-import type { BlockedUser, Hit, Result, Task } from './securityExample'
+import type { Hit, Result, Task } from './securityExample'
 
 export function LevelLabel({ level }: { level: Task['level'] }) {
   return <span className={`status ${level === '심각' ? 'step-100' : 'step-80'}`}>{level}</span>
@@ -79,7 +79,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
   )
   function block(event: FormEvent) {
     event.preventDefault()
-    if (reason.trim()) onDone('사용자 차단', reason.trim())
+    if (reason.trim()) onDone('사용 중지', reason.trim())
   }
   return (
     <Frame title={task.title} label={<LevelLabel level={task.level} />} note={`${task.team} · ${task.time}`} onClose={onClose}>
@@ -88,13 +88,13 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
           <dl className="security-facts">
             <Fact name="이번 차단" value={`${task.hits.length}회`} />
             <Fact name="최근 30일" value={`${task.monthCount}회`} />
-            <Fact name="이전 사용자 차단" value={task.pastBlocks ? `${task.pastBlocks}회` : '없음'} />
+            <Fact name="이전 사용 중지" value={task.pastBlocks ? `${task.pastBlocks}회` : '없음'} />
           </dl>
           <Hits hits={task.hits} />
           {isBlocking ? (
             <form onSubmit={block}>
               <label>
-                차단 사유
+                중지 사유
                 <input autoFocus required maxLength={100} value={reason} placeholder={`예: ${task.kind} 반복 입력`} onChange={(event) => setReason(event.target.value)} />
               </label>
               <div className="security-actions">
@@ -102,7 +102,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
                   취소
                 </button>
                 <button type="submit" className="primary reject" disabled={!reason.trim()}>
-                  {task.user} 차단
+                  {task.user} 사용 중지
                 </button>
               </div>
             </form>
@@ -112,7 +112,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
                 잘못 찾음
               </button>
               <button type="button" className="security-block" onClick={() => setIsBlocking(true)}>
-                사용자 차단
+                사용 중지
               </button>
               {done}
             </div>
@@ -125,7 +125,7 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
             <Fact name="실패" value={`${task.count}회`} />
             <Fact name="로그인 잠금" value="10분" />
           </dl>
-          <p>본인 여부 확인 후 비밀번호 재설정 또는 계정 중지.</p>
+          <p>본인 여부 확인 후 비밀번호 재설정 또는 사용 중지.</p>
           <div className="security-actions">
             <a className="first" href={pageLink('조직/사용자관리')}>
               사용자관리
@@ -149,21 +149,6 @@ export function ReviewDialog({ task, onClose, onDone }: Props) {
           </div>
         </>
       )}
-    </Frame>
-  )
-}
-
-export function BlockedDialog({ blocked, onClose, onRelease }: { blocked: BlockedUser; onClose: () => void; onRelease: () => void }) {
-  return (
-    <Frame title={`${blocked.user} 차단 중`} note={`${blocked.team} · ${blocked.since}부터`} onClose={onClose}>
-      <dl className="security-facts">
-        <Fact name="차단 사유" value={blocked.reason} />
-      </dl>
-      <div className="security-actions">
-        <button type="button" className="primary" onClick={onRelease}>
-          차단 해제
-        </button>
-      </div>
     </Frame>
   )
 }

@@ -6,7 +6,6 @@ import { createRoot } from 'react-dom/client'
 import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE, PermissionPage } from './AccountPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
-import { BLOCKED_PAGE, BlockedUsersPage } from './BlockedUsersPage'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
@@ -49,7 +48,6 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACTION_PAGE]: ({ section, me }) => <ActionPage isSecurity={section === 'security'} myName={me.name} />,
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myName={me.name} />,
-  [BLOCKED_PAGE]: ({ me }) => <BlockedUsersPage myName={me.name} />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */

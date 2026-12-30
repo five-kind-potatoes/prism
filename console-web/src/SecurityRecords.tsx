@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { pageLink } from './menu'
 import { Fact, Frame, Hits, useToast } from './SecurityDialog'
 import { RESULTS, type Result, type SecurityRecord } from './securityExample'
 import { reopenable, reopenTask, useSecurity } from './securityStore'
@@ -69,8 +70,13 @@ export function SecurityRecords({ myName }: { myName: string }) {
             <Fact name="처리자" value={open.by} />
             <Fact name="처리 시각" value={open.time} />
           </dl>
-          {open.reason && <p>차단 사유: {open.reason}</p>}
+          {open.reason && <p>중지 사유: {open.reason}</p>}
           {open.task?.type === 'info' && <Hits hits={open.task.hits} />}
+          {open.result === '사용 중지' && (
+            <p>
+              <a href={pageLink('조직/사용자관리')}>사용자관리</a>에서 다시 사용 가능.
+            </p>
+          )}
           {task && (
             <div className="security-actions">
               <button

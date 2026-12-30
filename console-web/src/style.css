@@ -970,6 +970,7 @@ dialog.security-dialog { width: min(600px, calc(100vw - 32px)); }
 .security-dialog form .security-actions { margin-top: 0; }
 .security-actions .first { margin-right: auto; }
 .security-actions a { align-self: center; color: var(--blue-dark); }
+.security-dialog p a { color: var(--blue-dark); }
 button.security-block { border-color: var(--red); color: var(--red); }
 @media (max-width: 1000px) {
   .security { grid-template-columns: minmax(0, 1fr); }
