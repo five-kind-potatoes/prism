@@ -43,6 +43,7 @@ type pattern struct {
 var builtInKinds = map[string]string{
 	"rrn": kindResident, "card": kindCard, "key": kindKey, "phone": kindPhone, "email": kindEmail,
 	"account": kindAccount, "passport": kindPassport, "license": kindLicense,
+	"password": kindPassword,
 }
 
 // loadRules는 지금 적용할 검사 항목을 읽는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.

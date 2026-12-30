@@ -176,8 +176,18 @@ def test_항목_하나를_여러_가드레일에_담는다(new, new_item):
 
 def test_기본_제공_항목은_담지_않아도_보인다():
     names = [i["name"] for i in client.get("/guardrails/items").json()]
-    assert names[:2] == ["주민등록번호", "카드번호"]
+    assert names[:2] == ["주민등록번호", "여권번호"]
     assert {"여권번호", "운전면허번호"} <= set(names)
+
+
+def test_카테고리를_고르고_바꾼다(new_item):
+    assert built_in("password")["category"] == "인증정보"
+    item = new_item()
+    assert item["category"] == "회사 정보"
+    saved = save_item(item, "분류 정리", category="금융정보")
+    assert saved.status_code == 200, saved.text
+    assert stored_item(item)["category"] == "금융정보"
+    assert save_item(saved.json(), "없는 분류", category="기타").status_code == 422
 
 
 def test_가드레일을_고치면_사유가_남는다(new, new_item):

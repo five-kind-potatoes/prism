@@ -31,7 +31,7 @@ var (
 // findBuiltIn은 찾는 방법이 코드에 있는 값을 모두 찾는다. 서로 겹치면 앞의 목록에 있는 것을 고른다.
 // "01012345678@…"은 전화번호가 아니라 이메일이고, 운전면허번호는 계좌번호와 모양이 같아 먼저 본다.
 func findBuiltIn(text, before string) [][]foundNumber {
-	lists := [][]foundNumber{findKeys(text), findEmails(text)}
+	lists := [][]foundNumber{findKeys(text), findEmails(text), findPasswords(text)}
 	for kind, p := range map[string]pattern{kindPassport: passportPattern, kindLicense: licensePattern} {
 		var found []foundNumber
 		for _, at := range p.find(text) {

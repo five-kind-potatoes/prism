@@ -28,8 +28,8 @@ MANY_LOCKS = 2  # 하루에 로그인이 이만큼 잠기면 심각
 MAX_HITS = 50  # 팝업에 보여줄 요청 수
 
 # 처음부터 켜져 있는 검사. 어느 가드레일에도 없거나 기록만 하면 꺼진 것으로 본다
-DEFAULT_CHECKS = ("rrn", "card", "key", "phone", "email", "account")
-SERIOUS_CHECKS = {"rrn", "card", "key"}
+DEFAULT_CHECKS = tuple(BUILT_IN_NAMES)
+SERIOUS_CHECKS = {"rrn", "passport", "license", "card", "password", "key"}
 
 Result = Literal[
     "확인 완료",

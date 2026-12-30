@@ -1,7 +1,7 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
-import { type Act, ACTS, firstAct, type How, HOWS, type Item, itemBody, listOf, type Member, shapeText, wrong } from './guardExample'
+import { type Act, ACTS, byCategory, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, type Member, shapeText, wrong } from './guardExample'
 import { useSend } from './KeyPage'
 import { readRosterFile, splitCsv } from './rosterFile'
 
@@ -143,7 +143,7 @@ function TrialView({ items, result: { result, parts, sent, message } }: Trial) {
   )
 }
 
-const EMPTY: Item = { id: 0, version: 0, name: '', how: 'shape', body: '', more: '', skip: '', msg: '', week: 0 }
+const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', msg: '', week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
   word: ['단어 (쉼표나 줄바꿈으로 구분)', '한빛상사, 인수합병'],
@@ -258,6 +258,14 @@ export function ItemForm({
           </>
         )}
         <label>
+          카테고리
+          <select id="rail-category" value={g.category} onChange={(e) => set({ category: e.target.value as Item['category'] })}>
+            {CATEGORIES.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <label>
           제외할 값
           <input
             id="rail-skip"
@@ -369,19 +377,24 @@ export function ItemForm({
 function PickList({ items, picked, onPick }: { items: Item[]; picked: number[]; onPick: (ids: number[]) => void }) {
   return (
     <ul className="issue-aliases rail-ready">
-      {items.map((i) => (
-        <li key={i.id}>
-          <label>
-            <input
-              type="checkbox"
-              checked={picked.includes(i.id)}
-              onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
-            />
-            <span>
-              {i.name} <span className="small muted">{i.body}</span>
-            </span>
-          </label>
-        </li>
+      {byCategory(items).map((c) => (
+        <Fragment key={c.name}>
+          <li className="rail-category">{c.name}</li>
+          {c.items.map((i) => (
+            <li key={i.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(i.id)}
+                  onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
+                />
+                <span>
+                  {i.name} <span className="small muted">{i.body}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </Fragment>
       ))}
     </ul>
   )

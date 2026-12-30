@@ -2,7 +2,7 @@ import { ChevronRight, ListChecks, Pencil, Plus, TextSearch, Trash2, X } from 'l
 import { useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
 import { actsFor, AddItems, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
-import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
+import { type Act, ACTS, byCategory, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
@@ -230,60 +230,67 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           <Plus size={16} aria-hidden /> 검사 항목 추가
         </button>
       </div>
-      <ul className="rows rail-library" aria-label="검사 항목 목록">
-        {items.map((i) => {
-          const users = usersOf(i.id)
-          return (
-            <li key={i.id}>
-              <span>
-                <b>{i.name}</b>
-                <span className="small muted one-line" title={i.body}>
-                  {HOWS[i.how][0]} · {[i.body, i.more].filter(Boolean).join(', ')}
-                </span>
-              </span>
-              <span className={users.length ? '' : 'muted'}>{users.join(', ') || '담은 곳 없음'}</span>
-              <span className="muted small rail-week">7일 {i.week}건</span>
-              <span className="rail-tools">
-                <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
-                  <Pencil size={15} aria-hidden />
-                </button>
-                {!i.built && (
-                  <button
-                    className="icon"
-                    aria-label={`${i.name} 지우기`}
-                    title={users.length ? '가드레일에서 먼저 빼기 필요' : '지우기'}
-                    disabled={users.length > 0}
-                    onClick={() => {
-                      setError('')
-                      setAsking(i.id)
-                    }}
-                  >
-                    <Trash2 size={15} aria-hidden />
-                  </button>
-                )}
-              </span>
-              {asking === i.id && (
-                <p className="notice danger rail-ask">
-                  <span>{error || `${i.name} 삭제. 되돌릴 수 없음`}</span>
-                  <button onClick={() => setAsking(0)}>취소</button>
-                  <button
-                    className="reject"
-                    disabled={isSending}
-                    onClick={() =>
-                      void send(async () => {
-                        await consoleApi.deleteItem(i.id)
-                        done(`${i.name} 삭제 완료`)
-                      })
-                    }
-                  >
-                    지우기
-                  </button>
-                </p>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      {byCategory(items).map((c) => (
+        <section key={c.name} className="rail-kind">
+          <h3>
+            {c.name} <span className="muted">{c.items.length}</span>
+          </h3>
+          <ul className="rows rail-library" aria-label={`${c.name} 목록`}>
+            {c.items.map((i) => {
+              const users = usersOf(i.id)
+              return (
+                <li key={i.id}>
+                  <span>
+                    <b>{i.name}</b>
+                    <span className="small muted one-line" title={i.body}>
+                      {i.built ? '기본 제공' : HOWS[i.how][0]} · {[i.body, i.more].filter(Boolean).join(', ')}
+                    </span>
+                  </span>
+                  <span className={users.length ? '' : 'muted'}>{users.join(', ') || '담은 곳 없음'}</span>
+                  <span className="muted small rail-week">7일 {i.week}건</span>
+                  <span className="rail-tools">
+                    <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
+                      <Pencil size={15} aria-hidden />
+                    </button>
+                    {!i.built && (
+                      <button
+                        className="icon"
+                        aria-label={`${i.name} 지우기`}
+                        title={users.length ? '가드레일에서 먼저 빼기 필요' : '지우기'}
+                        disabled={users.length > 0}
+                        onClick={() => {
+                          setError('')
+                          setAsking(i.id)
+                        }}
+                      >
+                        <Trash2 size={15} aria-hidden />
+                      </button>
+                    )}
+                  </span>
+                  {asking === i.id && (
+                    <p className="notice danger rail-ask">
+                      <span>{error || `${i.name} 삭제. 되돌릴 수 없음`}</span>
+                      <button onClick={() => setAsking(0)}>취소</button>
+                      <button
+                        className="reject"
+                        disabled={isSending}
+                        onClick={() =>
+                          void send(async () => {
+                            await consoleApi.deleteItem(i.id)
+                            done(`${i.name} 삭제 완료`)
+                          })
+                        }
+                      >
+                        지우기
+                      </button>
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ))}
       {open === 'add' && (
         <AddItems
           items={items}

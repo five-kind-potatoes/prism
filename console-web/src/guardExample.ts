@@ -1,4 +1,4 @@
-import type { BuiltIn, GuardrailItem, SavedItem } from './consoleApi'
+import type { BuiltIn, Category, GuardrailItem, SavedItem } from './consoleApi'
 
 // 가드레일 화면이 쓰는 값과 입력 확인. 가드레일과 검사 항목은 콘솔 API에 저장하고, 질문은 게이트웨이(gateway-api)가 검사한다. 정책만 예시다.
 
@@ -11,6 +11,10 @@ export const HOWS: Record<How, [name: string, example: string]> = {
   regex: ['정규식', '예: PRJ-[0-9]{4}'],
   ai: ['AI 판단', '예: 채용 합격 여부를 묻는 질문'],
 }
+export const CATEGORIES: Category[] = ['고유식별정보', '금융정보', '연락처', '인증정보', '회사 정보']
+/** 항목이 있는 카테고리만 순서대로 */
+export const byCategory = (items: Item[]) =>
+  CATEGORIES.map((name) => ({ name, items: items.filter((i) => i.category === name) })).filter(({ items }) => items.length > 0)
 export type Policy = { id: string; name: string; teams: string[] }
 /** 정책 화면이 생기기 전까지 쓰는 예시 */
 export const POLICIES: Policy[] = [
@@ -23,6 +27,7 @@ export type Item = {
   id: number
   version: number
   name: string
+  category: Category
   /** 기본 제공 항목의 종류. 직접 만든 항목에는 없다 */
   built?: BuiltIn
   how: How
@@ -38,9 +43,9 @@ export type Item = {
 /** 가드레일에 담은 항목. 처리는 가드레일마다 정한다 */
 export type Member = Item & { act: Act }
 type Ready = Record<BuiltIn, [body: string, rule: string, act: Act]>
-/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go)에 있다 */
+/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있다 */
 const READY: Ready = {
-  rrn: ['900101-1234567', '생년월일 6자리 + 7자리. 900101[-]1234567처럼 사이에 기호를 끼워도 찾음', 'block'],
+  rrn: ['900101-1234567, 외국인등록번호 포함', '생년월일 6자리 + 7자리. 900101[-]1234567처럼 사이에 기호를 끼워도 찾음', 'block'],
   card: ['4111-1111-1111-1111', '15~16자리 중 카드번호 검증식을 통과한 번호. 사이에 기호를 끼워도 찾음', 'block'],
   key: ['sk-proj-a1B2c3D4e5F6…', 'OpenAI, Anthropic, AWS, GitHub, Google, Prism 키의 앞부분과 길이', 'block'],
   phone: ['010-1234-5678', '휴대전화, 지역번호, 070, +82로 시작하는 번호. 휴대전화는 사이에 기호를 끼워도 찾음', 'mask'],
@@ -48,6 +53,7 @@ const READY: Ready = {
   account: ['110-123-456789', '하이픈으로 나눈 11~14자리. 가까이에 은행이나 계좌 같은 단어가 있으면 하이픈이 없어도 찾음', 'mask'],
   passport: ['M123A4567', '영문 1자(M, S, R, O, D, G) + 8자리', 'block'],
   license: ['11-12-123456-01', '숫자 2-2-6-2자리', 'block'],
+  password: ['비밀번호: abcd1234!', '비밀번호, 비번, 암호, password, pw 뒤에 적은 값. 숫자나 기호가 든 4자 이상만 찾음', 'block'],
 }
 export const firstAct = (i: Item): Act => (i.built ? READY[i.built][2] : 'block')
 /** 서버의 목록 값은 화면에서 쉼표로 이은 글로 다룬다 */
@@ -55,6 +61,7 @@ export const itemOf = (i: SavedItem): Item => ({
   id: i.id,
   version: i.version,
   name: i.name,
+  category: i.category,
   built: i.built_in ?? undefined,
   how: i.method,
   body: i.built_in ? READY[i.built_in][0] : i.find_values.join(', '),
@@ -66,6 +73,7 @@ export const itemOf = (i: SavedItem): Item => ({
 })
 export const itemBody = (i: Item): GuardrailItem => ({
   name: i.name,
+  category: i.category,
   built_in: i.built ?? null,
   method: i.how,
   find_values: i.built ? [] : i.how === 'word' || i.how === 'shape' ? listOf(i.body) : [i.body.trim()],

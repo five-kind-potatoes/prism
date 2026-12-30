@@ -26,18 +26,28 @@ router = APIRouter(
 )
 
 BuiltIn = Literal[
-    "rrn", "card", "key", "phone", "email", "account", "passport", "license"
+    "rrn",
+    "passport",
+    "license",
+    "card",
+    "account",
+    "phone",
+    "email",
+    "password",
+    "key",
 ]
+Category = Literal["고유식별정보", "금융정보", "연락처", "인증정보", "회사 정보"]
 # 기본 제공 항목의 이름. 콘솔 화면의 READY와 같다
 BUILT_IN_NAMES: dict[str, str] = {
     "rrn": "주민등록번호",
-    "card": "카드번호",
-    "key": "비밀 키",
-    "phone": "전화번호",
-    "email": "이메일",
-    "account": "계좌번호",
     "passport": "여권번호",
     "license": "운전면허번호",
+    "card": "카드번호",
+    "account": "계좌번호",
+    "phone": "전화번호",
+    "email": "이메일",
+    "password": "비밀번호",
+    "key": "비밀 키",
 }
 # request_logs.personal_info에는 게이트웨이가 정한 이름으로 남는다. 키만 이름이 다르다
 LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
@@ -72,6 +82,7 @@ class Item(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Name
+    category: Category = "회사 정보"  # 화면에서 묶어 보일 때만 쓴다
     built_in: BuiltIn | None = None
     method: Literal["shape", "word", "regex", "ai"]
     find_values: Values = []
@@ -255,7 +266,7 @@ def read_items(conn: Connection, ids: list[int] | None = None) -> list[SavedItem
         week = {row["kind"]: row["requests"] for row in cur}
         cur.execute(
             """
-            SELECT id, version, name, built_in, method, find_values,
+            SELECT id, version, name, category, built_in, method, find_values,
                    extra_examples, skip_values, message
             FROM guardrail_items WHERE %(ids)s::bigint[] IS NULL OR id = ANY(%(ids)s)
             ORDER BY array_position(%(order)s::text[], built_in), id
@@ -369,9 +380,9 @@ def create_items(body: NewItems, request: Request) -> list[SavedItem]:
                 conn.execute(
                     """
                     INSERT INTO guardrail_items
-                        (name, method, find_values, skip_values, message)
-                    VALUES (%(name)s, %(method)s, %(find_values)s, %(skip_values)s,
-                        %(message)s)
+                        (name, category, method, find_values, skip_values, message)
+                    VALUES (%(name)s, %(category)s, %(method)s, %(find_values)s,
+                        %(skip_values)s, %(message)s)
                     RETURNING id
                     """,
                     item.model_dump(),
@@ -408,7 +419,8 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
             conn.execute(
                 """
                 UPDATE guardrail_items
-                SET name = %(name)s, find_values = %(find_values)s,
+                SET name = %(name)s, category = %(category)s,
+                    find_values = %(find_values)s,
                     extra_examples = %(extra_examples)s,
                     skip_values = %(skip_values)s, message = %(message)s,
                     version = version + 1, updated_at = now()
