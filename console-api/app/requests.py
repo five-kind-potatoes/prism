@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
-from app.auth import require_admin
+from app.auth import AllowedTeams, require_admin
 from app.db import connect
 
 router = APIRouter(
@@ -54,6 +54,7 @@ class RequestLog(BaseModel):
 
 @router.get("", summary="최근 요청 목록")
 def list_requests(
+    teams: AllowedTeams,
     team_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[RequestLog]:
@@ -61,19 +62,27 @@ def list_requests(
         cur.execute(
             SELECT
             + """
-            WHERE %(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s
+            WHERE (%(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s)
+              AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
             ORDER BY r.created_at DESC LIMIT %(limit)s
             """,
-            {"team_id": team_id, "limit": limit},
+            {"team_id": team_id, "teams": teams, "limit": limit},
         )
         return [RequestLog(**row) for row in cur]
 
 
 @router.get("/{request_id}", summary="요청 하나 보기")
-def get_request(request_id: UUID) -> RequestLog:
+def get_request(request_id: UUID, teams: AllowedTeams) -> RequestLog:
     """request_id는 AI 요청의 응답 헤더 X-Request-ID에 있다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(SELECT + "WHERE r.id = %s", (request_id,))
+        cur.execute(
+            SELECT
+            + """
+            WHERE r.id = %(id)s
+              AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
+            """,
+            {"id": request_id, "teams": teams},
+        )
         row = cur.fetchone()
     if row is None:
         raise HTTPException(404, "요청 기록을 찾을 수 없습니다")

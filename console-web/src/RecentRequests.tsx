@@ -4,6 +4,7 @@ import { consoleApi, ConsoleError, REQUEST_LIMIT, type RequestLog, type TeamKey 
 import { employeeName } from './demoEmployees'
 import { daysSince, exactTime, timeLabel } from './format'
 import { type Loading, useLoad, Waiting } from './load'
+import { ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
 
@@ -101,7 +102,7 @@ export function IssuesCard({ team }: { team?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const requests = useLoad(consoleApi.requests)
   const issues = lastDay(requests.data ?? [], team).filter((r) => result(r).isStopped)
-  const loadedKeys = useLoad(consoleApi.keys)
+  const loadedKeys = useLoad(() => ifCan('key.view', consoleApi.keys, []))
   const keys = expiringKeys(loadedKeys.data ?? [], team)
   return (
     <section className="card request-card">

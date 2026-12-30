@@ -77,6 +77,22 @@ export function mapGatewayError(
   const retryAfterSec = Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined;
 
   switch (safeCode) {
+    case "login_required":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "로그인이 끝났습니다",
+        guidance: "페이지를 새로고침해 다시 로그인해 주세요. 지금까지의 대화는 그대로 남아 있습니다.",
+      };
+    case "login_check_unavailable":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "로그인을 확인하지 못했습니다",
+        guidance: "잠시 후 다시 시도해 주세요.",
+      };
     case "personal_info_blocked":
       return {
         status,

@@ -19,11 +19,12 @@ import {
 import { useMemo, useState } from "react";
 import type {
   ChatThread,
+  Employee,
   PersonaMode,
   Project,
   ThemeMode,
 } from "../types";
-import { type DemoEmployee, logout } from "../lib/demoEmployees";
+import { logout } from "../lib/session";
 import { APP_NAME } from "../lib/brand";
 import { CompanyLogo } from "./CompanyLogo";
 
@@ -31,7 +32,7 @@ interface SidebarProps {
   open: boolean;
   persona: PersonaMode;
   theme: ThemeMode;
-  employee: DemoEmployee;
+  employee: Employee;
   projects: Project[];
   threads: ChatThread[];
   activeProjectId: string | null;
@@ -348,7 +349,7 @@ export function Sidebar({
             <div className="profile-info">
               <div className="profile-name">{employee.name}</div>
               <div className="profile-sub">
-                {employee.team} · {employee.id}
+                {[employee.team, employee.employee_no].filter(Boolean).join(" · ")}
               </div>
             </div>
           </div>
@@ -356,7 +357,7 @@ export function Sidebar({
           <button
             type="button"
             className="icon-btn"
-            onClick={logout}
+            onClick={() => void logout()}
             title="로그아웃"
             aria-label="로그아웃"
           >
