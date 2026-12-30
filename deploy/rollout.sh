@@ -12,6 +12,16 @@ MIGRATE="${2:-}"
 aws ecr describe-images --repository-name prism/gateway-api --image-ids "imageTag=$VERSION" >/dev/null \
   || { echo "ECR에 없는 버전이다: $VERSION"; exit 1; }
 
+# 롤백할 때는 그 버전의 실행 설정을 쓴다. 나중에 추가한 프로그램은 이전 버전의 이미지가 없기 때문이다
+if [[ -z "$MIGRATE" ]]; then
+  # GitHub Actions는 최신 커밋만 받으므로 이전 커밋도 받는다
+  if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then git fetch --quiet --unshallow; fi
+  for file in compose.aws.yml deploy.sh; do
+    git show "$VERSION:./$file" > "$file.old" || { echo "이 버전에는 배포 설정이 없다: $VERSION"; exit 1; }
+    mv "$file.old" "$file"
+  done
+fi
+
 GROUP=$(aws elbv2 describe-target-groups --names prism-gateway --query 'TargetGroups[0].TargetGroupArn' --output text)
 healthy() { aws elbv2 describe-target-health --target-group-arn "$GROUP" --query "TargetHealthDescriptions[?TargetHealth.State=='healthy'].Target.Id" --output text; }
 

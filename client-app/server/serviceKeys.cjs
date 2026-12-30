@@ -7,7 +7,6 @@ const SERVICE_HEADER = "x-app-service";
 const SERVICES = new Map([
   ["general", ["PRISM_API_KEY", "prism-local-general"]],
   ["hr-leave", ["PRISM_KEY_HR_LEAVE", "prism-local-hr-leave"]],
-  ["mkt-copy", ["PRISM_KEY_MKT_COPY", "prism-local-mkt-copy"]],
   ["it-helpdesk", ["PRISM_KEY_IT_HELPDESK", "prism-local-it-helpdesk"]],
   ["sec-policy", ["PRISM_KEY_SEC_POLICY", "prism-local-sec-policy"]],
 ]);

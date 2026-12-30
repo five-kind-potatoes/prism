@@ -1,7 +1,5 @@
 import { FolderGit2, FolderOpen, GitBranch, Github, SlidersHorizontal } from "lucide-react";
-import type { DepartmentChatbot } from "../lib/chatbots";
-import type { ChatMessage, GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
-import { ChatbotCardList } from "./ChatbotWidget";
+import type { GitHubConnection, LocalWorkspaceState, PersonaMode, Project } from "../types";
 
 interface WelcomeScreenProps {
   persona: PersonaMode;
@@ -11,8 +9,6 @@ interface WelcomeScreenProps {
   githubConn: GitHubConnection | null;
   onEditProject: (project: Project) => void;
   onPickFolder: () => void;
-  chatbotMessages: Record<string, ChatMessage[]>;
-  onSelectChatbot: (bot: DepartmentChatbot) => void;
 }
 
 export function WelcomeScreen({
@@ -23,8 +19,6 @@ export function WelcomeScreen({
   githubConn,
   onEditProject,
   onPickFolder,
-  chatbotMessages,
-  onSelectChatbot,
 }: WelcomeScreenProps) {
   if (activeProject) {
     return (
@@ -95,14 +89,9 @@ export function WelcomeScreen({
         <p className="welcome-sub">
           {persona === "developer"
             ? "작업할 폴더나 GitHub 저장소를 열어 그 폴더 안에서 리뷰, 디버깅, 기능 구현을 바로 진행해 보세요."
-            : "부서 챗봇을 고르거나, 아래 입력창에서 자유롭게 질문하세요."}
+            : "글쓰기, 분석 같은 업무를 물어보세요. 사내 규정은 오른쪽 아래 사내 챗봇이 안내합니다."}
         </p>
       </div>
-      {persona === "employee" && (
-        <div className="welcome-chatbots">
-          <ChatbotCardList messagesByBot={chatbotMessages} onSelectBot={onSelectChatbot} />
-        </div>
-      )}
     </section>
   );
 }

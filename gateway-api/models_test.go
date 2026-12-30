@@ -1,0 +1,68 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestShowAliases(t *testing.T) {
+	all := []string{"prism-fast", "prism-high", "prism-smart"}
+	tests := []struct {
+		name    string
+		allowed []string // 키에 허용된 별칭
+		all     []string
+		want    []string
+	}{
+		{"제한 없는 키", nil, all, []string{"prism-auto", "prism-fast", "prism-high", "prism-smart"}},
+		{"허용한 별칭만", []string{"prism-high"}, all, []string{"prism-high"}},
+		{"자동 선택을 허용하지 않은 키", []string{"prism-fast", "prism-smart"}, all, []string{"prism-fast", "prism-smart"}},
+		{"자동 선택까지 허용한 키", []string{"prism-auto", "prism-fast", "prism-smart"}, all, []string{"prism-auto", "prism-fast", "prism-smart"}},
+		{"자동 선택에 필요한 별칭이 없음", nil, []string{"prism-fast"}, []string{"prism-fast"}},
+		{"등록한 별칭이 없음", nil, nil, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			find := func(context.Context, []byte) (caller, error) { return caller{Aliases: tt.allowed}, nil }
+			list := func(context.Context) ([]string, error) { return tt.all, nil }
+			r := httptest.NewRequest("GET", "/v1/models", nil)
+			r.Header.Set("Authorization", "Bearer key")
+			w := httptest.NewRecorder()
+			requireKey(find, showAliases(list))(w, r)
+
+			var body struct {
+				Object string
+				Data   []struct{ ID, Object string }
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, m := range body.Data {
+				got = append(got, m.ID)
+			}
+			if w.Code != 200 || body.Object != "list" || !slices.Equal(got, tt.want) {
+				t.Errorf("응답 = %d %s, 기대한 별칭 %v", w.Code, w.Body, tt.want)
+			}
+			if body.Data == nil {
+				t.Error("별칭이 없어도 data는 빈 배열이어야 한다")
+			}
+		})
+	}
+
+	t.Run("DB 장애", func(t *testing.T) {
+		find := func(context.Context, []byte) (caller, error) { return caller{}, nil }
+		list := func(context.Context) ([]string, error) { return nil, errors.New("DB 연결 실패") }
+		r := httptest.NewRequest("GET", "/v1/models", nil)
+		r.Header.Set("Authorization", "Bearer key")
+		w := httptest.NewRecorder()
+		requireKey(find, showAliases(list))(w, r)
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "models_unavailable") {
+			t.Errorf("응답 = %d %s", w.Code, w.Body)
+		}
+	})
+}

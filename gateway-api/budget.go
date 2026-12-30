@@ -95,10 +95,13 @@ func (b *dbBudget) reserve(ctx context.Context, e *requestLog, amount, most mone
 				WHERE team_id = $1 AND month = $2::date AND spent_usd + held_usd + $3::numeric <= $4::numeric
 				RETURNING team_id, month
 			)
-			INSERT INTO budget_holds (id, team_id, month, amount_usd, api_key_id, model_alias, is_streaming, task_name, prompt_version, user_id)
-			SELECT $5, team_id, month, $3::numeric, $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, '') FROM allowed`,
+			INSERT INTO budget_holds (id, team_id, month, amount_usd, api_key_id, model_alias, is_streaming, task_name, prompt_version, user_id,
+				requested_alias, route_reason)
+			SELECT $5, team_id, month, $3::numeric, $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
+				NULLIF($12, ''), NULLIF($13, '') FROM allowed`,
 			e.Caller.TeamID, month, amount.String(), most.String(),
-			e.ID, e.Caller.KeyID, e.Alias, e.Stream, e.Prism.Task, e.Prism.PromptVersion, e.Prism.User)
+			e.ID, e.Caller.KeyID, e.Alias, e.Stream, e.Prism.Task, e.Prism.PromptVersion, e.Prism.User,
+			e.Requested, e.RouteReason)
 		if err != nil {
 			return nil, limitsDown(e.Caller.TeamID, err)
 		}
@@ -208,9 +211,9 @@ func (b *dbBudget) sweep(ctx context.Context) (n int, err error) {
 			DELETE FROM budget_holds WHERE created_at < now() - make_interval(secs => $1) RETURNING *
 		), logged AS (
 			INSERT INTO request_logs (id, team_id, api_key_id, task_name, prompt_version, user_id, model_alias,
-				is_streaming, status_code, error_code, latency_ms, budget_usd, created_at)
+				is_streaming, status_code, error_code, latency_ms, budget_usd, created_at, requested_alias, route_reason)
 			SELECT id, team_id, api_key_id, task_name, prompt_version, user_id, model_alias,
-				is_streaming, 500, 'server_stopped', 0, amount_usd, created_at
+				is_streaming, 500, 'server_stopped', 0, amount_usd, created_at, requested_alias, route_reason
 			FROM gone
 		), settled AS (
 			UPDATE budget_months m SET held_usd = held_usd - g.amount, spent_usd = spent_usd + g.amount
