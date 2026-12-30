@@ -317,11 +317,7 @@ func (g *gateway) try(ctx context.Context, c *conversation, p provider, m model,
 	if !c.req.Stream {
 		return c.relayAnswer(ctx, p, m, resp.Body)
 	}
-	translate := passThrough
-	if p.Claude {
-		translate = new(claudeStream).translate
-	}
-	return c.relayStream(ctx, m, resp.Body, translate, newStreamRestorer(c.masked).next, timer.Stop)
+	return c.relayStream(ctx, m, resp.Body, p.newStreamTranslator(), newStreamRestorer(c.masked).next, timer.Stop)
 }
 
 // relayAnswer는 완성된 답변을 한 번에 전달한다.
@@ -369,6 +365,9 @@ func (c *conversation) providerFailure(m model, resp *http.Response) *failure {
 
 	// 서비스가 고칠 수 있는 오류는 공급사의 설명만 옮겨 담는다. 모양과 코드는 공급사와 관계없이 같다
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if isProviderOutOfCredit(resp.StatusCode, body) {
+		return &failure{status: http.StatusBadGateway, code: "provider_error", message: "LLM 공급사에서 오류가 발생했습니다", next: tryOther, down: true}
+	}
 	var parsed struct {
 		Error struct {
 			Message string `json:"message"`

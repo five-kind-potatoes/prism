@@ -113,21 +113,27 @@ const maxRequestTime = 5 * time.Minute
 // knownProviders는 Prism이 연결할 수 있는 LLM 공급사다. 키는 DB에 암호화해 두고 요청마다 찾는다.
 func knownProviders() map[string]provider {
 	providers := map[string]provider{
-		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true},
-		"anthropic": {BaseURL: "https://api.anthropic.com/v1", NeedsKey: true, Claude: true},
+		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true, Adapter: defaultOpenAIAdapter},
+		"anthropic": {BaseURL: "https://api.anthropic.com/v1", NeedsKey: true, Adapter: defaultClaudeAdapter},
 	}
 	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
-		providers["fake"] = provider{BaseURL: url}
-		providers["fake-claude"] = provider{BaseURL: url, Claude: true}
+		providers["fake"] = provider{BaseURL: url, Adapter: defaultOpenAIAdapter}
+		providers["fake-claude"] = provider{BaseURL: url, Adapter: defaultClaudeAdapter}
 	}
 	return providers
 }
 
 // newLLMClient는 LLM 공급사와의 연결을 여러 요청이 다시 쓰게 한다. 기본값은 공급사마다 2개뿐이다.
+// 리다이렉트를 따라가면 공급사 키가 다른 주소로 유출될 수 있어 차단한다.
 func newLLMClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 100
-	return &http.Client{Transport: transport}
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // check는 3초 안에 연결되는지 확인하는 주소를 만든다.
