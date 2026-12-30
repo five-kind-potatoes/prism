@@ -12,9 +12,6 @@ export const HOWS: Record<How, [name: string, example: string]> = {
   ai: ['AI 판단', '예: 채용 합격 여부를 묻는 질문'],
 }
 export const CATEGORIES: Category[] = ['고유식별정보', '금융정보', '연락처', '인증정보', '회사 정보']
-/** 항목이 있는 카테고리만 순서대로 */
-export const byCategory = (items: Item[]) =>
-  CATEGORIES.map((name) => ({ name, items: items.filter((i) => i.category === name) })).filter(({ items }) => items.length > 0)
 export type Policy = { id: string; name: string; teams: string[] }
 /** 정책 화면이 생기기 전까지 쓰는 예시 */
 export const POLICIES: Policy[] = [

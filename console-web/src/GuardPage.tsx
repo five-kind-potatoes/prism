@@ -1,8 +1,8 @@
-import { ChevronRight, ListChecks, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, ListChecks, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
 import { actsFor, AddItems, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
-import { type Act, ACTS, byCategory, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
+import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
@@ -209,12 +209,30 @@ function Detail({
   )
 }
 
+type Row = Item & { users: string }
+const exampleOf = (i: Item) => [i.body, i.more].filter(Boolean).join(', ')
+const howOf = (i: Item) => (i.built ? '기본 제공' : HOWS[i.how][0])
+const WEEK = '최근 7일'
+/** 표의 칸. 이름을 누르면 value로 정렬한다 */
+const COLUMNS: { name: string; value: (i: Row) => string | number }[] = [
+  { name: '항목명', value: (i) => i.name },
+  { name: '예시', value: exampleOf },
+  { name: '찾는 방법', value: howOf },
+  { name: '카테고리', value: (i) => i.category },
+  { name: '가드레일', value: (i) => i.users },
+  { name: WEEK, value: (i) => i.week },
+]
 /** 검사 항목을 만들고 고치는 곳. 고치면 담은 가드레일 모두에 바로 적용된다 */
 function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDone: (message: string) => void }) {
   const [open, setOpen] = useState<'add' | Item | null>(null)
   const [asking, setAsking] = useState(0) // 지울지 묻고 있는 항목
   const { isSending, error, setError, send } = useSend()
   const usersOf = (id: number) => guards.filter((g) => g.items.some((i) => i.id === id)).map((g) => g.name)
+  // 처음에는 서버가 준 순서(기본 제공 항목 먼저)로 보인다
+  const [sort, setSort] = useState<{ column: number; isDown: boolean }>({ column: -1, isDown: false })
+  const rows: Row[] = items.map((i) => ({ ...i, users: usersOf(i.id).join(', ') }))
+  const value = COLUMNS[sort.column]?.value
+  if (value) rows.sort((a, b) => String(value(a)).localeCompare(String(value(b)), 'ko', { numeric: true }) * (sort.isDown ? -1 : 1))
   const done = (message: string) => {
     setOpen(null)
     setAsking(0)
@@ -230,24 +248,39 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           <Plus size={16} aria-hidden /> 검사 항목 추가
         </button>
       </div>
-      {byCategory(items).map((c) => (
-        <div key={c.name} className="rail-kind">
-          <h3>
-            {c.name} <span className="muted">{c.items.length}</span>
-          </h3>
-          <ul className="rows rail-library" aria-label={`${c.name} 목록`}>
-            {c.items.map((i) => {
-              const users = usersOf(i.id)
-              return (
-                <li key={i.id}>
-                  <span>
-                    <b>{i.name}</b>
-                    <span className="small muted one-line" title={i.body}>
-                      {i.built ? '기본 제공' : HOWS[i.how][0]} · {[i.body, i.more].filter(Boolean).join(', ')}
-                    </span>
-                  </span>
-                  <span className={users.length ? '' : 'muted'}>{users.join(', ') || '담은 곳 없음'}</span>
-                  <span className="muted small rail-week">7일 {i.week}건</span>
+      <table className="usage-table rail-library">
+        <thead>
+          <tr className="small muted">
+            {COLUMNS.map(({ name }, n) => (
+              <th key={name} aria-sort={sort.column !== n ? undefined : sort.isDown ? 'descending' : 'ascending'}>
+                <button onClick={() => setSort({ column: n, isDown: sort.column === n ? !sort.isDown : name === WEEK })}>
+                  {name}
+                  {sort.column !== n ? (
+                    <ChevronsUpDown size={13} aria-hidden />
+                  ) : sort.isDown ? (
+                    <ArrowDown size={13} aria-hidden />
+                  ) : (
+                    <ArrowUp size={13} aria-hidden />
+                  )}
+                </button>
+              </th>
+            ))}
+            <th aria-label="고치기와 지우기" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((i) => (
+            <Fragment key={i.id}>
+              <tr>
+                <th scope="row">{i.name}</th>
+                <td className="one-line" title={exampleOf(i)}>
+                  {exampleOf(i)}
+                </td>
+                <td>{howOf(i)}</td>
+                <td>{i.category}</td>
+                <td className={i.users ? '' : 'muted'}>{i.users || '없음'}</td>
+                <td data-label={WEEK}>{i.week}건</td>
+                <td>
                   <span className="rail-tools">
                     <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
                       <Pencil size={15} aria-hidden />
@@ -256,8 +289,8 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
                       <button
                         className="icon"
                         aria-label={`${i.name} 지우기`}
-                        title={users.length ? '가드레일에서 먼저 빼기 필요' : '지우기'}
-                        disabled={users.length > 0}
+                        title={i.users ? '가드레일에서 먼저 빼기 필요' : '지우기'}
+                        disabled={!!i.users}
                         onClick={() => {
                           setError('')
                           setAsking(i.id)
@@ -267,7 +300,11 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
                       </button>
                     )}
                   </span>
-                  {asking === i.id && (
+                </td>
+              </tr>
+              {asking === i.id && (
+                <tr className="rail-asking">
+                  <td colSpan={COLUMNS.length + 1}>
                     <p className="notice danger rail-ask">
                       <span>{error || `${i.name} 삭제. 되돌릴 수 없음`}</span>
                       <button onClick={() => setAsking(0)}>취소</button>
@@ -284,13 +321,13 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
                         지우기
                       </button>
                     </p>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
       {open === 'add' && (
         <AddItems
           items={items}

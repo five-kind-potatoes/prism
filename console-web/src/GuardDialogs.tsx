@@ -1,7 +1,7 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
-import { type Act, ACTS, byCategory, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, type Member, shapeText, wrong } from './guardExample'
+import { type Act, ACTS, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, type Member, shapeText, wrong } from './guardExample'
 import { useSend } from './KeyPage'
 import { readRosterFile, splitCsv } from './rosterFile'
 
@@ -377,24 +377,19 @@ export function ItemForm({
 function PickList({ items, picked, onPick }: { items: Item[]; picked: number[]; onPick: (ids: number[]) => void }) {
   return (
     <ul className="issue-aliases rail-ready">
-      {byCategory(items).map((c) => (
-        <Fragment key={c.name}>
-          <li className="rail-category">{c.name}</li>
-          {c.items.map((i) => (
-            <li key={i.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={picked.includes(i.id)}
-                  onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
-                />
-                <span>
-                  {i.name} <span className="small muted">{i.body}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </Fragment>
+      {items.map((i) => (
+        <li key={i.id}>
+          <label>
+            <input
+              type="checkbox"
+              checked={picked.includes(i.id)}
+              onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
+            />
+            <span>
+              {i.name} <span className="small muted">{i.body}</span>
+            </span>
+          </label>
+        </li>
       ))}
     </ul>
   )
