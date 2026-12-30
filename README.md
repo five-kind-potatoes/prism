@@ -79,9 +79,9 @@ API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 �
 
    | 칸 | 값 |
    |---|---|
-   | 회사 로그인 주소 | `http://company.localhost:3002` |
+   | 로그인 서버 주소 | `http://company.localhost:3002` |
    | 클라이언트 ID | `prism` |
-   | 클라이언트 비밀 값 | `practice-secret` |
+   | 클라이언트 시크릿 | `practice-secret` |
    | 직원을 찾는 방법 | 사번 (항목 이름 `employee_no`) |
 
 3. **연결 시험**을 누르고 회사 로그인 화면에서 `emp-027`, 비밀번호 `company-local`을 넣습니다. 통과하면 **회사 계정 (SSO)** 을 켭니다.

@@ -65,7 +65,7 @@ def find_server(issuer: str) -> dict:
     """회사 로그인 서버가 공개한 주소들을 읽는다."""
     found = _call("GET", issuer.rstrip("/") + "/.well-known/openid-configuration")
     if str(found.get("issuer", "")).rstrip("/") != issuer.rstrip("/"):
-        raise CompanyLoginError("회사 로그인 주소가 서버가 알려 준 주소와 다릅니다")
+        raise CompanyLoginError("적은 주소가 로그인 서버가 알려 준 주소와 다릅니다")
     for name in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
         if not is_url_allowed(found.get(name)):
             raise CompanyLoginError("회사 로그인 서버의 주소 목록이 올바르지 않습니다")

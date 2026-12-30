@@ -100,23 +100,25 @@ function CompanyConnection({ settings, isFirst, onChange }: PartProps & { isFirs
       <p className="muted">회사 로그인 담당자에게 받은 값을 적어 주세요. OIDC를 쓰는 회사 로그인이면 연결할 수 있어요.</p>
       <form className="login-connection" onSubmit={save} onChange={() => setError('')}>
         <label>
-          회사 로그인 주소 (Issuer)
+          로그인 서버 주소 (Issuer)
           <input value={issuer} maxLength={500} placeholder="https://login.company.com" autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setIssuer(event.target.value)} />
+          <span className="small muted">회사 홈페이지가 아니라, 직원이 맞는지 확인해 주는 서버의 주소예요.</span>
         </label>
         <label>
           클라이언트 ID (Client ID)
           <input value={clientId} maxLength={500} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setClientId(event.target.value)} />
+          <span className="small muted">회사가 로그인 서버에 프리즘을 등록하면 나오는 값이에요.</span>
         </label>
         {isSecretOpen ? (
           <label>
-            클라이언트 비밀 값 (Client Secret)
+            클라이언트 시크릿 (Client Secret)
             <input type="password" value={secret} maxLength={1000} autoComplete="new-password" onChange={(event) => setSecret(event.target.value)} />
             <span className="small muted">암호화해서 저장하고 다시 보여주지 않아요. 회사에서 비밀 값을 주지 않았으면 비워 두세요.</span>
           </label>
         ) : (
           <div className="row">
             <span>
-              클라이언트 비밀 값 (Client Secret) <span className="muted">저장돼 있어요</span>
+              클라이언트 시크릿 (Client Secret) <span className="muted">저장돼 있어요</span>
             </span>
             <button type="button" onClick={() => setIsSecretOpen(true)}>
               새로 입력

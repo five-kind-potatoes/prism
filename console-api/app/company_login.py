@@ -131,7 +131,7 @@ def get_settings() -> Settings:
 def set_connection(body: Connection) -> Settings:
     """바꾸면 회사 로그인을 끄고 비밀번호 로그인을 켠다. 다시 시험해야 켤 수 있다."""
     if not is_url_allowed(body.issuer) or re.search(r"[\s?#]", body.issuer):
-        raise HTTPException(422, "회사 로그인 주소는 https로 시작해야 합니다")
+        raise HTTPException(422, "로그인 서버 주소는 https로 시작해야 합니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         before = read_settings(cur, lock=True)
         sealed = before["encrypted_secret"]
