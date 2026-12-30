@@ -1,4 +1,7 @@
-// 가드레일 화면의 예시 값과 찾는 규칙. 아직 서버에 연결하지 않았다. 실제 질문은 게이트웨이(gateway-api)가 따로 검사한다.
+import type { BuiltIn, GuardrailItem, SavedGuardrail } from './consoleApi'
+
+// 가드레일의 찾는 규칙과 문장 시험. 가드레일은 콘솔 API에 저장하고, 정책과 AI 추천만 예시다.
+// 실제 질문은 아직 게이트웨이(gateway-api)가 이 설정과 상관없이 검사한다.
 
 export type Act = 'block' | 'mask' | 'log'
 export const ACTS: Record<Act, string> = { block: '막기', mask: '가리기', log: '기록만' }
@@ -10,6 +13,7 @@ export const HOWS: Record<How, [name: string, example: string]> = {
   ai: ['AI 판단', '예: 채용 합격 여부를 묻는 질문'],
 }
 export type Policy = { id: string; name: string; teams: string[] }
+/** 정책 화면이 생기기 전까지 쓰는 예시 */
 export const POLICIES: Policy[] = [
   { id: 'base', name: '기본 정책', teams: ['개발팀', '인사팀', '재무팀', '총무팀', '고객지원팀'] },
   { id: 'mkt', name: '마케팅팀 정책', teams: ['마케팅팀'] },
@@ -19,7 +23,8 @@ export const POLICIES: Policy[] = [
 export type Item = {
   id: string
   name: string
-  built: boolean
+  /** 기본 제공 항목의 종류. 직접 만든 항목에는 없다 */
+  built?: BuiltIn
   how: How
   body: string
   /** 기본 제공 항목에 관리자가 더한 번호 예시 */
@@ -32,7 +37,7 @@ export type Item = {
   week: number
 }
 /** 이름을 붙인 묶음. use는 이 묶음을 켠 정책이다 */
-export type Guard = { id: string; name: string; items: Item[]; use: Record<string, boolean> }
+export type Guard = { id: number; name: string; version: number; items: Item[]; use: Record<string, boolean> }
 const digits = (v: string) => v.replace(/\D/g, '')
 const luhn = (v: string) =>
   [...digits(v)].reverse().reduce((s, c, i) => {
@@ -47,10 +52,10 @@ const G = '(?: ?[-.] ?| )?'
 const L = '(?<![0-9A-Za-z-])',
   R = '(?![0-9A-Za-z]|-[0-9])'
 const re = (s: string) => new RegExp(L + s + R, 'g')
-const built = (id: string, name: string, body: string, r: RegExp, act: Act, week: number, check?: Item['check']): Item => ({
+const built = (id: BuiltIn, name: string, body: string, r: RegExp, act: Act, check?: Item['check']): Item => ({
   id,
   name,
-  built: true,
+  built: id,
   how: 'shape',
   body,
   re: r,
@@ -58,39 +63,55 @@ const built = (id: string, name: string, body: string, r: RegExp, act: Act, week
   act,
   skip: '',
   msg: `${name} 삭제 후 다시 질문`,
-  week,
+  week: 0,
 })
 export const READY: Item[] = [
-  built('rrn', '주민등록번호', '900101-1234567', re(`\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])${G}[1-8]\\d{6}`), 'block', 8),
-  built('card', '카드번호', '4111-1111-1111-1111', re(`[2-69]\\d{3}(?:${G}\\d{4}){3}`), 'block', 3, luhn),
-  built('key', '비밀 키', 'sk-proj-a1B2c3D4e5F6g7H8', /sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}/g, 'block', 1),
-  built('phone', '전화번호', '010-1234-5678', re(`(?:01[016789]|02|0[3-6][1-5]|070)${G}\\d{3,4}${G}\\d{4}`), 'mask', 21),
-  built('email', '이메일', 'hong@example.com', /[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g, 'mask', 15),
-  built('account', '계좌번호', '110-123-456789', re('(?!01[016789]-)\\d{3,6}-\\d{2,6}-\\d{4,8}'), 'mask', 8),
-  built('passport', '여권번호', 'M123A4567', re('[MSRODG]\\d{3}[0-9A-Z]\\d{4}'), 'block', 0),
-  built('license', '운전면허번호', '11-12-123456-01', re('\\d{2}-\\d{2}-\\d{6}-\\d{2}'), 'block', 0),
+  built('rrn', '주민등록번호', '900101-1234567', re(`\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])${G}[1-8]\\d{6}`), 'block'),
+  built('card', '카드번호', '4111-1111-1111-1111', re(`[2-69]\\d{3}(?:${G}\\d{4}){3}`), 'block', luhn),
+  built('key', '비밀 키', 'sk-proj-a1B2c3D4e5F6g7H8', /sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}/g, 'block'),
+  built('phone', '전화번호', '010-1234-5678', re(`(?:01[016789]|02|0[3-6][1-5]|070)${G}\\d{3,4}${G}\\d{4}`), 'mask'),
+  built('email', '이메일', 'hong@example.com', /[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g, 'mask'),
+  built('account', '계좌번호', '110-123-456789', re('(?!01[016789]-)\\d{3,6}-\\d{2,6}-\\d{4,8}'), 'mask'),
+  built('passport', '여권번호', 'M123A4567', re('[MSRODG]\\d{3}[0-9A-Z]\\d{4}'), 'block'),
+  built('license', '운전면허번호', '11-12-123456-01', re('\\d{2}-\\d{2}-\\d{6}-\\d{2}'), 'block'),
 ]
-const OWN: Item[] = [
-  {
-    id: 'word',
-    name: '금지어',
-    built: false,
-    how: 'word',
-    body: '한빛상사, 인수합병, 구조조정',
-    act: 'block',
-    skip: '한빛상사 홈페이지',
-    msg: '금지어 삭제 후 다시 질문',
-    week: 0,
-  },
-  { id: 'cust', name: '고객번호', built: false, how: 'shape', body: 'CU-123456', act: 'mask', skip: 'CU-000000', msg: '', week: 3 },
-  { id: 'cont', name: '계약번호', built: false, how: 'regex', body: 'CT[0-9]{4}-[0-9]{4}', act: 'mask', skip: '', msg: '', week: 1 },
-  { id: 'proj', name: '사내 프로젝트명', built: false, how: 'ai', body: '출시 전 제품이나 프로젝트를 묻는 질문', act: 'log', skip: '', msg: '', week: 2 },
-]
-const pick = (...ids: string[]) => [...READY, ...OWN].filter((i) => ids.includes(i.id))
-export const FIRST: Guard[] = [
-  { id: 'info', name: '개인정보', items: pick('rrn', 'card', 'phone', 'email', 'account'), use: { base: true, mkt: true, sales: true } },
-  { id: 'secret', name: '회사 기밀', items: pick('key', 'word', 'cust', 'cont', 'proj'), use: { base: true, mkt: false, sales: true } },
-]
+/** 어느 정책이 켰는지는 예시다. 처음부터 있는 개인정보(1)와 회사 기밀(2)만 쓰는 것으로 둔다 */
+const USED_BY: Record<number, string[]> = { 1: ['base', 'mkt', 'sales'], 2: ['base', 'sales'] }
+/** 서버의 목록 값은 화면에서 쉼표로 이은 글로 다룬다 */
+export const guardOf = ({ id, name, version, items }: SavedGuardrail): Guard => ({
+  id,
+  name,
+  version,
+  use: Object.fromEntries((USED_BY[id] ?? []).map((policy) => [policy, true])),
+  items: items.map((i) => {
+    const ready = READY.find((r) => r.id === i.built_in)
+    return {
+      ...ready,
+      id: String(i.id),
+      name: i.name,
+      built: i.built_in ?? undefined,
+      how: i.method,
+      body: ready?.body ?? i.find_values.join(', '),
+      more: i.extra_examples.join(', '),
+      act: i.action,
+      skip: i.skip_values.join(', '),
+      msg: i.message,
+      week: i.week,
+    }
+  }),
+})
+/** 화면에서 새로 만든 항목의 id는 숫자가 아니다. 서버가 저장할 때 번호를 붙인다 */
+export const itemBody = (i: Item): GuardrailItem => ({
+  id: /^\d+$/.test(i.id) ? Number(i.id) : null,
+  name: i.name,
+  built_in: i.built ?? null,
+  method: i.how,
+  find_values: i.built ? [] : i.how === 'word' || i.how === 'shape' ? listOf(i.body) : [i.body.trim()],
+  extra_examples: listOf(i.more ?? ''),
+  skip_values: listOf(i.skip),
+  action: i.act,
+  message: i.msg,
+})
 export const listOf = (s: string) =>
   s
     .split(/[,\n]/)
@@ -178,6 +199,9 @@ export function wrong(g: Item, others: Item[]): string {
     const bad = listOf(g.body).find((e) => e.length < 2)
     if (bad) return `두 글자 이상 필요: ${bad}`
   }
+  if (g.how === 'regex' && g.body.length > 500) return '정규식은 500자까지'
+  // 게이트웨이의 Go 정규식에는 없는 기능이라 서버도 받지 않는다
+  if (g.how === 'regex' && /\(\?<?[=!]|\\[1-9]|\\k</.test(g.body)) return '앞뒤 확인 (?=)과 역참조 \\1은 사용 불가'
   if (g.how === 'regex')
     try {
       if (new RegExp(g.body).test('')) return '빈 글도 찾는 정규식'

@@ -23,8 +23,6 @@ function withRecord(record: Omit<SecurityRecord, 'id' | 'time'>): SecurityRecord
   return [{ ...record, id: Math.max(0, ...state.records.map(({ id }) => id)) + 1, time: `오늘 ${time}` }, ...state.records]
 }
 
-export const addRecord = (record: Omit<SecurityRecord, 'id' | 'time'>) => change({ records: withRecord(record) })
-
 export function finishTask(task: Task, result: Result, by: string, reason?: string) {
   const next: Partial<State> = {
     tasks: state.tasks.filter(({ id }) => id !== task.id),

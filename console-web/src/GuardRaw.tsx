@@ -13,7 +13,7 @@ export function GuardRaw({ item, onChange }: { item: Item; onChange: (item: Item
   /** 바꾼 값에 문제가 있으면 이유를 돌려주고 바꾸지 않는다 */
   function save(more: Partial<Item>): string {
     const next = { ...item, ...more }
-    const bad = wrong(next, []) || (next.more ? wrong({ ...next, built: false, how: 'shape', body: next.more }, []) : '')
+    const bad = wrong(next, []) || (next.more ? wrong({ ...next, built: undefined, how: 'shape', body: next.more }, []) : '')
     if (!bad) onChange(next)
     return bad
   }

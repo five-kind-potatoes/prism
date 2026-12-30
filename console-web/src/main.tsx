@@ -50,7 +50,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACTION_PAGE]: ({ section, me }) => <ActionPage isSecurity={section === 'security'} myName={me.name} />,
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myName={me.name} />,
-  [GUARDRAIL_PAGE]: ({ me }) => <GuardPage myName={me.name} />,
+  [GUARDRAIL_PAGE]: () => <GuardPage />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */

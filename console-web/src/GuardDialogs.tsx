@@ -1,6 +1,7 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { type Act, ACTS, find, type Guard, type How, HOWS, type Item, listOf, READY, run, shapeText, suggest, wrong } from './guardExample'
+import { useSend } from './KeyPage'
 import { readRosterFile, splitCsv } from './rosterFile'
 
 const LOOK: Record<Act, string> = { block: 'step-100', mask: 'rail-mask', log: 'rail-log' }
@@ -99,7 +100,7 @@ export function TryDialog({ guard, onClose }: { guard: Guard; onClose: () => voi
   )
 }
 
-const EMPTY: Item = { id: '', name: '', built: false, how: 'shape', body: '', act: 'block', skip: '', msg: '', week: 0 }
+const EMPTY: Item = { id: '', name: '', how: 'shape', body: '', act: 'block', skip: '', msg: '', week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
   word: ['단어 (쉼표나 줄바꿈으로 구분)', '한빛상사, 인수합병'],
@@ -299,7 +300,7 @@ export function ItemForm({
 
 /** 처음부터 있는 항목 고르기. 이미 담은 것은 보이지 않는다 */
 function ReadyList({ items, picked, onPick }: { items: Item[]; picked: string[]; onPick: (ids: string[]) => void }) {
-  const rest = READY.filter((r) => !items.some((i) => i.id === r.id))
+  const rest = READY.filter((r) => !items.some((i) => i.built === r.id))
   if (!rest.length) return <p className="muted home-empty">모두 추가됨</p>
   return (
     <ul className="issue-aliases rail-ready">
@@ -488,10 +489,10 @@ export function AddItems({ guard, onClose, onAdd }: { guard: Guard; onClose: () 
   )
 }
 
-export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose: () => void; onSave: (g: Guard) => void }) {
+export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose: () => void; onSave: (name: string, items: Item[]) => Promise<void> }) {
   const [name, setName] = useState('')
   const [picked, setPicked] = useState<string[]>([])
-  const [error, setError] = useState('')
+  const { isSending, error, setError, send } = useSend()
   return (
     <Dialog title="새 가드레일" onClose={onClose}>
       <form
@@ -501,7 +502,12 @@ export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose
           const n = name.trim()
           if (!n) return setError('이름 입력 필요')
           if (guards.some((g) => g.name === n)) return setError('같은 이름 있음')
-          onSave({ id: `g${Date.now()}`, name: n, items: READY.filter((r) => picked.includes(r.id)), use: {} })
+          void send(() =>
+            onSave(
+              n,
+              READY.filter((r) => picked.includes(r.id)),
+            ),
+          )
         }}
       >
         <label>
@@ -530,7 +536,9 @@ export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose
           <button type="button" onClick={onClose}>
             취소
           </button>
-          <button className="primary">만들기</button>
+          <button className="primary" disabled={isSending}>
+            만들기
+          </button>
         </div>
       </form>
     </Dialog>

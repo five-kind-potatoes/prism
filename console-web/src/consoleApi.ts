@@ -196,6 +196,26 @@ export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 
+/** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
+export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license'
+/** id가 비어 있으면 새 항목이다 */
+export type GuardrailItem = {
+  id: number | null
+  name: string
+  built_in: BuiltIn | null
+  method: 'shape' | 'word' | 'regex' | 'ai'
+  /** 번호 예시나 단어. 정규식과 AI 판단 기준은 하나만 담는다 */
+  find_values: string[]
+  /** 기본 제공 항목에 더한 번호 예시 */
+  extra_examples: string[]
+  skip_values: string[]
+  action: 'block' | 'mask' | 'log'
+  message: string
+}
+/** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
+export type SavedGuardrail = { id: number; name: string; version: number; items: (GuardrailItem & { week: number })[] }
+export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
+
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -222,6 +242,11 @@ export const consoleApi = {
   createPosition: (name: string) => call<Position>('POST', '/positions', { name }),
   setPositionPermissions: (id: number, permissions: PositionGrant[]) => call<Position>('PUT', `/positions/${id}/permissions`, { permissions }),
   deletePosition: (id: number) => call<void>('DELETE', `/positions/${id}`),
+  guardrails: () => call<SavedGuardrail[]>('GET', '/guardrails'),
+  createGuardrail: (name: string, items: GuardrailItem[]) => call<SavedGuardrail>('POST', '/guardrails', { name, items }),
+  saveGuardrail: (id: number, body: { name: string; version: number; items: GuardrailItem[]; reason: string }) => call<SavedGuardrail>('PUT', `/guardrails/${id}`, body),
+  deleteGuardrail: (id: number) => call<void>('DELETE', `/guardrails/${id}`),
+  guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),

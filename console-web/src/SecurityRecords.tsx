@@ -1,20 +1,35 @@
 import { useState } from 'react'
+import { consoleApi, type GuardrailRecord } from './consoleApi'
+import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { Fact, Frame, Hits, useToast } from './SecurityDialog'
 import { RESULTS, type Result, type SecurityRecord } from './securityExample'
 import { reopenable, reopenTask, useSecurity } from './securityStore'
 
+/** 서버에 남은 가드레일 변경. 예시 기록과 번호가 겹치지 않게 음수로 둔다 */
+const guardRecord = ({ id, guardrail, summary, reason, name, created_at }: GuardrailRecord): SecurityRecord => ({
+  id: -id,
+  result: '가드레일 변경',
+  title: `${guardrail}: ${summary}`,
+  team: '가드레일',
+  by: name,
+  time: new Date(created_at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  reason: reason ?? undefined,
+})
+
 /** 작업 기록의 보안 탭. 보안총괄에서 처리한 일이고, 고치거나 지울 수 없다 */
 export function SecurityRecords({ myName }: { myName: string }) {
   const security = useSecurity()
+  const changes = useLoad(consoleApi.guardrailChanges)
   const [result, setResult] = useState<Result | ''>('')
   const [open, setOpen] = useState<SecurityRecord | null>(null)
   const [toast, setMessage] = useToast()
-  const shown = security.records.filter((record) => !result || record.result === result)
+  const shown = [...(changes.data ?? []).map(guardRecord), ...security.records].filter((record) => !result || record.result === result)
   const task = open && reopenable(security, open)
   return (
     <>
-      <p className="notice info">예시 데이터. 서버 미연결.</p>
+      <p className="notice info">가드레일 변경은 실제 기록, 나머지는 예시 데이터.</p>
+      {(!changes.data || changes.error) && <Waiting {...changes} />}
       <section className="card">
         <div className="filters">
           <h2>
