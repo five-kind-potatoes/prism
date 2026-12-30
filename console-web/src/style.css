@@ -997,8 +997,7 @@ button.security-block { border-color: var(--red); color: var(--red); }
 .rail-detail .card-head { margin-bottom: 8px; }
 .rail-tools { display: flex; margin: -8px -12px -8px 0; }
 .rail-detail h3 + .rows { margin-top: 4px; }
-.rail-policies li { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; padding-block: 10px; }
-.rail-policies li > span { display: grid; }
+.rail-policies li { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 4px 12px; padding-block: 10px; }
 .rail-save { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; position: sticky; bottom: 16px; margin-top: 16px; border: 1px solid var(--line); padding: 16px; border-radius: 8px; background: var(--ground); }
 .rail-save .security-actions, .rail-form .security-actions { margin-top: 0; }
 .rail-facts { display: grid; gap: 8px; margin-top: 8px; }
@@ -1046,14 +1045,13 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-buttons { display: flex; gap: 8px; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 280px; margin: 4px -12px 0; padding-inline: 12px; overflow-y: auto; }
-.rail-policies .policy-switch { justify-self: end; }
 .rail-tabs { margin-top: 12px; }
 .rail-ready { max-height: 340px; margin: 0; overflow-y: auto; }
 @media (max-width: 760px) {
   .rail-rows { max-height: none; }
   .rail-items { max-height: none; }
   .rail-items li { grid-template-columns: minmax(0, 1fr) 104px 88px; gap: 8px; } .rail-week { display: none; }
-  .rail-policies .policy-switch { flex-direction: row; height: 44px; }
+  .rail-policies li { grid-template-columns: minmax(0, 1fr); }
   .rail-save { grid-template-columns: 1fr 1fr; position: static; } .rail-save > label { grid-column: 1 / -1; }
 }
 .rail-field { display: grid; gap: 6px; }

@@ -43,7 +43,6 @@ function Detail({
         return o && JSON.stringify(o) !== JSON.stringify(i)
       })
       .map((i) => `${i.name} 변경`),
-    ...POLICIES.filter((p) => !!draft.use[p.id] !== !!guard.use[p.id]).map((p) => `${p.name} ${draft.use[p.id] ? '켜기' : '끄기'}`),
   ].filter(Boolean)
   function save() {
     const n = draft.name.trim()
@@ -82,7 +81,7 @@ function Detail({
       {isAsking &&
         (using.length ? (
           <p className="notice warn rail-ask">
-            <span>정책 {using.length}개에서 사용 중. 모두 끈 뒤 지우기 가능</span>
+            <span>정책 {using.length}개에서 사용 중. 정책에서 뺀 뒤 지우기 가능</span>
             <button onClick={() => setIsAsking(false)}>확인</button>
           </p>
         ) : (
@@ -136,32 +135,21 @@ function Detail({
         ))}
         {!draft.items.length && <li className="muted home-empty rail-none">항목 없음</li>}
       </ul>
-      <h3 className="rail-second">적용할 정책</h3>
-      <ul className="rows rail-policies">
-        {POLICIES.map((p) => {
-          const on = !!draft.use[p.id]
-          return (
+      <h3 className="rail-second">
+        적용 중인 정책 <span className="muted">{using.length}</span>
+      </h3>
+      {using.length === 0 ? (
+        <p className="muted home-empty">적용 중인 정책 없음</p>
+      ) : (
+        <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
+          {using.map((p) => (
             <li key={p.id}>
-              <span>
-                <b>{p.name}</b>
-                <span className="small muted">{p.teams.join(', ')}</span>
-              </span>
-              <button
-                className="policy-switch"
-                role="switch"
-                aria-checked={on}
-                aria-label={`${p.name}에 적용`}
-                onClick={() => {
-                  change({ use: { ...draft.use, [p.id]: !on } })
-                }}
-              >
-                <i aria-hidden />
-                <span>{on ? '켜짐' : '꺼짐'}</span>
-              </button>
+              <b>{p.name}</b>
+              <span className="muted">{p.teams.join(', ')}</span>
             </li>
-          )
-        })}
-      </ul>
+          ))}
+        </ul>
+      )}
       {changes.length > 0 && (
         <form
           className="rail-save"
@@ -233,7 +221,7 @@ function Detail({
   )
 }
 
-/** 가드레일은 이름을 붙인 묶음이다. 왼쪽에서 고르면 오른쪽에서 항목과 적용할 정책을 고친다 */
+/** 가드레일은 이름을 붙인 묶음이다. 왼쪽에서 고르면 오른쪽에서 항목을 고친다. 어느 정책에 쓸지는 정책 화면에서 정하고, 여기서는 보여주기만 한다 */
 export function GuardPage({ myName }: { myName: string }) {
   const guards = useGuards()
   const [picked, setPicked] = useState('info')
