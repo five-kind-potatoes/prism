@@ -6,6 +6,13 @@ x-common: &common
     driver: json-file
     options: {max-size: "50m", max-file: "3"}   # 로그가 디스크를 채우지 않게 한다
 
+# 두 서버의 로그를 CloudWatch Logs의 /prism/서비스 로그 그룹에 모은다. 로그 그룹은 미리 만들어 둔다
+x-cloudwatch: &cloudwatch
+  awslogs-region: ap-northeast-2
+  tag: "{{.Hostname}}/{{.ID}}"   # 로그 스트림 이름. 어느 서버의 어느 컨테이너인지 보인다
+  mode: non-blocking             # CloudWatch가 느리거나 멈춰도 서비스는 기다리지 않는다
+  max-buffer-size: 4m
+
 services:
   # DB 테이블을 최신 상태로 만들고 종료한다. deploy.sh에 --migrate를 줄 때만 실행한다
   migrate:
@@ -17,6 +24,9 @@ services:
   gateway-api:
     <<: *common
     image: ${REGISTRY}/prism/gateway-api:${TAG}
+    logging:
+      driver: awslogs
+      options: {<<: *cloudwatch, awslogs-group: /prism/gateway-api}
     environment:
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL}
@@ -29,6 +39,9 @@ services:
   console-api:
     <<: *common
     image: ${REGISTRY}/prism/console-api:${TAG}
+    logging:
+      driver: awslogs
+      options: {<<: *cloudwatch, awslogs-group: /prism/console-api}
     environment:
       DATABASE_URL: ${DATABASE_URL}
       ADMIN_TOKEN: ${ADMIN_TOKEN}
