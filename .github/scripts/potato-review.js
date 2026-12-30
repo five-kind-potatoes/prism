@@ -2,7 +2,17 @@
 const fs = require("fs");
 
 const MARKER = "<!-- potato-review -->";
+const CLEAN_MARKER = "<!-- potato-review-clean -->";
 const MAX_FINDINGS = 10;
+
+// 감자 프로그래머는 밤샘에 찌든 개발자다. 문제가 없을 때 이 중 하나를 말한다
+const CLEAN_LINES = [
+  "하... 다 읽었다. 문제 없으니 다음 PR 가져와라.",
+  "에너지 음료 세 캔 마시고 봤는데 심각한 문제는 없다. 다음 PR.",
+  "눈이 침침해서 두 번 봤다. 문제 없다. 다음 거 가져와.",
+  "이 시간에 멀쩡한 코드라니... 고맙다. 문제 없으니 다음 PR 가져와라.",
+  "문제 없음. 나 좀 자도 되냐? ...안 되겠지. 다음 PR 가져와라.",
+];
 
 // patch(바뀐 부분)를 한 줄씩 나누고, 바뀐 뒤 파일의 줄 번호를 붙인다. 지워진 줄은 번호가 없다
 function readPatch(patch) {
@@ -60,10 +70,39 @@ async function collect({ github, context }) {
   fs.writeFileSync("/tmp/potato/pr.md", out.join("\n"));
 }
 
+// 문제가 없었다고 알린다. 커밋마다 댓글이 쌓이지 않게 PR에 하나만 두고 내용을 고친다
+async function postClean({ github, context, core }) {
+  const pr = context.payload.pull_request;
+  const issue = { ...context.repo, issue_number: pr.number };
+  // 전에 지적한 문제는 다시 찾지 않으므로, 그런 PR에는 문제가 없다고 말하면 안 된다
+  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...target(context), per_page: 100 });
+  const found = reviews.some((r) => r.body?.includes(MARKER));
+  const body = [
+    CLEAN_MARKER,
+    found
+      ? "🥔 또 읽었다... 새로 나온 심각한 문제는 없다. 전에 말한 건 고쳤는지 직접 확인해라."
+      : `🥔 ${CLEAN_LINES[parseInt(pr.head.sha.slice(0, 6), 16) % CLEAN_LINES.length]}`,
+    `<sub>${pr.head.sha.slice(0, 7)} 커밋까지 봤다. Claude가 읽은 거라 놓친 게 있을 수 있다.</sub>`,
+  ].join("\n\n");
+
+  const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
+  const mine = comments.find((c) => c.user?.type === "Bot" && c.body?.includes(CLEAN_MARKER));
+  if (mine) {
+    try {
+      await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
+      return;
+    } catch (error) {
+      // 다른 봇 계정으로 단 댓글은 고칠 수 없다. 그때는 새로 단다
+      core.notice(`전에 단 댓글을 고치지 못해 새로 단다: ${error.message}`);
+    }
+  }
+  await github.rest.issues.createComment({ ...issue, body });
+}
+
 async function post({ github, context, core }) {
   const findings = (JSON.parse(process.env.OUTPUT).findings || []).slice(0, MAX_FINDINGS);
   if (findings.length === 0) {
-    core.notice("심각한 문제를 찾지 못해 댓글을 달지 않았다");
+    await postClean({ github, context, core });
     return;
   }
 
@@ -74,7 +113,7 @@ async function post({ github, context, core }) {
   const comments = [];
   const rest = [];
   for (const f of findings) {
-    const text = `**🚨 ${f.title}**\n\n${f.problem}\n\n**이렇게 고쳐 보세요:** ${f.fix}`;
+    const text = `**🚨 ${f.title}**\n\n${f.problem}\n\n**이렇게 고쳐라:** ${f.fix}`;
     if (lines.get(f.path)?.has(f.line)) {
       comments.push({ path: f.path, line: f.line, side: "RIGHT", body: `${MARKER}\n${text}` });
     } else {
@@ -84,9 +123,9 @@ async function post({ github, context, core }) {
 
   const body = [
     MARKER,
-    `🥔 감자 프로그래머가 합치기 전에 볼 문제를 ${findings.length}개 찾았어요.`,
+    `🥔 하... 자려고 했는데 문제가 ${findings.length}개 나왔다. 합치기 전에 봐라.`,
     ...rest,
-    "<sub>Claude가 쓴 리뷰라 틀릴 수 있어요. 괜찮은 코드라면 답글로 이유를 남겨 주세요. 다음 리뷰 때 참고해요.</sub>",
+    "<sub>Claude가 쓴 리뷰라 틀릴 수 있다. 괜찮은 코드면 답글로 이유를 남겨라. 다음에 참고한다.</sub>",
   ].join("\n\n");
 
   await github.rest.pulls.createReview({

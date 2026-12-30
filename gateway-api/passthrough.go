@@ -378,13 +378,13 @@ func marshalNativeBody(fields map[string]json.RawMessage, modelName string) ([]b
 }
 
 func (g *gateway) tryNative(ctx context.Context, c *nativeConv, m model, out *http.Request) *failure {
-	limit := g.answerLimit
+	headerLimit := g.answerLimit
 	if c.req.Stream {
-		limit = g.firstTokenLimit
+		headerLimit = g.firstTokenLimit
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timer := time.AfterFunc(limit, func() { cancel(errTooSlow) })
+	timer := time.AfterFunc(headerLimit, func() { cancel(errTooSlow) })
 	defer timer.Stop()
 
 	again := out.Clone(ctx)
@@ -401,7 +401,12 @@ func (g *gateway) tryNative(ctx context.Context, c *nativeConv, m model, out *ht
 	if !c.req.Stream {
 		return c.relayAnswer(ctx, m, resp.Body)
 	}
-	return c.relayStream(ctx, m, resp.Body, c.spec.newStreamHook(c.masked), timer.Stop)
+	// 스트리밍 응답 헤더(200)를 받은 뒤에는 생각(thinking/reasoning) 구간을 감안해 유휴 한도를 answerLimit까지 두고,
+	// 공급사에서 신호(ping·thinking·comment·delta 등)가 올 때마다 타이머를 다시 잰다.
+	idleLimit := max(g.firstTokenLimit, g.answerLimit)
+	touch := func() { timer.Reset(idleLimit) }
+	touch()
+	return c.relayStream(ctx, m, resp.Body, c.spec.newStreamHook(c.masked), touch)
 }
 
 func (c *nativeConv) relayAnswer(ctx context.Context, m model, body io.Reader) *failure {
@@ -426,7 +431,7 @@ func (c *nativeConv) relayAnswer(ctx context.Context, m model, body io.Reader) *
 	return nil
 }
 
-func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, hook nativeStreamHook, inTime func() bool) *failure {
+func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, hook nativeStreamHook, touch func()) *failure {
 	begun := false
 	var early []sseEvent
 	clientGone := &failure{code: "client_disconnected", charged: true}
@@ -454,19 +459,26 @@ func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, h
 			c.entry.FirstTokenMS = &ms
 		}
 		if !begun && !hasContent && !finished {
-			early = append(early, out...)
+			// 실제 글자나 도구 호출이 나오기 전에는 c.open()을 열지 않아 ping·생각 중 오류 시에도 대체 모델로 넘어갈 수 있다.
+			for _, item := range out {
+				if item.Event != "ping" {
+					early = append(early, item)
+				}
+			}
 			return false, nil, nil
 		}
 		if !begun {
-			if !inTime() {
-				return true, c.callFailure(ctx, m, errTooSlow, true), nil
+			if ctx.Err() != nil {
+				return true, c.callFailure(ctx, m, ctx.Err(), true), nil
 			}
 			begun = true
 			if !c.open() || !send(early) {
+				c.entry.Usage = hook.usage()
 				return true, clientGone, nil
 			}
 		}
 		if !send(out) {
+			c.entry.Usage = hook.usage()
 			return true, clientGone, nil
 		}
 		if finished {
@@ -492,6 +504,7 @@ func (c *nativeConv) relayStream(ctx context.Context, m model, body io.Reader, h
 	}
 
 	for lines.Scan() {
+		touch() // 빈 줄·주석(: keep-alive)·ping·thinking 등 어떤 신호든 오면 유휴 타이머를 다시 잰다
 		line := strings.TrimSuffix(lines.Text(), "\r")
 		if line == "" {
 			done, failed, err := flushEvent()

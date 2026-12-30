@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestResponsesNonStreamAndUsage(t *testing.T) {
@@ -185,4 +186,47 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 		}
 	}
 	_ = nextLog(t, logs)
+}
+
+func TestResponsesReasoningUsesAnswerLimitAndResetsTimer(t *testing.T) {
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(name, data string) {
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
+			w.(http.Flusher).Flush()
+		}
+		send("response.created", `{"type":"response.created","response":{"id":"resp_r1","object":"response","status":"in_progress"}}`)
+		send("response.in_progress", `{"type":"response.in_progress","response":{"id":"resp_r1","object":"response","status":"in_progress"}}`)
+		// firstTokenLimit(50ms)보다 길게 조용히 생각(80ms)한 뒤 reasoning 신호를 계속 보낸다(총 > answerLimit 140ms)
+		time.Sleep(80 * time.Millisecond)
+		send("response.output_item.added", `{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_1","type":"reasoning"}}`)
+		for i := 0; i < 3; i++ {
+			time.Sleep(55 * time.Millisecond)
+			send("response.reasoning_summary_text.delta", `{"type":"response.reasoning_summary_text.delta","item_id":"rs_1","delta":"생각 중"}`)
+		}
+		send("response.output_text.delta", `{"type":"response.output_text.delta","item_id":"msg_1","content_index":0,"delta":"추론 완료"}`)
+		send("response.completed", `{"type":"response.completed","response":{"id":"resp_r1","object":"response","status":"completed","output":[{"id":"msg_1","type":"message","content":[{"type":"output_text","text":"추론 완료"}]}],"usage":{"input_tokens":300,"output_tokens":70,"total_tokens":370}}}`)
+	}, nil, func(g *gateway) {
+		g.firstTokenLimit = 50 * time.Millisecond
+		g.answerLimit = 140 * time.Millisecond
+		g.timeout = 2 * time.Second
+	})
+
+	req, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
+		"model":"prism-codex","stream":true,"input":"깊은 추론 문제"
+	}`))
+	req.Header.Set("Authorization", "Bearer prism-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "추론 완료") {
+		t.Fatalf("Codex 추론 응답이 끊김: status=%d body=%s", resp.StatusCode, body)
+	}
+	e := nextLog(t, logs)
+	if e.Status != 200 || e.ErrorCode != "" || e.Usage == nil || e.Usage.CompletionTokens != 70 {
+		t.Errorf("Codex 추론 로그 불일치: %+v", e)
+	}
 }
