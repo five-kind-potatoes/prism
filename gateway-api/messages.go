@@ -222,11 +222,11 @@ func parseAnthropicAnswer(body []byte) (*usage, error) {
 // anthropicStreamHook은 Anthropic 네이티브 SSE 이벤트를 그대로 중계하면서
 // 토큰 사용량(캐시 포함)을 누적하고, 마스킹된 개인정보 이름표를 조각 경계에서도 복원한다.
 type anthropicStreamHook struct {
-	mask     *mask
-	used     claudeUsage
-	hasUsage bool
-	held     map[int]string // 블록 인덱스별로 이름표 시작일 수 있어 보류한 글자
-	heldType map[int]string // "text_delta" 또는 "input_json_delta"
+	mask          *mask
+	used          claudeUsage
+	hasFinalUsage bool // message_delta의 최종 output_tokens를 받았는지 (message_start의 임시 1토큰은 제외)
+	held          map[int]string // 블록 인덱스별로 이름표 시작일 수 있어 보류한 글자
+	heldType      map[int]string // "text_delta" 또는 "input_json_delta"
 }
 
 func newAnthropicStreamHook(m *mask) *anthropicStreamHook {
@@ -238,7 +238,7 @@ func newAnthropicStreamHook(m *mask) *anthropicStreamHook {
 }
 
 func (h *anthropicStreamHook) usage() *usage {
-	if !h.hasUsage {
+	if !h.hasFinalUsage {
 		return nil
 	}
 	u := h.used.unified()
@@ -277,9 +277,10 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 
 	switch eventType {
 	case "message_start":
+		// message_start의 output_tokens(보통 1)는 시작 placeholder이므로 최종 사용량으로 확정하지 않고
+		// 입력·캐시 토큰만 보관해 두었다가 message_delta가 도착했을 때 합산한다.
 		if meta.Message.Usage != nil {
 			h.used = *meta.Message.Usage
-			h.hasUsage = true
 		}
 		return []sseEvent{ev}, false, false, "", nil
 
@@ -320,7 +321,7 @@ func (h *anthropicStreamHook) process(ev sseEvent) (out []sseEvent, hasContent b
 			if err := json.Unmarshal(meta.Usage, &h.used); err != nil {
 				return nil, false, false, "", err
 			}
-			h.hasUsage = true
+			h.hasFinalUsage = true
 		}
 		return []sseEvent{ev}, false, false, "", nil
 

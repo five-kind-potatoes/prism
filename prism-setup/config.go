@@ -203,7 +203,9 @@ func InspectStatus(home string) ToolStatus {
 				base, _ := envMap["ANTHROPIC_BASE_URL"].(string)
 				token, _ := envMap["ANTHROPIC_AUTH_TOKEN"].(string)
 				model, _ := envMap["ANTHROPIC_MODEL"].(string)
-				if base != "" && token != "" {
+				discovery, _ := envMap["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"].(string)
+				_, hasState := os.Stat(claudeStatePath(home))
+				if base != "" && token != "" && (hasState == nil || discovery == "1") {
 					st.ClaudeConnected = true
 					st.ClaudeGateway = base
 					st.ClaudeModel = model
@@ -213,11 +215,15 @@ func InspectStatus(home string) ToolStatus {
 	}
 
 	if raw, err := os.ReadFile(st.CodexPath); err == nil {
-		text := string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
-		if strings.Contains(text, `model_provider = "prism"`) || strings.Contains(text, "[model_providers.prism]") {
+		doc := parseTOML(string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
+		provLine, hasProv := doc.findTopKey("model_provider")
+		prismSec, hasPrism := doc.findSection("model_providers.prism")
+		if hasProv && strings.Contains(provLine, `"prism"`) && hasPrism {
 			st.CodexConnected = true
-			st.CodexModel = extractTomlString(text, "model")
-			st.CodexGateway = extractTomlString(text, "base_url")
+			if modelLine, ok := doc.findTopKey("model"); ok {
+				st.CodexModel = extractTomlString(modelLine, "model")
+			}
+			st.CodexGateway = extractTomlString(prismSec, "base_url")
 		}
 	}
 	return st
@@ -242,6 +248,42 @@ func extractTomlString(text, key string) string {
 	return ""
 }
 
+// savedValue는 Prism이 덮어쓰기 전에 원래 존재하던 설정 값을 기록한다.
+type savedValue struct {
+	Exists bool `json:"exists"`
+	Value  any  `json:"value,omitempty"`
+}
+
+// claudeSavedState는 ~/.claude/settings.json에서 Prism이 바꾼 항목의 원래 값만 저장한다.
+// 연결 후 사용자가 새로 추가한 다른 설정은 그대로 유지하고, 해제 시 원래 쓰던 모델·주소를 복원한다.
+type claudeSavedState struct {
+	HadFile             bool                  `json:"had_file"`
+	HadEnv              bool                  `json:"had_env"`
+	OrigEnv             map[string]savedValue `json:"orig_env"`
+	OrigModel           savedValue            `json:"orig_model"`
+	OrigAvailableModels savedValue            `json:"orig_available_models"`
+}
+
+// codexSavedState는 ~/.codex/config.toml에서 Prism이 바꾼 항목의 원래 줄만 저장한다.
+// 기존 MCP 서버 등 다른 섹션과 연결 후 추가한 설정을 전혀 건드리지 않고 원래 값만 복원한다.
+type codexSavedState struct {
+	HadFile          bool   `json:"had_file"`
+	HadModel         bool   `json:"had_model"`
+	OrigModelLine    string `json:"orig_model_line,omitempty"`
+	HadProvider      bool   `json:"had_provider"`
+	OrigProviderLine string `json:"orig_provider_line,omitempty"`
+	HadPrismSection  bool   `json:"had_prism_section"`
+	OrigPrismSection string `json:"orig_prism_section,omitempty"`
+}
+
+func claudeStatePath(home string) string {
+	return filepath.Join(home, ".claude", ".prism-state.json")
+}
+
+func codexStatePath(home string) string {
+	return filepath.Join(home, ".codex", ".prism-state.json")
+}
+
 // ApplyClaudeConfig는 ~/.claude/settings.json에 Prism env 항목과 availableModels 제한을 안전하게 병합한다.
 // availableModels를 지정해 기본 내장 모델(Fable 등)을 숨기고 관리자 콘솔이 허용한 별칭만 선택하게 한다.
 func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableModels []string) error {
@@ -251,8 +293,11 @@ func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableMod
 	}
 
 	doc := map[string]any{}
+	hadFile := false
+	var rawExisting []byte
 	if raw, err := os.ReadFile(path); err == nil {
-		backupIfMissing(path, raw)
+		hadFile = true
+		rawExisting = raw
 		trimmed := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
 		if len(trimmed) > 0 {
 			if err := json.Unmarshal(trimmed, &doc); err != nil {
@@ -263,11 +308,33 @@ func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableMod
 		return err
 	}
 
+	base := normalizeGatewayURL(gatewayURL)
+	if hadFile && !isClaudePrismDoc(doc, base) {
+		backupIfMissing(path, rawExisting)
+	}
+	// 최초 연결 시점에만 Prism이 덮어쓸 원래 값을 기록한다.
+	// 이전 버전(상태 파일 없음)으로 이미 연결된 상태라면 현재 Prism 값을 원래 값으로 저장하지 않는다.
+	statePath := claudeStatePath(home)
+	if _, err := os.Stat(statePath); errors.Is(err, os.ErrNotExist) {
+		if !isClaudePrismDoc(doc, base) {
+			if err := writeStateJSON(statePath, snapshotClaudeState(doc, hadFile)); err != nil {
+				return err
+			}
+		} else if bakRaw, err := os.ReadFile(path + ".prism.bak"); err == nil {
+			var bakDoc map[string]any
+			trimmedBak := bytes.TrimSpace(bytes.TrimPrefix(bakRaw, []byte{0xEF, 0xBB, 0xBF}))
+			if len(trimmedBak) > 0 && json.Unmarshal(trimmedBak, &bakDoc) == nil && !isClaudePrismDoc(bakDoc, base) {
+				if err := writeStateJSON(statePath, snapshotClaudeState(bakDoc, true)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
 	envMap, ok := doc["env"].(map[string]any)
 	if !ok || envMap == nil {
 		envMap = map[string]any{}
 	}
-	base := normalizeGatewayURL(gatewayURL)
 	alias := strings.TrimSpace(modelAlias)
 	if alias == "" {
 		alias = "prism-smart"
@@ -306,11 +373,14 @@ func uniqueAliases(primary string, extras []string) []string {
 	return out
 }
 
-// DisconnectClaudeConfig는 ~/.claude/settings.json에서 Prism이 추가한 항목만 제거한다.
+// DisconnectClaudeConfig는 ~/.claude/settings.json에서 Prism이 바꾼 항목만 원래 값으로 복원한다.
+// 연결 후 사용자가 추가한 다른 설정(권한, 훅, MCP 등)은 유지한다.
 func DisconnectClaudeConfig(home string) error {
 	path := claudeSettingsPath(home)
+	statePath := claudeStatePath(home)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		_ = os.Remove(statePath)
 		return nil
 	}
 	if err != nil {
@@ -318,40 +388,123 @@ func DisconnectClaudeConfig(home string) error {
 	}
 	trimmed := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
 	if len(trimmed) == 0 {
+		_ = os.Remove(statePath)
 		return nil
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(trimmed, &doc); err != nil {
 		return err
 	}
-	if envMap, ok := doc["env"].(map[string]any); ok {
-		for _, k := range prismClaudeEnvKeys {
-			delete(envMap, k)
-		}
-		if len(envMap) == 0 {
-			delete(doc, "env")
-		} else {
-			doc["env"] = envMap
+
+	var saved claudeSavedState
+	hasSaved := false
+	if stateRaw, err := os.ReadFile(statePath); err == nil && json.Unmarshal(stateRaw, &saved) == nil {
+		hasSaved = true
+	} else if bakRaw, err := os.ReadFile(path + ".prism.bak"); err == nil {
+		// 이전 버전에서 연결해 상태 파일은 없지만 백업이 남아 있으면 원래 값만 복원한다.
+		var bakDoc map[string]any
+		trimmedBak := bytes.TrimSpace(bytes.TrimPrefix(bakRaw, []byte{0xEF, 0xBB, 0xBF}))
+		if len(trimmedBak) > 0 && json.Unmarshal(trimmedBak, &bakDoc) == nil && !isClaudePrismDoc(bakDoc, "") {
+			saved = snapshotClaudeState(bakDoc, true)
+			hasSaved = true
 		}
 	}
-	delete(doc, "availableModels")
-	delete(doc, "model")
-	return writeJSONFile(path, doc)
+
+	envMap, hasEnv := doc["env"].(map[string]any)
+	if hasSaved {
+		for _, k := range prismClaudeEnvKeys {
+			orig := saved.OrigEnv[k]
+			if orig.Exists {
+				if envMap == nil {
+					envMap = map[string]any{}
+					hasEnv = true
+				}
+				envMap[k] = orig.Value
+			} else if hasEnv {
+				delete(envMap, k)
+			}
+		}
+		if hasEnv {
+			if len(envMap) == 0 && !saved.HadEnv {
+				delete(doc, "env")
+			} else {
+				doc["env"] = envMap
+			}
+		}
+		if saved.OrigModel.Exists {
+			doc["model"] = saved.OrigModel.Value
+		} else {
+			delete(doc, "model")
+		}
+		if saved.OrigAvailableModels.Exists {
+			doc["availableModels"] = saved.OrigAvailableModels.Value
+		} else {
+			delete(doc, "availableModels")
+		}
+	} else {
+		// 이전 버전에서 연결해 상태 파일이 없는 경우 기존과 동일하게 Prism 항목만 제거한다.
+		if hasEnv {
+			for _, k := range prismClaudeEnvKeys {
+				delete(envMap, k)
+			}
+			if len(envMap) == 0 {
+				delete(doc, "env")
+			} else {
+				doc["env"] = envMap
+			}
+		}
+		delete(doc, "availableModels")
+		delete(doc, "model")
+	}
+
+	if err := writeJSONFile(path, doc); err != nil {
+		return err
+	}
+	_ = os.Remove(statePath)
+	return nil
 }
 
-// ApplyCodexConfig는 ~/.codex/config.toml을 Prism 게이트웨이용으로 작성하고 기존 파일을 백업한다.
-// env_key 대신 http_headers로 인증해 환경변수 재시작 없이 바로 동작하게 한다.
+// ApplyCodexConfig는 ~/.codex/config.toml의 기존 설정(MCP 서버 등)을 보존하면서
+// Prism 연결에 필요한 최상위 model·model_provider와 [model_providers.prism] 섹션만 병합한다.
 func ApplyCodexConfig(home, gatewayURL, apiKey, modelAlias string) error {
 	path := codexConfigPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+
+	var existing string
+	var rawExisting []byte
+	hadFile := false
 	if raw, err := os.ReadFile(path); err == nil {
-		if !strings.Contains(string(raw), codexPrismMarker) {
-			backupIfMissing(path, raw)
-		}
+		hadFile = true
+		rawExisting = raw
+		existing = string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+
+	doc := parseTOML(existing)
+	if hadFile && !isCodexPrismDoc(existing, doc) {
+		backupIfMissing(path, rawExisting)
+	}
+
+	// 최초 연결 시점에만 Prism이 덮어쓸 원래 값만 저장한다.
+	// 이전 버전(상태 파일 없음)으로 이미 연결된 상태라면 현재 Prism 값을 원래 값으로 저장하지 않는다.
+	statePath := codexStatePath(home)
+	if _, err := os.Stat(statePath); errors.Is(err, os.ErrNotExist) {
+		if !isCodexPrismDoc(existing, doc) {
+			if err := writeStateJSON(statePath, snapshotCodexState(doc, hadFile)); err != nil {
+				return err
+			}
+		} else if bakRaw, err := os.ReadFile(path + ".prism.bak"); err == nil {
+			bakText := string(bytes.TrimPrefix(bakRaw, []byte{0xEF, 0xBB, 0xBF}))
+			bakDoc := parseTOML(bakText)
+			if !isCodexPrismDoc(bakText, bakDoc) {
+				if err := writeStateJSON(statePath, snapshotCodexState(bakDoc, true)); err != nil {
+					return err
+				}
+			}
+		}
 	}
 
 	base := normalizeGatewayURL(gatewayURL) + "/v1"
@@ -359,43 +512,183 @@ func ApplyCodexConfig(home, gatewayURL, apiKey, modelAlias string) error {
 	if alias == "" {
 		alias = "prism-fast"
 	}
-	authHeader := "Bearer " + strings.TrimSpace(apiKey)
-	content := fmt.Sprintf(`%s
-model = %q
-model_provider = "prism"
 
-[model_providers.prism]
-name = "Prism Gateway"
-base_url = %q
-wire_api = "responses"
-http_headers = { "Authorization" = %q }
-`, codexPrismMarker, alias, base, authHeader)
+	// 이전 버전이 최상위에 남겼을 수 있는 단독 마커 주석은 중복되지 않게 정리한다
+	doc.removeTopLineExact(codexPrismMarker)
+	doc.setTopKey("model", fmt.Sprintf("model = %q", alias))
+	doc.setTopKey("model_provider", `model_provider = "prism"`)
+	doc.setSection("model_providers.prism", prismCodexSectionLines(base, apiKey))
 
-	return os.WriteFile(path, []byte(content), 0o600)
+	return os.WriteFile(path, []byte(doc.render()), 0o600)
 }
 
-// DisconnectCodexConfig는 백업해 둔 ~/.codex/config.toml을 복원하거나 Prism이 만든 파일을 지운다.
+// DisconnectCodexConfig는 ~/.codex/config.toml에서 기존 설정과 연결 후 추가한 MCP 설정을 그대로 둔 채
+// Prism이 바꾼 model·model_provider·[model_providers.prism]만 원래 상태로 복원한다.
 func DisconnectCodexConfig(home string) error {
 	path := codexConfigPath(home)
-	bak := path + ".prism.bak"
-	if raw, err := os.ReadFile(bak); err == nil {
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			return err
-		}
-		_ = os.Remove(bak)
-		return nil
+	statePath := codexStatePath(home)
+
+	var saved codexSavedState
+	hasSaved := false
+	if stateRaw, err := os.ReadFile(statePath); err == nil && json.Unmarshal(stateRaw, &saved) == nil {
+		hasSaved = true
 	}
+
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		_ = os.Remove(statePath)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if strings.Contains(string(raw), codexPrismMarker) {
+
+	if hasSaved {
+		doc := parseTOML(string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
+		doc.removeTopLineExact(codexPrismMarker)
+		if saved.HadModel {
+			doc.setTopKey("model", saved.OrigModelLine)
+		} else {
+			doc.removeTopKey("model")
+		}
+		if saved.HadProvider {
+			doc.setTopKey("model_provider", saved.OrigProviderLine)
+		} else {
+			doc.removeTopKey("model_provider")
+		}
+		if saved.HadPrismSection {
+			doc.setSection("model_providers.prism", strings.Split(saved.OrigPrismSection, "\n"))
+		} else {
+			doc.removeSection("model_providers.prism")
+		}
+
+		rendered := doc.render()
+		if rendered == "" && !saved.HadFile {
+			_ = os.Remove(path)
+		} else if err := os.WriteFile(path, []byte(rendered), 0o600); err != nil {
+			return err
+		}
+		_ = os.Remove(statePath)
+		return nil
+	}
+
+	// 상태 파일이 없는 이전 버전 호환: 백업 파일에서 원래 model/model_provider만 꺼내 복원하고
+	// 연결 뒤 추가한 MCP 설정은 보존한다. 백업이 없으면 Prism 항목만 제거한다.
+	doc := parseTOML(string(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
+	doc.removeTopLineExact(codexPrismMarker)
+	bak := path + ".prism.bak"
+	if bakRaw, err := os.ReadFile(bak); err == nil {
+		bakText := string(bytes.TrimPrefix(bakRaw, []byte{0xEF, 0xBB, 0xBF}))
+		bakDoc := parseTOML(bakText)
+		if !isCodexPrismDoc(bakText, bakDoc) {
+			if line, ok := bakDoc.findTopKey("model"); ok {
+				doc.setTopKey("model", line)
+			} else {
+				doc.removeTopKey("model")
+			}
+			if line, ok := bakDoc.findTopKey("model_provider"); ok {
+				doc.setTopKey("model_provider", line)
+			} else {
+				doc.removeTopKey("model_provider")
+			}
+			doc.removeSection("model_providers.prism")
+			rendered := doc.render()
+			if err := os.WriteFile(path, []byte(rendered), 0o600); err != nil {
+				return err
+			}
+			return nil
+		}
+	}
+	if line, ok := doc.findTopKey("model_provider"); ok && strings.Contains(line, `"prism"`) {
+		doc.removeTopKey("model_provider")
+		doc.removeTopKey("model")
+	}
+	doc.removeSection("model_providers.prism")
+	rendered := doc.render()
+	if rendered == "" {
 		return os.Remove(path)
 	}
-	return nil
+	return os.WriteFile(path, []byte(rendered), 0o600)
+}
+
+func isClaudePrismDoc(doc map[string]any, gatewayBase string) bool {
+	envMap, ok := doc["env"].(map[string]any)
+	if !ok {
+		return false
+	}
+	if d, _ := envMap["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"].(string); d == "1" {
+		return true
+	}
+	if tok, _ := envMap["ANTHROPIC_AUTH_TOKEN"].(string); strings.HasPrefix(tok, "prism-") {
+		return true
+	}
+	if gatewayBase != "" {
+		if base, _ := envMap["ANTHROPIC_BASE_URL"].(string); base != "" && normalizeGatewayURL(base) == gatewayBase {
+			return true
+		}
+	}
+	return false
+}
+
+func snapshotClaudeState(doc map[string]any, hadFile bool) claudeSavedState {
+	origEnvMap, hadEnv := doc["env"].(map[string]any)
+	st := claudeSavedState{
+		HadFile: hadFile,
+		HadEnv:  hadEnv,
+		OrigEnv: map[string]savedValue{},
+	}
+	for _, k := range prismClaudeEnvKeys {
+		if hadEnv {
+			if v, ok := origEnvMap[k]; ok {
+				st.OrigEnv[k] = savedValue{Exists: true, Value: v}
+				continue
+			}
+		}
+		st.OrigEnv[k] = savedValue{Exists: false}
+	}
+	if v, ok := doc["model"]; ok {
+		st.OrigModel = savedValue{Exists: true, Value: v}
+	}
+	if v, ok := doc["availableModels"]; ok {
+		st.OrigAvailableModels = savedValue{Exists: true, Value: v}
+	}
+	return st
+}
+
+func isCodexPrismDoc(raw string, doc tomlDoc) bool {
+	if strings.Contains(raw, codexPrismMarker) {
+		return true
+	}
+	if line, ok := doc.findTopKey("model_provider"); ok && strings.Contains(line, `"prism"`) {
+		return true
+	}
+	_, hasPrism := doc.findSection("model_providers.prism")
+	return hasPrism
+}
+
+func snapshotCodexState(doc tomlDoc, hadFile bool) codexSavedState {
+	st := codexSavedState{HadFile: hadFile}
+	if line, ok := doc.findTopKey("model"); ok {
+		st.HadModel, st.OrigModelLine = true, line
+	}
+	if line, ok := doc.findTopKey("model_provider"); ok {
+		st.HadProvider, st.OrigProviderLine = true, line
+	}
+	if sec, ok := doc.findSection("model_providers.prism"); ok {
+		st.HadPrismSection, st.OrigPrismSection = true, sec
+	}
+	return st
+}
+
+func writeStateJSON(path string, v any) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o600)
 }
 
 func backupIfMissing(path string, raw []byte) {
