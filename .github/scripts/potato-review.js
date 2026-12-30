@@ -113,7 +113,7 @@ async function post({ github, context, core }) {
   const comments = [];
   const rest = [];
   for (const f of findings) {
-    const text = `**🚨 ${f.title}**\n\n${f.problem}\n\n**이렇게 고쳐 보세요:** ${f.fix}`;
+    const text = `**🚨 ${f.title}**\n\n${f.problem}\n\n**이렇게 고쳐라:** ${f.fix}`;
     if (lines.get(f.path)?.has(f.line)) {
       comments.push({ path: f.path, line: f.line, side: "RIGHT", body: `${MARKER}\n${text}` });
     } else {
