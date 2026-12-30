@@ -1,0 +1,34 @@
+# 시연용 챗봇(정글컴퍼니)을 Prism 밖의 VM 1대에서 실행하는 설정. Prism은 공개 주소로만 부른다
+# 키는 같은 폴더의 .env에 적는다. 실행: sudo docker compose up -d --build
+name: demo
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "3"}   # 로그가 디스크를 채우지 않게 한다
+
+services:
+  client-app:
+    <<: *common
+    build: ../../client-app
+    environment:
+      GATEWAY_URL: https://api.prism-gateway.site
+      CONSOLE_API_URL: https://console.prism-gateway.site/api   # 로그인을 확인한다
+      # 범용 채팅의 키와 챗봇별 키. 하나라도 비어 있으면 켜지 않는다
+      PRISM_API_KEY: ${PRISM_API_KEY:?}
+      PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:?}
+      PRISM_KEY_IT_HELPDESK: ${PRISM_KEY_IT_HELPDESK:?}
+      PRISM_KEY_SEC_POLICY: ${PRISM_KEY_SEC_POLICY:?}
+      PRISM_CHATBOT_ALIAS: ${PRISM_CHATBOT_ALIAS:-prism-local}   # 사내 챗봇이 쓸 별칭
+      PRISM_MODEL_ALIAS: ${PRISM_MODEL_ALIAS:-prism-local}       # 범용 채팅에서 처음 골라 둘 별칭
+
+  # HTTPS 인증서를 자동으로 받고 갱신한다
+  caddy:
+    <<: *common
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ai.junglecompany.site --to client-app:80
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy-data:/data"]   # 인증서를 보관한다. 지우면 다시 발급받아야 한다
+
+volumes:
+  caddy-data:

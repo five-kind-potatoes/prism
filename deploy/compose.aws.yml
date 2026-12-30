@@ -47,6 +47,7 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN}
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}   # gateway-api와 같은 값이어야 한다
       CONSOLE_URL: https://console.prism-gateway.site   # 회사 로그인(SSO)을 마치고 돌아올 주소
+      CHAT_URL: https://ai.junglecompany.site   # 시연용 챗봇의 주소. 챗봇은 deploy/demo로 따로 배포한다
     ports: ["8001:8000"]
 
   # 비용 없이 시험하기 위한 가짜 LLM. 밖에서는 접속할 수 없다
@@ -87,6 +88,12 @@ configs:
         same-origin 0;
       }
 
+      # 챗봇 서버도 회사 로그인을 여기에 물어본다. 챗봇이라고 밝힌 요청만 chat으로 보낸다
+      map $$arg_app $$login_app {
+        default console;
+        chat    chat;
+      }
+
       server {
         listen 80;
         root /usr/share/nginx/html;
@@ -112,7 +119,7 @@ configs:
 
         # 회사 홈페이지의 링크와 회사 로그인이 여는 주소라, 다른 사이트에서 와도 받는다
         location ~ ^/api/auth/company/(start|callback)$$ {
-          proxy_pass http://console/auth/company/$$1?$$args&app=console;
+          proxy_pass http://console/auth/company/$$1?$$args&app=$$login_app;
           proxy_set_header Authorization "";
         }
 
