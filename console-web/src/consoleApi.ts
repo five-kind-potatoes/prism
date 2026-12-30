@@ -202,9 +202,8 @@ export type Fallbacks = { task_name: string; models: Target[] }
 
 /** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
 export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license'
-/** id가 비어 있으면 새 항목이다 */
+/** 검사 항목. 여러 가드레일에 담을 수 있다 */
 export type GuardrailItem = {
-  id: number | null
   name: string
   built_in: BuiltIn | null
   method: 'shape' | 'word' | 'regex' | 'ai'
@@ -213,11 +212,14 @@ export type GuardrailItem = {
   /** 기본 제공 항목에 더한 번호 예시 */
   extra_examples: string[]
   skip_values: string[]
-  action: 'block' | 'mask' | 'log'
   message: string
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
-export type SavedGuardrail = { id: number; name: string; version: number; items: (GuardrailItem & { week: number })[] }
+export type SavedItem = GuardrailItem & { id: number; version: number; week: number }
+type GuardAction = { action: 'block' | 'mask' | 'log' }
+/** 가드레일에는 담은 항목의 번호와 처리만 있다 */
+export type GuardrailMember = GuardAction & { id: number }
+export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
 export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
 export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
@@ -290,10 +292,14 @@ export const consoleApi = {
   setPositionPermissions: (id: number, permissions: PositionGrant[]) => call<Position>('PUT', `/positions/${id}/permissions`, { permissions }),
   deletePosition: (id: number) => call<void>('DELETE', `/positions/${id}`),
   guardrails: () => call<SavedGuardrail[]>('GET', '/guardrails'),
-  createGuardrail: (name: string, items: GuardrailItem[]) => call<SavedGuardrail>('POST', '/guardrails', { name, items }),
-  saveGuardrail: (id: number, body: { name: string; version: number; items: GuardrailItem[]; reason: string }) => call<SavedGuardrail>('PUT', `/guardrails/${id}`, body),
+  createGuardrail: (name: string, items: GuardrailMember[]) => call<SavedGuardrail>('POST', '/guardrails', { name, items }),
+  saveGuardrail: (id: number, body: { name: string; version: number; items: GuardrailMember[]; reason: string }) => call<SavedGuardrail>('PUT', `/guardrails/${id}`, body),
   deleteGuardrail: (id: number) => call<void>('DELETE', `/guardrails/${id}`),
-  tryGuardrail: (text: string, items: GuardrailItem[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
+  guardrailItems: () => call<SavedItem[]>('GET', '/guardrails/items'),
+  createItems: (items: GuardrailItem[]) => call<SavedItem[]>('POST', '/guardrails/items', { items }),
+  saveItem: (id: number, body: GuardrailItem & { version: number; reason: string }) => call<SavedItem>('PUT', `/guardrails/items/${id}`, body),
+  deleteItem: (id: number) => call<void>('DELETE', `/guardrails/items/${id}`),
+  tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
   suggestItem: (name: string) => call<{ criteria: string; exclude: string; message: string }>('POST', '/guardrails/suggest', { name }),
   guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),

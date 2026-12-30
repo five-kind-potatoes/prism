@@ -1,57 +1,64 @@
-import { ChevronRight, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
+import { ChevronRight, ListChecks, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
-import { consoleApi } from './consoleApi'
-import { actsFor, AddItems, Dialog, ItemForm, NewGuard, TryDialog } from './GuardDialogs'
-import { type Act, ACTS, type Guard, guardOf, HOWS, type Item, itemBody, POLICIES } from './guardExample'
-import { GuardRaw } from './GuardRaw'
+import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
+import { actsFor, AddItems, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
+import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { useToast } from './SecurityDialog'
 
-const teamCount = (policies: typeof POLICIES) => policies.reduce((sum, { teams }) => sum + teams.length, 0)
-const teamText = (g: Guard) => `${teamCount(POLICIES.filter((p) => g.use[p.id]))}/${teamCount(POLICIES)}팀 적용 중`
+/** 이름을 붙인 묶음. 항목은 번호와 처리만 갖고, 찾는 값은 검사 항목에 있다 */
+type Guard = { id: number; name: string; version: number; items: Picked[] }
+const guardOf = ({ items, ...guard }: SavedGuardrail): Guard => ({ ...guard, items: items.map(({ id, action }) => ({ id, act: action })) })
+const memberBody = (items: Picked[]): GuardrailMember[] => items.map(({ id, act }) => ({ id, action: act }))
+/** 담은 항목에 이름과 찾는 값을 붙인다 */
+const membersOf = (picked: Picked[], items: Item[]): Member[] =>
+  picked.flatMap(({ id, act }) => {
+    const item = items.find((i) => i.id === id)
+    return item ? [{ ...item, act }] : []
+  })
+// 정책 화면이 생기기 전에는 모든 팀에 적용한다
+const TEAMS = POLICIES.reduce((sum, { teams }) => sum + teams.length, 0)
 
-/** 가드레일 하나를 고친다. 저장하기 전에는 바뀌지 않고, 저장할 때 사유를 받는다 */
+/** 가드레일 하나에 항목을 담고 처리를 정한다. 저장하기 전에는 바뀌지 않고, 저장할 때 사유를 받는다 */
 function Detail({
   guard,
-  guards,
+  names,
+  items,
   onSave,
   onDelete,
 }: {
   guard: Guard
-  guards: Guard[]
+  /** 다른 가드레일의 이름 */
+  names: string[]
+  items: Item[]
   onSave: (g: Guard, reason: string) => Promise<void>
   onDelete: () => Promise<void>
 }) {
   const [draft, setDraft] = useState(guard)
-  const [open, setOpen] = useState<'add' | 'try' | Item | null>(null)
-  const [shown, setShown] = useState('') // 펼쳐 둔 항목
+  const [open, setOpen] = useState<'pick' | 'try' | null>(null)
   const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   const [isNaming, setIsNaming] = useState(false)
   const [isAsking, setIsAsking] = useState(false)
-  const using = POLICIES.filter((p) => guard.use[p.id])
+  const members = membersOf(draft.items, items)
   const change = (more: Partial<Guard>) => {
     setError('')
     setDraft({ ...draft, ...more })
   }
-  const setItem = (i: Item) => change({ items: draft.items.map((o) => (o.id === i.id ? i : o)) })
+  const nameOf = (id: number) => items.find((i) => i.id === id)?.name ?? '지워진 항목'
+  const oldAct = (id: number) => guard.items.find((o) => o.id === id)?.act
   const changes = [
     draft.name !== guard.name && '이름',
-    ...draft.items.filter((i) => !guard.items.some((o) => o.id === i.id)).map((i) => `${i.name} 추가`),
-    ...guard.items.filter((o) => !draft.items.some((i) => i.id === o.id)).map((o) => `${o.name} 빼기`),
-    ...draft.items
-      .filter((i) => {
-        const o = guard.items.find((x) => x.id === i.id)
-        return o && JSON.stringify(o) !== JSON.stringify(i)
-      })
-      .map((i) => `${i.name} 변경`),
+    ...draft.items.filter((i) => !oldAct(i.id)).map((i) => `${nameOf(i.id)} 추가`),
+    ...guard.items.filter((o) => !draft.items.some((i) => i.id === o.id)).map((o) => `${nameOf(o.id)} 빼기`),
+    ...draft.items.filter((i) => oldAct(i.id) && oldAct(i.id) !== i.act).map((i) => `${nameOf(i.id)} 변경`),
   ].filter(Boolean)
   function save() {
     const n = draft.name.trim()
     if (!n) return setError('이름 입력 필요')
-    if (guards.some((g) => g.id !== guard.id && g.name === n)) return setError('같은 이름 있음')
+    if (names.includes(n)) return setError('같은 이름 있음')
     if (!why.trim()) return setError('사유 입력 필요')
     void send(() => onSave({ ...draft, name: n }, why.trim()))
   }
@@ -99,67 +106,48 @@ function Detail({
           <button disabled={!draft.items.length} onClick={() => setOpen('try')}>
             <TextSearch size={16} aria-hidden /> 문장 시험
           </button>
-          <button onClick={() => setOpen('add')}>
-            <Plus size={16} aria-hidden /> 항목 추가
+          <button onClick={() => setOpen('pick')}>
+            <ListChecks size={16} aria-hidden /> 항목 고르기
           </button>
         </span>
       </div>
       <ul className="rows rail-items" tabIndex={0} aria-label="항목 목록">
-        {draft.items.map((i) => (
+        {members.map((i) => (
           <li key={i.id}>
-            <button
-              className="rail-name"
-              aria-expanded={shown === i.id}
-              aria-controls={shown === i.id ? `raw-${i.id}` : undefined}
-              title={shown === i.id ? '접기' : '찾는 값 보기'}
-              onClick={() => setShown(shown === i.id ? '' : i.id)}
+            <b>{i.name}</b>
+            <select
+              aria-label={`${i.name} 처리`}
+              value={i.act}
+              onChange={(e) => change({ items: draft.items.map((o) => (o.id === i.id ? { ...o, act: e.target.value as Act } : o)) })}
             >
-              <ChevronRight size={16} aria-hidden />
-              <b>{i.name}</b>
-              <span className="small muted one-line">
-                {HOWS[i.how][0]} · {i.body}
-              </span>
-            </button>
-            <span className="muted small rail-week">7일 {i.week}건</span>
-            <select aria-label={`${i.name} 처리`} value={i.act} onChange={(e) => setItem({ ...i, act: e.target.value as Act })}>
               {actsFor(i.how).map((a) => (
                 <option key={a} value={a}>
                   {ACTS[a]}
                 </option>
               ))}
             </select>
-            <span className="rail-tools">
-              <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
-                <Pencil size={15} aria-hidden />
-              </button>
-              <button className="icon" aria-label={`${i.name} 빼기`} title="빼기" onClick={() => change({ items: draft.items.filter((o) => o.id !== i.id) })}>
-                <X size={16} aria-hidden />
-              </button>
-            </span>
-            {shown === i.id && <GuardRaw item={i} onChange={setItem} />}
+            <button className="icon" aria-label={`${i.name} 빼기`} title="빼기" onClick={() => change({ items: draft.items.filter((o) => o.id !== i.id) })}>
+              <X size={16} aria-hidden />
+            </button>
           </li>
         ))}
         {!draft.items.length && <li className="muted home-empty rail-none">항목 없음</li>}
       </ul>
       <h3 className="rail-second">
-        적용 중인 정책 <span className="muted">{using.length}</span>
+        적용 중인 정책 <span className="muted">{POLICIES.length}</span>
       </h3>
-      {using.length === 0 ? (
-        <p className="muted home-empty">적용 중인 정책 없음</p>
-      ) : (
-        <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
-          {using.map((p) => (
-            <li key={p.id}>
-              {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
-              <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
-                <b>{p.name}</b>
-                <span className="muted">{p.teams.join(', ')}</span>
-                <ChevronRight size={16} aria-hidden />
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
+        {POLICIES.map((p) => (
+          <li key={p.id}>
+            {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
+            <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+              <b>{p.name}</b>
+              <span className="muted">{p.teams.join(', ')}</span>
+              <ChevronRight size={16} aria-hidden />
+            </a>
+          </li>
+        ))}
+      </ul>
       {changes.length > 0 && (
         <form
           className="rail-save"
@@ -204,27 +192,118 @@ function Detail({
           {error}
         </p>
       )}
-      {open === 'try' && <TryDialog guard={draft} onClose={() => setOpen(null)} />}
-      {open === 'add' && (
-        <AddItems
-          guard={draft}
+      {open === 'try' && <TryDialog name={draft.name} items={members} onClose={() => setOpen(null)} />}
+      {open === 'pick' && (
+        <PickItems
+          name={draft.name}
+          items={items}
+          old={draft.items}
           onClose={() => setOpen(null)}
-          onAdd={(list) => {
-            change({ items: [...draft.items, ...list] })
+          onPick={(list) => {
+            change({ items: list })
             setOpen(null)
           }}
         />
       )}
-      {open && open !== 'add' && open !== 'try' && (
+    </section>
+  )
+}
+
+/** 검사 항목을 만들고 고치는 곳. 고치면 담은 가드레일 모두에 바로 적용된다 */
+function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDone: (message: string) => void }) {
+  const [open, setOpen] = useState<'add' | Item | null>(null)
+  const [asking, setAsking] = useState(0) // 지울지 묻고 있는 항목
+  const { isSending, error, setError, send } = useSend()
+  const usersOf = (id: number) => guards.filter((g) => g.items.some((i) => i.id === id)).map((g) => g.name)
+  const done = (message: string) => {
+    setOpen(null)
+    setAsking(0)
+    onDone(message)
+  }
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>
+          검사 항목 <span className="muted">{items.length}</span>
+        </h2>
+        <button onClick={() => setOpen('add')}>
+          <Plus size={16} aria-hidden /> 검사 항목 추가
+        </button>
+      </div>
+      <ul className="rows rail-library" aria-label="검사 항목 목록">
+        {items.map((i) => {
+          const users = usersOf(i.id)
+          return (
+            <li key={i.id}>
+              <span>
+                <b>{i.name}</b>
+                <span className="small muted one-line" title={i.body}>
+                  {HOWS[i.how][0]} · {[i.body, i.more].filter(Boolean).join(', ')}
+                </span>
+              </span>
+              <span className={users.length ? '' : 'muted'}>{users.join(', ') || '담은 곳 없음'}</span>
+              <span className="muted small rail-week">7일 {i.week}건</span>
+              <span className="rail-tools">
+                <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
+                  <Pencil size={15} aria-hidden />
+                </button>
+                {!i.built && (
+                  <button
+                    className="icon"
+                    aria-label={`${i.name} 지우기`}
+                    title={users.length ? '가드레일에서 먼저 빼기 필요' : '지우기'}
+                    disabled={users.length > 0}
+                    onClick={() => {
+                      setError('')
+                      setAsking(i.id)
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden />
+                  </button>
+                )}
+              </span>
+              {asking === i.id && (
+                <p className="notice danger rail-ask">
+                  <span>{error || `${i.name} 삭제. 되돌릴 수 없음`}</span>
+                  <button onClick={() => setAsking(0)}>취소</button>
+                  <button
+                    className="reject"
+                    disabled={isSending}
+                    onClick={() =>
+                      void send(async () => {
+                        await consoleApi.deleteItem(i.id)
+                        done(`${i.name} 삭제 완료`)
+                      })
+                    }
+                  >
+                    지우기
+                  </button>
+                </p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {open === 'add' && (
+        <AddItems
+          items={items}
+          onClose={() => setOpen(null)}
+          onAdd={async (list) => {
+            await consoleApi.createItems(list.map(itemBody))
+            done(`${list.length === 1 ? list[0].name : `${list.length}개`} 추가 완료`)
+          }}
+        />
+      )}
+      {open && open !== 'add' && (
         <Dialog title={`${open.name} 고치기`} onClose={() => setOpen(null)}>
           <ItemForm
             item={open}
-            items={draft.items}
-            button="확인"
+            items={items}
+            users={usersOf(open.id)}
             onClose={() => setOpen(null)}
-            onSave={(i) => {
-              setItem(i)
-              setOpen(null)
+            onSave={async (i, reason) => {
+              await consoleApi.saveItem(i.id, { ...itemBody(i), version: i.version, reason })
+              done('저장 완료 · 작업 기록에 저장')
             }}
           />
         </Dialog>
@@ -233,10 +312,15 @@ function Detail({
   )
 }
 
-/** 가드레일은 이름을 붙인 묶음이다. 왼쪽에서 고르면 오른쪽에서 항목을 고친다. 어느 정책에 쓸지는 정책 화면에서 정하고, 여기서는 보여주기만 한다 */
+const load = async () => {
+  const [guards, items] = await Promise.all([consoleApi.guardrails(), consoleApi.guardrailItems()])
+  return { guards: guards.map(guardOf), items: items.map(itemOf) }
+}
+/** 가드레일 탭에서는 항목을 묶고, 검사 항목 탭에서는 항목을 만들고 고친다. 어느 정책에 쓸지는 정책 화면에서 정하고, 여기서는 보여주기만 한다 */
 export function GuardPage() {
-  const loaded = useLoad(() => consoleApi.guardrails().then((list) => list.map(guardOf)))
-  const guards = loaded.data ?? []
+  const loaded = useLoad(load)
+  const { guards, items } = loaded.data ?? { guards: [], items: [] }
+  const [isItems, setIsItems] = useState(false)
   const [picked, setPicked] = useState(0)
   const [open, setOpen] = useState<'new' | null>(null)
   const [toast, setToast] = useToast()
@@ -248,9 +332,28 @@ export function GuardPage() {
   return (
     <>
       <p className="notice info">저장하면 모든 팀의 질문 검사에 바로 적용. AI 판단은 아직 미실행, 적용 중인 정책은 예시.</p>
+      <div className="tabs action-tabs" role="group" aria-label="화면 고르기">
+        <button aria-pressed={!isItems} onClick={() => setIsItems(false)}>
+          가드레일
+        </button>
+        <button aria-pressed={isItems} onClick={() => setIsItems(true)}>
+          검사 항목
+        </button>
+      </div>
       {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
+      {loaded.data && isItems && (
+        <Items
+          items={items}
+          guards={guards}
+          onDone={(message) => {
+            loaded.retry()
+            setToast(message)
+          }}
+        />
+      )}
+      {/* 저장하지 않은 내용이 남도록, 다른 탭을 보는 동안에도 지우지 않고 숨긴다 */}
       {loaded.data && (
-        <div className="rail-split">
+        <div className="rail-split" hidden={isItems}>
           <section className="card rail-list">
             <div className="card-head">
               <h2>
@@ -262,19 +365,17 @@ export function GuardPage() {
                 return (
                   <li key={g.id}>
                     <button className="rail-group" aria-pressed={g.id === guard?.id} onClick={() => select(g.id)}>
-                      <span className="row">
-                        <b>{g.name}</b>
-                        <span className="small muted">7일 {g.items.reduce((n, i) => n + i.week, 0)}건</span>
-                      </span>
+                      <b>{g.name}</b>
                       <span className="muted">
-                        {g.items.length
-                          ? `${g.items
-                              .slice(0, 3)
-                              .map((i) => i.name)
-                              .join(', ')}${g.items.length > 3 ? ` 외 ${g.items.length - 3}` : ''}`
-                          : '항목 없음'}
+                        {membersOf(g.items, items)
+                          .slice(0, 3)
+                          .map((i) => i.name)
+                          .join(', ') || '항목 없음'}
+                        {g.items.length > 3 && ` 외 ${g.items.length - 3}`}
                       </span>
-                      <span className="small muted">{teamText(g)}</span>
+                      <span className="small muted">
+                        {TEAMS}/{TEAMS}팀 적용 중
+                      </span>
                     </button>
                   </li>
                 )
@@ -288,9 +389,10 @@ export function GuardPage() {
             <Detail
               key={`${guard.id}-${guard.version}`}
               guard={guard}
-              guards={guards}
-              onSave={async ({ id, name, version, items }, reason) => {
-                await consoleApi.saveGuardrail(id, { name, version, items: items.map(itemBody), reason })
+              names={guards.filter((g) => g.id !== guard.id).map((g) => g.name)}
+              items={items}
+              onSave={async ({ id, name, version, items: picked }, reason) => {
+                await consoleApi.saveGuardrail(id, { name, version, items: memberBody(picked), reason })
                 loaded.retry()
                 setToast('저장 완료 · 작업 기록에 저장')
               }}
@@ -305,11 +407,11 @@ export function GuardPage() {
       )}
       {open === 'new' && (
         <NewGuard
-          guards={guards}
+          names={guards.map((g) => g.name)}
+          items={items}
           onClose={() => setOpen(null)}
-          onSave={async (name, items) => {
-            // 준비된 항목은 id가 종류 이름이라 새 항목으로 저장된다
-            const { id } = await consoleApi.createGuardrail(name, items.map(itemBody))
+          onSave={async (name, picked) => {
+            const { id } = await consoleApi.createGuardrail(name, memberBody(picked))
             loaded.retry()
             setPicked(id)
             setOpen(null)

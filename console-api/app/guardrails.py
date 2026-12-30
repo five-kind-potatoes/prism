@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -41,7 +42,11 @@ BUILT_IN_NAMES: dict[str, str] = {
 # request_logs.personal_info에는 게이트웨이가 정한 이름으로 남는다. 키만 이름이 다르다
 LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
 
-GuardrailId = Annotated[int, Path(ge=1, lt=2**63)]
+RowId = Annotated[int, Path(ge=1, lt=2**63)]
+Action = Literal["block", "mask", "log"]
+# 검사 항목에서 바꾼 기록에는 가드레일 이름 대신 이것을 적는다
+LIBRARY = "검사 항목"
+MOVED = "다른 관리자가 먼저 저장함. 새로고침 후 다시 수정 필요"
 
 
 def refuse_control(text: str) -> str:
@@ -62,38 +67,68 @@ Values = Annotated[list[text(2000, 1)], Field(max_length=1000)]
 
 
 class Item(BaseModel):
-    """가드레일 안의 검사 항목 하나"""
+    """검사 항목 하나. 여러 가드레일에 담을 수 있다"""
 
     model_config = ConfigDict(extra="forbid")
 
-    id: int | None = None  # 새 항목이면 비운다
     name: Name
     built_in: BuiltIn | None = None
     method: Literal["shape", "word", "regex", "ai"]
     find_values: Values = []
     extra_examples: Values = []
     skip_values: Values = []
-    action: Literal["block", "mask", "log"]
     message: text(100) = ""
 
 
 class SavedItem(Item):
     id: int
+    version: int
     week: int  # 최근 7일 동안 이 항목이 걸린 요청
+
+
+class NewItems(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[Item], Field(min_length=1, max_length=100)]
+
+
+class ItemChange(Item):
+    version: int  # 읽었을 때의 값. 그사이 다른 사람이 저장했으면 거절한다
+    reason: text(100, 1)
+
+
+class Member(BaseModel):
+    """가드레일에 담은 항목. 처리는 가드레일마다 정한다"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    action: Action
 
 
 class NewGuardrail(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Name
-    items: Annotated[list[Item], Field(max_length=100)] = []
+    items: Annotated[list[Member], Field(max_length=200)] = []
+
+    @model_validator(mode="after")
+    def check_ids(self):
+        ids = [item.id for item in self.items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("같은 항목이 두 번 있습니다")
+        return self
+
+
+class TrialItem(Item):
+    action: Action
 
 
 class Trial(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: text(2000, 1)
-    items: Annotated[list[Item], Field(max_length=100)]
+    items: Annotated[list[TrialItem], Field(max_length=200)]
 
 
 class TrialPart(BaseModel):
@@ -126,25 +161,18 @@ class GuardrailChange(NewGuardrail):
     version: int  # 읽었을 때의 값. 그사이 다른 사람이 저장했으면 거절한다
     reason: text(100, 1)
 
-    @model_validator(mode="after")
-    def check_ids(self):
-        ids = [item.id for item in self.items if item.id is not None]
-        if len(ids) != len(set(ids)):
-            raise ValueError("같은 항목이 두 번 있습니다")
-        return self
-
 
 class Guardrail(BaseModel):
     id: int
     name: str
     version: int
     updated_at: datetime
-    items: list[SavedItem]
+    items: list[Member]
 
 
 class ChangeRecord(BaseModel):
     id: int
-    guardrail_id: int
+    guardrail_id: int | None  # 검사 항목에서 바꾼 기록이면 비어 있다
     guardrail: str
     summary: str
     reason: str | None
@@ -177,8 +205,6 @@ def problem_of(item: Item) -> str:
         return "정규식과 판단 기준은 하나만 가능"
     if item.method == "regex":
         return regex_problem(item.find_values[0])
-    if item.action == "mask":
-        return "AI 판단은 가리기 불가"
     return "기준을 8자 이상 입력" if len(item.find_values[0]) < 8 else ""
 
 
@@ -203,7 +229,7 @@ def regex_problem(pattern: str) -> str:
         return "정규식 오류"
 
 
-def check_items(items: list[Item]) -> None:
+def check_items(items: Sequence[Item]) -> None:
     seen = set()
     for item in items:
         problem = "같은 이름 있음" if item.name in seen else problem_of(item)
@@ -212,7 +238,8 @@ def check_items(items: list[Item]) -> None:
         seen.add(item.name)
 
 
-def read(conn: Connection, guardrail_id: int | None = None) -> list[Guardrail]:
+def read_items(conn: Connection, ids: list[int] | None = None) -> list[SavedItem]:
+    """ids를 비우면 모든 항목. 기본 제공 항목이 먼저 나온다."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -228,42 +255,55 @@ def read(conn: Connection, guardrail_id: int | None = None) -> list[Guardrail]:
         week = {row["kind"]: row["requests"] for row in cur}
         cur.execute(
             """
-            SELECT id, guardrail_id, name, built_in, method, find_values,
-                   extra_examples, skip_values, action, message
-            FROM guardrail_items ORDER BY position, id
-            """
+            SELECT id, version, name, built_in, method, find_values,
+                   extra_examples, skip_values, message
+            FROM guardrail_items WHERE %(ids)s::bigint[] IS NULL OR id = ANY(%(ids)s)
+            ORDER BY array_position(%(order)s::text[], built_in), id
+            """,
+            {"ids": ids, "order": list(BUILT_IN_NAMES)},
         )
-        items: dict[int, list[SavedItem]] = {}
-        for row in cur:
-            count = week.get(LOG_NAMES.get(row["built_in"], row["name"]), 0)
-            items.setdefault(row.pop("guardrail_id"), []).append(
-                SavedItem(**row, week=count)
+        return [
+            SavedItem(
+                **row, week=week.get(LOG_NAMES.get(row["built_in"], row["name"]), 0)
             )
+            for row in cur
+        ]
+
+
+def read(conn: Connection, guardrail_id: int | None = None) -> list[Guardrail]:
+    with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT * FROM guardrails WHERE %(id)s::bigint IS NULL OR id = %(id)s
-            ORDER BY id
+            SELECT g.*, COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object('id', item_id, 'action', action)
+                    ORDER BY position, item_id)
+                FROM guardrail_members WHERE guardrail_id = g.id
+            ), '[]') AS items
+            FROM guardrails g WHERE %(id)s::bigint IS NULL OR id = %(id)s ORDER BY id
             """,
             {"id": guardrail_id},
         )
-        return [Guardrail(**row, items=items.get(row["id"], [])) for row in cur]
+        return [Guardrail(**row) for row in cur]
 
 
-def summarize(before: Guardrail, name: str, items: list[Item]) -> str:
+def summarize(conn: Connection, before: Guardrail, after: NewGuardrail) -> str:
     """무엇이 바뀌었는지 항목 이름으로만 적는다. 바뀐 것이 없으면 빈 글이다."""
-    old = {item.id: item for item in before.items}
-    kept = {item.id for item in items}
-    changes = ["이름"] if name != before.name else []
-    changes += [f"{item.name} 추가" for item in items if item.id is None]
-    changes += [f"{item.name} 빼기" for item in before.items if item.id not in kept]
-    changes += [
-        f"{item.name} 변경"
-        for item in items
-        if item.id in old
-        and item.model_dump() != old[item.id].model_dump(exclude={"week"})
-    ]
-    order = [item.id for item in items if item.id is not None]
-    if not changes and order != [item.id for item in before.items]:
+    old = {item.id: item.action for item in before.items}
+    new = {item.id: item.action for item in after.items}
+    names = dict(
+        conn.execute(
+            "SELECT id, name FROM guardrail_items WHERE id = ANY(%s)",
+            (list(old | new),),
+        ).fetchall()
+    )
+    if not set(new) <= set(names):
+        raise HTTPException(409, "지워진 항목이 있음. 새로고침 후 다시 수정 필요")
+    changes = ["이름"] if after.name != before.name else []
+    changes += [f"{names[i]} 추가" for i in new if i not in old]
+    changes += [f"{names[i]} 빼기" for i in old if i not in new]
+    changes += [f"{names[i]} 변경" for i in new if i in old and old[i] != new[i]]
+    if not changes and list(old) != list(new):
         changes = ["항목 순서"]
     return ", ".join(changes)
 
@@ -271,7 +311,7 @@ def summarize(before: Guardrail, name: str, items: list[Item]) -> str:
 def record(
     conn: Connection,
     request: Request,
-    guardrail_id: int,
+    guardrail_id: int | None,
     guardrail: str,
     summary: str,
     reason: str | None = None,
@@ -287,36 +327,117 @@ def record(
     )
 
 
-def write_items(conn: Connection, guardrail_id: int, items: list[Item]) -> None:
-    """남은 항목은 번호를 그대로 두고 고친다. 빠진 항목은 부르는 쪽에서 먼저 지운다."""
-    for position, item in enumerate(items, start=1):
-        row = item.model_dump() | {"guardrail_id": guardrail_id, "position": position}
-        if item.id is None:
+def write_members(conn: Connection, guardrail_id: int, members: list[Member]) -> None:
+    conn.execute(
+        "DELETE FROM guardrail_members WHERE guardrail_id = %s", (guardrail_id,)
+    )
+    # 담는 동안 다른 관리자가 항목을 지우지 못하게 잠근다
+    ids = [member.id for member in members]
+    methods = dict(
+        conn.execute(
+            "SELECT id, method FROM guardrail_items WHERE id = ANY(%s) FOR SHARE",
+            (ids,),
+        ).fetchall()
+    )
+    for position, member in enumerate(members, start=1):
+        if member.id not in methods:
+            raise HTTPException(409, "지워진 항목이 있음. 새로고침 후 다시 수정 필요")
+        if methods[member.id] == "ai" and member.action == "mask":
+            raise HTTPException(400, "AI 판단은 가리기 불가")
+        conn.execute(
+            "INSERT INTO guardrail_members VALUES (%s, %s, %s, %s)",
+            (guardrail_id, member.id, position, member.action),
+        )
+
+
+@router.get("/items", summary="검사 항목")
+def list_items() -> list[SavedItem]:
+    """가드레일에 담지 않은 항목도 나온다. 담지 않은 항목은 검사하지 않는다."""
+    with connect() as conn:
+        return read_items(conn)
+
+
+@router.post("/items", status_code=201, summary="항목 만들기")
+def create_items(body: NewItems, request: Request) -> list[SavedItem]:
+    """한 번에 여러 개를 만든다. 하나라도 틀리면 모두 만들지 않는다."""
+    if any(item.built_in for item in body.items):
+        raise HTTPException(400, "기본 제공 항목은 이미 있음")
+    check_items(body.items)
+    try:
+        with connect() as conn:
+            ids = [
+                conn.execute(
+                    """
+                    INSERT INTO guardrail_items
+                        (name, method, find_values, skip_values, message)
+                    VALUES (%(name)s, %(method)s, %(find_values)s, %(skip_values)s,
+                        %(message)s)
+                    RETURNING id
+                    """,
+                    item.model_dump(),
+                ).fetchone()[0]
+                for item in body.items
+            ]
+            summary = ", ".join(f"{item.name} 추가" for item in body.items)
+            record(conn, request, None, LIBRARY, summary)
+            return read_items(conn, ids)
+    except errors.UniqueViolation as error:
+        raise HTTPException(409, "같은 이름 있음") from error
+
+
+@router.put("/items/{item_id}", summary="항목 고치기")
+def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
+    """이 항목을 담은 모든 가드레일에 다음 질문부터 바로 적용된다."""
+    check_items([body])
+    try:
+        with connect() as conn:
             conn.execute(
-                """
-                INSERT INTO guardrail_items
-                    (guardrail_id, position, name, built_in, method, find_values,
-                     extra_examples, skip_values, action, message)
-                VALUES (%(guardrail_id)s, %(position)s, %(name)s, %(built_in)s,
-                    %(method)s, %(find_values)s, %(extra_examples)s,
-                    %(skip_values)s, %(action)s, %(message)s)
-                """,
-                row,
+                "SELECT 1 FROM guardrail_items WHERE id = %s FOR UPDATE", (item_id,)
             )
-        else:
+            found = read_items(conn, [item_id])
+            if not found:
+                raise HTTPException(404, "항목 없음")
+            before = found[0]
+            if before.version != body.version:
+                raise HTTPException(409, MOVED)
+            if (before.built_in, before.method) != (body.built_in, body.method):
+                raise HTTPException(400, "찾는 방법은 변경 불가")
+            after = body.model_dump(exclude={"version", "reason"})
+            if after == before.model_dump(exclude={"id", "version", "week"}):
+                raise HTTPException(400, "바뀐 내용 없음")
             conn.execute(
                 """
                 UPDATE guardrail_items
-                SET position = %(position)s, name = %(name)s,
-                    built_in = %(built_in)s, method = %(method)s,
-                    find_values = %(find_values)s,
+                SET name = %(name)s, find_values = %(find_values)s,
                     extra_examples = %(extra_examples)s,
-                    skip_values = %(skip_values)s, action = %(action)s,
-                    message = %(message)s
-                WHERE id = %(id)s AND guardrail_id = %(guardrail_id)s
+                    skip_values = %(skip_values)s, message = %(message)s,
+                    version = version + 1, updated_at = now()
+                WHERE id = %(id)s
                 """,
-                row,
+                after | {"id": item_id},
             )
+            record(conn, request, None, LIBRARY, f"{body.name} 변경", body.reason)
+            return read_items(conn, [item_id])[0]
+    except errors.UniqueViolation as error:
+        raise HTTPException(409, "같은 이름 있음") from error
+
+
+@router.delete("/items/{item_id}", status_code=204, summary="항목 지우기")
+def delete_item(item_id: RowId, request: Request) -> None:
+    """가드레일에 담긴 항목과 기본 제공 항목은 지울 수 없다."""
+    try:
+        with connect() as conn:
+            row = conn.execute(
+                "DELETE FROM guardrail_items WHERE id = %s RETURNING name, built_in",
+                (item_id,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "항목 없음")
+            if row[1]:
+                raise HTTPException(400, "기본 제공 항목은 삭제 불가")
+            record(conn, request, None, LIBRARY, f"{row[0]} 삭제")
+    except errors.ForeignKeyViolation as error:
+        raise HTTPException(409, "가드레일에서 먼저 빼기 필요") from error
 
 
 @router.get("", summary="가드레일 목록")
@@ -340,15 +461,12 @@ def list_changes(
 @router.post("", status_code=201, summary="가드레일 만들기")
 def create_guardrail(body: NewGuardrail, request: Request) -> Guardrail:
     """만들면 바로 모든 팀의 질문을 이 항목으로 검사한다."""
-    if any(item.id is not None for item in body.items):
-        raise HTTPException(400, "새 가드레일의 항목에는 번호를 적지 않습니다")
-    check_items(body.items)
     try:
         with connect() as conn:
             guardrail_id = conn.execute(
                 "INSERT INTO guardrails (name) VALUES (%s) RETURNING id", (body.name,)
             ).fetchone()[0]
-            write_items(conn, guardrail_id, body.items)
+            write_members(conn, guardrail_id, body.items)
             record(conn, request, guardrail_id, body.name, "새로 만듦")
             return read(conn, guardrail_id)[0]
     except errors.UniqueViolation as error:
@@ -362,7 +480,7 @@ def try_text(body: Trial) -> TrialResult:
     문장은 어디에도 남기지 않는다. AI 판단 항목은 시험하지 않는다.
     """
     check_items(body.items)
-    items = [item.model_dump(exclude={"id"}) for item in body.items]
+    items = [item.model_dump() for item in body.items]
     answer = ask_gateway(
         "/v1/guardrails/try", {"text": body.text, "items": items}, timeout=10
     )
@@ -406,13 +524,12 @@ def suggest(body: ItemName) -> Suggestion:
 
 @router.put("/{guardrail_id}", summary="가드레일 저장")
 def save_guardrail(
-    guardrail_id: GuardrailId, body: GuardrailChange, request: Request
+    guardrail_id: RowId, body: GuardrailChange, request: Request
 ) -> Guardrail:
-    """이름과 항목 전체를 보낸 내용으로 바꾸고 사유를 남긴다. 보내지 않은 항목은 지운다.
+    """이름과 담은 항목 전체를 보낸 내용으로 바꾸고 사유를 남긴다. 보내지 않은 항목은 뺀다.
 
     다음 질문부터 바로 적용된다.
     """
-    check_items(body.items)
     try:
         with connect() as conn:
             conn.execute(
@@ -423,20 +540,11 @@ def save_guardrail(
                 raise HTTPException(404, "가드레일 없음")
             before = found[0]
             if before.version != body.version:
-                raise HTTPException(
-                    409, "다른 관리자가 먼저 저장함. 새로고침 후 다시 수정 필요"
-                )
-            kept = [item.id for item in body.items if item.id is not None]
-            if not set(kept) <= {item.id for item in before.items}:
-                raise HTTPException(400, "이 가드레일에 없는 항목이 있습니다")
-            summary = summarize(before, body.name, body.items)
+                raise HTTPException(409, MOVED)
+            summary = summarize(conn, before, body)
             if not summary:
                 raise HTTPException(400, "바뀐 내용 없음")
-            conn.execute(
-                "DELETE FROM guardrail_items WHERE guardrail_id = %s AND id <> ALL(%s)",
-                (guardrail_id, kept),
-            )
-            write_items(conn, guardrail_id, body.items)
+            write_members(conn, guardrail_id, body.items)
             conn.execute(
                 """
                 UPDATE guardrails
@@ -452,7 +560,8 @@ def save_guardrail(
 
 
 @router.delete("/{guardrail_id}", status_code=204, summary="가드레일 지우기")
-def delete_guardrail(guardrail_id: GuardrailId, request: Request) -> None:
+def delete_guardrail(guardrail_id: RowId, request: Request) -> None:
+    """담았던 항목은 지우지 않는다."""
     with connect() as conn:
         row = conn.execute(
             "DELETE FROM guardrails WHERE id = %s RETURNING name", (guardrail_id,)

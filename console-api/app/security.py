@@ -230,7 +230,8 @@ def off_checks(cur) -> dict[str, str]:
     """꺼진 기본 검사와 그 상태"""
     cur.execute(
         "SELECT built_in, bool_and(action = 'log') AS is_log_only"
-        " FROM guardrail_items WHERE built_in IS NOT NULL GROUP BY built_in"
+        " FROM guardrail_items JOIN guardrail_members ON item_id = id"
+        " WHERE built_in IS NOT NULL GROUP BY built_in"
     )
     is_log_only = {row["built_in"]: row["is_log_only"] for row in cur.fetchall()}
     return {
@@ -392,7 +393,8 @@ def read_overview() -> Overview:
                    count(i.id) FILTER (WHERE action = 'log') AS log_only
             FROM guardrails g
             -- AI 판단 항목은 저장만 하고 아직 검사하지 않으므로 세지 않는다
-            LEFT JOIN guardrail_items i ON i.guardrail_id = g.id AND i.method <> 'ai'
+            LEFT JOIN (guardrail_members m JOIN guardrail_items i
+                ON i.id = m.item_id AND i.method <> 'ai') ON m.guardrail_id = g.id
             GROUP BY g.id ORDER BY g.id
             """
         )

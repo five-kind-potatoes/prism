@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// 찾았을 때 하는 일. DB의 guardrail_items.action과 같고, 앞에 있는 것이 더 엄격하다.
+// 찾았을 때 하는 일. DB의 guardrail_members.action과 같고, 앞에 있는 것이 더 엄격하다.
 const (
 	actBlock = "block" // 요청을 보내지 않는다
 	actMask  = "mask"  // 이름표로 바꿔 보낸다
@@ -48,13 +48,15 @@ var builtInKinds = map[string]string{
 // loadRules는 지금 적용할 검사 항목을 읽는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
 type loadRules func(ctx context.Context) ([]rule, error)
 
-// loadRulesInDB는 요청마다 가드레일의 버전을 확인한다. 그래서 콘솔에서 저장하면 다음 요청부터 적용된다.
+// loadRulesInDB는 요청마다 가드레일과 항목의 버전을 확인한다. 그래서 콘솔에서 저장하면 다음 요청부터 적용된다.
 // 바뀌지 않았으면 전에 만든 정규식을 다시 쓴다. 정책 화면이 생기기 전까지는 모든 팀에 모든 가드레일을 적용한다.
 func loadRulesInDB(db *pgxpool.Pool) loadRules {
 	var lock sync.Mutex
 	var lastVersion string
 	var last []rule
-	const versionQuery = `SELECT COALESCE(string_agg(id || ':' || version, ',' ORDER BY id), '-') FROM guardrails`
+	const versionQuery = `
+		SELECT COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM guardrails), '-') || '/' ||
+		       COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM guardrail_items), '-')`
 	return func(ctx context.Context) ([]rule, error) {
 		var version string
 		if err := db.QueryRow(ctx, versionQuery).Scan(&version); err != nil {
@@ -77,7 +79,14 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 		}
 		rows, _ := tx.Query(ctx, `
 			SELECT name, COALESCE(built_in, ''), method, find_values, extra_examples, skip_values, action, message
-			FROM guardrail_items ORDER BY guardrail_id, position, id`)
+			FROM guardrail_items
+			JOIN (
+				-- 한 항목이 여러 가드레일에 있으면 가장 강한 처리를 따른다
+				SELECT DISTINCT ON (item_id) item_id, guardrail_id, position, action
+				FROM guardrail_members
+				ORDER BY item_id, array_position(ARRAY['block', 'mask', 'log'], action), guardrail_id
+			) AS member ON member.item_id = guardrail_items.id
+			ORDER BY guardrail_id, position, id`)
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[guardrailItem])
 		if err != nil {
 			return nil, err
@@ -101,7 +110,7 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 	}
 }
 
-// guardrailItem은 guardrail_items 테이블의 한 줄이다.
+// guardrailItem은 guardrail_items 테이블의 한 줄에 가드레일이 정한 처리를 붙인 것이다.
 type guardrailItem struct {
 	Name, BuiltIn, Method   string
 	Values, Examples, Skips []string

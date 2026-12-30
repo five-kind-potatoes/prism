@@ -54,16 +54,20 @@ def no_card_check():
     """카드번호 검사를 뺀다. 끝나면 처음대로 돌려놓는다."""
     with connect() as conn:
         rows = conn.execute(
-            "UPDATE guardrail_items SET action = 'log' WHERE built_in = 'card'"
-            " RETURNING id, (SELECT action FROM guardrail_items old"
-            " WHERE old.id = guardrail_items.id)"
+            "SELECT guardrail_id, item_id, action FROM guardrail_members"
+            " JOIN guardrail_items ON id = item_id WHERE built_in = 'card'"
         ).fetchall()
+        conn.execute(
+            "UPDATE guardrail_members SET action = 'log' WHERE item_id = ANY(%s)",
+            ([item_id for _, item_id, _ in rows],),
+        )
     yield
     with connect() as conn:
-        for item_id, action in rows:
+        for guardrail_id, item_id, action in rows:
             conn.execute(
-                "UPDATE guardrail_items SET action = %s WHERE id = %s",
-                (action, item_id),
+                "UPDATE guardrail_members SET action = %s"
+                " WHERE guardrail_id = %s AND item_id = %s",
+                (action, guardrail_id, item_id),
             )
         conn.execute("DELETE FROM security_reviews WHERE task_id = 'guard:card'")
         conn.execute("DELETE FROM guardrail_changes WHERE summary = '카드번호 변경'")
@@ -266,8 +270,10 @@ def test_기본_검사가_꺼지면_처리할_일이_되고_꺼_둘_수_있다(n
 def test_가드레일마다_항목_수를_알려_준다():
     shown = root.get("/security").json()["guardrails"]
     saved = root.get("/guardrails").json()
+    items = root.get("/guardrails/items").json()
+    ai = [item["id"] for item in items if item["method"] == "ai"]
     assert [(g["name"], g["checks"] + g["log_only"]) for g in shown] == [
-        (g["name"], sum(i["method"] != "ai" for i in g["items"])) for g in saved
+        (g["name"], sum(i["id"] not in ai for i in g["items"])) for g in saved
     ]
 
 

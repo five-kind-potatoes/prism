@@ -1,7 +1,7 @@
 import { Download, FileUp, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
-import { type Act, ACTS, type Guard, type How, HOWS, type Item, itemBody, listOf, READY, shapeText, wrong } from './guardExample'
+import { type Act, ACTS, firstAct, type How, HOWS, type Item, itemBody, listOf, type Member, shapeText, wrong } from './guardExample'
 import { useSend } from './KeyPage'
 import { readRosterFile, splitCsv } from './rosterFile'
 
@@ -31,7 +31,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   )
 }
 
-const Marked = ({ parts, items }: { parts: TrialResult['parts']; items: Item[] }) =>
+const Marked = ({ parts, items }: { parts: TrialResult['parts']; items: Member[] }) =>
   parts.map(({ text, item }, i) =>
     item === null ? (
       text
@@ -42,18 +42,19 @@ const Marked = ({ parts, items }: { parts: TrialResult['parts']; items: Item[] }
     ),
   )
 
-type Trial = { items: Item[]; result: TrialResult }
+type Trial = { items: Member[]; result: TrialResult }
 /** 문장을 게이트웨이의 실제 검사로 시험한다. 쓰는 동안에는 기다렸다가 멈추면 보낸다 */
-function useTrial(items: Item[], text: string) {
+function useTrial(items: Member[], text: string) {
   const [trial, setTrial] = useState<Trial | null>(null)
   const [error, setError] = useState('')
-  const key = JSON.stringify([text, items.map(itemBody)])
+  const body = items.map((item) => ({ ...itemBody(item), action: item.act }))
+  const key = JSON.stringify([text, body])
   useEffect(() => {
     let isOld = false
     setError('')
     if (!text.trim()) return setTrial(null)
     const timer = setTimeout(() => {
-      consoleApi.tryGuardrail(text, items.map(itemBody)).then(
+      consoleApi.tryGuardrail(text, body).then(
         (result) => !isOld && setTrial({ items, result }),
         (reason: Error) => {
           if (isOld) return
@@ -73,11 +74,11 @@ function useTrial(items: Item[], text: string) {
 
 const SAMPLE = '한빛상사 김OO 고객(CU-204817), 연락처 010-1234-5678, 환불 계좌 110-123-456789로 안내 메일 써 줘'
 /** 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다 */
-export function TryDialog({ guard, onClose }: { guard: Guard; onClose: () => void }) {
+export function TryDialog({ name, items, onClose }: { name: string; items: Member[]; onClose: () => void }) {
   const [text, setText] = useState(SAMPLE)
-  const { trial, error } = useTrial(guard.items, text)
+  const { trial, error } = useTrial(items, text)
   return (
-    <Dialog title={`${guard.name || '이름 없음'} 문장 시험`} onClose={onClose}>
+    <Dialog title={`${name || '이름 없음'} 문장 시험`} onClose={onClose}>
       <div className="rail-form">
         <label>
           질문
@@ -142,29 +143,31 @@ function TrialView({ items, result: { result, parts, sent, message } }: Trial) {
   )
 }
 
-const EMPTY: Item = { id: '', name: '', how: 'shape', body: '', act: 'block', skip: '', msg: '', week: 0 }
+const EMPTY: Item = { id: 0, version: 0, name: '', how: 'shape', body: '', more: '', skip: '', msg: '', week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
   word: ['단어 (쉼표나 줄바꿈으로 구분)', '한빛상사, 인수합병'],
   regex: ['정규식', 'PRJ-[0-9]{4}'],
   ai: ['판단 기준', '채용 합격 여부를 묻는 질문'],
 }
+/** 검사 항목을 만들거나 고친다. item이 있으면 고치는 것이고, 담은 가드레일 모두에 적용되므로 사유를 받는다 */
 export function ItemForm({
   item,
   items,
-  button,
+  users = [],
   onClose,
   onSave,
 }: {
   item?: Item
   items: Item[]
-  button: string
+  users?: string[]
   onClose: () => void
-  onSave: (i: Item) => void
+  onSave: (i: Item, why: string) => Promise<void>
 }) {
   const [g, setG] = useState<Item>(item ?? EMPTY)
+  const [why, setWhy] = useState('')
   const [sentence, setSentence] = useState('')
-  const [error, setError] = useState('')
+  const { isSending, error, setError, send } = useSend()
   const set = (more: Partial<Item>) => {
     setError('')
     setG({ ...g, ...more })
@@ -173,7 +176,7 @@ export function ItemForm({
   const [tip, setTip] = useState<{ body: string; skip: string; msg: string } | null>(null)
   // 이름과 찾을 내용을 채우기 전에는 시험할 수 없다
   const bad = wrong(g, items)
-  const { trial, error: trialError } = useTrial([g], bad || g.how === 'ai' ? '' : sentence)
+  const { trial, error: trialError } = useTrial([{ ...g, act: 'block' }], bad || g.how === 'ai' ? '' : sentence)
   const hits = trial?.result.parts.filter(({ item }) => item !== null).length ?? 0
   async function recommend() {
     setError('')
@@ -191,7 +194,9 @@ export function ItemForm({
         onSubmit={(e) => {
           e.preventDefault()
           if (bad) return setError(bad)
-          onSave({ ...g, name: g.name.trim() })
+          if (item && JSON.stringify(itemBody(g)) === JSON.stringify(itemBody(item))) return setError('바뀐 내용 없음')
+          if (item && !why.trim()) return setError('사유 입력 필요')
+          void send(() => onSave({ ...g, name: g.name.trim() }, why.trim()))
         }}
       >
         {!item && (
@@ -200,12 +205,7 @@ export function ItemForm({
             <div className="issue-choice rail-hows">
               {HOW_KEYS.map((h) => (
                 <label key={h}>
-                  <input
-                    type="radio"
-                    name="how"
-                    checked={g.how === h}
-                    onChange={() => set({ how: h, body: '', act: h === 'ai' && g.act === 'mask' ? 'block' : g.act })}
-                  />
+                  <input type="radio" name="how" checked={g.how === h} onChange={() => set({ how: h, body: '' })} />
                   <span>
                     <b>{HOWS[h][0]}</b>
                     <span className="small muted">{HOWS[h][1]}</span>
@@ -214,6 +214,22 @@ export function ItemForm({
               ))}
             </div>
           </fieldset>
+        )}
+        {item && <p className="muted small rail-users">{users.length ? `${users.join(', ')}에 바로 적용` : '담은 가드레일 없음'}</p>}
+        {g.built && (
+          <>
+            <div className="rail-field">
+              <span>찾는 규칙</span>
+              <p className="rail-live">
+                <b>{g.body}</b> {g.rule}
+              </p>
+            </div>
+            <label>
+              추가할 번호 예시
+              <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
+              {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
+            </label>
+          </>
         )}
         {!g.built && (
           <>
@@ -251,28 +267,16 @@ export function ItemForm({
             onChange={(e) => set({ skip: e.target.value })}
           />
         </label>
-        <div className="rail-two">
-          <label>
-            처리
-            <select id="rail-act" value={g.act} onChange={(e) => set({ act: e.target.value as Act })}>
-              {actsFor(g.how).map((a) => (
-                <option key={a} value={a}>
-                  {ACTS[a]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            막을 때 직원 안내
-            <input
-              id="rail-msg"
-              maxLength={100}
-              value={g.msg}
-              placeholder={g.how === 'ai' ? '채용 결과는 인사팀에 문의' : '사번 삭제 후 다시 질문'}
-              onChange={(e) => set({ msg: e.target.value })}
-            />
-          </label>
-        </div>
+        <label>
+          막을 때 직원 안내
+          <input
+            id="rail-msg"
+            maxLength={100}
+            value={g.msg}
+            placeholder={g.how === 'ai' ? '채용 결과는 인사팀에 문의' : '사번 삭제 후 다시 질문'}
+            onChange={(e) => set({ msg: e.target.value })}
+          />
+        </label>
         {g.how !== 'ai' && (
           <label>
             시험 문장
@@ -292,6 +296,20 @@ export function ItemForm({
             )}
           </label>
         )}
+        {item && (
+          <label>
+            사유
+            <input
+              id="rail-item-why"
+              maxLength={100}
+              value={why}
+              onChange={(e) => {
+                setError('')
+                setWhy(e.target.value)
+              }}
+            />
+          </label>
+        )}
         {error && (
           <p role="alert" className="notice danger">
             {error}
@@ -301,7 +319,9 @@ export function ItemForm({
           <button type="button" onClick={onClose}>
             취소
           </button>
-          <button className="primary">{button}</button>
+          <button className="primary" disabled={isSending}>
+            {item ? '저장' : '추가'}
+          </button>
         </div>
       </form>
       {tip && (
@@ -345,24 +365,21 @@ export function ItemForm({
   )
 }
 
-/** 처음부터 있는 항목 고르기. 이미 담은 것은 보이지 않는다 */
-function ReadyList({ items, picked, onPick }: { items: Item[]; picked: string[]; onPick: (ids: string[]) => void }) {
-  const rest = READY.filter((r) => !items.some((i) => i.built === r.id))
-  if (!rest.length) return <p className="muted home-empty">모두 추가됨</p>
+/** 검사 항목에서 체크해서 담는다 */
+function PickList({ items, picked, onPick }: { items: Item[]; picked: number[]; onPick: (ids: number[]) => void }) {
   return (
     <ul className="issue-aliases rail-ready">
-      {rest.map((r) => (
-        <li key={r.id}>
+      {items.map((i) => (
+        <li key={i.id}>
           <label>
             <input
               type="checkbox"
-              checked={picked.includes(r.id)}
-              onChange={(e) => onPick(e.target.checked ? [...picked, r.id] : picked.filter((id) => id !== r.id))}
+              checked={picked.includes(i.id)}
+              onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
             />
             <span>
-              {r.name} <span className="small muted">{r.body}</span>
+              {i.name} <span className="small muted">{i.body}</span>
             </span>
-            <ActLabel act={r.act} />
           </label>
         </li>
       ))}
@@ -370,11 +387,18 @@ function ReadyList({ items, picked, onPick }: { items: Item[]; picked: string[];
   )
 }
 
-const HEAD = ['이름', '찾는 방법', '찾을 내용', '처리', '제외할 값', '직원 안내']
-const EXAMPLES = `(예시) 사번,번호 모양,AB-12345,막기,,사번 삭제 후 다시 질문
-(예시) 거래처,단어 목록,한빛상사;새봄물산,가리기,,
-(예시) 공사번호,정규식,PRJ-[0-9]{4},기록만,PRJ-0000,
-(예시) 채용 결과,AI 판단,지원자의 합격 여부를 묻는 질문,막기,채용 공고 작성,채용 결과는 인사팀에 문의`
+export type Picked = { id: number; act: Act }
+/** 이미 담은 항목은 정해 둔 처리와 순서를 그대로 두고, 새로 담은 것은 뒤에 붙인다 */
+const pickedOf = (items: Item[], ids: number[], old: Picked[]): Picked[] => [
+  ...old.filter(({ id }) => ids.includes(id)),
+  ...items.filter(({ id }) => ids.includes(id) && !old.some((o) => o.id === id)).map((i) => ({ id: i.id, act: firstAct(i) })),
+]
+
+const HEAD = ['이름', '찾는 방법', '찾을 내용', '제외할 값', '직원 안내']
+const EXAMPLES = `(예시) 사번,번호 모양,AB-12345,,사번 삭제 후 다시 질문
+(예시) 거래처,단어 목록,한빛상사;새봄물산,,
+(예시) 공사번호,정규식,PRJ-[0-9]{4},PRJ-0000,
+(예시) 채용 결과,AI 판단,지원자의 합격 여부를 묻는 질문,채용 공고 작성,채용 결과는 인사팀에 문의`
 /** 이름이 (예시)로 시작하는 줄은 올려도 넣지 않는다. 맨 앞의 BOM이 있어야 엑셀에서 한글이 깨지지 않는다 */
 const ITEM_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${HEAD.join()}\r\n${EXAMPLES.replace(/\n/g, '\r\n')}\r\n`)}`
 
@@ -386,27 +410,19 @@ function readItems(text: string, items: Item[]): FileRow[] {
   const list = rows
     .filter(([name]) => !name.startsWith('(예시)'))
     .map((row, i) => {
-      const [name = '', how = '', body = '', act = '', skip = '', msg = ''] = row
+      const [name = '', how = '', body = '', skip = '', msg = ''] = row
       const h = HOW_KEYS.find((key) => HOWS[key][0] === how)
-      const a = (['block', 'mask', 'log'] as Act[]).find((key) => ACTS[key] === act)
       const isList = h === 'word' || h === 'shape'
       const g: Item = {
         ...EMPTY,
-        id: `f${Date.now()}${i}`,
+        id: -1 - i, // 이름이 겹치는지 볼 때 서로 다른 항목이 되게 한다
         name,
         how: h ?? 'shape',
         body: isList ? body.replace(/;/g, ', ') : body,
-        act: a ?? 'block',
         skip: skip.replace(/;/g, ', '),
         msg,
       }
-      const bad = !h
-        ? `찾는 방법 오류: ${how || '빈칸'}`
-        : !a
-          ? `처리 오류: ${act || '빈칸'}`
-          : h === 'ai' && a === 'mask'
-            ? 'AI 판단은 가리기 불가'
-            : wrong(g, seen)
+      const bad = h ? wrong(g, seen) : `찾는 방법 오류: ${how || '빈칸'}`
       if (!bad) seen.push(g)
       return { g, bad }
     })
@@ -415,10 +431,10 @@ function readItems(text: string, items: Item[]): FileRow[] {
 }
 
 /** 서식을 채운 파일로 여러 항목을 한 번에 넣는다. 틀린 줄은 이유를 보여주고 뺀다 */
-function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => void }) {
+function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
   const [fileName, setFileName] = useState('')
   const [rows, setRows] = useState<FileRow[]>([])
-  const [error, setError] = useState('')
+  const { isSending, error, setError, send } = useSend()
   const [isOver, setIsOver] = useState(false)
   const good = rows.filter((r) => !r.bad)
   async function read(file?: File) {
@@ -449,7 +465,7 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
         void read(e.dataTransfer.files[0])
       }}
     >
-      <a className="rail-link" href={ITEM_FORM} download="가드레일_항목_서식.csv">
+      <a className="rail-link" href={ITEM_FORM} download="검사_항목_서식.csv">
         <Download size={16} aria-hidden /> CSV 서식 다운로드
       </a>
       <label className={isOver ? 'rail-drop dragging' : 'rail-drop'}>
@@ -481,7 +497,7 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
               <span className="muted">
                 {HOWS[g.how][0]} · {g.body}
               </span>
-              {bad ? <span className="over small">{bad}</span> : <ActLabel act={g.act} />}
+              {bad && <span className="over small">{bad}</span>}
             </li>
           ))}
         </ul>
@@ -491,7 +507,7 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
         <button type="button" onClick={onClose}>
           취소
         </button>
-        <button type="button" className="primary" disabled={!good.length} onClick={() => onAdd(good.map(({ g }) => g))}>
+        <button type="button" className="primary" disabled={!good.length || isSending} onClick={() => void send(() => onAdd(good.map(({ g }) => g)))}>
           {good.length ? `${good.length}개 추가` : '추가'}
         </button>
       </div>
@@ -499,46 +515,67 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
   )
 }
 
-export function AddItems({ guard, onClose, onAdd }: { guard: Guard; onClose: () => void; onAdd: (list: Item[]) => void }) {
-  const [tab, setTab] = useState<'ready' | 'own' | 'file'>('ready')
-  const [picked, setPicked] = useState<string[]>([])
+export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
+  const [isFile, setIsFile] = useState(false)
   return (
-    <Dialog title={`${guard.name || '새 가드레일'}에 항목 추가`} onClose={onClose}>
+    <Dialog title="검사 항목 추가" onClose={onClose}>
       <div className="tabs rail-tabs">
-        {(
-          [
-            ['ready', '준비된 항목'],
-            ['own', '직접 만들기'],
-            ['file', '파일'],
-          ] as const
-        ).map(([t, name]) => (
-          <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
-            {name}
-          </button>
-        ))}
+        <button type="button" aria-pressed={!isFile} onClick={() => setIsFile(false)}>
+          직접 만들기
+        </button>
+        <button type="button" aria-pressed={isFile} onClick={() => setIsFile(true)}>
+          파일
+        </button>
       </div>
-      {tab === 'ready' && (
-        <div className="rail-form">
-          <ReadyList items={guard.items} picked={picked} onPick={setPicked} />
-          <div className="security-actions">
-            <button type="button" onClick={onClose}>
-              취소
-            </button>
-            <button type="button" className="primary" disabled={!picked.length} onClick={() => onAdd(READY.filter((r) => picked.includes(r.id)))}>
-              {picked.length ? `${picked.length}개 추가` : '추가'}
-            </button>
-          </div>
-        </div>
-      )}
-      {tab === 'own' && <ItemForm items={guard.items} button="추가" onClose={onClose} onSave={(i) => onAdd([{ ...i, id: `n${Date.now()}` }])} />}
-      {tab === 'file' && <FileForm items={guard.items} onClose={onClose} onAdd={onAdd} />}
+      {isFile ? <FileForm items={items} onClose={onClose} onAdd={onAdd} /> : <ItemForm items={items} onClose={onClose} onSave={(i) => onAdd([i])} />}
     </Dialog>
   )
 }
 
-export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose: () => void; onSave: (name: string, items: Item[]) => Promise<void> }) {
+export function PickItems({
+  name,
+  items,
+  old,
+  onClose,
+  onPick,
+}: {
+  name: string
+  items: Item[]
+  old: Picked[]
+  onClose: () => void
+  onPick: (list: Picked[]) => void
+}) {
+  const [picked, setPicked] = useState(old.map(({ id }) => id))
+  return (
+    <Dialog title={`${name || '이름 없음'} 항목 고르기`} onClose={onClose}>
+      <div className="rail-form">
+        <PickList items={items} picked={picked} onPick={setPicked} />
+        <div className="security-actions">
+          <button type="button" onClick={onClose}>
+            취소
+          </button>
+          <button type="button" className="primary" onClick={() => onPick(pickedOf(items, picked, old))}>
+            {picked.length}개 담기
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+export function NewGuard({
+  names,
+  items,
+  onClose,
+  onSave,
+}: {
+  names: string[]
+  items: Item[]
+  onClose: () => void
+  onSave: (name: string, items: Picked[]) => Promise<void>
+}) {
   const [name, setName] = useState('')
-  const [picked, setPicked] = useState<string[]>([])
+  const [picked, setPicked] = useState<number[]>([])
   const { isSending, error, setError, send } = useSend()
   return (
     <Dialog title="새 가드레일" onClose={onClose}>
@@ -548,13 +585,8 @@ export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose
           e.preventDefault()
           const n = name.trim()
           if (!n) return setError('이름 입력 필요')
-          if (guards.some((g) => g.name === n)) return setError('같은 이름 있음')
-          void send(() =>
-            onSave(
-              n,
-              READY.filter((r) => picked.includes(r.id)),
-            ),
-          )
+          if (names.includes(n)) return setError('같은 이름 있음')
+          void send(() => onSave(n, pickedOf(items, picked, [])))
         }}
       >
         <label>
@@ -571,8 +603,8 @@ export function NewGuard({ guards, onClose, onSave }: { guards: Guard[]; onClose
           />
         </label>
         <fieldset>
-          <legend>준비된 항목</legend>
-          <ReadyList items={[]} picked={picked} onPick={setPicked} />
+          <legend>검사 항목</legend>
+          <PickList items={items} picked={picked} onPick={setPicked} />
         </fieldset>
         {error && (
           <p role="alert" className="notice danger">

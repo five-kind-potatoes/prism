@@ -191,16 +191,44 @@ func TestLoadRulesInDB(t *testing.T) {
 	if r := mine(); r != nil {
 		t.Fatalf("없는 항목이 있다: %+v", r)
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO guardrail_items (guardrail_id, position, name, method, find_values, skip_values, action, message)
-		VALUES ($1, 1, $2, 'word', '{시험단어}', '{시험단어장}', 'block', '안내')`, id, name); err != nil {
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var item, other int64
+	if err := db.QueryRow(ctx, `INSERT INTO guardrail_items (name, method, find_values, skip_values, message)
+		VALUES ($1, 'word', '{시험단어}', '{시험단어장}', '안내') RETURNING id`, name).Scan(&item); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, `UPDATE guardrails SET version = version + 1 WHERE id = $1`, id); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() {
+		db.Exec(ctx, `DELETE FROM guardrails WHERE name LIKE $1 || '%'`, name)
+		db.Exec(ctx, `DELETE FROM guardrail_items WHERE id = $1`, item)
+	})
+	if r := mine(); r != nil {
+		t.Errorf("가드레일에 담지 않은 항목을 검사한다: %+v", r)
 	}
-	if r := mine(); r == nil || r.Action != actBlock || r.Message != "안내" || r.skips == nil {
+	exec(`INSERT INTO guardrail_members VALUES ($1, $2, 1, 'mask')`, id, item)
+	exec(`UPDATE guardrails SET version = version + 1 WHERE id = $1`, id)
+	if r := mine(); r == nil || r.Action != actMask || r.Message != "안내" || r.skips == nil {
 		t.Errorf("저장한 항목 = %+v", r)
 	}
+	// 다른 가드레일이 같은 항목을 막기로 담으면 막는다
+	if err := db.QueryRow(ctx, `INSERT INTO guardrails (name) VALUES ($1 || '-2') RETURNING id`, name).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO guardrail_members VALUES ($1, $2, 1, 'block')`, other, item)
+	exec(`UPDATE guardrails SET version = version + 1 WHERE id = $1`, other)
+	if r := mine(); r == nil || r.Action != actBlock {
+		t.Errorf("가장 강한 처리가 아니다: %+v", r)
+	}
+	// 항목만 고쳐도 바로 적용된다
+	exec(`UPDATE guardrail_items SET message = '새 안내', version = version + 1 WHERE id = $1`, item)
+	if r := mine(); r == nil || r.Message != "새 안내" {
+		t.Errorf("고친 항목 = %+v", r)
+	}
+	exec(`DELETE FROM guardrails WHERE id = $1`, other)
 	db.Exec(ctx, `DELETE FROM guardrails WHERE id = $1`, id)
 	if r := mine(); r != nil {
 		t.Errorf("지운 항목이 남았다: %+v", r)
