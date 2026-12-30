@@ -1,0 +1,61 @@
+# dev에 합쳐질 때마다 이미지를 만든 결과를 저장한다. 다른 PR의 ci가 이 결과를 가져다 쓴다
+# GitHub의 캐시는 PR끼리 나눠 쓸 수 없고, 합칠 브랜치(dev)에 저장한 것만 가져올 수 있다
+name: ci-cache
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ["docs/**", "deploy/**", "*.md"]
+
+permissions:
+  contents: read
+
+# 연달아 합쳐지면 마지막 것만 저장한다
+concurrency:
+  group: ci-cache
+  cancel-in-progress: true
+
+env:
+  COMPOSE_FILE: compose.yml:compose.ci.yml
+
+jobs:
+  save:
+    name: 빌드 결과 저장
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+
+      - name: 이미지 빌드 도구 준비하기
+        uses: docker/setup-buildx-action@v4
+
+      # mode=max는 중간 단계(라이브러리 설치)까지 저장한다
+      # migrate와 router-api는 중간 단계가 크고 거의 바뀌지 않아 마지막 결과만 저장한다
+      - name: 이미지를 만들고 결과 저장하기
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: |
+            compose.yml
+            compose.ci.yml
+          targets: migrate,gateway-api,console-api,console-test,router-api,fake-llm,fake-company,client-app,console-web
+          set: |
+            migrate.cache-to=type=gha,scope=migrate,mode=min
+            router-api.cache-to=type=gha,scope=router-api,mode=min
+            gateway-api.cache-to=type=gha,scope=gateway-api,mode=max
+            console-api.cache-to=type=gha,scope=console-api,mode=max
+            console-test.cache-to=type=gha,scope=console-test,mode=max
+            fake-llm.cache-to=type=gha,scope=fake-llm,mode=max
+            fake-company.cache-to=type=gha,scope=fake-company,mode=max
+            client-app.cache-to=type=gha,scope=client-app,mode=max
+            console-web.cache-to=type=gha,scope=console-web,mode=max
+
+      - name: Go 컴파일 결과 가져오고, 끝나면 저장하기
+        uses: actions/cache@v6
+        with:
+          path: .cache/go
+          key: go-${{ hashFiles('gateway-api/**') }}
+          restore-keys: go-
+
+      - name: gateway-api 테스트를 컴파일만 하기
+        run: docker compose run --rm --no-deps gateway-test sh -c "go vet ./... && go test -run '^$' ./..."
