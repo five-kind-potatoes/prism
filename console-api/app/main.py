@@ -14,6 +14,7 @@ from app import (
     providers,
     requests,
     roster,
+    security,
     stats,
     teams,
 )
@@ -35,6 +36,7 @@ app.include_router(limits.router)
 app.include_router(models.router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
+app.include_router(security.router)
 app.include_router(requests.router)
 app.include_router(stats.router)
 

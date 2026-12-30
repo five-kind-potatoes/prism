@@ -66,7 +66,7 @@ def me(actor: Actor) -> Me:
     )
 
 
-def count_try(login_id: str) -> None:
+def count_try(login_id: str) -> int:
     """비밀번호를 확인하기 전에 먼저 센다. 한꺼번에 여러 번 시도해도 한도를 못 넘는다."""
     with connect() as conn:
         conn.execute(
@@ -89,6 +89,17 @@ def count_try(login_id: str) -> None:
             f"로그인 실패 횟수 초과. {LOCK_MINUTES}분 후 재시도.",
             headers={"Retry-After": str(LOCK_MINUTES * 60)},
         )
+    return count
+
+
+def record_lock(login_id: str) -> None:
+    """보안총괄에서 볼 수 있게 잠긴 것을 남긴다. 없는 아이디면 남기지 않는다."""
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO login_locks (account_id)"
+            " SELECT account_id FROM login_passwords WHERE login_id = %s",
+            (login_id,),
+        )
 
 
 def check_by_password(login_id: str, password: str) -> dict:
@@ -97,7 +108,7 @@ def check_by_password(login_id: str, password: str) -> dict:
     회사 로그인(company_login.py)은 다른 방법으로 계정을 찾는다. 그다음의 start_session,
     권한, 로그인한 뒤의 코드는 함께 쓴다.
     """
-    count_try(login_id)
+    count = count_try(login_id)
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             SQL(
@@ -113,6 +124,8 @@ def check_by_password(login_id: str, password: str) -> dict:
         )
         found = cur.fetchone()
     if not check_password(password, found["password_hash"] if found else NOBODY):
+        if count == MAX_FAILURES:
+            record_lock(login_id)
         raise WRONG
     # NOBODY의 비밀번호는 아무도 모르므로 여기 오면 계정이 있다
     with connect() as conn:

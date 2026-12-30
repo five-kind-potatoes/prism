@@ -1,13 +1,14 @@
 import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Grant, type Permission, type Place, type Position, type PositionGrant, type Role, type Team } from './consoleApi'
-import { addDays, dayLabel, exactTime, today } from './format'
+import { dayLabel, exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { RosterDialog } from './RosterDialog'
 import { SecurityRecords } from './SecurityRecords'
+import { useSuspendPeriod } from './SuspendPeriod'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
@@ -42,8 +43,6 @@ const loadAccounts = async () => {
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
 type Work = 'move' | 'password'
-/** 계정을 중지할 날수. 오늘도 하루로 센다 */
-const SUSPEND_DAYS = [3, 7, 30]
 
 /** 챗봇과 콘솔에 로그인하는 계정. 콘솔 권한은 권한관리에서 나눠 준다 */
 export function AccountPage({ myNo }: { myNo: string }) {
@@ -197,13 +196,11 @@ export function AccountPage({ myNo }: { myNo: string }) {
 /** 마지막 날이 지나면 저절로 풀린다. 사유는 인사 정보라서 받지 않는다 */
 function SuspendDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [period, setPeriod] = useState(account.suspended_through ? 'date' : account.is_active ? '7' : 'open')
-  const [picked, setPicked] = useState(account.suspended_through ?? '')
+  const { through, fields } = useSuspendPeriod(account)
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  const through = period === 'open' ? null : period === 'date' ? picked : addDays(today(), Number(period) - 1)
   function save(event: FormEvent) {
     event.preventDefault()
     void send(async () => {
@@ -217,28 +214,7 @@ function SuspendDialog({ account, onClose }: { account: Account; onClose: () => 
         <h2 id="suspend-title">
           {account.name} {account.is_active ? '계정 중지' : '계정 중지 기간 변경'}
         </h2>
-        <label>
-          기간
-          <select value={period} onChange={(event) => setPeriod(event.target.value)}>
-            {SUSPEND_DAYS.map((days) => (
-              <option key={days} value={days}>
-                {days}일
-              </option>
-            ))}
-            <option value="date">종료일 지정</option>
-            <option value="open">직접 풀 때까지</option>
-          </select>
-        </label>
-        {period === 'date' && (
-          <label>
-            종료일
-            <input type="date" required min={today()} value={picked} onChange={(event) => setPicked(event.target.value)} />
-          </label>
-        )}
-        <p className="notice warn">
-          현재 로그인 즉시 종료.
-          {through && ` ${dayLabel(through)}까지 중지, ${dayLabel(addDays(through, 1))}부터 사용 가능.`}
-        </p>
+        {fields}
         <Failure error={error} />
         <div className="actions">
           <button type="button" disabled={isSending} onClick={() => dialog.current?.close()}>
@@ -607,7 +583,7 @@ function resultOf({ status_code }: AdminAction): string {
 }
 
 /** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
-export function ActionPage({ isSecurity, myName }: { isSecurity: boolean; myName: string }) {
+export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
   return (
     <>
       <div className="tabs action-tabs" role="group" aria-label="기록 종류">
@@ -618,7 +594,7 @@ export function ActionPage({ isSecurity, myName }: { isSecurity: boolean; myName
           보안
         </button>
       </div>
-      {isSecurity ? <SecurityRecords myName={myName} /> : <Actions />}
+      {isSecurity ? <SecurityRecords /> : <Actions />}
     </>
   )
 }

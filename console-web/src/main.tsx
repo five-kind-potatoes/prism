@@ -47,9 +47,9 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
   [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
-  [ACTION_PAGE]: ({ section, me }) => <ActionPage isSecurity={section === 'security'} myName={me.name} />,
+  [ACTION_PAGE]: ({ section }) => <ActionPage isSecurity={section === 'security'} />,
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
-  [SECURITY_PAGE]: ({ me }) => <SecurityPage myName={me.name} />,
+  [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
   [GUARDRAIL_PAGE]: () => <GuardPage />,
 }
 

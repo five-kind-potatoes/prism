@@ -940,9 +940,9 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-records thead th { position: sticky; top: 0; background: var(--surface); }
 .security-short { max-height: 256px; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
 .security-guard { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: center; gap: 8px; padding-block: 12px; }
-.security-guard svg { color: var(--amber); }
+.security-guard svg { color: var(--green); }
+.security-guard.off svg { color: var(--amber); }
 .security-guard > :last-child { text-align: right; }
-.security-all-on { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--green); }
 .security-week { margin-top: 16px; }
 .security-link { margin-bottom: 12px; }
 .card h2.security-link a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -8px; padding: 4px 8px; border-radius: 8px; color: inherit; text-decoration: none; }

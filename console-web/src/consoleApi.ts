@@ -220,6 +220,47 @@ export type SavedGuardrail = { id: number; name: string; version: number; items:
 export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
 export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
 
+/** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
+export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
+/** 관리자가 판단할 일. 무엇을 올리는지는 서버의 app/security.py가 정한다 */
+export type SecurityTask = {
+  id: string
+  type: 'info' | 'login' | 'guard'
+  level: '심각' | '주의'
+  title: string
+  /** 팀 이름. 가드레일이면 "가드레일" */
+  place: string
+  at: string | null
+  count: number
+  month_count: number
+  past_reviews: number
+  /** 사번 */
+  person: string | null
+  /** 사번이 명단에 없으면 비어 있다 */
+  account_id: number | null
+  is_active: boolean
+  hits: SecurityHit[]
+}
+export type SecurityOverview = {
+  tasks: SecurityTask[]
+  guardrails: { name: string; checks: number; log_only: number }[]
+  /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
+  off_checks: string[]
+}
+export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
+/** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */
+export type SecurityReview = {
+  id: number
+  result: SecurityResult | '다시 열기'
+  task: SecurityTask
+  reason: string | null
+  /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */
+  suspended_through: string | null
+  name: string
+  created_at: string
+  can_reopen: boolean
+}
+
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -253,6 +294,11 @@ export const consoleApi = {
   tryGuardrail: (text: string, items: GuardrailItem[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
   suggestItem: (name: string) => call<{ criteria: string; exclude: string; message: string }>('POST', '/guardrails/suggest', { name }),
   guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
+  security: () => call<SecurityOverview>('GET', '/security'),
+  securityReviews: () => call<SecurityReview[]>('GET', '/security/reviews'),
+  /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
+  reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
+  reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),

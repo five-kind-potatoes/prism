@@ -35,6 +35,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `login_passwords` | 전체 관리자의 아이디와 비밀번호 해시. 직원 비밀번호를 켠 회사면 직원 것도 있음 |
 | `login_sessions` | 로그인해 있는 브라우저 |
 | `login_failures` | 비밀번호를 틀린 횟수 |
+| `login_locks` | 로그인이 잠긴 기록 |
+| `security_reviews` | 보안총괄에서 관리자가 내린 판단 |
 | `login_settings` | 켜 둔 로그인 방식과 회사 로그인 연결 정보. 줄은 하나만 있음 |
 | `company_logins` | 직원과 회사 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |

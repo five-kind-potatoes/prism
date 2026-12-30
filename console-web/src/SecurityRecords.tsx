@@ -1,41 +1,66 @@
 import { useState } from 'react'
-import { consoleApi, type GuardrailRecord } from './consoleApi'
+import { consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
+import { dayLabel, timeLabel } from './format'
+import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
-import { Fact, Frame, Hits, useToast } from './SecurityDialog'
-import { RESULTS, type Result, type SecurityRecord } from './securityExample'
-import { reopenable, reopenTask, useSecurity } from './securityStore'
+import { Fact, Frame, Hits, useToast, whereLabel } from './SecurityDialog'
 
-/** 서버에 남은 가드레일 변경. 예시 기록과 번호가 겹치지 않게 음수로 둔다 */
-const guardRecord = ({ id, guardrail, summary, reason, name, created_at }: GuardrailRecord): SecurityRecord => ({
-  id: -id,
+const RESULTS = ['확인 완료', '개인정보 맞음', '개인정보 아님', '계정 중지', '꺼진 상태 유지', '다시 열기', '가드레일 변경'] as const
+/** 보안총괄에서 처리한 일이나 가드레일을 바꾼 일. review는 보안총괄에서 처리한 일에만 있다 */
+type Row = { key: string; result: (typeof RESULTS)[number]; title: string; place: string; by: string; at: string; reason: string | null; review?: SecurityReview }
+
+const reviewRow = (review: SecurityReview): Row => ({
+  key: `review-${review.id}`,
+  result: review.result,
+  title: review.task.title,
+  place: review.task.place,
+  by: review.name,
+  at: review.created_at,
+  reason: review.reason,
+  review,
+})
+const guardRow = ({ id, guardrail, summary, reason, name, created_at }: GuardrailRecord): Row => ({
+  key: `guard-${id}`,
   result: '가드레일 변경',
   title: `${guardrail}: ${summary}`,
-  team: '가드레일',
+  place: '가드레일',
   by: name,
-  time: new Date(created_at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-  reason: reason ?? undefined,
+  at: created_at,
+  reason,
 })
+async function loadRows(): Promise<Row[]> {
+  const [reviews, changes] = await Promise.all([consoleApi.securityReviews(), consoleApi.guardrailChanges()])
+  return [...reviews.map(reviewRow), ...changes.map(guardRow)].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}
 
-/** 작업 기록의 보안 탭. 보안총괄에서 처리한 일이고, 고치거나 지울 수 없다 */
-export function SecurityRecords({ myName }: { myName: string }) {
-  const security = useSecurity()
-  const changes = useLoad(consoleApi.guardrailChanges)
-  const [result, setResult] = useState<Result | ''>('')
-  const [open, setOpen] = useState<SecurityRecord | null>(null)
+/** 작업 기록의 보안 탭. 보안총괄에서 처리한 일과 가드레일을 바꾼 일이고, 고치거나 지울 수 없다 */
+export function SecurityRecords() {
+  const loaded = useLoad(loadRows)
+  const [result, setResult] = useState('')
+  const [open, setOpen] = useState<Row | null>(null)
   const [toast, setMessage] = useToast()
-  const shown = [...(changes.data ?? []).map(guardRecord), ...security.records].filter((record) => !result || record.result === result)
-  const task = open && reopenable(security, open)
+  const { isSending, error, setError, send } = useSend()
+  if (!loaded.data) return <Waiting {...loaded} />
+  const shown = loaded.data.filter((row) => !result || row.result === result)
+  const review = open?.review
+  function reopen(id: number) {
+    void send(async () => {
+      await consoleApi.reopenSecurityReview(id)
+      setOpen(null)
+      setMessage('처리할 일로 다시 열림')
+      loaded.retry()
+    })
+  }
   return (
     <>
-      <p className="notice info">가드레일 변경은 실제 기록, 나머지는 예시 데이터.</p>
-      {(!changes.data || changes.error) && <Waiting {...changes} />}
+      {loaded.error && <Waiting {...loaded} />}
       <section className="card">
         <div className="filters">
           <h2>
             보안 처리 <span className="muted">{shown.length}</span>
           </h2>
-          <select aria-label="처리" value={result} onChange={(event) => setResult(event.target.value as Result | '')}>
+          <select aria-label="처리" value={result} onChange={(event) => setResult(event.target.value)}>
             <option value="">전체 처리</option>
             {RESULTS.map((name) => (
               <option key={name}>{name}</option>
@@ -57,17 +82,17 @@ export function SecurityRecords({ myName }: { myName: string }) {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((record) => (
-                  <tr key={record.id}>
+                {shown.map((row) => (
+                  <tr key={row.key}>
                     <th scope="row">
-                      {record.title}
-                      <span className="small muted policy-note">{record.team}</span>
+                      {row.title}
+                      <span className="small muted policy-note">{row.place}</span>
                     </th>
-                    <td data-label="처리">{record.result}</td>
-                    <td data-label="처리자">{record.by}</td>
-                    <td data-label="시각">{record.time}</td>
+                    <td data-label="처리">{row.result}</td>
+                    <td data-label="처리자">{row.by}</td>
+                    <td data-label="시각">{timeLabel(row.at)}</td>
                     <td>
-                      <button aria-label={`${record.title} ${record.result} 상세`} onClick={() => setOpen(record)}>
+                      <button aria-label={`${row.title} ${row.result} 상세`} onClick={() => setOpen(row)}>
                         상세
                       </button>
                     </td>
@@ -79,29 +104,39 @@ export function SecurityRecords({ myName }: { myName: string }) {
         )}
       </section>
       {open && (
-        <Frame title={open.title} note={open.task ? `${open.team} · ${open.task.time} 발생` : open.team} onClose={() => setOpen(null)}>
+        <Frame
+          title={open.title}
+          note={review ? whereLabel(review.task) : open.place}
+          onClose={() => {
+            setOpen(null)
+            setError('')
+          }}
+        >
           <dl className="security-facts">
             <Fact name="처리" value={open.result} />
             <Fact name="처리자" value={open.by} />
-            <Fact name="처리 시각" value={open.time} />
+            <Fact name="처리 시각" value={timeLabel(open.at)} />
           </dl>
-          {open.reason && <p>{open.result === '계정 중지' ? '중지 사유' : '사유'}: {open.reason}</p>}
-          {open.task?.type === 'info' && <Hits hits={open.task.hits} />}
-          {open.result === '계정 중지' && (
+          {open.result === '계정 중지' && <p>중지 기간: {review?.suspended_through ? `${dayLabel(review.suspended_through)}까지` : '직접 풀 때까지'}</p>}
+          {open.reason && (
             <p>
-              <a href={pageLink('조직/사용자관리')}>사용자관리</a>에서 다시 사용 가능.
+              {open.result === '계정 중지' ? '중지 사유' : '사유'}: {open.reason}
             </p>
           )}
-          {task && (
+          {review?.task.type === 'info' && <Hits hits={review.task.hits} />}
+          {open.result === '계정 중지' && (
+            <p>
+              <a href={pageLink('조직/사용자관리')}>사용자관리</a>에서 중지 해제 가능.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="notice danger">
+              {error}
+            </p>
+          )}
+          {review?.can_reopen && (
             <div className="security-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  reopenTask(task, myName)
-                  setOpen(null)
-                  setMessage('처리할 일로 다시 열림')
-                }}
-              >
+              <button type="button" disabled={isSending} onClick={() => reopen(review.id)}>
                 다시 열기
               </button>
             </div>

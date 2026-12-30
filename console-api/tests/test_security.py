@@ -1,0 +1,292 @@
+"""보안총괄의 처리할 일과 판단을 실제 DB로 테스트한다. 만든 것은 끝날 때 지운다."""
+
+import json
+import os
+import uuid
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.auth import COOKIES
+from app.db import connect
+from app.login import MAX_FAILURES
+from app.main import app
+
+root = TestClient(app, headers={"Authorization": f"Bearer {os.environ['ADMIN_TOKEN']}"})
+
+
+@pytest.fixture
+def employee():
+    """직원 하나와 팀, 키. (사번, 계정 번호, 팀 번호, 키 번호)"""
+    no = f"test-{uuid.uuid4().hex[:12]}"
+    with connect() as conn:
+        is_on = conn.execute("SELECT is_password_on FROM login_settings").fetchone()
+        conn.execute("UPDATE login_settings SET is_password_on = true")
+        team = conn.execute(
+            "INSERT INTO teams (name) VALUES (%s) RETURNING id", (no,)
+        ).fetchone()[0]
+        key = conn.execute(
+            "INSERT INTO api_keys (team_id, name, key_prefix, key_hash)"
+            " VALUES (%s, '시험 서비스', 'test', sha256(%s)) RETURNING id",
+            (team, no.encode()),
+        ).fetchone()[0]
+    made = root.post(
+        "/accounts", json={"employee_no": no, "name": "홍길동", "team_id": team}
+    ).json()
+    yield no, made["id"], team, key
+    with connect() as conn:
+        conn.execute("UPDATE login_settings SET is_password_on = %s", is_on)
+        conn.execute(
+            "DELETE FROM security_reviews WHERE person = %s OR task_id LIKE %s",
+            (no, f"info:service/{key}:%"),
+        )
+        conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team,))
+        conn.execute("DELETE FROM login_failures WHERE login_id = %s", (no,))
+        conn.execute("DELETE FROM login_accounts WHERE id = %s", (made["id"],))
+        conn.execute("DELETE FROM api_keys WHERE id = %s", (key,))
+        conn.execute("DELETE FROM teams WHERE id = %s", (team,))
+
+
+@pytest.fixture
+def no_card_check():
+    """카드번호 검사를 뺀다. 끝나면 처음대로 돌려놓는다."""
+    with connect() as conn:
+        rows = conn.execute(
+            "UPDATE guardrail_items SET action = 'log' WHERE built_in = 'card'"
+            " RETURNING id, (SELECT action FROM guardrail_items old"
+            " WHERE old.id = guardrail_items.id)"
+        ).fetchall()
+    yield
+    with connect() as conn:
+        for item_id, action in rows:
+            conn.execute(
+                "UPDATE guardrail_items SET action = %s WHERE id = %s",
+                (action, item_id),
+            )
+        conn.execute("DELETE FROM security_reviews WHERE task_id = 'guard:card'")
+        conn.execute("DELETE FROM guardrail_changes WHERE summary = '카드번호 변경'")
+
+
+def block(employee, count, user=..., days_ago=0):
+    no, _, team, key = employee
+    # 자정 근처에 시험해도 같은 날이 되게 시각을 하나로 맞춘다
+    with connect() as conn:
+        for _ in range(count):
+            conn.execute(
+                """
+                INSERT INTO request_logs
+                    (id, team_id, api_key_id, task_name, user_id, model_alias,
+                     is_streaming, status_code, error_code, personal_info, latency_ms,
+                     created_at)
+                VALUES (%s, %s, %s, '문서 작성', %s, 'test', false, 400,
+                    'personal_info_blocked', %s, 1,
+                    clock_timestamp() - make_interval(days => %s))
+                """,
+                (
+                    uuid.uuid4(),
+                    team,
+                    key,
+                    no if user is ... else user,
+                    json.dumps({"주민등록번호": 2}),
+                    days_ago,
+                ),
+            )
+
+
+def tasks(word):
+    found = root.get("/security").json()["tasks"]
+    return [task for task in found if word in task["id"]]
+
+
+def review(task, result, **more):
+    return root.post(
+        "/security/reviews",
+        json={"task_id": task["id"], "seen_until": task["at"], "result": result} | more,
+    )
+
+
+def test_하루에_세_번_막히면_처리할_일이_된다(employee):
+    block(employee, 2)
+    assert tasks(employee[0]) == []
+    block(employee, 1)
+    (task,) = tasks(employee[0])
+    assert task["title"] == "홍길동 주민등록번호 3회 차단"
+    assert (task["level"], task["count"], task["month_count"]) == ("주의", 3, 3)
+    assert task["place"] == employee[0]
+    assert task["is_active"]
+    assert task["hits"][0]["task_name"] == "문서 작성"
+    assert task["hits"][0]["kinds"] == {"주민등록번호": 2}
+    block(employee, 2)
+    assert tasks(employee[0])[0]["level"] == "심각"
+
+
+def test_다른_날에_막힌_것은_합치지_않고_최근_30일에만_센다(employee):
+    block(employee, 2)
+    block(employee, 2, days_ago=3)
+    block(employee, 5, days_ago=40)
+    assert tasks(employee[0]) == []
+    block(employee, 1)
+    assert tasks(employee[0])[0]["month_count"] == 5
+
+
+def test_직원을_모르면_서비스로_모으고_계정을_중지할_수_없다(employee):
+    block(employee, 3, user=None)
+    (task,) = tasks(f"service/{employee[3]}:")
+    assert task["title"] == "시험 서비스 주민등록번호 3회 차단"
+    assert task["account_id"] is None
+    assert review(task, "계정 중지", reason="시험").status_code == 409
+    assert tasks(f"service/{employee[3]}:"), "실패한 처리는 기록하지 않는다"
+
+
+def test_판단을_남기면_빠지고_또_막히면_다시_나온다(employee):
+    block(employee, 3)
+    (task,) = tasks(employee[0])
+    done = review(task, "개인정보 맞음")
+    assert done.status_code == 201, done.text
+    assert done.json()["task"]["title"] == task["title"]
+    assert done.json()["name"] == "관리자 토큰"
+    assert tasks(employee[0]) == []
+    assert review(task, "개인정보 아님").status_code == 409, "두 번 처리하지 못한다"
+    block(employee, 3)
+    (again,) = tasks(employee[0])
+    assert (again["count"], again["past_reviews"]) == (3, 1)
+
+
+def test_화면을_연_뒤에_막힌_것은_판단에_넣지_않는다(employee):
+    block(employee, 3)
+    (task,) = tasks(employee[0])
+    block(employee, 3)
+    assert review(task, "개인정보 맞음").json()["task"]["count"] == 3
+    assert tasks(employee[0])[0]["count"] == 3
+
+
+def test_다시_열면_처리할_일로_돌아온다(employee):
+    block(employee, 3)
+    (task,) = tasks(employee[0])
+    done = review(task, "개인정보 아님").json()
+    assert done["can_reopen"]
+    reopened = root.post(f"/security/reviews/{done['id']}/reopen")
+    assert reopened.status_code == 201, reopened.text
+    assert tasks(employee[0])[0]["count"] == 3
+    assert root.post(f"/security/reviews/{done['id']}/reopen").status_code == 409
+    results = [
+        r["result"]
+        for r in root.get("/security/reviews").json()
+        if r["task"]["id"] == task["id"]
+    ]
+    assert results == ["다시 열기", "개인정보 아님"]
+
+
+def test_팝업에서_계정을_중지하면_실제_계정이_멈춘다(employee):
+    block(employee, 3)
+    (task,) = tasks(employee[0])
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    end = str(today + timedelta(days=2))
+    past = str(today - timedelta(days=1))
+    assert review(task, "계정 중지").status_code == 422, "사유가 있어야 한다"
+    late = review(task, "계정 중지", reason="시험", suspended_through=past)
+    assert late.status_code == 422
+    done = review(task, "계정 중지", reason="반복 입력", suspended_through=end)
+    assert done.status_code == 201, done.text
+    assert (done.json()["reason"], done.json()["suspended_through"]) == (
+        "반복 입력",
+        end,
+    )
+    assert not done.json()["can_reopen"]
+    account = next(a for a in root.get("/accounts").json() if a["id"] == employee[1])
+    assert (account["is_active"], account["suspended_through"]) == (False, end)
+
+
+def test_마지막_전체_관리자는_중지하지_못하고_기록도_남지_않는다(employee):
+    with connect() as conn:
+        others = conn.execute(
+            "UPDATE login_accounts SET is_active = false"
+            " WHERE role = 'admin' AND is_active RETURNING id"
+        ).fetchall()
+    try:
+        root.patch(f"/accounts/{employee[1]}", json={"role": "admin"})
+        block(employee, 3)
+        (task,) = tasks(employee[0])
+        assert review(task, "계정 중지", reason="시험").status_code == 409
+        assert len(tasks(employee[0])) == 1
+    finally:
+        with connect() as conn:
+            conn.execute(
+                "UPDATE login_accounts SET is_active = true WHERE id = ANY(%s)",
+                ([row[0] for row in others],),
+            )
+
+
+def test_로그인이_잠기면_처리할_일이_된다(employee):
+    client = TestClient(app)
+    body = {"login_id": employee[0], "password": "wrong", "app": "chat"}
+    for _ in range(MAX_FAILURES - 1):
+        assert client.post("/auth/login", json=body).status_code == 401
+    assert tasks(f"login:{employee[1]}:") == []
+    client.post("/auth/login", json=body)
+    assert client.post("/auth/login", json=body).status_code == 429
+    (task,) = tasks(f"login:{employee[1]}:")
+    assert task["title"] == f"홍길동 로그인 {MAX_FAILURES}회 실패"
+    assert task["level"] == "주의"
+    assert review(task, "개인정보 맞음").status_code == 422
+    assert review(task, "확인 완료").status_code == 201
+    assert tasks(f"login:{employee[1]}:") == []
+
+
+def test_없는_아이디로_틀린_것은_남기지_않는다():
+    login_id = f"none-{uuid.uuid4().hex[:8]}"
+    with connect() as conn:
+        before = conn.execute("SELECT count(*) FROM login_locks").fetchone()
+    body = {"login_id": login_id, "password": "wrong", "app": "chat"}
+    for _ in range(MAX_FAILURES + 1):
+        TestClient(app).post("/auth/login", json=body)
+    with connect() as conn:
+        assert conn.execute("SELECT count(*) FROM login_locks").fetchone() == before
+        conn.execute("DELETE FROM login_failures WHERE login_id = %s", (login_id,))
+
+
+def test_기본_검사가_꺼지면_처리할_일이_되고_꺼_둘_수_있다(no_card_check):
+    assert "카드번호 기록만 함" in root.get("/security").json()["off_checks"]
+    (task,) = tasks("guard:card")
+    assert (task["title"], task["level"]) == ("카드번호 검사 기록만 함", "심각")
+    assert review(task, "확인 완료").status_code == 422
+    done = review(task, "꺼진 상태 유지").json()
+    assert done["can_reopen"]
+    assert tasks("guard:card") == []
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO guardrail_changes (guardrail_id, guardrail, summary, name)"
+            " VALUES (0, '시험', '카드번호 변경', '시험')"
+        )
+    assert len(tasks("guard:card")) == 1, "그 뒤에 또 바꾸면 다시 확인한다"
+
+
+def test_가드레일마다_항목_수를_알려_준다():
+    shown = root.get("/security").json()["guardrails"]
+    saved = root.get("/guardrails").json()
+    assert [(g["name"], g["checks"] + g["log_only"]) for g in shown] == [
+        (g["name"], sum(i["method"] != "ai" for i in g["items"])) for g in saved
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/security"),
+        ("GET", "/security/reviews"),
+        ("POST", "/security/reviews"),
+        ("POST", "/security/reviews/1/reopen"),
+    ],
+)
+def test_전체_관리자만_쓴다(employee, method, path):
+    grant = {"permission": "record.view", "team_ids": None}
+    changed = root.patch(f"/accounts/{employee[1]}", json={"permissions": [grant]})
+    assert changed.status_code == 200, changed.text
+    password = root.post(f"/accounts/{employee[1]}/reset-password").json()["password"]
+    client = TestClient(app, base_url="https://testserver")
+    body = {"login_id": employee[0], "password": password, "app": "console"}
+    assert client.post("/auth/login", json=body).status_code == 200
+    assert COOKIES["console"] in client.cookies
+    assert client.request(method, path, json={}).status_code == 403
