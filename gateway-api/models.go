@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
+	"net/http"
+	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -68,6 +72,49 @@ func findFallbacksInDB(db *pgxpool.Pool) findFallbacks {
 			)
 			ORDER BY f.position`, alias, task)
 		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (model, error) { return scanModel(row) })
+	}
+}
+
+// listAliases는 등록된 별칭을 모두 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
+type listAliases func(ctx context.Context) ([]string, error)
+
+func listAliasesInDB(db *pgxpool.Pool) listAliases {
+	return func(ctx context.Context) ([]string, error) {
+		rows, _ := db.Query(ctx, `SELECT alias FROM model_aliases ORDER BY alias`)
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+}
+
+// usableAliases는 이 키로 쓸 수 있는 별칭만 남긴다. prism-auto는 고를 수 있는 두 별칭을 모두 쓸 수 있을 때 맨 앞에 넣는다.
+func usableAliases(c caller, all []string) []string {
+	usable := []string{}
+	for _, alias := range all {
+		if alias != autoAlias && c.canUse(alias) {
+			usable = append(usable, alias)
+		}
+	}
+	if c.canUse(autoAlias) && slices.Contains(usable, defaultFastAlias) && slices.Contains(usable, defaultSmartAlias) {
+		usable = slices.Insert(usable, 0, autoAlias)
+	}
+	return usable
+}
+
+// showAliases는 이 키로 쓸 수 있는 별칭을 OpenAI의 모델 목록과 같은 모양으로 보여준다. 실제 모델 이름은 알리지 않는다.
+func showAliases(list listAliases) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		all, err := list(ctx)
+		if err != nil {
+			log.Printf("별칭 목록 확인 실패: %v", err)
+			writeError(w, http.StatusServiceUnavailable, "server_error", "models_unavailable", "지금은 모델 목록을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+			return
+		}
+		data := []object{}
+		for _, alias := range usableAliases(callerFrom(r.Context()), all) {
+			data = append(data, object{"id": alias, "object": "model", "created": 0, "owned_by": "prism"})
+		}
+		writeJSON(w, http.StatusOK, object{"object": "list", "data": data})
 	}
 }
 
