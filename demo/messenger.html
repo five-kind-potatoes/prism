@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>정글컴퍼니 메신저</title>
+<!-- 발표용 가짜 메신저. 브라우저로 이 파일을 열면 된다. 서버와 연결하지 않고, 대사는 아래 MESSAGES에 있다 -->
+<style>
+  :root {
+    --canvas: #faf9f7; --side: #f2f1ed; --surface: #fff; --hover: #e9e8e3;
+    --text: #18181b; --text-2: #52525b; --line: #dfded8;
+    --accent: #2563eb; --accent-dark: #1d4ed8; --mine: #dfe7ff; --alert: #dc2626; --ok: #15803d;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { height: 100vh; display: grid; grid-template-columns: 370px 1fr; background: var(--canvas); color: var(--text); font-size: 20px; line-height: 1.5; word-break: keep-all; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button { border: 0; background: none; text-align: left; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  aside { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .me { padding: 24px 24px 18px; }
+  .me b { display: block; font-size: 23px; }
+  .me span { color: var(--text-2); font-size: 17px; }
+  .left { margin: 0 24px 16px; padding: 14px 0; border-block: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .count { min-width: 44px; padding: 2px 12px; border-radius: 22px; text-align: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--hover); }
+  .count.has { background: var(--alert); color: #fff; }
+  .count.zero { background: var(--ok); color: #fff; }
+  #list { list-style: none; padding: 0 12px; overflow: auto; flex: 1; }
+  #list button { width: 100%; display: grid; grid-template-columns: 48px 1fr auto; gap: 2px 14px; align-items: center; padding: 14px 12px; border-radius: 12px; }
+  #list button:hover { background: var(--hover); }
+  #list button[aria-current=true] { background: var(--surface); box-shadow: 0 1px 3px #0f172a1f; }
+  #list .face { grid-row: span 2; }
+  #list .preview { grid-column: 2 / 4; color: var(--text-2); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--alert); }
+  .done { color: var(--ok); font-size: 16px; font-weight: 600; }
+  .face { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px; flex: none; }
+  .reset { padding: 14px 24px 18px; color: var(--text-2); font-size: 15px; }
+  .reset:hover { color: var(--text); }
+
+  main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .stage { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 18px; padding: 32px; text-align: center; }
+  .stage h1 { font-size: 46px; line-height: 1.3; letter-spacing: -.02em; text-wrap: balance; }
+  .stage p { font-size: 24px; color: var(--text-2); }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; padding: 14px 26px; border-radius: 12px; }
+  .primary:hover { background: var(--accent-dark); }
+  .primary:disabled { opacity: .45; cursor: default; }
+  .notes { width: min(780px, 100%); display: grid; gap: 14px; }
+  .note { width: 100%; display: flex; gap: 18px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px; box-shadow: 0 6px 20px #0f172a14; }
+  .note:hover { border-color: var(--accent); }
+  .note b { font-size: 19px; }
+  .note span.text { display: block; font-size: 25px; font-weight: 600; line-height: 1.4; }
+  .note, #list li { animation: in .35s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(-14px); } }
+
+  .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .chat header { display: flex; gap: 16px; align-items: center; padding: 18px 32px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .chat header b { font-size: 23px; display: block; line-height: 1.3; }
+  .chat header div span { color: var(--text-2); font-size: 17px; }
+  #log { flex: 1; min-height: 0; overflow: auto; padding: 28px 32px; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { max-width: min(760px, 82%); padding: 15px 20px; border-radius: 18px; font-size: 25px; background: var(--surface); border: 1px solid var(--line); align-self: flex-start; white-space: pre-line; }
+  .bubble.mine { align-self: flex-end; background: var(--mine); border-color: transparent; }
+  .when { display: flex; align-items: center; gap: 18px; margin: 6px 0; color: var(--text-2); font-size: 19px; font-weight: 600; }
+  .when::before, .when::after { content: ''; flex: 1; height: 2px; background: var(--line); }
+  .when.after { margin-top: 22px; color: var(--accent-dark); font-size: 22px; font-weight: 700; }
+  .when.after::before, .when.after::after { background: var(--accent); }
+  .bubble.new { animation: in .3s ease-out; }
+  .chat footer { border-top: 1px solid var(--line); background: var(--surface); padding: 16px 32px 20px; display: grid; gap: 14px; }
+  .compose { display: flex; gap: 14px; align-items: stretch; }
+  .draft { flex: 1; min-height: 60px; border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; background: var(--canvas); color: var(--text-2); }
+  .draft.on { color: var(--text); border-color: var(--accent); }
+  @media (max-width: 860px) { body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 38vh; } .me { padding-bottom: 8px; } .stage h1 { font-size: 32px; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="me"><b>노도현</b><span>정글컴퍼니 AX 총괄 관리자</span></div>
+  <div class="left"><span>해결할 문의</span><span id="count" class="count" role="status">0</span></div>
+  <ul id="list" aria-label="메시지"></ul>
+  <button class="reset" id="reset">처음부터 다시</button>
+</aside>
+<main id="main"></main>
+
+<script>
+// 순서대로 도착한다. preview는 알림에 보이는 한 줄, body는 열었을 때의 전체 내용이다
+const MESSAGES = [
+  {
+    name: '정회계', team: '재무팀', color: '#0f766e', time: '오전 9:02',
+    preview: '챗봇 비용만 1,000만 원이에요!',
+    body: ['도현님, 지난달 200만 원이던 챗봇 비용이 이번 달엔 1,000만 원이 나왔어요!', '청구서엔 총액만 있어서 어디서 늘었는지 모르겠어요.', '이렇게 될 때까지 아무도 몰랐던 거예요? 미리 알고 막을 순 없나요?'],
+    reply: '보안·법무 챗봇에서 가장 많이 썼어요. 이제 예산의 80%를 넘으면 콘솔에 알림이 뜨고, 다 쓰면 자동으로 멈춰요.',
+    thanks: '덕분에 이번 달은 월말까지 안 기다리고 바로 확인했어요!',
+  },
+  {
+    name: '한대표', team: '대표', color: '#6d28d9', time: '오전 9:05',
+    preview: 'AI 비용, 줄일 수 없나요?',
+    body: ['도현님, AI 비용을 좀 줄일 수 없을까요?', '뉴스레터 제목 뽑는 데까지 제일 비싼 모델을 쓴다면서요.', '그렇다고 마케팅 전략까지 싼 모델에 맡기긴 불안하고요.'],
+    reply: '지난번에 말씀하신 AI 비용, 이제 쉬운 질문은 저렴한 모델이, 어려운 질문은 고성능 모델이 자동으로 답합니다.',
+    thanks: '쉬운 질문에 비싼 모델을 안 쓰니 비용도 줄겠네요! 직원들이 모델을 고를 필요도 없고요.',
+  },
+  {
+    name: '박보안', team: '보안팀', color: '#b45309', time: '오전 9:07',
+    preview: '고객 전화번호가 외부 AI로 나갔어요',
+    body: ['도현님, 큰일이에요. 직원이 고객 메일을 챗봇에 통째로 붙여넣었는데, 그 안에 고객 전화번호가 있었어요.', '번호가 이미 외부 AI 회사로 나갔고요. 이런 일이 몇 번 있었는지도 모르겠어요.', '곧 보안 감사인데 어떡하죠?'],
+    reply: '지난번 일 이후로 전화번호와 이메일은 가려서 보내고, 카드번호나 주민번호가 있으면 요청이 아예 나가지 않게 막고 있습니다. 감사 때 보여드릴 기록도 있어요.',
+    thanks: '이제 민감정보가 밖으로 안 나간다니 다행이에요! 감사 때는 그 기록을 쓸게요.',
+  },
+  {
+    name: '최마감', team: '재무팀', color: '#be123c', time: '오전 9:08',
+    preview: '마감 날인데 챗봇이 멈췄어요!!',
+    body: ['도현님!! 오늘 경비 정산 마감인데 IT·총무 챗봇이 안 돼요.', '직원들이 챗봇에 묻던 걸 전부 저한테 물어봐서 전화가 계속 와요.', '뉴스 보니까 OpenAI에 장애가 났대요. 복구될 때까지 기다려야 하나요?'],
+    reply: '지난번 마감 날 많이 힘드셨죠. 이제 한 곳이 멈춰도 다른 AI가 자동으로 대신 답합니다.',
+    thanks: '그래서 지난주 OpenAI 장애 때는 챗봇이 안 멈췄군요! 이번 마감은 무사했어요.',
+  },
+]
+
+const STORE = 'jungle-messenger'
+const saved = (() => { try { return JSON.parse(sessionStorage.getItem(STORE)) } catch { return null } })()
+// 실수로 새로고침해도 이어지도록 저장한다. 도착하던 중이었다면 모두 도착한 것으로 본다
+let state = saved ?? { arrived: 0, replied: [], open: null }
+if (state.arrived > 0) state.arrived = MESSAGES.length
+let timers = []
+let isSending = false
+const $ = (id) => document.getElementById(id)
+const later = (run, ms) => timers.push(setTimeout(run, ms))
+const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify(state)) } catch {} }
+const isDone = (i) => state.replied.includes(i)
+
+function el(tag, props = {}, ...children) {
+  const { style, ...rest } = props
+  const node = Object.assign(document.createElement(tag), rest)
+  if (style) node.style.cssText = style
+  node.append(...children)
+  return node
+}
+const face = (m) => el('span', { className: 'face', style: `background:${m.color}`, ariaHidden: 'true' }, m.name[0])
+
+function drawSide(newest = -1) {
+  const waiting = state.arrived - state.replied.length
+  const count = $('count')
+  count.textContent = waiting
+  count.className = 'count' + (waiting ? ' has' : state.arrived ? ' zero' : '')
+  const focused = document.activeElement?.dataset?.row
+  $('list').replaceChildren(...MESSAGES.slice(0, state.arrived).map((m, i) => ({ m, i })).reverse().map(({ m, i }) => {
+    const button = el('button', { onclick: () => open(i) }, face(m), el('b', {}, `${m.name} · ${m.team}`),
+      isDone(i) ? el('span', { className: 'done' }, '해결') : el('span', { className: 'dot', title: '해결 전' }),
+      el('span', { className: 'preview' }, isDone(i) ? m.thanks : m.preview))
+    button.dataset.row = i
+    button.setAttribute('aria-current', state.open === i)
+    const row = el('li', {}, button)
+    if (i !== newest) row.style.animation = 'none'
+    return row
+  }))
+  if (focused) document.querySelector(`[data-row="${focused}"]`)?.focus()
+}
+
+function drawMain() {
+  const main = $('main')
+  if (state.open !== null) return drawChat(MESSAGES[state.open], state.open)
+  if (state.arrived === 0) {
+    main.replaceChildren(el('div', { className: 'stage' }, el('p', {}, '월요일 오전 9시'), el('h1', {}, '아직은 평화로운 아침'),
+      el('button', { className: 'primary', onclick: start }, '하루 시작하기')))
+    return
+  }
+  main.replaceChildren(el('div', { className: 'stage' }, el('div', { className: 'notes', id: 'notes' }, ...MESSAGES.slice(0, state.arrived).map(note))))
+}
+function note(m, i) {
+  return el('button', { className: 'note', onclick: () => open(i) }, face(m), el('span', {}, el('b', {}, `${m.name} · ${m.team}`), el('span', { className: 'text' }, m.preview)))
+}
+
+function start() {
+  if (state.arrived) return
+  const arrive = () => {
+    const i = state.arrived++
+    if (i === 0) drawMain()
+    else if (state.open === null) $('notes').append(note(MESSAGES[i], i))
+    drawSide(i)
+    save()
+    if (state.arrived < MESSAGES.length) later(arrive, 1100)
+  }
+  arrive()
+}
+
+function open(i) {
+  if (isSending) return
+  state.open = i
+  save()
+  drawSide()
+  drawMain()
+}
+
+function drawChat(m, i) {
+  // 문의는 도입 전에 왔고, 답장은 도입 후에 한다. 바로 고친 것처럼 보이지 않게 선으로 나눈다
+  const log = el('div', { id: 'log' }, el('div', { className: 'when' }, `Prism 도입 전 · 월요일 ${m.time}`),
+    ...m.body.map((text) => el('div', { className: 'bubble' }, text)), el('div', { className: 'when after' }, 'Prism 도입 후'))
+  const draft = el('div', { className: 'draft' }, isDone(i) ? '답장을 보냈어요' : '메시지 입력')
+  const send = el('button', { className: 'primary', disabled: isDone(i) }, '답장 보내기')
+  if (isDone(i)) log.append(el('div', { className: 'bubble mine' }, m.reply), el('div', { className: 'bubble' }, m.thanks))
+  send.onclick = () => reply(m, i, log, draft, send)
+  $('main').replaceChildren(el('section', { className: 'chat' },
+    el('header', {}, face(m), el('div', {}, el('b', {}, m.name), el('span', {}, m.team))),
+    log,
+    el('footer', {},
+      el('div', { className: 'compose' }, draft, send))))
+  log.scrollTop = log.scrollHeight
+}
+
+/** 준비한 답장이 입력되는 것처럼 보여준 뒤 보낸다 */
+function reply(m, i, log, draft, send) {
+  isSending = true
+  send.disabled = true
+  draft.classList.add('on')
+  const letters = [...m.reply]
+  let shown = 0
+  const add = (text, name) => {
+    log.append(el('div', { className: `bubble new ${name}` }, text))
+    log.scrollTop = log.scrollHeight
+  }
+  const type = () => {
+    shown += 2
+    draft.textContent = letters.slice(0, shown).join('')
+    if (shown < letters.length) return later(type, 30)
+    later(() => {
+      add(m.reply, 'mine')
+      draft.classList.remove('on')
+      draft.textContent = '답장을 보냈어요'
+      state.replied.push(i)
+      save()
+      drawSide()
+      later(() => {
+        add(m.thanks, '')
+        isSending = false
+        if (state.replied.length === MESSAGES.length) later(() => state.open === i && finish(), 2200)
+      }, 900)
+    }, 350)
+  }
+  type()
+}
+
+function finish() {
+  state.open = null
+  drawSide()
+  $('main').replaceChildren(el('div', { className: 'stage' }, el('p', {}, '해결할 문의 0개'), el('h1', {}, '노도현님, 모든 문의를 해결했어요')))
+}
+
+$('reset').onclick = () => {
+  timers.forEach(clearTimeout)
+  timers = []
+  isSending = false
+  state = { arrived: 0, replied: [], open: null }
+  save()
+  drawSide()
+  drawMain()
+}
+
+drawSide()
+if (state.replied.length === MESSAGES.length && state.open === null) finish()
+else drawMain()
+</script>
+</body>
+</html>

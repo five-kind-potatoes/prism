@@ -80,8 +80,9 @@ renderer.code = ({ text, lang }) => {
   ].join("");
 };
 
-renderer.link = ({ href, title, tokens }) => {
-  const label = renderer.parser.parseInline(tokens);
+// marked는 이 함수를 자기 렌더러에 옮겨 부른다. parser는 this에만 있으므로 화살표 함수로 쓰면 안 된다
+renderer.link = function ({ href, title, tokens }) {
+  const label = this.parser.parseInline(tokens);
   const safeHref = href || "#";
   const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
   return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer"${titleAttr}>${label}</a>`;
