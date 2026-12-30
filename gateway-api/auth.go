@@ -75,9 +75,9 @@ func callerFrom(ctx context.Context) caller {
 // requireKey는 올바른 Prism 키가 있는 요청만 next로 넘긴다.
 func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key, ok := bearerKey(r)
+		key, ok := prismKey(r)
 		if !ok {
-			rejectKey(w, "Authorization 헤더에 'Bearer 키' 형식으로 Prism 키를 보내야 합니다")
+			rejectKeyFor(w, r, "Authorization 헤더(Bearer) 또는 x-api-key 헤더로 Prism 키를 보내야 합니다")
 			return
 		}
 
@@ -87,25 +87,34 @@ func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
 		c, err := find(ctx, hash[:])
 		switch {
 		case errors.Is(err, errKeyNotFound):
-			rejectKey(w, "Prism 키가 올바르지 않습니다")
+			rejectKeyFor(w, r, "Prism 키가 올바르지 않습니다")
 			return
 		case errors.Is(err, errKeyRevoked):
-			rejectKey(w, "폐기된 Prism 키입니다. 관리자에게 새 키를 받으세요")
+			rejectKeyFor(w, r, "폐기된 Prism 키입니다. 관리자에게 새 키를 받으세요")
 			return
 		case errors.Is(err, errKeyExpired):
-			rejectKey(w, "만료된 Prism 키입니다. 관리자에게 키 교체를 요청하세요")
+			rejectKeyFor(w, r, "만료된 Prism 키입니다. 관리자에게 키 교체를 요청하세요")
 			return
 		}
 		if err != nil {
 			// 키가 틀린 것이 아니라 확인하지 못한 것이므로 401이 아닌 503을 보낸다
 			log.Printf("키 확인 실패: %v", err)
-			writeError(w, http.StatusServiceUnavailable, "server_error", "key_check_unavailable", "지금은 키를 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+			writeProtocolError(w, r, http.StatusServiceUnavailable, "server_error", "key_check_unavailable", "지금은 키를 확인할 수 없습니다. 잠시 후 다시 시도하세요")
 			return
 		}
 
 		// 3초 제한은 키 확인에만 적용한다. 그래서 ctx가 아닌 r.Context()에 담는다
 		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 	}
+}
+
+// prismKey는 "Authorization: Bearer <키>" 또는 Claude Code용 "x-api-key: <키>"에서 Prism 키를 꺼낸다.
+func prismKey(r *http.Request) (string, bool) {
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		return bearerKey(r)
+	}
+	key := strings.TrimSpace(r.Header.Get("x-api-key"))
+	return key, key != ""
 }
 
 // bearerKey는 "Authorization: Bearer <키>"에서 키를 꺼낸다.
@@ -115,9 +124,53 @@ func bearerKey(r *http.Request) (string, bool) {
 	return key, strings.EqualFold(scheme, "Bearer") && key != ""
 }
 
+func rejectKeyFor(w http.ResponseWriter, r *http.Request, message string) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	writeProtocolError(w, r, http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", message)
+}
+
 func rejectKey(w http.ResponseWriter, message string) {
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	writeError(w, http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", message)
+}
+
+// writeProtocolError는 경로에 맞는 형식(Anthropic 또는 OpenAI)으로 오류를 보낸다.
+func writeProtocolError(w http.ResponseWriter, r *http.Request, status int, kind, code, message string) {
+	if strings.HasPrefix(r.URL.Path, "/v1/messages") {
+		writeAnthropicError(w, status, kind, code, message)
+		return
+	}
+	writeError(w, status, kind, code, message)
+}
+
+// writeAnthropicError는 Anthropic Messages API(Claude Code)가 기대하는 형식으로 오류를 보낸다.
+func writeAnthropicError(w http.ResponseWriter, status int, kind, code, message string) {
+	errType := anthropicErrorType(status, kind, code)
+	writeJSON(w, status, map[string]any{
+		"type":  "error",
+		"error": map[string]any{"type": errType, "message": message},
+	})
+}
+
+func anthropicErrorType(status int, kind, code string) string {
+	switch {
+	case status == http.StatusUnauthorized:
+		return "authentication_error"
+	case status == http.StatusForbidden:
+		return "permission_error"
+	case status == http.StatusNotFound:
+		return "not_found_error"
+	case status == http.StatusRequestEntityTooLarge:
+		return "request_too_large"
+	case status == http.StatusTooManyRequests || kind == "rate_limit_error" || code == "budget_exceeded":
+		return "rate_limit_error"
+	case status >= 400 && status < 500:
+		return "invalid_request_error"
+	case status == http.StatusServiceUnavailable:
+		return "overloaded_error"
+	default:
+		return "api_error"
+	}
 }
 
 // writeError는 OpenAI API와 같은 모양으로 오류를 보낸다.

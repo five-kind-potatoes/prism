@@ -89,6 +89,9 @@ func main() {
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("GET /v1/models", requireKey(find, showAliases(listAliasesInDB(db))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
+	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
+	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
+	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
 
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

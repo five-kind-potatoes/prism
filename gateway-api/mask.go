@@ -45,32 +45,43 @@ func maskRequest(req *chatRequest) (m *mask, err error) {
 			err = fmt.Errorf("번호 검사가 중단됨: %T", p)
 		}
 	}()
-	m = newMask()
 	for _, label := range []string{req.Prism.Task, req.Prism.PromptVersion, req.Prism.User} {
 		if len(findSensitive(label, "")) > 0 {
-			return m, errNumberInLabel
+			return newMask(), errNumberInLabel
 		}
 	}
+	return maskFields(req.fields)
+}
+
+// maskFields는 JSON 요청의 model과 prism을 제외한 모든 문자열·숫자에서 개인정보와 키를 찾아 차단하거나 가린다.
+// /v1/chat/completions뿐 아니라 /v1/messages, /v1/responses에서도 같은 기준으로 검사한다.
+func maskFields(fields map[string]json.RawMessage) (m *mask, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("번호 검사가 중단됨: %T", p)
+		}
+	}()
+	m = newMask()
 
 	// 항목 순서를 고정해, 같은 요청이면 항상 같은 이름표를 쓴다
 	var names []string
-	for name := range req.fields {
+	for name := range fields {
 		if name != "model" && name != "prism" {
 			names = append(names, name)
 		}
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		if _, err := walkJSON(req.fields[name], "", m.noteLabels); err != nil {
+		if _, err := walkJSON(fields[name], "", m.noteLabels); err != nil {
 			return m, err
 		}
 	}
 	for _, name := range names {
-		masked, err := walkJSON(req.fields[name], "", m.hide)
+		masked, err := walkJSON(fields[name], "", m.hide)
 		if err != nil {
 			return m, err
 		}
-		req.fields[name] = masked
+		fields[name] = masked
 	}
 
 	var blocked []string
