@@ -196,8 +196,8 @@ function TestResult({ settings, hasFailed }: { settings: LoginSettings; hasFaile
     <>
       <p role="status" className="notice login-passed">
         <span>
-          <b>회사 로그인과 잘 연결됐어요.</b> {timeLabel(settings.tested_at)}에 시험을 통과했어요.
-          {settings.test_name && ` 시험에 쓴 계정(${settings.test_value})은 ${settings.test_name} 님으로 로그인돼요.`}
+          <b>SSO {timeLabel(settings.tested_at)} 연결 완료</b>
+          {settings.test_name && ` · 시험에 쓴 계정은 ${settings.test_name} 님으로 로그인돼요.`}
         </span>
       </p>
       {!settings.test_name && (
