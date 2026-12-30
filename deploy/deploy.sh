@@ -44,6 +44,7 @@ check() {
 check http://localhost:8002/health/db
 check http://localhost:8002/health/redis
 check http://localhost:8001/health/db
+check http://localhost:3001/api/gateway/models   # 콘솔 화면
 
 docker image prune --all --force --filter "until=168h" >/dev/null   # 7일 지난 이미지를 지워 디스크를 비운다
 echo "== 배포 완료: $TAG"
