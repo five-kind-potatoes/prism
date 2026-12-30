@@ -827,6 +827,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .permission-teams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--ground); }
 .roster-dialog { width: min(640px, calc(100vw - 32px)); }
 .roster-rows { max-height: 320px; margin: 0; overflow-y: auto; }
+.roster-dialog .actions > :only-child { grid-column: 1 / -1; }
 /* 한 줄에 직원 한 명 */
 .accounts-dialog { width: min(1040px, calc(100vw - 32px)); }
 .account-rows { display: grid; gap: 8px; max-height: 50vh; margin: 0; padding: 2px; overflow-y: auto; list-style: none; }
@@ -841,8 +842,6 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .dialog-body { display: grid; gap: 16px; }
 .roster-form { display: grid; justify-items: start; gap: 4px; margin: 0; }
 .roster-form a { display: inline-flex; align-items: center; gap: 8px; }
-.roster-file { display: flex; align-items: center; gap: 8px; }
-.roster-file input { flex: 1; height: auto; padding: 0; border: 0; }
 .action-table :is(th, td) { vertical-align: top; }
 .action-table td { white-space: nowrap; }
 .action-details { overflow-wrap: anywhere; }
