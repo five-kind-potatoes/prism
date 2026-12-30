@@ -166,6 +166,16 @@ PLACE = SQL(
 )
 
 
+# 지금 로그인할 수 있는 계정(login_accounts)인지. 기간을 정한 사용 중지는 마지막 날이
+# 지나면 저절로 풀린다. is_active만 보면 풀린 계정도 막히므로 언제나 이것을 쓴다
+CAN_LOG_IN = SQL(
+    """
+    (is_active OR COALESCE(
+        suspended_through < (now() AT TIME ZONE 'Asia/Seoul')::date, false))
+    """
+)
+
+
 def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
@@ -185,9 +195,9 @@ def find_session(request: Request, app: App) -> Actor | None:
                    ceil(extract(epoch FROM s.expires_at - now()))::int AS expires_in
             FROM login_sessions s JOIN login_accounts a ON a.id = s.account_id
             WHERE s.token_hash = %s AND s.app = %s AND s.expires_at > now()
-              AND a.is_active
+              AND {}
             """
-            ).format(PLACE, PERMISSION_LIST),
+            ).format(PLACE, PERMISSION_LIST, CAN_LOG_IN),
             (token_hash(token), app),
         )
         row = cur.fetchone()

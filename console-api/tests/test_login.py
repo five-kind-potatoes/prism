@@ -2,7 +2,7 @@
 
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -463,6 +463,59 @@ def test_마지막_전체_관리자는_내릴_수_없다(make):
                 "UPDATE login_accounts SET is_active = true WHERE id = ANY(%s)",
                 ([row[0] for row in others],),
             )
+
+
+def test_기간을_정한_사용_중지는_마지막_날이_지나면_풀린다(make):
+    account, password = make()
+    path = f"/accounts/{account['id']}"
+    browser, _ = log_in(account, password, "chat")
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    off = {"is_active": False, "suspended_through": str(today)}
+    changed = root.patch(path, json=off).json()
+    assert (changed["is_active"], changed["suspended_through"]) == (False, str(today))
+    # 하던 로그인은 바로 끊기고, 마지막 날에도 들어올 수 없다
+    assert browser.get("/auth/me?app=chat").status_code == 401
+    assert log_in(account, password, "chat")[1].status_code == 401
+    # 다른 것을 바꿔도 기간은 그대로다
+    changed = root.patch(path, json={"email": f"{account['employee_no']}@a.b"}).json()
+    assert changed["suspended_through"] == str(today)
+
+    with connect() as conn:
+        conn.execute(
+            "UPDATE login_accounts SET suspended_through = %s WHERE id = %s",
+            (today - timedelta(days=1), account["id"]),
+        )
+    # 끊긴 로그인이 되살아나지는 않는다. 새로 로그인하면 된다
+    assert browser.get("/auth/me?app=chat").status_code == 401
+    browser, response = log_in(account, password, "chat")
+    assert response.status_code == 200
+    assert browser.get("/auth/me?app=chat").status_code == 200
+    listed = next(a for a in root.get("/accounts").json() if a["id"] == account["id"])
+    assert (listed["is_active"], listed["suspended_through"]) == (True, None)
+
+
+def test_사용_중지를_기간_없이_바꾸거나_먼저_풀_수_있다(make):
+    account, password = make()
+    path = f"/accounts/{account['id']}"
+    until = str(datetime.now(ZoneInfo("Asia/Seoul")).date() + timedelta(days=7))
+    root.patch(path, json={"is_active": False, "suspended_through": until})
+    forever = root.patch(path, json={"is_active": False}).json()
+    assert (forever["is_active"], forever["suspended_through"]) == (False, None)
+    root.patch(path, json={"is_active": False, "suspended_through": until})
+    opened = root.patch(path, json={"is_active": True}).json()
+    assert (opened["is_active"], opened["suspended_through"]) == (True, None)
+    assert log_in(account, password, "chat")[1].status_code == 200
+
+
+def test_종료일은_사용_중지할_때_오늘부터_고를_수_있다(make):
+    account, _ = make()
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    for refused in (
+        {"suspended_through": str(today)},
+        {"is_active": True, "suspended_through": str(today)},
+        {"is_active": False, "suspended_through": str(today - timedelta(days=1))},
+    ):
+        assert root.patch(f"/accounts/{account['id']}", json=refused).status_code == 422
 
 
 def test_권한표의_주소는_모두_실제로_있다():

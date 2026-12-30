@@ -43,7 +43,7 @@ export type PositionGrant = { permission: Permission; is_company: boolean }
 export type Position = { id: number; name: string; permissions: PositionGrant[] }
 export type Place = { team_id: number | null; position_id: number | null }
 /** permissions에는 직위 권한 말고 이 사람에게 따로 준 것만 들어 있다 */
-export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; permissions: Grant[]; created_at: string }
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; permissions: Grant[]; created_at: string }
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
@@ -212,7 +212,7 @@ export const consoleApi = {
   unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
   createAccounts: (accounts: NewAccount[]) => call<(Account & { password: string | null })[]>('POST', '/accounts/batch', { accounts }),
-  changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
+  changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; suspended_through?: string | null; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
   importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
