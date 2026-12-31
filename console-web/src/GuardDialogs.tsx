@@ -1,4 +1,4 @@
-import { Download, FileUp, Send, Sparkles, X } from 'lucide-react'
+import { Download, FileUp, Search, Send, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
 import {
@@ -532,14 +532,18 @@ function PickList({ items, picked, onPick }: { items: Item[]; picked: number[]; 
     .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }))
   return (
     <div className="rail-pick">
-      <input
-        type="search"
-        aria-label="검사 대상 검색"
-        placeholder="이름, 예시, 카테고리 검색"
-        value={word}
-        onChange={(e) => setWord(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
-      />
+      <div className="rail-find">
+        <Search size={18} aria-hidden="true" />
+        <input
+          type="search"
+          autoComplete="off"
+          aria-label="검사 대상 검색"
+          placeholder="검사 대상 검색"
+          value={word}
+          onChange={(e) => setWord(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+        />
+      </div>
       <ul className="issue-aliases rail-ready">
         {shown.map((i) => (
           <li key={i.id}>
@@ -872,7 +876,7 @@ export function NewGuard({
           />
         </label>
         <fieldset>
-          <legend>검사 대상</legend>
+          <legend className="rail-legend">검사 대상 추가</legend>
           <PickList items={items} picked={picked} onPick={setPicked} />
         </fieldset>
         {error && (

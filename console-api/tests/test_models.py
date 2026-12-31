@@ -34,6 +34,7 @@ def find(alias):
         ("GET", "/models"),
         ("POST", "/models"),
         ("PATCH", "/models/fake/a"),
+        ("DELETE", "/models/fake/a"),
         ("GET", "/aliases"),
         ("PUT", "/aliases/a"),
     ],
@@ -164,3 +165,24 @@ def test_별칭을_지우면_목록과_DB에서_없어진다(alias):
 
     assert find(alias) == []
     assert client.delete(f"/aliases/{alias}").status_code == 404
+
+
+def test_모델을_지우면_목록과_DB에서_없어진다(alias):
+    target = {"provider": "fake", "model": f"test-{uuid.uuid4()}"}
+    prices = dict.fromkeys(
+        ["input_price", "cached_price", "cache_write_price", "output_price"], 1
+    )
+    assert client.post("/models", json={**target, **prices}).status_code == 201
+    path = f"/models/{target['provider']}/{target['model']}"
+    assert client.patch(path, json={"is_enabled": True}).status_code == 200
+    assert client.put(f"/aliases/{alias}", json=target).status_code == 200
+
+    # 별칭이 쓰는 동안에는 지우지 않는다
+    response = client.delete(path)
+    assert response.status_code == 409
+    assert alias in response.json()["detail"]
+
+    assert client.delete(f"/aliases/{alias}").status_code == 204
+    assert client.delete(path).status_code == 204
+    assert target["model"] not in [m["model"] for m in client.get("/models").json()]
+    assert client.delete(path).status_code == 404
