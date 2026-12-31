@@ -385,9 +385,9 @@ export function GuardPage() {
                     <button className="rail-group" aria-pressed={g.id === guard?.id} onClick={() => select(g.id)}>
                       <span className="rail-name">
                         <b>{g.name}</b>
-                        <span className="small muted">
+                        <b>
                           {TEAMS}/{TEAMS}팀 적용 중
-                        </span>
+                        </b>
                       </span>
                       <span className="muted">
                         {membersOf(g.items, items)
