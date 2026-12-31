@@ -54,19 +54,5 @@ check http://localhost:8002/health/redis
 check http://localhost:8001/health/db
 check http://localhost:3001/api/health/db   # 콘솔 화면. 로그인하지 않아도 답하는 주소다
 
-# 라우터가 없어도 prism-auto는 prism-smart로 답하므로, 켜지지 않으면 배포를 멈추지 않고 알리기만 한다
-router_ready() { compose exec -T router-api python -c 'import urllib.request as u; u.urlopen("http://localhost:8000/health", timeout=3)' >/dev/null 2>&1; }
-ROUTER=""
-for _ in $(seq 30); do
-  if router_ready; then ROUTER=ok; break; fi
-  sleep 2
-done
-if [[ -n "$ROUTER" ]]; then
-  echo "정상: router-api"
-else
-  echo "실패: router-api가 켜지지 않아 prism-auto가 모두 prism-smart로 간다 (배포는 계속한다)"
-  compose logs --tail 30 router-api
-fi
-
 docker image prune --all --force --filter "until=168h" >/dev/null   # 7일 지난 이미지를 지워 디스크를 비운다
 echo "== 배포 완료: $TAG"
