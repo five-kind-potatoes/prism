@@ -1102,6 +1102,11 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-tabs { margin-top: 12px; }
 .rail-ready { max-height: 340px; margin: 0; overflow-y: auto; }
 .rail-pick { display: grid; gap: 8px; }
+.rail-legend { font-size: var(--size-m); font-weight: 600; }
+/* 이름을 적는 칸처럼 보이지 않게 테두리 대신 바탕색과 돋보기를 쓴다 */
+.rail-find { position: relative; }
+.rail-find svg { position: absolute; top: 50%; left: 14px; color: var(--muted); transform: translateY(-50%); pointer-events: none; }
+.rail-find input { padding-left: 42px; border-color: transparent; border-radius: 999px; background: var(--ground); }
 .rail-pick .rail-ready { height: 340px; } /* 검색해도 창 크기가 흔들리지 않게 */
 .rail-pick li.muted { padding: 12px 0; }
 @media (max-width: 760px) {
