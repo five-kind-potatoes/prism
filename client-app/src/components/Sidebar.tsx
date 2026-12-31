@@ -20,11 +20,12 @@ import { useMemo, useState } from "react";
 import type {
   ChatThread,
   Employee,
+  MyUsage,
   PersonaMode,
   Project,
   ThemeMode,
 } from "../types";
-import { logout } from "../lib/session";
+import { logout, usageLabel } from "../lib/session";
 import { APP_NAME } from "../lib/brand";
 import { CompanyLogo } from "./CompanyLogo";
 
@@ -33,8 +34,8 @@ interface SidebarProps {
   persona: PersonaMode;
   theme: ThemeMode;
   employee: Employee;
-  /** 본인이 이번 달에 쓴 금액. 비어 있으면 보이지 않는다 */
-  usage: string;
+  /** 본인이 이번 달에 쓴 금액과 한도 */
+  usage: MyUsage | null;
   projects: Project[];
   threads: ChatThread[];
   activeProjectId: string | null;
@@ -48,6 +49,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   onToggleCollapse: () => void;
   onToggleTheme: () => void;
+  onRequestBudget: () => void;
 }
 
 export function Sidebar({
@@ -69,7 +71,9 @@ export function Sidebar({
   onCloseMobile,
   onToggleCollapse,
   onToggleTheme,
+  onRequestBudget,
 }: SidebarProps) {
+  const usageText = usageLabel(usage);
   const [query, setQuery] = useState("");
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [expandedLimits, setExpandedLimits] = useState<Record<string, boolean>>({});
@@ -354,7 +358,13 @@ export function Sidebar({
               <div className="profile-sub">
                 {[employee.team, employee.employee_no].filter(Boolean).join(" · ")}
               </div>
-              {usage && <div className="profile-sub" title={`이번 달 ${usage}`}>{usage}</div>}
+              {usageText && <div className="profile-sub" title={`이번 달 ${usageText}`}>{usageText}</div>}
+              {/* 한도가 없으면 신청할 것도 없다 */}
+              {usage?.limit_usd != null && (
+                <button type="button" className="text-link-btn" onClick={onRequestBudget}>
+                  한도 신청
+                </button>
+              )}
             </div>
           </div>
 

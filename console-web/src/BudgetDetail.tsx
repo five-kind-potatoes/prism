@@ -106,7 +106,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
           </p>
         </section>
       )}
-      {!canTotal && !synced && <p className="small muted">이 조직의 예산은 위 조직의 예산 관리자나 전체 관리자가 정해요.</p>}
+      {!canTotal && !synced && <p className="small muted">이 조직의 예산은 위 조직을 맡은 사람이나 전체 관리자가 정해요.</p>}
       {services.length > 0 && (
         <section>
           <h3>

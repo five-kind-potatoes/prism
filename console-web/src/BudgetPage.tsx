@@ -155,11 +155,11 @@ export function BudgetPage() {
           </h2>
           <Rows items={data.alerts} unit="건">
             {(a) => (
-              <li key={`${a.team}|${a.created_at}`} className="row provider-row">
+              <li key={`${a.team}|${a.is_org}|${a.created_at}`} className="row provider-row">
                 <span>
-                  {a.team}
+                  {a.team} {a.is_org && '전체'}
                   <span className="small muted policy-note">
-                    예산 {dollars(a.budget_usd)} 가운데 {dollars(a.used_usd)} 사용
+                    {a.is_org ? '아래 조직까지 합친 예산' : '예산'} {dollars(a.budget_usd)} 가운데 {dollars(a.used_usd)} 사용
                   </span>
                 </span>
                 <span className="small muted">{timeLabel(a.created_at)}</span>

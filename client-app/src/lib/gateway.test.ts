@@ -121,6 +121,7 @@ describe("mapGatewayError", () => {
   it("직원 한도 초과는 팀 예산이 아니라 개인 한도라고 안내한다", () => {
     const info = mapGatewayError(402, "employee_limit_exceeded", "한도 초과");
     expect(info.title).toContain("개인 한도");
+    expect(info.guidance).toContain("한도 신청");
     expect(mapGatewayError(403, "employee_team_missing", "팀 없음").title).toContain("비용을 낼 팀");
   });
 });

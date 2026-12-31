@@ -56,6 +56,17 @@ BY_TEAM = {
 # 역할마다 할 수 있는 일. 전체 관리자(admin)는 모두 하고, 일반 사용자(employee)는
 # 콘솔에 들어올 수 없다. 여기 없는 권한은 전체 관리자만 쓴다
 ROLES: dict[str, tuple[Permission, ...]] = {
+    # 팀장과 본부장. 예산 관리자와 개발자의 일을 함께 하지만, 재무 시스템의 예산은 올리지 못한다
+    "org_manager": (
+        "budget.view",
+        "budget.edit",
+        "budget.total",
+        "stats.view",
+        "key.view",
+        "key.edit",
+        "record.view",
+        "model.view",
+    ),
     "budget_manager": (
         "budget.view",
         "budget.edit",
@@ -89,6 +100,9 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/employee-limits"): "budget.view",
     ("PUT", "/teams/{team_id}/employee-limit"): "budget.edit",
     ("PUT", "/teams/{team_id}/employees/{account_id}/limit"): "budget.edit",
+    ("GET", "/budget-requests"): "budget.view",
+    ("POST", "/teams/{team_id}/budget-requests/{request_id}/approve"): "budget.edit",
+    ("POST", "/teams/{team_id}/budget-requests/{request_id}/reject"): "budget.edit",
     ("GET", "/models"): "model.view",
     ("GET", "/aliases/{alias}/fallbacks"): "model.view",
     ("GET", "/providers"): "model.view",
@@ -117,6 +131,7 @@ FILTERED = {
     "/teams",
     "/usage",
     "/budget-alerts",
+    "/budget-requests",
     "/services",
     "/employee-limits",
     "/key-owners",

@@ -13,6 +13,7 @@ async function serve(handler) {
 
 let base;
 let received; // gateway가 받은 요청
+let budgetCall; // console-api가 받은 한도 신청
 let companyCall; // console-api가 받은 회사 로그인 요청
 let isConsoleDown = false;
 
@@ -35,6 +36,13 @@ beforeAll(async () => {
     }
     if (req.url === "/auth/me/usage?app=chat" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { used_usd: "1.5", limit_usd: "10" });
+    }
+    if (req.url.startsWith("/auth/me/budget-requests") && req.headers.cookie === "prism_chat_session=good") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      budgetCall = { url: req.url, method: req.method, body: body && JSON.parse(body) };
+      if (req.method === "DELETE") return res.writeHead(204).end();
+      return req.method === "POST" ? reply(409, { detail: "이미 있음" }) : reply(200, []);
     }
     if (req.url === "/auth/refresh?app=chat" && req.method === "POST" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { expires_in: 10800 }, { "Set-Cookie": "prism_chat_session=good; Max-Age=10800" });
@@ -69,6 +77,23 @@ const ask = (headers = {}, body = { model: "a", prism: { user: "emp-001", restar
   fetch(`${base}/v1/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) });
 
 describe("챗봇 로그인", () => {
+  it("한도 신청은 로그인한 사람의 쿠키만 붙여 넘긴다", async () => {
+    const path = `${base}/api/client/budget-requests`;
+    const send = (method, url = path, headers = { cookie }, body = undefined) => fetch(url, { method, headers, body });
+    expect((await send("GET", path, {})).status).toBe(401);
+    expect(budgetCall).toBeUndefined();
+    expect(await (await send("GET")).json()).toEqual([]);
+    const body = JSON.stringify({ amount_usd: "5", reason: "보고서" });
+    const refused = await send("POST", path, { cookie }, body);
+    expect([refused.status, await refused.json()]).toEqual([409, { detail: "이미 있음" }]);
+    expect(budgetCall).toEqual({ url: "/auth/me/budget-requests?app=chat", method: "POST", body: JSON.parse(body) });
+    expect((await send("DELETE", `${path}/7`)).status).toBe(200);
+    expect(budgetCall.url).toBe("/auth/me/budget-requests/7?app=chat");
+    expect((await send("DELETE")).status).toBe(405);
+    expect((await send("POST", path, { cookie }, "{")).status).toBe(422);
+    expect((await send("POST", path, { cookie, "sec-fetch-site": "cross-site" }, body)).status).toBe(403);
+  });
+
   it("로그인하지 않으면 AI에 보내지 않는다", async () => {
     const res = await ask();
     expect(res.status).toBe(401);

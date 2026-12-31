@@ -12,12 +12,12 @@ function sessionToken(cookieHeader) {
 }
 
 /** console-api의 로그인 API를 부른다. 다른 쿠키나 헤더는 넘기지 않는다 */
-function callAuth(consoleUrl, path, { token, body } = {}) {
+function callAuth(consoleUrl, path, { token, body, method } = {}) {
   const headers = {};
   if (token) headers.Cookie = `${COOKIE}=${token}`;
   if (body) headers["Content-Type"] = "application/json";
   return fetch(`${consoleUrl}/auth/${path}`, {
-    method: /^me/.test(path) ? "GET" : "POST",
+    method: method ?? (/^me/.test(path) ? "GET" : "POST"),
     headers,
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
@@ -66,6 +66,10 @@ async function findUsage(consoleUrl, token) {
   return res?.ok ? res.json() : null;
 }
 
+/** 본인의 한도 신청을 보고(GET), 내고(POST), 취소한다(DELETE). 누구의 것인지는 console-api가 로그인으로 정한다 */
+const budgetRequests = (consoleUrl, token, { method, id, body }) =>
+  callAuth(consoleUrl, `me/budget-requests${id ? `/${id}` : ""}?app=chat`, { token, method, body });
+
 /** 요청 본문의 직원 ID를 로그인한 사람의 사번으로 바꾼다 */
 function withEmployee(body, employeeNo) {
   const parsed = JSON.parse(body);
@@ -91,6 +95,7 @@ module.exports = {
   logout,
   findEmployee,
   findUsage,
+  budgetRequests,
   companyLogin,
   loginMethods,
   refresh,

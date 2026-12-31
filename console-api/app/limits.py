@@ -125,6 +125,7 @@ class UserUsage(BaseModel):
 
 class Alert(BaseModel):
     team: str
+    is_org: bool  # 아래 조직까지 합친 예산의 알림인지. false면 그 팀의 예산이다
     month: date
     budget_usd: Decimal
     used_usd: Decimal
@@ -269,11 +270,11 @@ def get_user_usage(team_id: TeamId) -> list[UserUsage]:
 def list_alerts(
     teams: AllowedTeams, limit: Annotated[int, Query(ge=1, le=100)] = 20
 ) -> list[Alert]:
-    """예산의 80%를 넘은 팀이다. 같은 달에 같은 예산으로는 한 번만 알린다."""
+    """예산의 80%를 넘은 팀과 조직이다. 같은 달에 같은 예산으로는 한 번만 알린다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT t.name AS team, a.month, a.budget_usd, a.used_usd, a.created_at
+            SELECT t.name AS team, a.is_org, a.month, a.budget_usd, a.used_usd, a.created_at
             FROM budget_alerts a JOIN teams t ON t.id = a.team_id
             WHERE %(teams)s::bigint[] IS NULL OR t.id = ANY(%(teams)s)
             ORDER BY a.created_at DESC LIMIT %(limit)s

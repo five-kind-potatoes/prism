@@ -1,6 +1,7 @@
 import { Briefcase, Code2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatbotLauncher, ChatbotSplitPane } from "./components/ChatbotWidget";
+import { BudgetRequestModal } from "./components/BudgetRequestModal";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
@@ -23,7 +24,7 @@ import {
   getGitHubAuthStatus,
   readGitHubFileAsReference,
 } from "./lib/github";
-import { loadUsage, usageLabel } from "./lib/session";
+import { loadUsage } from "./lib/session";
 import { DEPARTMENT_CHATBOTS, type DepartmentChatbot } from "./lib/chatbots";
 import {
   loadPrefs,
@@ -47,6 +48,7 @@ import type {
   ChatMessage,
   ChatThread,
   Employee,
+  MyUsage,
   GatewayEventItem,
   GitHubAuthStatus,
   GitHubConnection,
@@ -180,11 +182,12 @@ export function App({ employee }: { employee: Employee }) {
   const githubConn = githubByScope[scopeKey] ?? null;
   const employeeId = employee.employee_no;
 
-  const [usage, setUsage] = useState("");
+  const [usage, setUsage] = useState<MyUsage | null>(null);
+  const [isBudgetRequestOpen, setIsBudgetRequestOpen] = useState(false);
   // 답변이 끝난 뒤에 비용이 정산되므로 조금 기다렸다 읽는다
   useEffect(() => {
     if (streaming) return;
-    const t = window.setTimeout(() => void loadUsage().then((found) => setUsage(usageLabel(found))), 1000);
+    const t = window.setTimeout(() => void loadUsage().then(setUsage), 1000);
     return () => window.clearTimeout(t);
   }, [streaming]);
 
@@ -1005,7 +1008,17 @@ export function App({ employee }: { employee: Employee }) {
         onToggleTheme={() =>
           setPrefs((p) => ({ ...p, theme: p.theme === "dark" ? "light" : "dark" }))
         }
+        onRequestBudget={() => setIsBudgetRequestOpen(true)}
       />
+      {isBudgetRequestOpen && usage && (
+        <BudgetRequestModal
+          usage={usage}
+          onClose={() => {
+            setIsBudgetRequestOpen(false);
+            void loadUsage().then((found) => found && setUsage(found));
+          }}
+        />
+      )}
 
       <div className="workspace-main">
         <header className="topbar">
