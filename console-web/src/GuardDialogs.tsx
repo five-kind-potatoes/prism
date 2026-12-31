@@ -129,13 +129,6 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
   )
 }
 
-/** 막았을 때 챗봇이 안내의 앞뒤에 붙이는 글. client-app/src/lib/gateway.ts의 personal_info_blocked와 똑같이 둔다 */
-const BLOCKED = {
-  title: '민감 개인정보가 감지되어 전송이 차단되었습니다',
-  guidance:
-    '외부 LLM으로 전송되지 않았으며, 이후 대화가 계속 막히지 않도록 이 메시지는 대화 기록에서 자동으로 제외되었습니다. 해당 번호를 빼고 다시 질문해 주세요.',
-}
-
 function TrialView({ items, result: { result, parts, message } }: Trial) {
   return (
     <>
@@ -174,9 +167,9 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
         {/* 챗봇은 막았을 때만 직원에게 알린다. 가린 값은 답변에서 원래 값으로 되돌린다 */}
         {result === 'block' ? (
           <>
-            <b>{BLOCKED.title}</b>
-            {`\n${message}\n`}
-            <span className="small muted">{BLOCKED.guidance}</span>
+            {/* client-app/src/lib/gateway.ts의 personal_info_blocked 제목과 똑같이 둔다 */}
+            <b>전송 차단</b>
+            {`\n${message}`}
           </>
         ) : (
           '안내 없이 답변이 그대로 나갑니다'

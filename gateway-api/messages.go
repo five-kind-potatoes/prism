@@ -74,7 +74,7 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	if _, err := g.check(r.Context(), &chatRequest{fields: fields}); err != nil {
 		var blocked errBlocked
 		if errors.As(err, &blocked) {
-			writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.Error())
+			writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 			return
 		}
 		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "개인정보를 검사하지 못해 요청을 보내지 않았습니다. 잠시 후 다시 시도하세요")

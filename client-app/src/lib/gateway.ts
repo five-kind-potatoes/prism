@@ -98,9 +98,8 @@ export function mapGatewayError(
         status,
         code: safeCode,
         message,
-        title: "민감 개인정보가 감지되어 전송이 차단되었습니다",
-        guidance:
-          "외부 LLM으로 전송되지 않았으며, 이후 대화가 계속 막히지 않도록 이 메시지는 대화 기록에서 자동으로 제외되었습니다. 해당 번호를 빼고 다시 질문해 주세요.",
+        title: "전송 차단",
+        guidance: "",
         excludeFromHistory: true,
       };
     case "budget_exceeded":

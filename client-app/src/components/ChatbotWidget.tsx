@@ -584,7 +584,7 @@ export function ChatbotSplitPane({
                             <AlertTriangle size={13} />
                             <strong>{err.title}</strong>
                           </div>
-                          <p>{err.guidance}</p>
+                          <p>{err.guidance || err.message}</p>
                         </div>
                       ) : msg.content ? (
                         <div className="chatbot-bubble assistant">

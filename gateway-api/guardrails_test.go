@@ -88,7 +88,7 @@ func TestGuardrailActions(t *testing.T) {
 
 	_, m, err = maskWith(t, g, userSays("인수합병 새봄물산"))
 	var blocked errBlocked
-	if !errors.As(err, &blocked) || !strings.HasPrefix(err.Error(), "막음이 있어 ") || !strings.Contains(err.Error(), "기밀은 삭제 후 질문. 지난") || strings.Contains(err.Error(), "인수합병") {
+	if !errors.As(err, &blocked) || !strings.HasPrefix(err.Error(), "막음이 있어 ") || !strings.HasSuffix(err.Error(), "기밀은 삭제 후 질문") || !strings.Contains(blocked.forTools(), "지난 대화") || strings.Contains(err.Error(), "인수합병") {
 		t.Errorf("오류 = %v", err)
 	}
 	if m.Counts["막음"] != 1 || m.Logged["기록"] != 1 {
@@ -232,5 +232,29 @@ func TestLoadRulesInDB(t *testing.T) {
 	db.Exec(ctx, `DELETE FROM guardrails WHERE id = $1`, id)
 	if r := mine(); r != nil {
 		t.Errorf("지운 항목이 남았다: %+v", r)
+	}
+}
+
+func TestBlockedGuideIsShort(t *testing.T) {
+	word := func(name, message string) guardrailItem {
+		return guardrailItem{Name: name, Method: "word", Values: []string{name}, Action: actBlock, Message: message}
+	}
+	var g guards
+	for _, item := range []guardrailItem{
+		word("주민등록번호", "주민등록번호 삭제 후 다시 질문"), word("카드번호", "카드번호 삭제 후 다시 질문."), word("금지어", ""), word("채용", "인사팀에 문의"),
+	} {
+		rule, err := item.rule()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g = append(g, *rule)
+	}
+	for text, want := range map[string]string{
+		"주민등록번호 카드번호 금지어": "금지어, 주민등록번호, 카드번호가 있어 보내지 않았습니다. 삭제 후 다시 질문해 주세요",
+		"채용": "채용이 있어 보내지 않았습니다. 인사팀에 문의",
+	} {
+		if _, _, err := maskWith(t, g, userSays(text)); err == nil || err.Error() != want {
+			t.Errorf("오류 = %v, 원하는 것 = %s", err, want)
+		}
 	}
 }

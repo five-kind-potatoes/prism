@@ -72,7 +72,7 @@ function ErrorCard({
           <strong>{error.title}</strong>
         </div>
         <p className="guardrail-msg">{error.message}</p>
-        <p className="guardrail-guidance">{error.guidance}</p>
+        {error.guidance && <p className="guardrail-guidance">{error.guidance}</p>}
 
         <div className="guardrail-actions">
           {canRetry &&

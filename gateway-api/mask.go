@@ -34,20 +34,23 @@ func newMask(g guards) *mask {
 	}
 }
 
+const defaultGuide = "삭제 후 다시 질문해 주세요"
+
 // errBlocked는 밖으로 보내면 안 되는 번호나 키가 있다는 뜻이다. 원문은 담지 않는다.
 type errBlocked struct {
 	kinds    []string
-	messages []string // 관리자가 적은 안내
+	messages []string // 어떻게 하면 되는지
 }
 
+// Error는 직원에게 그대로 보인다. 짧게 두고, 관리자가 따로 적은 안내가 있을 때만 붙인다.
 func (e errBlocked) Error() string {
-	guide := "해당 내용을 빼고 다시 보내 주세요"
-	if len(e.messages) > 0 {
-		guide = strings.Join(e.messages, ". ")
-	}
 	names := strings.Join(e.kinds, ", ")
-	return names + subjectMarker(names) + " 있어 요청을 LLM에 보내지 않았습니다. " + guide +
-		". 지난 대화에 남아 있으면 그 메시지도 빼야 합니다"
+	return names + subjectMarker(names) + " 있어 보내지 않았습니다. " + strings.Join(e.messages, ". ")
+}
+
+// forTools는 Claude Code 같은 개발 도구에 보낼 안내다. 챗봇과 달리 막힌 메시지를 대화에서 빼 주지 않아 다음 질문도 막힌다.
+func (e errBlocked) forTools() string {
+	return e.Error() + ". 지난 대화에 남아 있으면 그 메시지도 빼야 합니다"
 }
 
 // subjectMarker는 받침이 있으면 "이", 없으면 "가"를 돌려준다. 한글이 아니면 "가"로 둔다.
@@ -128,9 +131,12 @@ func maskFields(fields map[string]json.RawMessage, g guards) (m *mask, err error
 		var e errBlocked
 		for _, r := range m.blocked {
 			e.kinds = append(e.kinds, r.Kind)
-			if r.Message != "" {
-				e.messages = append(e.messages, strings.TrimRight(r.Message, ". "))
+			// "주민등록번호 삭제 후 다시 질문"처럼 종류만 다른 기본 안내는 한 번만 적는다
+			message := strings.TrimRight(r.Message, ". ")
+			if message == "" || strings.HasSuffix(message, "삭제 후 다시 질문") {
+				message = defaultGuide
 			}
+			e.messages = append(e.messages, message)
 		}
 		slices.Sort(e.kinds)
 		slices.Sort(e.messages)

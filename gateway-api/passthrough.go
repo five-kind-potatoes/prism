@@ -159,7 +159,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		case errors.As(err, &blocked):
 			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "personal_info_blocked"
-			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.Error())
+			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
 			entry.Status, entry.ErrorCode = http.StatusServiceUnavailable, "privacy_check_unavailable"
