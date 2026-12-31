@@ -91,12 +91,11 @@ def _is_safe_oauth_url(url: object) -> bool:
     except ValueError:
         return False
     return (
-        (parts.scheme == "https" and bool(parts.hostname) and not parts.username)
-        or (
-            parts.scheme == "http"
-            and parts.hostname in {"localhost", "127.0.0.1"}
-            and not parts.username
-        )
+        parts.scheme == "https" and bool(parts.hostname) and not parts.username
+    ) or (
+        parts.scheme == "http"
+        and parts.hostname in {"localhost", "127.0.0.1"}
+        and not parts.username
     )
 
 
@@ -161,13 +160,17 @@ def discover_mcp_oauth(mcp_url: str) -> dict[str, Any]:
         token_ep = as_meta.get("token_endpoint")
         reg_ep = as_meta.get("registration_endpoint")
         if not _is_safe_oauth_url(auth_ep) or not _is_safe_oauth_url(token_ep):
-            raise RuntimeError("authorization_endpoint 또는 token_endpoint가 올바르지 않습니다")
+            raise RuntimeError(
+                "authorization_endpoint 또는 token_endpoint가 올바르지 않습니다"
+            )
         if reg_ep is not None and not _is_safe_oauth_url(reg_ep):
             reg_ep = None
 
         scopes = scope_match.group(1) if scope_match else ""
         if not scopes:
-            rm_scopes = rm.get("scopes_supported") or as_meta.get("scopes_supported") or []
+            rm_scopes = (
+                rm.get("scopes_supported") or as_meta.get("scopes_supported") or []
+            )
             if isinstance(rm_scopes, list) and rm_scopes:
                 scopes = " ".join(str(s) for s in rm_scopes[:4])
 
@@ -196,7 +199,9 @@ def register_dynamic_client(
             },
         )
         if resp.status_code not in (200, 201):
-            raise RuntimeError(f"OAuth 클라이언트 자동 등록(DCR) 실패 (HTTP {resp.status_code})")
+            raise RuntimeError(
+                f"OAuth 클라이언트 자동 등록(DCR) 실패 (HTTP {resp.status_code})"
+            )
         data = resp.json()
         client_id = str(data.get("client_id") or "").strip()
         if not client_id:
@@ -255,7 +260,9 @@ def _require_box():
 def _validate_user_token(raw: str) -> str:
     token = raw.strip()
     if not 1 <= len(token) <= 4000 or not all("!" <= c <= "~" for c in token):
-        raise HTTPException(422, "토큰에는 빈칸 없이 영문자, 숫자, 기호만 쓸 수 있습니다")
+        raise HTTPException(
+            422, "토큰에는 빈칸 없이 영문자, 숫자, 기호만 쓸 수 있습니다"
+        )
     return token
 
 
@@ -320,10 +327,14 @@ def start_mcp_oauth(server_id: int, account: ChatAccount) -> OAuthStartResponse:
     if srv["oauth_client_secret"] is not None:
         try:
             client_secret = crypto.open_key(
-                box, f"mcp-oauth-secret:{srv['name']}", bytes(srv["oauth_client_secret"])
+                box,
+                f"mcp-oauth-secret:{srv['name']}",
+                bytes(srv["oauth_client_secret"]),
             )
         except crypto.CannotOpen:
-            raise HTTPException(503, "저장된 OAuth 클라이언트 시크릿을 풀 수 없습니다") from None
+            raise HTTPException(
+                503, "저장된 OAuth 클라이언트 시크릿을 풀 수 없습니다"
+            ) from None
 
     if not client_id:
         reg_ep = meta.get("registration_endpoint")
@@ -335,7 +346,9 @@ def start_mcp_oauth(server_id: int, account: ChatAccount) -> OAuthStartResponse:
         try:
             client_id, client_secret = register_dynamic_client(reg_ep, redirect_uri)
         except (httpx2.HTTPError, RuntimeError, ValueError) as err:
-            raise HTTPException(502, f"OAuth 클라이언트 자동 등록 실패: {err}") from None
+            raise HTTPException(
+                502, f"OAuth 클라이언트 자동 등록 실패: {err}"
+            ) from None
 
     state = secrets.token_urlsafe(24)
     verifier = secrets.token_urlsafe(48)
@@ -400,7 +413,9 @@ def complete_mcp_oauth(
     box = _require_box()
 
     if error:
-        raise HTTPException(400, f"외부 서비스에서 연결이 취소되었거나 거부되었습니다 ({error})")
+        raise HTTPException(
+            400, f"외부 서비스에서 연결이 취소되었거나 거부되었습니다 ({error})"
+        )
     if not code:
         raise HTTPException(400, "인증 코드(code)가 없습니다")
 
@@ -416,7 +431,9 @@ def complete_mcp_oauth(
         )
         st = cur.fetchone()
         if st is None:
-            raise HTTPException(400, "만료되었거나 유효하지 않은 OAuth 요청입니다. 다시 연결해 주세요.")
+            raise HTTPException(
+                400, "만료되었거나 유효하지 않은 OAuth 요청입니다. 다시 연결해 주세요."
+            )
 
         cur.execute(
             "SELECT id, name, display_name FROM mcp_servers WHERE id = %s",
@@ -461,7 +478,9 @@ def complete_mcp_oauth(
         box, f"mcp-user:{srv['name']}:{account_id}", access_token
     )
     sealed_refresh = (
-        crypto.seal_key(box, f"mcp-user-refresh:{srv['name']}:{account_id}", refresh_token)
+        crypto.seal_key(
+            box, f"mcp-user-refresh:{srv['name']}:{account_id}", refresh_token
+        )
         if refresh_token
         else None
     )
@@ -502,9 +521,7 @@ def complete_mcp_oauth(
     )
 
 
-@my_router.put(
-    "/servers/{server_id}/token", summary="내 개인 MCP 토큰(PAT) 저장"
-)
+@my_router.put("/servers/{server_id}/token", summary="내 개인 MCP 토큰(PAT) 저장")
 def save_my_mcp_token(
     server_id: int, body: PersonalTokenBody, account: ChatAccount
 ) -> MyMcpServer:

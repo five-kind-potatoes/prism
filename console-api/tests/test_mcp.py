@@ -135,8 +135,16 @@ def test_MCP_도구_동기화와_권한_정책_CRUD(box, conn, monkeypatch):
         mcp,
         "fetch_upstream_mcp_tools",
         lambda **kwargs: [
-            {"name": "API-post-search", "description": "페이지 검색", "inputSchema": {"type": "object"}},
-            {"name": "API-delete-a-block", "description": "블록 삭제", "inputSchema": {"type": "object"}},
+            {
+                "name": "API-post-search",
+                "description": "페이지 검색",
+                "inputSchema": {"type": "object"},
+            },
+            {
+                "name": "API-delete-a-block",
+                "description": "블록 삭제",
+                "inputSchema": {"type": "object"},
+            },
         ],
     )
     synced = client.post(f"/mcp/servers/{srv['id']}/sync")
@@ -161,7 +169,10 @@ def test_MCP_도구_동기화와_권한_정책_CRUD(box, conn, monkeypatch):
 
     updated = client.put(
         f"/mcp/permissions/{perm_id}",
-        json={"allowed_tools": ["API-post-search"], "denied_tools": ["API-delete-a-block"]},
+        json={
+            "allowed_tools": ["API-post-search"],
+            "denied_tools": ["API-delete-a-block"],
+        },
     )
     assert updated.status_code == 200
     assert updated.json()["allowed_tools"] == ["API-post-search"]
@@ -247,7 +258,9 @@ def test_직원별_OAuth_및_개인_토큰_연결과_해제(box, conn, monkeypat
         def __init__(self, aid: int):
             self.account_id = aid
 
-    monkeypatch.setattr(mcp_oauth, "find_session", lambda req, app: _FakeActor(account_id))
+    monkeypatch.setattr(
+        mcp_oauth, "find_session", lambda req, app: _FakeActor(account_id)
+    )
     monkeypatch.setattr(mcp_oauth, "refuse_other_site", lambda req: None)
 
     # 1) per_user_oauth 서버 등록 + 전사 정책
@@ -310,7 +323,9 @@ def test_직원별_OAuth_및_개인_토큰_연결과_해제(box, conn, monkeypat
         == "ntn_oauth_access_secret"
     )
     assert (
-        crypto.open_key(box, f"mcp-user-refresh:notion-oauth-test:{account_id}", bytes(row[1]))
+        crypto.open_key(
+            box, f"mcp-user-refresh:notion-oauth-test:{account_id}", bytes(row[1])
+        )
         == "ntn_oauth_refresh_secret"
     )
 
@@ -319,7 +334,10 @@ def test_직원별_OAuth_및_개인_토큰_연결과_해제(box, conn, monkeypat
     found = [s for s in mine if s["id"] == srv["id"]]
     assert len(found) == 1 and found[0]["connected"] is True
 
-    assert client.delete(f"/auth/me/mcp/servers/{srv['id']}/credentials").status_code == 204
+    assert (
+        client.delete(f"/auth/me/mcp/servers/{srv['id']}/credentials").status_code
+        == 204
+    )
     mine2 = client.get("/auth/me/mcp/servers").json()
     found2 = [s for s in mine2 if s["id"] == srv["id"]]
     assert len(found2) == 1 and found2[0]["connected"] is False

@@ -569,7 +569,9 @@ class AgentRunDetail(BaseModel):
 def _validate_token(raw: str) -> str:
     token = raw.strip()
     if not 1 <= len(token) <= 2000 or not all("!" <= c <= "~" for c in token):
-        raise HTTPException(422, "토큰에는 빈칸 없이 영문자, 숫자, 기호만 쓸 수 있습니다")
+        raise HTTPException(
+            422, "토큰에는 빈칸 없이 영문자, 숫자, 기호만 쓸 수 있습니다"
+        )
     return token
 
 
@@ -710,7 +712,9 @@ def fetch_upstream_mcp_tools(
         )
         init_data = parse_response(init_resp, 1)
         if init_data.get("error"):
-            raise RuntimeError(str(init_data["error"].get("message", "initialize 오류")))
+            raise RuntimeError(
+                str(init_data["error"].get("message", "initialize 오류"))
+            )
 
         session_id = init_resp.headers.get("mcp-session-id")
         if session_id:
@@ -731,7 +735,9 @@ def fetch_upstream_mcp_tools(
         )
         list_data = parse_response(list_resp, 2)
         if list_data.get("error"):
-            raise RuntimeError(str(list_data["error"].get("message", "tools/list 오류")))
+            raise RuntimeError(
+                str(list_data["error"].get("message", "tools/list 오류"))
+            )
 
         raw_tools = (list_data.get("result") or {}).get("tools") or []
         tools: list[dict[str, Any]] = []
@@ -765,7 +771,8 @@ def create_server(body: NewMcpServer) -> McpServer:
     name = body.name.strip().lower()
     if not NAME_RE.match(name):
         raise HTTPException(
-            422, "서버 이름은 영문 소문자·숫자로 시작하고 소문자·숫자·-·_만 48자까지 쓸 수 있습니다"
+            422,
+            "서버 이름은 영문 소문자·숫자로 시작하고 소문자·숫자·-·_만 48자까지 쓸 수 있습니다",
         )
     url = body.url.strip()
     if not URL_RE.match(url):
@@ -774,7 +781,11 @@ def create_server(body: NewMcpServer) -> McpServer:
     auth_header = body.auth_header_name.strip() or "Authorization"
 
     sealed: bytes | None = None
-    if body.credential_scope == "shared" and body.auth_type != "none" and body.token is not None:
+    if (
+        body.credential_scope == "shared"
+        and body.auth_type != "none"
+        and body.token is not None
+    ):
         raw_tok = body.token.get_secret_value().strip()
         if raw_tok:
             sealed = _seal_mcp_token(name, _validate_token(raw_tok))
@@ -790,7 +801,10 @@ def create_server(body: NewMcpServer) -> McpServer:
                 crypto.box, f"mcp-oauth-secret:{name}", _validate_token(raw_sec)
             )
     auth_type = body.auth_type
-    if body.credential_scope in ("per_user_oauth", "per_user_token") and auth_type == "none":
+    if (
+        body.credential_scope in ("per_user_oauth", "per_user_token")
+        and auth_type == "none"
+    ):
         auth_type = "bearer"
 
     try:
@@ -863,7 +877,9 @@ def update_server(server_id: int, body: UpdateMcpServer) -> McpServer:
         if body.url is not None:
             url = body.url.strip()
             if not URL_RE.match(url):
-                raise HTTPException(422, "서버 주소는 http:// 또는 https://로 시작해야 합니다")
+                raise HTTPException(
+                    422, "서버 주소는 http:// 또는 https://로 시작해야 합니다"
+                )
             updates.append("url = %s")
             params.append(url)
         next_auth = body.auth_type or existing["auth_type"]
@@ -879,7 +895,9 @@ def update_server(server_id: int, body: UpdateMcpServer) -> McpServer:
             raw_tok = body.token.get_secret_value().strip()
             if raw_tok:
                 updates.append("encrypted_token = %s")
-                params.append(_seal_mcp_token(existing["name"], _validate_token(raw_tok)))
+                params.append(
+                    _seal_mcp_token(existing["name"], _validate_token(raw_tok))
+                )
         if body.credential_scope is not None:
             updates.append("credential_scope = %s")
             params.append(body.credential_scope)
@@ -891,12 +909,15 @@ def update_server(server_id: int, body: UpdateMcpServer) -> McpServer:
             if raw_sec:
                 if crypto.box is None:
                     raise HTTPException(
-                        503, "마스터 키가 없습니다. .env에 PROVIDER_KEY_SECRET을 넣으세요"
+                        503,
+                        "마스터 키가 없습니다. .env에 PROVIDER_KEY_SECRET을 넣으세요",
                     )
                 updates.append("oauth_client_secret = %s")
                 params.append(
                     crypto.seal_key(
-                        crypto.box, f"mcp-oauth-secret:{existing['name']}", _validate_token(raw_sec)
+                        crypto.box,
+                        f"mcp-oauth-secret:{existing['name']}",
+                        _validate_token(raw_sec),
                     )
                 )
         if body.oauth_scopes is not None:
@@ -939,7 +960,10 @@ def delete_server(server_id: int) -> None:
         raise HTTPException(404, "MCP 서버를 찾을 수 없습니다")
 
 
-@router.post("/servers/{server_id}/sync", summary="업스트림 MCP 서버 연결 시험 및 도구 목록 동기화")
+@router.post(
+    "/servers/{server_id}/sync",
+    summary="업스트림 MCP 서버 연결 시험 및 도구 목록 동기화",
+)
 def sync_server(server_id: int) -> McpServer:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -1103,7 +1127,9 @@ def list_permissions(
 @router.post("/permissions", status_code=201, summary="MCP 접근 권한 정책 추가")
 def create_permission(body: NewMcpPermission) -> McpPermission:
     if body.api_key_id is not None and body.team_id is None:
-        raise HTTPException(422, "특정 키 정책을 만들 때는 team_id를 함께 지정해야 합니다")
+        raise HTTPException(
+            422, "특정 키 정책을 만들 때는 team_id를 함께 지정해야 합니다"
+        )
     allowed = _clean_tools(body.allowed_tools)
     denied = _clean_tools(body.denied_tools)
     try:
@@ -1114,13 +1140,22 @@ def create_permission(body: NewMcpPermission) -> McpPermission:
                 VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (body.server_id, body.team_id, body.api_key_id, allowed, denied, body.enabled),
+                (
+                    body.server_id,
+                    body.team_id,
+                    body.api_key_id,
+                    allowed,
+                    denied,
+                    body.enabled,
+                ),
             )
             perm_id = cur.fetchone()["id"]
             cur.execute(PERM_SELECT + " WHERE p.id = %s", (perm_id,))
             return McpPermission(**cur.fetchone())
     except UniqueViolation:
-        raise HTTPException(409, "같은 서버·대상(전사/팀/키)의 정책이 이미 있습니다") from None
+        raise HTTPException(
+            409, "같은 서버·대상(전사/팀/키)의 정책이 이미 있습니다"
+        ) from None
     except ForeignKeyViolation:
         raise HTTPException(404, "지정한 서버, 팀 또는 키를 찾을 수 없습니다") from None
 
@@ -1151,7 +1186,9 @@ def update_permission(perm_id: int, body: UpdateMcpPermission) -> McpPermission:
         return McpPermission(**cur.fetchone())
 
 
-@router.delete("/permissions/{perm_id}", status_code=204, summary="MCP 접근 권한 정책 삭제")
+@router.delete(
+    "/permissions/{perm_id}", status_code=204, summary="MCP 접근 권한 정책 삭제"
+)
 def delete_permission(perm_id: int) -> None:
     with connect() as conn:
         deleted = conn.execute(

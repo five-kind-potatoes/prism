@@ -203,4 +203,41 @@ it("selectOpenAITools는 도구가 많을 때 관련 서버만 선별하고 나�
   expect(bothNames).toContain("notion-remote__tool_0");
   expect(bothNames).not.toContain("notion__tool_0");
 });
+
+it("OAuth 콜백 HTML은 에러 메시지의 스크립트 태그를 안전하게 이스케이프한다", async () => {
+  const fakeConsole = http.createServer((req, res) => {
+    if (req.url?.startsWith("/auth/me?")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ employee_no: "emp-014", name: "김지훈", expires_in: 3600 }));
+      return;
+    }
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ detail: "거부됨 (</script><script>alert(1)</script>)" }));
+  });
+  await new Promise((resolve) => fakeConsole.listen(0, "127.0.0.1", resolve));
+  const consoleUrl = `http://127.0.0.1:${fakeConsole.address().port}`;
+
+  const appServer = http.createServer(async (req, res) => {
+    const handled = await handleAgentApi(req, res, { gatewayUrl: "http://127.0.0.1:1", consoleUrl, defaultAlias: "prism-auto" });
+    if (!handled) {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((resolve) => appServer.listen(0, "127.0.0.1", resolve));
+  const appUrl = `http://127.0.0.1:${appServer.address().port}`;
+
+  try {
+    const resp = await fetch(`${appUrl}/api/client/mcp/oauth/callback?state=aaaaaaaa&error=xss`, {
+      headers: { Cookie: "prism_chat_session=test-session" },
+    });
+    expect(resp.status).toBe(400);
+    const html = await resp.text();
+    expect(html).not.toContain("</script><script>");
+    expect(html).toContain("\\u003c/script\\u003e");
+  } finally {
+    appServer.close();
+    fakeConsole.close();
+  }
+});
 });

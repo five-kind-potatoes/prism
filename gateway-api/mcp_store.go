@@ -125,7 +125,8 @@ func resolveActiveAccountID(ctx context.Context, db *pgxpool.Pool, c caller, use
 		}
 		return 0
 	}
-	if userID == "" {
+	// 직원 사번 헤더(X-Prism-User)는 로그인한 직원 팀에 청구되는 신뢰된 서비스 키(billedToUser)에서만 허용한다.
+	if c.BilledTo != billedToUser || userID == "" {
 		return 0
 	}
 	err := db.QueryRow(ctx, `

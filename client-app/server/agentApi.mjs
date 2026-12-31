@@ -316,17 +316,27 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
       const msg = ok
         ? `${parsed.display_name} 계정이 안전하게 연결되었습니다.`
         : parsed?.detail || "외부 MCP 계정 연결에 실패했습니다.";
+      const safeHtml = String(msg)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
       const payload = JSON.stringify({
         type: "prism-mcp-oauth",
         ok: Boolean(ok),
         serverName: parsed?.server_name || "",
         displayName: parsed?.display_name || "",
         message: msg,
-      });
+      })
+        .replace(/</g, "\\u003c")
+        .replace(/>/g, "\\u003e")
+        .replace(/&/g, "\\u0026")
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
       res.writeHead(ok ? 200 : 400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       res.end(
         `<!doctype html><html lang="ko"><body style="font-family:sans-serif;padding:24px;text-align:center;">` +
-          `<h3>${ok ? "연결 완료" : "연결 실패"}</h3><p>${msg.replace(/</g, "&lt;")}</p>` +
+          `<h3>${ok ? "연결 완료" : "연결 실패"}</h3><p>${safeHtml}</p>` +
           `<script>try{if(window.opener){window.opener.postMessage(${payload},window.location.origin);window.close();}}catch(e){}</script>` +
           `<button onclick="window.close()">창 닫기</button></body></html>`,
       );
