@@ -23,7 +23,6 @@ WORD = {
     "method": "word",
     "find_values": ["한빛상사", "인수합병"],
     "skip_values": ["한빛상사 홈페이지"],
-    "message": "금지어 삭제 후 다시 질문",
 }
 
 
@@ -202,6 +201,25 @@ def test_시스템_프롬프트는_AI_판단에만_저장한다(new_item):
     assert "AI 판단만" in answer.json()["detail"]
 
 
+def test_만들면서_가드레일에_담는다(new, new_item):
+    guardrail = new((new_item(), "mask"))
+    item = new_item(guardrail_id=guardrail["id"])
+    after = stored(guardrail)
+    assert after["items"] == guardrail["items"] + [
+        {"id": item["id"], "action": "block"}
+    ]
+    assert after["version"] == guardrail["version"] + 1
+    assert last_change()["guardrail"] == guardrail["name"]
+    assert last_change()["summary"] == f"{item['name']} 추가"
+
+    lost = WORD | {"name": only("단어"), "guardrail_id": 2**60}
+    response = client.post("/guardrails/items", json={"items": [lost]})
+    assert response.status_code == 409
+    assert lost["name"] not in {
+        i["name"] for i in client.get("/guardrails/items").json()
+    }
+
+
 def test_가드레일을_고치면_사유가_남는다(new, new_item):
     word = new_item()
     phone, mail = built_in("phone"), built_in("email")
@@ -227,10 +245,10 @@ def test_먼저_저장한_사람이_있으면_덮어쓰지_않는다(new, new_it
     late = save(made, items=[])
     assert late.status_code == 409 and "다른 관리자" in late.json()["detail"]
     assert len(stored(made)["items"]) == 1
-    assert save_item(word, message="먼저").status_code == 200
-    late = save_item(word, message="늦게")
+    assert save_item(word, skip_values=["먼저"]).status_code == 200
+    late = save_item(word, skip_values=["늦게"])
     assert late.status_code == 409 and "다른 관리자" in late.json()["detail"]
-    assert stored_item(word)["message"] == "먼저"
+    assert stored_item(word)["skip_values"] == ["먼저"]
 
 
 def test_사유가_없거나_바뀐_것이_없으면_저장하지_않는다(new, new_item):
@@ -238,7 +256,7 @@ def test_사유가_없거나_바뀐_것이_없으면_저장하지_않는다(new,
     made = new((word, "block"))
     assert save(made, "  ", name="다른 이름").status_code == 422
     assert save(made).status_code == 400
-    assert save_item(word, "  ", message="새 안내").status_code == 422
+    assert save_item(word, "  ", skip_values=[]).status_code == 422
     assert save_item(word).status_code == 400
     assert stored(made) == made and stored_item(word) == word
 
@@ -309,8 +327,8 @@ def test_기본_제공_항목도_지우고_다시_넣는다(made):
 
 def test_무엇을_고쳤는지_칸_이름만_남긴다(new_item):
     word = new_item()
-    saved = save_item(word, skip_values=["비밀 거래처"], message="확인 필요").json()
-    assert last_change()["summary"] == f"{word['name']} 변경: 제외할 값, 직원 안내"
+    saved = save_item(word, skip_values=["비밀 거래처"], find_values=["한빛"]).json()
+    assert last_change()["summary"] == f"{word['name']} 변경: 찾는 규칙, 제외할 값"
     name = only("새이름")
     assert save_item(saved, name=name, category="금융정보").status_code == 200
     assert last_change()["summary"] == f"{word['name']} 변경: 이름({name}), 카테고리"
@@ -418,7 +436,6 @@ def test_AI_추천은_항목_이름만_보낸다(answer):
     tip = {
         "criteria": "특정 직원의 연봉을 묻는 질문",
         "exclude": "제도 설명",
-        "message": "",
     }
     sent = answer(200, chat(f"```json\n{json.dumps(tip, ensure_ascii=False)}\n```"))
     response = client.post("/guardrails/suggest", json={"name": "연봉"})

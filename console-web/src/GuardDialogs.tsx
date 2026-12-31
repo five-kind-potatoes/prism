@@ -211,11 +211,13 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
 /** 지우기 전에 한 번 더 묻고 사유를 받는다 */
 export function DeleteDialog({
   name,
+  verb = '삭제',
   children,
   onClose,
   onDelete,
 }: {
   name: string
+  verb?: string
   children: ReactNode
   onClose: () => void
   onDelete: (reason: string) => Promise<void>
@@ -223,7 +225,7 @@ export function DeleteDialog({
   const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   return (
-    <Dialog title={`${name} 삭제`} onClose={onClose}>
+    <Dialog title={`${name} ${verb}`} onClose={onClose}>
       <form
         className="rail-form"
         onSubmit={(e) => {
@@ -255,7 +257,7 @@ export function DeleteDialog({
             취소
           </button>
           <button className="reject" disabled={isSending}>
-            삭제
+            {verb}
           </button>
         </div>
       </form>
@@ -263,23 +265,26 @@ export function DeleteDialog({
   )
 }
 
-const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', prompt: PROMPT, msg: '', week: 0 }
+const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', prompt: PROMPT, week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
   word: ['단어 (쉼표나 줄바꿈으로 구분)', '한빛상사, 인수합병'],
   regex: ['정규식', 'PRJ-[0-9]{4}'],
   ai: ['판단 기준', '채용 합격 여부를 묻는 질문'],
 }
-/** 검사 항목을 만들거나 고친다. item이 있으면 고치는 것이고, 담은 가드레일 모두에 적용되므로 사유를 받는다 */
+export type GuardName = { id: number; name: string }
+/** 검사 항목을 만들거나 고친다. guards는 새로 만들 때 담을 곳이다. item이 있으면 고치는 것이고, 담은 가드레일 모두에 적용되므로 사유를 받는다 */
 export function ItemForm({
   item,
   items,
+  guards = [],
   users = [],
   onClose,
   onSave,
 }: {
   item?: Item
   items: Item[]
+  guards?: GuardName[]
   users?: string[]
   onClose: () => void
   onSave: (i: Item, why: string) => Promise<void>
@@ -293,7 +298,7 @@ export function ItemForm({
     setG({ ...g, ...more })
   }
   const [isWriting, setIsWriting] = useState(false)
-  const [tip, setTip] = useState<{ body: string; skip: string; msg: string } | null>(null)
+  const [tip, setTip] = useState<{ body: string; skip: string } | null>(null)
   // 이름과 찾을 내용을 채우기 전에는 시험할 수 없다
   const bad = wrong(g, items)
   const { trial, error: trialError } = useTrial([{ ...g, act: 'block' }], bad || g.how === 'ai' ? '' : sentence)
@@ -302,7 +307,7 @@ export function ItemForm({
     setError('')
     setIsWriting(true)
     await consoleApi.suggestItem(g.name.trim()).then(
-      ({ criteria, exclude, message }) => setTip({ body: criteria, skip: exclude, msg: message }),
+      ({ criteria, exclude }) => setTip({ body: criteria, skip: exclude }),
       (reason: Error) => setError(reason.message),
     )
     setIsWriting(false)
@@ -314,6 +319,7 @@ export function ItemForm({
         onSubmit={(e) => {
           e.preventDefault()
           if (bad) return setError(bad)
+          if (!item && !g.guard) return setError(guards.length ? '가드레일 선택 필요' : '가드레일을 먼저 만들어야 함')
           if (item && JSON.stringify(itemBody(g)) === JSON.stringify(itemBody(item))) return setError('바뀐 내용 없음')
           if (item && !why.trim()) return setError('사유 입력 필요')
           void send(() => onSave({ ...g, name: g.name.trim() }, why.trim()))
@@ -395,6 +401,19 @@ export function ItemForm({
               ))}
             </select>
           </label>
+          {!item && (
+            <label>
+              가드레일
+              <select id="rail-guard" value={g.guard ?? ''} onChange={(e) => set({ guard: Number(e.target.value) || undefined })}>
+                <option value="">선택</option>
+                {guards.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             제외할 값
             <input
@@ -419,16 +438,6 @@ export function ItemForm({
               <span className="small muted">{'{판단 기준}, {제외할 값} 자리에 위에 적은 내용이 들어감'}</span>
             </div>
           )}
-          <label>
-            막을 때 직원 안내
-            <input
-              id="rail-msg"
-              maxLength={100}
-              value={g.msg}
-              placeholder={g.how === 'ai' ? '채용 결과는 인사팀에 문의' : '사번 삭제 후 다시 질문'}
-              onChange={(e) => set({ msg: e.target.value })}
-            />
-          </label>
           {g.how !== 'ai' && (
             <label>
               시험 문장
@@ -491,10 +500,6 @@ export function ItemForm({
             <div>
               <dt>제외할 값</dt>
               <dd>{tip.skip}</dd>
-            </div>
-            <div>
-              <dt>직원 안내</dt>
-              <dd>{tip.msg}</dd>
             </div>
           </dl>
           <div className="security-actions">
@@ -566,13 +571,13 @@ const pickedOf = (items: Item[], ids: number[], old: Picked[]): Picked[] => [
 /** 서식(guardItems.xlsx)은 찾는 규칙마다 시트가 하나씩이고, 시트 이름이 찾는 규칙이다. 여기 적은 것은 찾을 내용을 적는 칸의 이름이다 */
 const SHEET_BODY: Record<How, string> = { shape: '번호 예시', word: '단어', ai: '판단 기준', regex: '정규식' }
 /** 시트가 없는 CSV는 찾는 규칙도 칸으로 받는다 */
-const CSV_HEAD = ['대상 이름', '찾는 규칙', '찾을 내용', '카테고리']
+const CSV_HEAD = ['대상 이름', '찾는 규칙', '찾을 내용', '카테고리', '가드레일']
 /** 서버가 한 번에 받는 개수. 서식의 시트마다 이만큼 줄이 있다 */
 const MAX_ROWS = 100
 
-/** 받을 때마다 지금의 카테고리로 드롭다운을 채운다 */
-async function saveForm() {
-  const url = URL.createObjectURL(await fillXlsx(itemForm, '@CATEGORY', CATEGORIES))
+/** 받을 때마다 지금의 카테고리와 가드레일로 드롭다운을 채운다 */
+async function saveForm(guards: GuardName[]) {
+  const url = URL.createObjectURL(await fillXlsx(itemForm, { '@CATEGORY': CATEGORIES, '@GUARD': guards.map(({ name }) => name) }))
   Object.assign(document.createElement('a'), { href: url, download: '검사_대상_서식.xlsx' }).click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
@@ -580,13 +585,13 @@ async function saveForm() {
 type FileRow = { g: Item; bad: string }
 const howOf = (name: string) => HOW_KEYS.find((key) => HOWS[key][0] === name)
 /** 엑셀 파일은 ZIP이라 PK로 시작한다. 엑셀이 없으면 CSV도 받는다 */
-async function readItems(file: File, items: Item[]): Promise<FileRow[]> {
+async function readItems(file: File, items: Item[], guards: GuardName[]): Promise<FileRow[]> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b
   const sheets = isXlsx ? await readXlsx(bytes) : [{ name: '', rows: splitCsv(await readRosterFile(file)) }]
   const good = sheets.filter(({ name, rows: [head = []] }) => {
     const h = howOf(name)
-    return (h ? ['대상 이름', SHEET_BODY[h], '카테고리'] : isXlsx ? [name] : CSV_HEAD).every((title) => head.includes(title))
+    return (h ? ['대상 이름', SHEET_BODY[h], '카테고리', '가드레일'] : isXlsx ? [name] : CSV_HEAD).every((title) => head.includes(title))
   })
   if (!good.length) throw new Error('서식과 다른 파일')
   const lines = good.flatMap(({ name, rows: [head, ...rows] }) =>
@@ -605,25 +610,38 @@ async function readItems(file: File, items: Item[]): Promise<FileRow[]> {
     const isList = h === 'word' || h === 'shape'
     const kind = cell('카테고리')
     const category = CATEGORIES.find((c) => c === kind)
+    const place = cell('가드레일')
+    const guard = guards.find(({ name }) => name === place)
     const g: Item = {
       ...EMPTY,
       id: -1 - i, // 이름이 겹치는지 볼 때 서로 다른 항목이 되게 한다
       name: cell('대상 이름'),
       category: category ?? EMPTY.category,
+      guard: guard?.id,
       how: h ?? 'shape',
       body: isList ? body.replace(/;/g, ', ') : body,
       skip: cell('제외할 값').replace(/;/g, ', '),
       prompt: (h === 'ai' && cell('시스템 프롬프트')) || PROMPT,
-      msg: cell('막을 때 직원 안내'),
     }
-    const bad = !h ? `찾는 규칙 오류: ${how || '빈칸'}` : !category ? `카테고리 오류: ${kind || '빈칸'}` : wrong(g, seen)
+    const missing = !h ? `찾는 규칙 오류: ${how || '빈칸'}` : !category ? `카테고리 오류: ${kind || '빈칸'}` : !guard ? `가드레일 오류: ${place || '빈칸'}` : ''
+    const bad = missing || wrong(g, seen)
     if (!bad) seen.push(g)
     return { g, bad }
   })
 }
 
 /** 서식을 채운 파일로 여러 항목을 한 번에 넣는다. 틀린 줄은 이유를 보여주고 뺀다 */
-export function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
+export function FileForm({
+  items,
+  guards,
+  onClose,
+  onAdd,
+}: {
+  items: Item[]
+  guards: GuardName[]
+  onClose: () => void
+  onAdd: (list: Item[]) => Promise<void>
+}) {
   const [fileName, setFileName] = useState('')
   const [rows, setRows] = useState<FileRow[]>([])
   const { isSending, error, setError, send } = useSend()
@@ -636,7 +654,7 @@ export function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: ()
     setError('')
     if (file.size > 1_000_000) return setError('1MB 초과')
     try {
-      setRows(await readItems(file, items))
+      setRows(await readItems(file, items, guards))
     } catch (reason) {
       setError((reason as Error).message)
     }
@@ -657,7 +675,7 @@ export function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: ()
         void read(e.dataTransfer.files[0])
       }}
     >
-      <button type="button" className="rail-link" onClick={() => void saveForm().catch(() => setError('서식을 받지 못함. 다시 시도'))}>
+      <button type="button" className="rail-link" onClick={() => void saveForm(guards).catch(() => setError('서식을 받지 못함. 다시 시도'))}>
         <Download size={16} aria-hidden /> 엑셀 서식 다운로드
       </button>
       <label className={isOver ? 'file-drop dragging' : 'file-drop'}>
@@ -752,7 +770,17 @@ function LostForm({ lost, onClose, onAdd }: { lost: Item[]; onClose: () => void;
   )
 }
 
-export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
+export function AddItems({
+  items,
+  guards,
+  onClose,
+  onAdd,
+}: {
+  items: Item[]
+  guards: GuardName[]
+  onClose: () => void
+  onAdd: (list: Item[]) => Promise<void>
+}) {
   const [tab, setTab] = useState<'new' | 'lost'>('new')
   const lost = lostItems(items)
   return (
@@ -767,7 +795,7 @@ export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: ()
           </button>
         </div>
       )}
-      {tab === 'new' && <ItemForm items={items} onClose={onClose} onSave={(i) => onAdd([i])} />}
+      {tab === 'new' && <ItemForm items={items} guards={guards} onClose={onClose} onSave={(i) => onAdd([i])} />}
       {tab === 'lost' && <LostForm lost={lost} onClose={onClose} onAdd={onAdd} />}
     </Dialog>
   )

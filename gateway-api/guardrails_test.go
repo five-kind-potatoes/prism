@@ -68,10 +68,10 @@ func TestGuardrailItems(t *testing.T) {
 }
 
 func TestGuardrailActions(t *testing.T) {
-	item := func(name, action, message string, values ...string) guardrailItem {
-		return guardrailItem{Name: name, Method: "word", Values: values, Action: action, Message: message}
+	item := func(name, action string, values ...string) guardrailItem {
+		return guardrailItem{Name: name, Method: "word", Values: values, Action: action}
 	}
-	g := makeGuards(t, item("기록", actLog, "", "새봄물산", "미래"), item("가림", actMask, "", "미래전자"), item("막음", actBlock, "기밀은 삭제 후 질문", "인수합병"),
+	g := makeGuards(t, item("기록", actLog, "새봄물산", "미래"), item("가림", actMask, "미래전자"), item("막음", actBlock, "인수합병"),
 		guardrailItem{Name: "주민등록번호", BuiltIn: "rrn", Method: "shape", Action: actMask},
 		guardrailItem{Name: "카드번호", BuiltIn: "card", Method: "shape", Action: actLog})
 
@@ -88,7 +88,7 @@ func TestGuardrailActions(t *testing.T) {
 
 	_, m, err = maskWith(t, g, userSays("인수합병 새봄물산"))
 	var blocked errBlocked
-	if !errors.As(err, &blocked) || !strings.HasPrefix(err.Error(), "막음 1건이 있어 ") || !strings.HasSuffix(err.Error(), "기밀은 삭제 후 질문") || !strings.Contains(blocked.forTools(), "지난 대화") || strings.Contains(err.Error(), "인수합병") {
+	if !errors.As(err, &blocked) || !strings.HasPrefix(err.Error(), "막음 1건이 있어 ") || !strings.HasSuffix(err.Error(), "삭제 후 다시 질문해 주세요") || !strings.Contains(blocked.forTools(), "지난 대화") || strings.Contains(err.Error(), "인수합병") {
 		t.Errorf("오류 = %v", err)
 	}
 	if m.Counts["막음"] != 1 || m.Logged["기록"] != 1 {
@@ -198,8 +198,8 @@ func TestLoadRulesInDB(t *testing.T) {
 		}
 	}
 	var item, other int64
-	if err := db.QueryRow(ctx, `INSERT INTO guardrail_items (name, method, find_values, skip_values, message)
-		VALUES ($1, 'word', '{시험단어}', '{시험단어장}', '안내') RETURNING id`, name).Scan(&item); err != nil {
+	if err := db.QueryRow(ctx, `INSERT INTO guardrail_items (name, method, find_values, skip_values)
+		VALUES ($1, 'word', '{시험단어}', '{시험단어장}') RETURNING id`, name).Scan(&item); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -211,7 +211,7 @@ func TestLoadRulesInDB(t *testing.T) {
 	}
 	exec(`INSERT INTO guardrail_members VALUES ($1, $2, 1, 'mask')`, id, item)
 	exec(`UPDATE guardrails SET version = version + 1 WHERE id = $1`, id)
-	if r := mine(); r == nil || r.Action != actMask || r.Message != "안내" || r.skips == nil {
+	if r := mine(); r == nil || r.Action != actMask || r.skips == nil {
 		t.Errorf("저장한 항목 = %+v", r)
 	}
 	// 다른 가드레일이 같은 항목을 막기로 담으면 막는다
@@ -224,8 +224,8 @@ func TestLoadRulesInDB(t *testing.T) {
 		t.Errorf("가장 강한 처리가 아니다: %+v", r)
 	}
 	// 항목만 고쳐도 바로 적용된다
-	exec(`UPDATE guardrail_items SET message = '새 안내', version = version + 1 WHERE id = $1`, item)
-	if r := mine(); r == nil || r.Message != "새 안내" {
+	exec(`UPDATE guardrail_items SET skip_values = '{}', version = version + 1 WHERE id = $1`, item)
+	if r := mine(); r == nil || r.skips != nil {
 		t.Errorf("고친 항목 = %+v", r)
 	}
 	exec(`DELETE FROM guardrails WHERE id = $1`, other)
@@ -235,26 +235,12 @@ func TestLoadRulesInDB(t *testing.T) {
 	}
 }
 
-func TestBlockedGuideIsShort(t *testing.T) {
-	word := func(name, message string) guardrailItem {
-		return guardrailItem{Name: name, Method: "word", Values: []string{name}, Action: actBlock, Message: message}
+func TestBlockedGuide(t *testing.T) {
+	word := func(name string) guardrailItem {
+		return guardrailItem{Name: name, Method: "word", Values: []string{name}, Action: actBlock}
 	}
-	var g guards
-	for _, item := range []guardrailItem{
-		word("주민등록번호", "주민등록번호 삭제 후 다시 질문"), word("카드번호", "카드번호 삭제 후 다시 질문."), word("금지어", ""), word("채용", "인사팀에 문의"),
-	} {
-		rule, err := item.rule()
-		if err != nil {
-			t.Fatal(err)
-		}
-		g = append(g, *rule)
-	}
-	for text, want := range map[string]string{
-		"주민등록번호 카드번호 카드번호 금지어": "금지어 1건, 주민등록번호 1건, 카드번호 1건이 있어 보내지 않았습니다. 삭제 후 다시 질문해 주세요",
-		"채용": "채용 1건이 있어 보내지 않았습니다. 인사팀에 문의",
-	} {
-		if _, _, err := maskWith(t, g, userSays(text)); err == nil || err.Error() != want {
-			t.Errorf("오류 = %v, 원하는 것 = %s", err, want)
-		}
+	_, _, err := maskWith(t, makeGuards(t, word("주민등록번호"), word("카드번호"), word("금지어")), userSays("주민등록번호 카드번호 카드번호 금지어"))
+	if want := "금지어 1건, 주민등록번호 1건, 카드번호 1건이 있어 보내지 않았습니다. 삭제 후 다시 질문해 주세요"; err == nil || err.Error() != want {
+		t.Errorf("오류 = %v, 원하는 것 = %s", err, want)
 	}
 }

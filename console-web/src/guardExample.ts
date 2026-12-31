@@ -44,8 +44,9 @@ export type Item = {
   skip: string
   /** AI 판단의 시스템 프롬프트 */
   prompt: string
-  msg: string
   week: number
+  /** 새로 만들 때만 쓴다. 만들면서 담을 가드레일의 번호 */
+  guard?: number
 }
 /** 가드레일에 담은 항목. 처리는 가드레일마다 정한다 */
 export type Member = Item & { act: Act }
@@ -98,7 +99,6 @@ export const lostItems = (items: Item[]): Item[] =>
         more: '',
         skip: '',
         prompt: PROMPT,
-        msg: `${name} 삭제 후 다시 질문`,
         week: 0,
       }
     })
@@ -116,7 +116,6 @@ export const itemOf = (i: SavedItem): Item => ({
   more: i.extra_examples.join(', '),
   skip: i.skip_values.join(', '),
   prompt: i.system_prompt || PROMPT,
-  msg: i.message,
   week: i.week,
 })
 export const itemBody = (i: Item): GuardrailItem => ({
@@ -128,7 +127,6 @@ export const itemBody = (i: Item): GuardrailItem => ({
   extra_examples: listOf(i.more),
   skip_values: listOf(i.skip),
   system_prompt: i.how === 'ai' && i.prompt.trim() !== PROMPT ? i.prompt.trim() : '',
-  message: i.msg,
 })
 export const listOf = (s: string) =>
   s

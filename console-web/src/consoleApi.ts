@@ -265,7 +265,6 @@ export type GuardrailItem = {
   skip_values: string[]
   /** AI 판단에만 쓴다. 비어 있으면 기본 프롬프트 */
   system_prompt: string
-  message: string
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
 export type SavedItem = GuardrailItem & { id: number; version: number; week: number }
@@ -349,11 +348,11 @@ export const consoleApi = {
   saveGuardrail: (id: number, body: { name: string; version: number; items: GuardrailMember[]; reason: string }) => call<SavedGuardrail>('PUT', `/guardrails/${id}`, body),
   deleteGuardrail: (id: number, reason: string) => call<void>('DELETE', `/guardrails/${id}?reason=${encodeURIComponent(reason)}`),
   guardrailItems: () => call<SavedItem[]>('GET', '/guardrails/items'),
-  createItems: (items: GuardrailItem[]) => call<SavedItem[]>('POST', '/guardrails/items', { items }),
+  createItems: (items: (GuardrailItem & { guardrail_id: number | null })[]) => call<SavedItem[]>('POST', '/guardrails/items', { items }),
   saveItem: (id: number, body: GuardrailItem & { version: number; reason: string }) => call<SavedItem>('PUT', `/guardrails/items/${id}`, body),
   deleteItem: (id: number, reason: string) => call<void>('DELETE', `/guardrails/items/${id}?reason=${encodeURIComponent(reason)}`),
   tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
-  suggestItem: (name: string) => call<{ criteria: string; exclude: string; message: string }>('POST', '/guardrails/suggest', { name }),
+  suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
   guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),
   securityReviews: () => call<SecurityReview[]>('GET', '/security/reviews'),

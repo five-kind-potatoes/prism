@@ -15,7 +15,7 @@ import (
 // Claude Code와 Codex의 요청도 콘솔에서 저장한 가드레일로 검사한다.
 func TestNativeUsesSavedGuardrails(t *testing.T) {
 	saved := makeGuards(t,
-		guardrailItem{Name: "금지어", Method: "word", Values: []string{"인수합병"}, Action: actBlock, Message: "법무팀에 문의"},
+		guardrailItem{Name: "금지어", Method: "word", Values: []string{"인수합병"}, Action: actBlock},
 		guardrailItem{Name: "거래처", Method: "word", Values: []string{"한빛상사", "user", "message", "text"}, Action: actMask},
 		guardrailItem{Name: "프로젝트", Method: "word", Values: []string{"팔콘"}, Action: actLog},
 	)
@@ -57,7 +57,7 @@ func TestNativeUsesSavedGuardrails(t *testing.T) {
 			hasLog := path != "/v1/messages/count_tokens"
 			rules, failure = saved, nil
 
-			if status, out := post(path, fmt.Sprintf(body, "인수합병 일정")); status != 400 || sent != "" || !strings.Contains(out, "법무팀에 문의") {
+			if status, out := post(path, fmt.Sprintf(body, "인수합병 일정")); status != 400 || sent != "" || !strings.Contains(out, "지난 대화에 남아") {
 				t.Errorf("막지 않음: %d %s", status, out)
 			}
 			if hasLog {

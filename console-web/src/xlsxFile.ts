@@ -115,11 +115,22 @@ function zip(files: [name: string, text: string][]) {
   return new Blob([...bodies, ...list, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 
-/** 서식의 드롭다운에 적힌 자리 이름(예: @CATEGORY)을 실제 목록으로 바꾼다 */
-export async function fillXlsx(form: string, mark: string, list: string[]) {
+const LISTS = '목록'
+/**
+ * 서식의 드롭다운을 채운다. 드롭다운의 자리 이름(예: @CATEGORY)을 숨긴 시트의 칸 범위로 바꾸고, 비어 있는 그 시트에 목록을 한 열씩 적는다.
+ * 드롭다운에 값을 바로 적으면 쉼표가 든 이름이 둘로 갈라지고 255자를 넘지 못한다.
+ */
+export async function fillXlsx(form: string, lists: Record<string, string[]>) {
   const files = await unzip(new Uint8Array(await (await fetch(form)).arrayBuffer()))
   const escape = (text: string) => text.replace(/[&<>]/g, (letter) => `&#${letter.charCodeAt(0)};`)
-  return zip(
-    await Promise.all([...files].map(async ([name, read]): Promise<[string, string]> => [name, (await read()).replaceAll(mark, () => escape(list.join()))])),
-  )
+  const columns = Object.values(lists)
+  const rows = Array.from({ length: Math.max(...columns.map((list) => list.length)) }, (_, row) => {
+    const cells = columns.map((list, i) => (row < list.length ? `<c r="${'ABCDEF'[i]}${row + 1}" t="inlineStr"><is><t>${escape(list[row])}</t></is></c>` : ''))
+    return `<row r="${row + 1}">${cells.join('')}</row>`
+  })
+  const fill = (text: string) =>
+    Object.entries(lists)
+      .reduce((now, [mark, list], i) => now.replaceAll(mark, () => `'${LISTS}'!$${'ABCDEF'[i]}$1:$${'ABCDEF'[i]}$${Math.max(list.length, 1)}`), text)
+      .replace(/<sheetData\s*\/>|<sheetData><\/sheetData>/, () => `<sheetData>${rows.join('')}</sheetData>`)
+  return zip(await Promise.all([...files].map(async ([name, read]): Promise<[string, string]> => [name, fill(await read())])))
 }

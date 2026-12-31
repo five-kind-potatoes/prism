@@ -33,23 +33,20 @@ func newMask(g guards) *mask {
 	}
 }
 
-const defaultGuide = "삭제 후 다시 질문해 주세요"
-
 // errBlocked는 밖으로 보내면 안 되는 번호나 키가 있다는 뜻이다. 원문은 담지 않는다.
 type errBlocked struct {
-	kinds    []string
-	counts   map[string]int // 종류별 건수. 같은 값은 한 건으로 센다
-	messages []string       // 어떻게 하면 되는지
+	kinds  []string
+	counts map[string]int // 종류별 건수. 같은 값은 한 건으로 센다
 }
 
-// Error는 직원에게 그대로 보인다. 짧게 두고, 관리자가 따로 적은 안내가 있을 때만 붙인다.
+// Error는 직원에게 그대로 보인다. 모든 검사 대상이 같은 문장을 쓴다.
 func (e errBlocked) Error() string {
 	found := make([]string, len(e.kinds))
 	for i, kind := range e.kinds {
 		// 같은 값이 다른 종류로 먼저 세어졌으면 0일 수 있다
 		found[i] = fmt.Sprintf("%s %d건", kind, max(e.counts[kind], 1))
 	}
-	return strings.Join(found, ", ") + "이 있어 보내지 않았습니다. " + strings.Join(e.messages, ". ")
+	return strings.Join(found, ", ") + "이 있어 보내지 않았습니다. 삭제 후 다시 질문해 주세요"
 }
 
 // forTools는 Claude Code 같은 개발 도구에 보낼 안내다. 챗봇과 달리 막힌 메시지를 대화에서 빼 주지 않아 다음 질문도 막힌다.
@@ -126,16 +123,9 @@ func maskFields(fields map[string]json.RawMessage, g guards) (m *mask, err error
 		e := errBlocked{counts: m.Counts}
 		for _, r := range m.blocked {
 			e.kinds = append(e.kinds, r.Kind)
-			// "주민등록번호 삭제 후 다시 질문"처럼 종류만 다른 기본 안내는 한 번만 적는다
-			message := strings.TrimRight(r.Message, ". ")
-			if message == "" || strings.HasSuffix(message, "삭제 후 다시 질문") {
-				message = defaultGuide
-			}
-			e.messages = append(e.messages, message)
 		}
 		slices.Sort(e.kinds)
-		slices.Sort(e.messages)
-		e.kinds, e.messages = slices.Compact(e.kinds), slices.Compact(e.messages)
+		e.kinds = slices.Compact(e.kinds)
 		return m, e
 	}
 	return m, nil

@@ -27,8 +27,7 @@ var actions = []string{actBlock, actMask, actLog}
 type rule struct {
 	Kind     string // 이름표와 기록에 쓰는 이름
 	Action   string
-	Message  string // 막았을 때 직원에게 보일 안내. 비어 있을 수 있다
-	BuiltIn  bool   // 찾는 방법이 코드에 있는 항목
+	BuiltIn  bool // 찾는 방법이 코드에 있는 항목
 	patterns []pattern
 	skips    *regexp.Regexp // 찾아도 그냥 두는 값
 }
@@ -79,7 +78,7 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 			return nil, err
 		}
 		rows, _ := tx.Query(ctx, `
-			SELECT name, COALESCE(built_in, ''), method, find_values, extra_examples, skip_values, action, message
+			SELECT name, COALESCE(built_in, ''), method, find_values, extra_examples, skip_values, action
 			FROM guardrail_items
 			JOIN (
 				-- 한 항목이 여러 가드레일에 있으면 가장 강한 처리를 따른다
@@ -115,12 +114,12 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 type guardrailItem struct {
 	Name, BuiltIn, Method   string
 	Values, Examples, Skips []string
-	Action, Message         string
+	Action                  string
 }
 
 // rule은 검사할 수 있는 모양으로 바꾼다. 아직 실행하지 않는 AI 판단은 nil이다.
 func (item guardrailItem) rule() (*rule, error) {
-	r := &rule{Kind: item.Name, Action: item.Action, Message: item.Message}
+	r := &rule{Kind: item.Name, Action: item.Action}
 	if !slices.Contains(actions, item.Action) {
 		return nil, fmt.Errorf("모르는 처리: %q", item.Action)
 	}

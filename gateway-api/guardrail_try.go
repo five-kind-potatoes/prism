@@ -18,7 +18,6 @@ type tryRequest struct {
 		Examples []string `json:"extra_examples"`
 		Skips    []string `json:"skip_values"`
 		Action   string   `json:"action"`
-		Message  string   `json:"message"`
 	} `json:"items"`
 }
 
@@ -45,7 +44,7 @@ func tryGuardrails(w http.ResponseWriter, r *http.Request) {
 	var g guards
 	var order []int // g의 항목이 body.Items의 몇 번째인지
 	for i, item := range body.Items {
-		made, err := guardrailItem{item.Name, item.BuiltIn, item.Method, item.Values, item.Examples, item.Skips, item.Action, item.Message}.rule()
+		made, err := guardrailItem{item.Name, item.BuiltIn, item.Method, item.Values, item.Examples, item.Skips, item.Action}.rule()
 		if err != nil {
 			refuse(item.Name + ": 검사할 수 없는 대상입니다")
 			return

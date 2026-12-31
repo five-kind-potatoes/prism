@@ -64,7 +64,6 @@ FIELD_NAMES = {
     "extra_examples": "추가할 번호 예시",
     "skip_values": "제외할 값",
     "system_prompt": "시스템 프롬프트",
-    "message": "직원 안내",
 }
 MOVED = "다른 관리자가 먼저 저장함. 새로고침 후 다시 수정 필요"
 
@@ -87,6 +86,9 @@ Reason = Annotated[text(100, 1), Query()]
 Values = Annotated[list[text(2000, 1)], Field(max_length=1000)]
 
 
+MAX_MEMBERS = 200  # 가드레일 하나에 담는 항목
+
+
 class Item(BaseModel):
     """검사 항목 하나. 여러 가드레일에 담을 수 있다"""
 
@@ -101,7 +103,6 @@ class Item(BaseModel):
     skip_values: Values = []
     # AI 판단에만 쓴다. 비어 있으면 콘솔 화면의 기본 프롬프트다
     system_prompt: text(4000) = ""
-    message: text(100) = ""
 
 
 class SavedItem(Item):
@@ -110,10 +111,14 @@ class SavedItem(Item):
     week: int  # 최근 7일 동안 이 항목이 걸린 요청
 
 
+class NewItem(Item):
+    guardrail_id: int | None = None  # 만들면서 담을 가드레일. 처리는 막기로 시작한다
+
+
 class NewItems(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    items: Annotated[list[Item], Field(min_length=1, max_length=100)]
+    items: Annotated[list[NewItem], Field(min_length=1, max_length=100)]
 
 
 class ItemChange(Item):
@@ -134,7 +139,7 @@ class NewGuardrail(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Name
-    items: Annotated[list[Member], Field(max_length=200)] = []
+    items: Annotated[list[Member], Field(max_length=MAX_MEMBERS)] = []
 
     @model_validator(mode="after")
     def check_ids(self):
@@ -178,7 +183,6 @@ class Suggestion(BaseModel):
 
     criteria: text(500, 8)
     exclude: text(300)
-    message: text(100)
 
 
 class GuardrailChange(NewGuardrail):
@@ -282,7 +286,7 @@ def read_items(conn: Connection, ids: list[int] | None = None) -> list[SavedItem
         cur.execute(
             """
             SELECT id, version, name, category, built_in, method, find_values,
-                   extra_examples, skip_values, system_prompt, message
+                   extra_examples, skip_values, system_prompt
             FROM guardrail_items WHERE %(ids)s::bigint[] IS NULL OR id = ANY(%(ids)s)
             ORDER BY array_position(%(order)s::text[], built_in), id
             """,
@@ -399,10 +403,10 @@ def create_items(body: NewItems, request: Request) -> list[SavedItem]:
                     """
                     INSERT INTO guardrail_items
                         (name, category, built_in, method, find_values,
-                         extra_examples, skip_values, system_prompt, message)
+                         extra_examples, skip_values, system_prompt)
                     VALUES (%(name)s, %(category)s, %(built_in)s, %(method)s,
                         %(find_values)s, %(extra_examples)s, %(skip_values)s,
-                        %(system_prompt)s, %(message)s)
+                        %(system_prompt)s)
                     RETURNING id
                     """,
                     item.model_dump(),
@@ -411,9 +415,46 @@ def create_items(body: NewItems, request: Request) -> list[SavedItem]:
             ]
             summary = ", ".join(f"{item.name} 추가" for item in body.items)
             record(conn, request, None, LIBRARY, summary)
+            put_new_items(conn, request, body.items, ids)
             return read_items(conn, ids)
     except errors.UniqueViolation as error:
         raise HTTPException(409, "같은 이름 있음") from error
+
+
+def put_new_items(
+    conn: Connection, request: Request, items: list[NewItem], ids: list[int]
+) -> None:
+    """새 항목을 고른 가드레일의 맨 뒤에 담는다."""
+    chosen: dict[int, list[tuple[int, str]]] = {}
+    for item_id, item in zip(ids, items, strict=True):
+        if item.guardrail_id is not None:
+            chosen.setdefault(item.guardrail_id, []).append((item_id, item.name))
+    for guardrail_id, added in sorted(chosen.items()):
+        found = conn.execute(
+            """
+            UPDATE guardrails SET version = version + 1, updated_at = now()
+            WHERE id = %s RETURNING name
+            """,
+            (guardrail_id,),
+        ).fetchone()
+        if not found:
+            raise HTTPException(409, "지워진 가드레일. 새로고침 후 다시 선택 필요")
+        count, last = conn.execute(
+            """
+            SELECT count(*), COALESCE(max(position), 0) FROM guardrail_members
+            WHERE guardrail_id = %s
+            """,
+            (guardrail_id,),
+        ).fetchone()
+        if count + len(added) > MAX_MEMBERS:
+            raise HTTPException(400, f"{found[0]}: 검사 대상은 {MAX_MEMBERS}종까지")
+        for position, (item_id, _) in enumerate(added, start=last + 1):
+            conn.execute(
+                "INSERT INTO guardrail_members VALUES (%s, %s, %s, 'block')",
+                (guardrail_id, item_id, position),
+            )
+        summary = ", ".join(f"{name} 추가" for _, name in added)
+        record(conn, request, guardrail_id, found[0], summary)
 
 
 @router.put("/items/{item_id}", summary="항목 고치기")
@@ -449,7 +490,7 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
                     find_values = %(find_values)s,
                     extra_examples = %(extra_examples)s,
                     skip_values = %(skip_values)s,
-                    system_prompt = %(system_prompt)s, message = %(message)s,
+                    system_prompt = %(system_prompt)s,
                     version = version + 1, updated_at = now()
                 WHERE id = %(id)s
                 """,
@@ -547,14 +588,12 @@ def try_text(body: Trial) -> TrialResult:
 
 SUGGEST = """너는 회사의 AI 사용 규칙을 만드는 보안 담당자를 돕는다.
 직원이 AI에 보내는 질문 중에서 막아야 할 것을 다른 AI가 가려낼 수 있도록 기준을 쓴다.
-검사 항목의 이름을 받으면 아래 세 값을 담은 JSON 하나만 답한다. 다른 말은 쓰지 않는다.
+검사 항목의 이름을 받으면 아래 두 값을 담은 JSON 하나만 답한다. 다른 말은 쓰지 않는다.
 {"criteria": "막을 질문을 설명하는 한 문장. 80자 안팎, '질문'으로 끝냄",
- "exclude": "비슷하지만 막지 않을 경우. 쉼표로 나눠 2~3개",
- "message": "막혔을 때 직원에게 보일 안내. 30자 안팎의 명사형"}
+ "exclude": "비슷하지만 막지 않을 경우. 쉼표로 나눠 2~3개"}
 예) 이름이 "채용 결과"이면
 {"criteria": "지원자의 합격 여부, 면접 점수, 평가 내용을 묻거나 적은 질문",
- "exclude": "채용 공고 작성, 면접 질문 만들기",
- "message": "채용 결과는 인사팀에 문의"}"""
+ "exclude": "채용 공고 작성, 면접 질문 만들기"}"""
 
 
 @router.post("/suggest", summary="AI 판단 기준 추천")
