@@ -174,8 +174,6 @@ def start_session(
         if row is None:
             raise WRONG
         actor = make_actor(row)
-        if app == "console" and not can_open_console(actor):
-            raise HTTPException(403, "콘솔 역할 없음. 전체 관리자에게 역할 요청 필요.")
         cur.execute("DELETE FROM login_sessions WHERE expires_at < now()")
         cur.execute(
             "INSERT INTO login_sessions (token_hash, account_id, app, expires_at)"
@@ -200,7 +198,7 @@ def give_cookie(app: App, token: str, response: Response) -> None:
 
 @router.post("/login", summary="로그인")
 def login(body: Login, request: Request, response: Response) -> Me:
-    """성공하면 쿠키를 준다. console에는 권한을 받은 사람만 들어간다."""
+    """성공하면 쿠키를 준다. 콘솔 역할이 없는 직원은 개발 도구 연결 화면만 쓴다."""
     refuse_other_site(request)
     login_id = body.login_id.strip().lower()
     if "\x00" in login_id:
@@ -241,9 +239,11 @@ def refresh(app: App, request: Request, response: Response) -> Me:
 @router.get("/me", summary="지금 로그인한 사람")
 def get_me(app: App, request: Request, response: Response) -> Me:
     response.headers["Cache-Control"] = "no-store"
-    actor = find_session(request, app)
+    actor = find_session(request, app, needs_role=False)
     if actor is None:
         raise HTTPException(401, "로그인이 필요합니다")
+    if app == "console" and not can_open_console(actor):
+        raise HTTPException(403, "콘솔 역할 없음. 전체 관리자에게 역할 요청 필요.")
     return me(actor)
 
 

@@ -905,6 +905,10 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .role-card { margin-bottom: 16px; }
 .role-table .check { align-items: center; }
 .role-teams { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; margin-left: 24px; padding: 12px; border-radius: 8px; background: var(--ground); }
+.tool-login-teams { max-height: 45vh; margin-left: 0; }
+.connect-facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+.connect-facts dt { color: var(--muted); }
+.connect-facts dd { margin: 0; overflow-wrap: anywhere; }
 .permissions legend { margin-bottom: 8px; }
 .check { display: flex; align-items: flex-start; gap: 8px; }
 .roster-dialog { width: min(640px, calc(100vw - 32px)); }

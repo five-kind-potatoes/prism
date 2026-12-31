@@ -409,9 +409,7 @@ def finish_login(app: App, attempt: dict, code: str, response: Response) -> None
     try:
         start_session(account_id, app, response)
     except HTTPException as error:
-        raise Refused(
-            "no_permission" if error.status_code == 403 else "unknown"
-        ) from error
+        raise Refused("unknown") from error
 
 
 def find_employee(claims: dict, used: dict) -> int:

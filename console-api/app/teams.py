@@ -54,6 +54,7 @@ class Team(BaseModel):
     budget_synced_at: datetime | None
     # 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다
     hr_synced_at: datetime | None
+    allows_tool_login: bool  # 직원이 개발 도구를 로그인으로 쓸 수 있는지
     code: str | None  # 인사 시스템의 조직 코드
     closed_at: datetime | None  # 조직도 파일에서 빠져 없어진 조직으로 처리한 시각
     created_at: datetime
@@ -106,7 +107,8 @@ class IssuedKey(Key):
 TEAM_COLUMNS = SQL(
     """
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
-    requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at, code, closed_at, created_at
+    requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at,
+    allows_tool_login, code, closed_at, created_at
     """
 )
 
@@ -345,7 +347,7 @@ def revoke_key(team_id: TeamId, key_id: KeyId) -> Key:
             SQL(
                 """
                 UPDATE api_keys SET revoked_at = COALESCE(revoked_at, now())
-                WHERE id = %s AND team_id = %s RETURNING {}
+                WHERE id = %s AND team_id = %s AND tool IS NULL RETURNING {}
                 """
             ).format(KEY_COLUMNS),
             (key_id, team_id),
@@ -376,7 +378,7 @@ def rotate_key(
             UPDATE api_keys
             SET replaced_at = now(),
                 expires_at = LEAST(expires_at, now() + make_interval(hours => %s))
-            WHERE id = %s AND team_id = %s
+            WHERE id = %s AND team_id = %s AND tool IS NULL
               AND revoked_at IS NULL AND replaced_at IS NULL
             RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute,
                 account_id
@@ -386,7 +388,8 @@ def rotate_key(
         old = cur.fetchone()
         if old is None:
             cur.execute(
-                "SELECT 1 FROM api_keys WHERE id = %s AND team_id = %s",
+                "SELECT 1 FROM api_keys"
+                " WHERE id = %s AND team_id = %s AND tool IS NULL",
                 (key_id, team_id),
             )
             if cur.fetchone() is None:
@@ -421,9 +424,10 @@ def list_keys(team_id: TeamId) -> list[Key]:
         if cur.fetchone() is None:
             raise HTTPException(404, "팀을 찾을 수 없습니다")
         cur.execute(
-            SQL("SELECT {} FROM api_keys WHERE team_id = %s ORDER BY id").format(
-                KEY_COLUMNS
-            ),
+            SQL(
+                "SELECT {} FROM api_keys"
+                " WHERE team_id = %s AND tool IS NULL ORDER BY id"
+            ).format(KEY_COLUMNS),
             (team_id,),
         )
         return [Key(**row) for row in cur]
@@ -439,7 +443,9 @@ def list_all_keys(teams: AllowedTeams) -> list[TeamKey]:
                 SELECT {}, team_id, replaced_at, revoked_at,
                        (SELECT t.name FROM teams t WHERE t.id = team_id) AS team
                 FROM api_keys
-                WHERE %(teams)s::bigint[] IS NULL OR team_id = ANY(%(teams)s)
+                -- 로그인으로 쓰는 개발 도구는 사람이 발급한 키가 아니다
+                WHERE tool IS NULL
+                  AND (%(teams)s::bigint[] IS NULL OR team_id = ANY(%(teams)s))
                 ORDER BY id
                 """
             ).format(KEY_COLUMNS),

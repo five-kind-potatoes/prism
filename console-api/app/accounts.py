@@ -236,7 +236,9 @@ def read_account(cur, account_id: int) -> dict:
 
 
 def close_sessions(cur, account_id: int) -> None:
+    """화면과 개발 도구의 로그인을 모두 끝낸다."""
     cur.execute("DELETE FROM login_sessions WHERE account_id = %s", (account_id,))
+    cur.execute("DELETE FROM tool_logins WHERE account_id = %s", (account_id,))
 
 
 @router.get("", summary="계정 목록")

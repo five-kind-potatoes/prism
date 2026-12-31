@@ -35,6 +35,8 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'security_admin' | 'auditor' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
 export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'action.view'
+/** is_allowed는 소속 팀이 개발 도구를 로그인으로 쓸 수 있는지 */
+export type Connector = { name: string; employee_no: string; team: string | null; is_allowed: boolean }
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
 /** expires_in은 로그인이 끝날 때까지 남은 초 */
 export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
@@ -138,6 +140,8 @@ export type RequestLog = {
 export type Team = {
   id: number
   name: string
+  /** 직원이 Claude Code와 Codex를 로그인으로 쓸 수 있는지 */
+  allows_tool_login: boolean
   /** 위 조직. 비어 있으면 맨 위 조직이다 */
   parent_id: number | null
   /** 이 팀이 직접 내는 비용의 예산. 달러이고 글자로 온다 */
@@ -390,6 +394,9 @@ export const consoleApi = {
 
   /** 로그인 시간을 처음으로 되돌린다 */
   refreshLogin: () => call<Me>('POST', '/auth/refresh?app=console'),
+  /** 연결 프로그램을 승인하는 직원. 콘솔 역할이 없어도 된다 */
+  connector: () => call<Connector>('GET', '/auth/tools/me'),
+  approveTool: (challenge: string, deviceName: string) => call<{ code: string }>('POST', '/auth/tools/approve', { challenge, device_name: deviceName }),
   loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
   loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
   setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
@@ -489,5 +496,6 @@ export const consoleApi = {
   issueKey: (teamId: number, body: { name: string; account_id?: number; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
   setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
+  setToolLogin: (teamId: number, isOn: boolean) => call<Team>('PUT', `/teams/${teamId}/tool-login`, { is_on: isOn }),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
 }
