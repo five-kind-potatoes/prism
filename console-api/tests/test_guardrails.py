@@ -190,6 +190,18 @@ def test_카테고리를_고르고_바꾼다(new_item):
     assert save_item(saved.json(), "없는 분류", category="기타").status_code == 422
 
 
+def test_시스템_프롬프트는_AI_판단에만_저장한다(new_item):
+    item = new_item(method="ai", find_values=["합격 여부를 묻는 질문"])
+    assert item["system_prompt"] == ""
+    saved = save_item(item, system_prompt="기준: {판단 기준}\n답은 하나만").json()
+    assert stored_item(saved)["system_prompt"] == "기준: {판단 기준}\n답은 하나만"
+    assert last_change()["summary"].endswith("변경: 시스템 프롬프트")
+
+    answer = save_item(new_item(), system_prompt="기준")
+    assert answer.status_code == 400
+    assert "AI 판단만" in answer.json()["detail"]
+
+
 def test_가드레일을_고치면_사유가_남는다(new, new_item):
     word = new_item()
     phone, mail = built_in("phone"), built_in("email")

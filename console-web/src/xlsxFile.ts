@@ -1,4 +1,4 @@
-// 엑셀(.xlsx) 파일의 첫 시트를 글자 표로 읽고, 서식의 드롭다운 목록을 채운다. xlsx는 XML 파일 여러 개를 묶은 ZIP이라, 라이브러리 없이 브라우저 기능만으로 푼다.
+// 엑셀(.xlsx) 파일을 글자 표로 읽고, 서식의 드롭다운 목록을 채운다. xlsx는 XML 파일 여러 개를 묶은 ZIP이라, 라이브러리 없이 브라우저 기능만으로 푼다.
 
 /** ZIP 안의 파일 이름과 내용. 크기는 파일 앞이 아니라 맨 끝의 목록에 적힌 것이 맞다 */
 async function unzip(bytes: Uint8Array<ArrayBuffer>) {
@@ -34,34 +34,41 @@ const textOf = (cell: Element) =>
 /** "AB12"의 AB를 0부터 센 칸 번호로 바꾼다 */
 const columnOf = (ref: string) => [...ref.replace(/\d/g, '')].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1
 
-export async function readXlsx(bytes: Uint8Array<ArrayBuffer>): Promise<string[][]> {
+type Sheet = { name: string; rows: string[][] }
+/** 시트마다 빈 줄을 뺀 글자 표를 돌려준다 */
+export async function readXlsx(bytes: Uint8Array<ArrayBuffer>): Promise<Sheet[]> {
   try {
     const files = await unzip(bytes)
     const open = async (name: string) => {
       const text = await files.get(name)?.()
       return text === undefined ? undefined : new DOMParser().parseFromString(text, 'application/xml')
     }
-    const book = (await open('xl/workbook.xml'))!
-    const id = [...all(book, 'sheet')[0].attributes].find(({ localName, prefix }) => localName === 'id' && prefix)?.value
-    const target = all((await open('xl/_rels/workbook.xml.rels'))!, 'Relationship')
-      .find((link) => link.getAttribute('Id') === id)!
-      .getAttribute('Target')!
-    const sheet = (await open(target.startsWith('/') ? target.slice(1) : `xl/${target}`))!
     const strings = await open('xl/sharedStrings.xml')
     const shared = strings ? all(strings, 'si').map(textOf) : []
-    return all(sheet, 'row')
-      .map((row) => {
-        const cells: string[] = []
-        all(row, 'c').forEach((cell, i) => {
-          const value = all(cell, 'v')[0]?.textContent ?? ''
-          const type = cell.getAttribute('t')
-          cells[columnOf(cell.getAttribute('r') ?? '') < 0 ? i : columnOf(cell.getAttribute('r')!)] = (
-            type === 's' ? shared[Number(value)] : type === 'inlineStr' ? textOf(cell) : value
-          ).trim()
-        })
-        return Array.from(cells, (cell) => cell ?? '')
+    const rowOf = (row: Element) => {
+      const cells: string[] = []
+      all(row, 'c').forEach((cell, i) => {
+        const value = all(cell, 'v')[0]?.textContent ?? ''
+        const type = cell.getAttribute('t')
+        const ref = cell.getAttribute('r')
+        cells[ref ? columnOf(ref) : i] = (type === 's' ? shared[Number(value)] : type === 'inlineStr' ? textOf(cell) : value).trim()
       })
-      .filter((row) => row.some(Boolean))
+      return Array.from(cells, (cell) => cell ?? '')
+    }
+    const links = all((await open('xl/_rels/workbook.xml.rels'))!, 'Relationship')
+    return await Promise.all(
+      all((await open('xl/workbook.xml'))!, 'sheet').map(async (sheet) => {
+        const id = [...sheet.attributes].find(({ localName, prefix }) => localName === 'id' && prefix)?.value
+        const target = links.find((link) => link.getAttribute('Id') === id)!.getAttribute('Target')!
+        const page = (await open(target.startsWith('/') ? target.slice(1) : `xl/${target}`))!
+        return {
+          name: sheet.getAttribute('name') ?? '',
+          rows: all(page, 'row')
+            .map(rowOf)
+            .filter((row) => row.some(Boolean)),
+        }
+      }),
+    )
   } catch {
     throw new Error('읽을 수 없는 엑셀 파일')
   }
@@ -109,16 +116,10 @@ function zip(files: [name: string, text: string][]) {
 }
 
 /** 서식의 드롭다운에 적힌 자리 이름(예: @CATEGORY)을 실제 목록으로 바꾼다 */
-export async function fillXlsx(form: string, lists: Record<string, string[]>) {
+export async function fillXlsx(form: string, mark: string, list: string[]) {
   const files = await unzip(new Uint8Array(await (await fetch(form)).arrayBuffer()))
   const escape = (text: string) => text.replace(/[&<>]/g, (letter) => `&#${letter.charCodeAt(0)};`)
   return zip(
-    await Promise.all(
-      [...files].map(async ([name, read]): Promise<[string, string]> => {
-        let text = await read()
-        for (const [mark, list] of Object.entries(lists)) text = text.replaceAll(mark, () => escape(list.join()))
-        return [name, text]
-      }),
-    ),
+    await Promise.all([...files].map(async ([name, read]): Promise<[string, string]> => [name, (await read()).replaceAll(mark, () => escape(list.join()))])),
   )
 }

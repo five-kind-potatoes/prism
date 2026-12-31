@@ -63,6 +63,7 @@ FIELD_NAMES = {
     "find_values": "찾는 규칙",
     "extra_examples": "추가할 번호 예시",
     "skip_values": "제외할 값",
+    "system_prompt": "시스템 프롬프트",
     "message": "직원 안내",
 }
 MOVED = "다른 관리자가 먼저 저장함. 새로고침 후 다시 수정 필요"
@@ -98,6 +99,8 @@ class Item(BaseModel):
     find_values: Values = []
     extra_examples: Values = []
     skip_values: Values = []
+    # AI 판단에만 쓴다. 비어 있으면 콘솔 화면의 기본 프롬프트다
+    system_prompt: text(4000) = ""
     message: text(100) = ""
 
 
@@ -207,6 +210,8 @@ def problem_of(item: Item) -> str:
     for example in item.extra_examples:
         if problem := shape_problem(example):
             return problem
+    if item.system_prompt and item.method != "ai":
+        return "시스템 프롬프트는 AI 판단만 가능"
     if item.built_in:
         if item.name != BUILT_IN_NAMES[item.built_in]:
             return "기본 제공 대상은 이름 변경 불가"
@@ -277,7 +282,7 @@ def read_items(conn: Connection, ids: list[int] | None = None) -> list[SavedItem
         cur.execute(
             """
             SELECT id, version, name, category, built_in, method, find_values,
-                   extra_examples, skip_values, message
+                   extra_examples, skip_values, system_prompt, message
             FROM guardrail_items WHERE %(ids)s::bigint[] IS NULL OR id = ANY(%(ids)s)
             ORDER BY array_position(%(order)s::text[], built_in), id
             """,
@@ -394,10 +399,10 @@ def create_items(body: NewItems, request: Request) -> list[SavedItem]:
                     """
                     INSERT INTO guardrail_items
                         (name, category, built_in, method, find_values,
-                         extra_examples, skip_values, message)
+                         extra_examples, skip_values, system_prompt, message)
                     VALUES (%(name)s, %(category)s, %(built_in)s, %(method)s,
                         %(find_values)s, %(extra_examples)s, %(skip_values)s,
-                        %(message)s)
+                        %(system_prompt)s, %(message)s)
                     RETURNING id
                     """,
                     item.model_dump(),
@@ -443,7 +448,8 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
                 SET name = %(name)s, category = %(category)s,
                     find_values = %(find_values)s,
                     extra_examples = %(extra_examples)s,
-                    skip_values = %(skip_values)s, message = %(message)s,
+                    skip_values = %(skip_values)s,
+                    system_prompt = %(system_prompt)s, message = %(message)s,
                     version = version + 1, updated_at = now()
                 WHERE id = %(id)s
                 """,

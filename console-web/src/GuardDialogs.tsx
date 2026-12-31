@@ -1,7 +1,22 @@
 import { Download, FileUp, Send, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
-import { type Act, ACTS, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, lostItems, type Member, shapeText, wrong } from './guardExample'
+import {
+  type Act,
+  ACTS,
+  CATEGORIES,
+  firstAct,
+  type How,
+  HOWS,
+  type Item,
+  itemBody,
+  listOf,
+  lostItems,
+  type Member,
+  PROMPT,
+  shapeText,
+  wrong,
+} from './guardExample'
 import { useSend } from './KeyPage'
 import itemForm from './guardItems.xlsx?url'
 import { readRosterFile, splitCsv } from './rosterFile'
@@ -248,7 +263,7 @@ export function DeleteDialog({
   )
 }
 
-const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', msg: '', week: 0 }
+const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', prompt: PROMPT, msg: '', week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
   word: ['단어 (쉼표나 줄바꿈으로 구분)', '한빛상사, 인수합병'],
@@ -304,127 +319,150 @@ export function ItemForm({
           void send(() => onSave({ ...g, name: g.name.trim() }, why.trim()))
         }}
       >
-        {item && <p className="muted small rail-users">{users.length ? `${users.join(', ')}에 바로 적용` : '담은 가드레일 없음'}</p>}
-        {g.built && (
-          <>
-            <div className="rail-field">
-              <span>
-                찾는 규칙 <span className="small muted">기본 제공, 변경 불가</span>
-              </span>
-              <p className="rail-live">
-                <b>{g.body}</b> {g.rule}
-              </p>
-            </div>
-            <label>
-              추가할 번호 예시
-              <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
-              {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
-            </label>
-          </>
-        )}
-        {!g.built && (
-          <>
-            <label>
-              대상 이름
-              <input
-                id="rail-name"
-                maxLength={20}
-                value={g.name}
-                placeholder={g.how === 'ai' ? '채용 결과' : '사번'}
-                onChange={(e) => set({ name: e.target.value })}
-              />
-            </label>
-            <fieldset className="rail-field">
-              <legend>찾는 규칙 {item && <span className="small muted">{HOWS[g.how][0]}</span>}</legend>
-              {!item && (
-                <div className="issue-choice rail-hows">
-                  {HOW_KEYS.map((h) => (
-                    <label key={h}>
-                      <input type="radio" name="how" checked={g.how === h} onChange={() => set({ how: h, body: '' })} />
-                      <span>
-                        <b>{HOWS[h][0]}</b>
-                        <span className="small muted">{HOWS[h][1]}</span>
-                      </span>
-                    </label>
-                  ))}
+        <div className={item ? 'rail-form' : 'rail-form rail-fields'}>
+          {item && <p className="muted small rail-users">{users.length ? `${users.join(', ')}에 바로 적용` : '담은 가드레일 없음'}</p>}
+          {g.built && (
+            <>
+              <div className="rail-field">
+                <span>
+                  찾는 규칙 <span className="small muted">기본 제공, 변경 불가</span>
+                </span>
+                <p className="rail-live">
+                  <b>{g.body}</b> {g.rule}
+                </p>
+              </div>
+              <label>
+                추가할 번호 예시
+                <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
+                {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
+              </label>
+            </>
+          )}
+          {!g.built && (
+            <>
+              <label>
+                대상 이름
+                <input
+                  id="rail-name"
+                  maxLength={20}
+                  value={g.name}
+                  placeholder={g.how === 'ai' ? '채용 결과' : '사번'}
+                  onChange={(e) => set({ name: e.target.value })}
+                />
+              </label>
+              <fieldset className="rail-field">
+                <legend>찾는 규칙 {item && <span className="small muted">{HOWS[g.how][0]}</span>}</legend>
+                {!item && (
+                  <div className="issue-choice rail-hows">
+                    {HOW_KEYS.map((h) => (
+                      <label key={h}>
+                        <input type="radio" name="how" checked={g.how === h} onChange={() => set({ how: h, body: '' })} />
+                        <span>
+                          <b>{HOWS[h][0]}</b>
+                          <span className="small muted">{HOWS[h][1]}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <div className="row">
+                  <label className="small muted" htmlFor="rail-body">
+                    {BODY[g.how][0]}
+                  </label>
+                  {g.how === 'ai' && (
+                    <button type="button" disabled={!g.name.trim() || isWriting} onClick={() => void recommend()}>
+                      <Sparkles size={16} aria-hidden /> {isWriting ? '작성 중' : 'AI 자동추천'}
+                    </button>
+                  )}
                 </div>
-              )}
+                <textarea
+                  id="rail-body"
+                  rows={2}
+                  maxLength={2000}
+                  value={g.body}
+                  placeholder={BODY[g.how][1]}
+                  onChange={(e) => set({ body: e.target.value })}
+                />
+                {g.how === 'shape' && g.body.trim() && <span className="small muted">{listOf(g.body).map(shapeText).join(' / ')}</span>}
+              </fieldset>
+            </>
+          )}
+          <label>
+            카테고리
+            <select id="rail-category" value={g.category} onChange={(e) => set({ category: e.target.value as Item['category'] })}>
+              {CATEGORIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            제외할 값
+            <input
+              id="rail-skip"
+              maxLength={500}
+              value={g.skip}
+              placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
+              onChange={(e) => set({ skip: e.target.value })}
+            />
+          </label>
+          {g.how === 'ai' && (
+            <div className="rail-field">
               <div className="row">
-                <label className="small muted" htmlFor="rail-body">
-                  {BODY[g.how][0]}
-                </label>
-                {g.how === 'ai' && (
-                  <button type="button" disabled={!g.name.trim() || isWriting} onClick={() => void recommend()}>
-                    <Sparkles size={16} aria-hidden /> {isWriting ? '작성 중' : 'AI 자동추천'}
+                <label htmlFor="rail-prompt">시스템 프롬프트</label>
+                {g.prompt !== PROMPT && (
+                  <button type="button" onClick={() => set({ prompt: PROMPT })}>
+                    기본값으로
                   </button>
                 )}
               </div>
-              <textarea id="rail-body" rows={2} maxLength={2000} value={g.body} placeholder={BODY[g.how][1]} onChange={(e) => set({ body: e.target.value })} />
-              {g.how === 'shape' && g.body.trim() && <span className="small muted">{listOf(g.body).map(shapeText).join(' / ')}</span>}
-            </fieldset>
-          </>
-        )}
-        <label>
-          카테고리
-          <select id="rail-category" value={g.category} onChange={(e) => set({ category: e.target.value as Item['category'] })}>
-            {CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          제외할 값
-          <input
-            id="rail-skip"
-            maxLength={500}
-            value={g.skip}
-            placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
-            onChange={(e) => set({ skip: e.target.value })}
-          />
-        </label>
-        <label>
-          막을 때 직원 안내
-          <input
-            id="rail-msg"
-            maxLength={100}
-            value={g.msg}
-            placeholder={g.how === 'ai' ? '채용 결과는 인사팀에 문의' : '사번 삭제 후 다시 질문'}
-            onChange={(e) => set({ msg: e.target.value })}
-          />
-        </label>
-        {g.how !== 'ai' && (
+              <textarea id="rail-prompt" rows={9} maxLength={4000} value={g.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+              <span className="small muted">{'{판단 기준}, {제외할 값} 자리에 위에 적은 내용이 들어감'}</span>
+            </div>
+          )}
           <label>
-            시험 문장
-            <input id="rail-try" maxLength={300} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />
-            {sentence && (
-              <span className="rail-live" role="status">
-                {bad || trialError || !trial ? (
-                  bad || trialError || '검사 중'
-                ) : hits ? (
-                  <>
-                    <b>{hits}건 찾음</b> <Marked parts={trial.result.parts} items={trial.items} />
-                  </>
-                ) : (
-                  '찾은 값 없음'
-                )}
-              </span>
-            )}
-          </label>
-        )}
-        {item && (
-          <label>
-            사유
+            막을 때 직원 안내
             <input
-              id="rail-item-why"
+              id="rail-msg"
               maxLength={100}
-              value={why}
-              onChange={(e) => {
-                setError('')
-                setWhy(e.target.value)
-              }}
+              value={g.msg}
+              placeholder={g.how === 'ai' ? '채용 결과는 인사팀에 문의' : '사번 삭제 후 다시 질문'}
+              onChange={(e) => set({ msg: e.target.value })}
             />
           </label>
-        )}
+          {g.how !== 'ai' && (
+            <label>
+              시험 문장
+              <input id="rail-try" maxLength={300} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />
+              {sentence && (
+                <span className="rail-live" role="status">
+                  {bad || trialError || !trial ? (
+                    bad || trialError || '검사 중'
+                  ) : hits ? (
+                    <>
+                      <b>{hits}건 찾음</b> <Marked parts={trial.result.parts} items={trial.items} />
+                    </>
+                  ) : (
+                    '찾은 값 없음'
+                  )}
+                </span>
+              )}
+            </label>
+          )}
+          {item && (
+            <label>
+              사유
+              <input
+                id="rail-item-why"
+                maxLength={100}
+                value={why}
+                onChange={(e) => {
+                  setError('')
+                  setWhy(e.target.value)
+                }}
+              />
+            </label>
+          )}
+        </div>
         {error && (
           <p role="alert" className="notice danger">
             {error}
@@ -525,46 +563,63 @@ const pickedOf = (items: Item[], ids: number[], old: Picked[]): Picked[] => [
   ...items.filter(({ id }) => ids.includes(id) && !old.some((o) => o.id === id)).map((i) => ({ id: i.id, act: firstAct(i) })),
 ]
 
-/** 서식(guardItems.xlsx)의 칸. 앞의 네 칸은 꼭 적어야 해서 서식에서 노란색이다 */
-const HEAD = ['대상 이름', '찾는 규칙', '찾을 내용', '카테고리', '제외할 값', '막을 때 직원 안내']
-/** 서버가 한 번에 받는 개수. 서식에도 이만큼만 줄이 있다 */
+/** 서식(guardItems.xlsx)은 찾는 규칙마다 시트가 하나씩이고, 시트 이름이 찾는 규칙이다. 여기 적은 것은 찾을 내용을 적는 칸의 이름이다 */
+const SHEET_BODY: Record<How, string> = { shape: '번호 예시', word: '단어', ai: '판단 기준', regex: '정규식' }
+/** 시트가 없는 CSV는 찾는 규칙도 칸으로 받는다 */
+const CSV_HEAD = ['대상 이름', '찾는 규칙', '찾을 내용', '카테고리']
+/** 서버가 한 번에 받는 개수. 서식의 시트마다 이만큼 줄이 있다 */
 const MAX_ROWS = 100
 
-/** 받을 때마다 지금의 찾는 규칙과 카테고리로 드롭다운을 채운다 */
+/** 받을 때마다 지금의 카테고리로 드롭다운을 채운다 */
 async function saveForm() {
-  const url = URL.createObjectURL(await fillXlsx(itemForm, { '@HOW': HOW_KEYS.map((key) => HOWS[key][0]), '@CATEGORY': CATEGORIES }))
+  const url = URL.createObjectURL(await fillXlsx(itemForm, '@CATEGORY', CATEGORIES))
   Object.assign(document.createElement('a'), { href: url, download: '검사_대상_서식.xlsx' }).click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 type FileRow = { g: Item; bad: string }
-/** 엑셀 파일은 ZIP이라 PK로 시작한다. 엑셀이 없으면 같은 칸으로 만든 CSV도 받는다 */
+const howOf = (name: string) => HOW_KEYS.find((key) => HOWS[key][0] === name)
+/** 엑셀 파일은 ZIP이라 PK로 시작한다. 엑셀이 없으면 CSV도 받는다 */
 async function readItems(file: File, items: Item[]): Promise<FileRow[]> {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  const [head, ...rows] = bytes[0] === 0x50 && bytes[1] === 0x4b ? await readXlsx(bytes) : splitCsv(await readRosterFile(file))
-  if (HEAD.some((name, i) => head?.[i] !== name)) throw new Error('서식과 다른 파일')
+  const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b
+  const sheets = isXlsx ? await readXlsx(bytes) : [{ name: '', rows: splitCsv(await readRosterFile(file)) }]
+  const good = sheets.filter(({ name, rows: [head = []] }) => {
+    const h = howOf(name)
+    return (h ? ['대상 이름', SHEET_BODY[h], '카테고리'] : isXlsx ? [name] : CSV_HEAD).every((title) => head.includes(title))
+  })
+  if (!good.length) throw new Error('서식과 다른 파일')
+  const lines = good.flatMap(({ name, rows: [head, ...rows] }) =>
+    rows.map((row) => {
+      const cell = (title: string) => row[head.indexOf(title)] ?? ''
+      const how = name || cell('찾는 규칙')
+      const h = howOf(how)
+      return { how, h, cell, body: cell(name && h ? SHEET_BODY[h] : '찾을 내용') }
+    }),
+  )
+  const written = lines.filter(({ cell }) => !cell('대상 이름').startsWith('(예시)'))
+  if (!written.length) throw new Error('작성된 대상 없음')
+  if (written.length > MAX_ROWS) throw new Error(`한 번에 ${MAX_ROWS}개까지`)
   const seen = [...items]
-  if (rows.length > MAX_ROWS) throw new Error(`한 번에 ${MAX_ROWS}개까지`)
-  const list = rows.map(([name = '', how = '', body = '', kind = '', skip = '', msg = ''], i) => {
-    const h = HOW_KEYS.find((key) => HOWS[key][0] === how)
+  return written.map(({ how, h, cell, body }, i) => {
     const isList = h === 'word' || h === 'shape'
+    const kind = cell('카테고리')
     const category = CATEGORIES.find((c) => c === kind)
     const g: Item = {
       ...EMPTY,
       id: -1 - i, // 이름이 겹치는지 볼 때 서로 다른 항목이 되게 한다
-      name,
+      name: cell('대상 이름'),
       category: category ?? EMPTY.category,
       how: h ?? 'shape',
       body: isList ? body.replace(/;/g, ', ') : body,
-      skip: skip.replace(/;/g, ', '),
-      msg,
+      skip: cell('제외할 값').replace(/;/g, ', '),
+      prompt: (h === 'ai' && cell('시스템 프롬프트')) || PROMPT,
+      msg: cell('막을 때 직원 안내'),
     }
     const bad = !h ? `찾는 규칙 오류: ${how || '빈칸'}` : !category ? `카테고리 오류: ${kind || '빈칸'}` : wrong(g, seen)
     if (!bad) seen.push(g)
     return { g, bad }
   })
-  if (!list.length) throw new Error('작성된 대상 없음')
-  return list
 }
 
 /** 서식을 채운 파일로 여러 항목을 한 번에 넣는다. 틀린 줄은 이유를 보여주고 뺀다 */

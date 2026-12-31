@@ -1110,6 +1110,9 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .rail-save { grid-template-columns: 1fr 1fr; position: static; } .rail-save > label { grid-column: 1 / -1; }
 }
 .rail-field { display: grid; gap: 6px; }
+.rail-form > .rail-form { margin-top: 0; }
+/* 찾는 규칙마다 칸이 달라도 창 크기가 그대로이게 한다. 안쪽 여백은 테두리가 잘리지 않게 둔다 */
+.rail-fields { align-content: start; height: min(600px, calc(100dvh - 240px)); margin: 0 -8px; padding: 4px 8px; overflow-y: auto; }
 .rail-field .row { min-height: 0; }
 .rail-field .row button { height: 32px; }
 .rail-tip { margin: 16px 0 0; }

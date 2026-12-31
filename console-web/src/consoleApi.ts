@@ -263,6 +263,8 @@ export type GuardrailItem = {
   /** 기본 제공 항목에 더한 번호 예시 */
   extra_examples: string[]
   skip_values: string[]
+  /** AI 판단에만 쓴다. 비어 있으면 기본 프롬프트 */
+  system_prompt: string
   message: string
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
