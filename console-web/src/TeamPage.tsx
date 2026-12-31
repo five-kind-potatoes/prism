@@ -17,7 +17,8 @@ const load = async () => {
   return teams.map((team) => ({
     ...team,
     requests: usage.find((u) => u.team_id === team.id)?.requests ?? 0,
-    services: new Set(keys.filter((key) => key.team_id === team.id && (key.status === '사용 중' || key.status === '교체됨')).map((key) => key.name)).size,
+    // 지금 쓸 수 있는 키가 있는 서비스만 센다. 직원용 키는 서비스가 아니라 뺀다
+    services: new Set(keys.filter((key) => key.team_id === team.id && key.employee === null && (key.status === '사용 중' || key.status === '교체됨')).map((key) => key.name)).size,
   }))
 }
 
@@ -76,7 +77,7 @@ export function TeamPage() {
                   </button>
                 )}
               </th>
-              <th>키를 쓰는 서비스</th>
+              <th>운영하는 서비스</th>
               <th>이번 달 요청</th>
               {isAdmin() && (
                 <th>
@@ -111,7 +112,7 @@ export function TeamPage() {
                       {below.length > 0 && <span className="tag">{below.length}</span>}
                     </div>
                   </th>
-                  <td data-label="키를 쓰는 서비스">{services === null ? '-' : `${services}개`}</td>
+                  <td data-label="운영하는 서비스">{services === null ? '-' : `${services}개`}</td>
                   <td data-label="이번 달 요청">{requests === null ? '-' : `${requests}건`}</td>
                   {isAdmin() && (
                     <td>
