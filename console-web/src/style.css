@@ -1137,7 +1137,8 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-items li { display: grid; grid-template-columns: 16px minmax(0, 1fr) 112px; align-items: center; gap: 12px; padding-block: 8px; }
 .rail-items li.rail-none { display: block; }
 .rail-items button.rail-name { justify-self: start; max-width: 100%; height: 36px; margin-left: -8px; padding: 0 8px; border: 0; background: none; font-weight: 700; text-align: left; }
-.rail-off { margin-left: 8px; font-weight: 400; white-space: nowrap; }
+.rail-off { display: inline-block; font-weight: 400; white-space: nowrap; }
+.rail-name .rail-off { margin-left: 8px; }
 .rail-items button.rail-name:hover { background: var(--ground); text-decoration: underline; text-underline-offset: 4px; }
 .rail-items button.rail-name:focus-visible { outline-offset: -2px; }
 .rail-items select { height: 36px; }
@@ -1150,6 +1151,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-stick { position: sticky; top: var(--rail-top, 95px); z-index: 1; margin: -12px 0 4px; padding-block: 12px; background: var(--surface); }
 .rail-library { table-layout: fixed; }
 .rail-library :is(th, td) { text-align: left; }
+.rail-library tbody th label > span { font-weight: var(--strong); }
 .rail-library :is(th, td):nth-child(1) { width: 16%; } .rail-library :is(th, td):nth-child(3), .rail-library :is(th, td):nth-child(4) { width: 12%; }
 .rail-library :is(th, td):nth-child(5) { width: 15%; } .rail-library :is(th, td):nth-child(6) { width: 84px; } .rail-library :is(th, td):nth-child(7) { width: 96px; }
 .rail-library thead button { height: 28px; margin: -8px; padding: 0 8px; gap: 4px; border: 0; background: none; color: inherit; }

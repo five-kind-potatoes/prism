@@ -392,8 +392,9 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
               <th scope="row">
                 <label className="rail-all">
                   <input type="checkbox" checked={checked.includes(i.id)} onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))} />
-                  {i.name}
-                  {i.isOff && OFF}
+                  <span>
+                    {i.name} {i.isOff && OFF}
+                  </span>
                 </label>
               </th>
               <td className="one-line" title={exampleOf(i)}>
