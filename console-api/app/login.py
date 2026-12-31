@@ -25,6 +25,7 @@ from app.auth import (
 )
 from app.db import connect
 from app.employee_limits import SELECT as EMPLOYEE_USAGE
+from app.limits import MONTH_START
 from app.passwords import check_password, hash_password
 
 router = APIRouter(prefix="/auth", tags=["로그인"])
@@ -39,6 +40,19 @@ IS_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "true") != "false"
 NOBODY = hash_password(secrets.token_urlsafe())
 # 아이디와 비밀번호 중 무엇이 틀렸는지 알려 주지 않는다
 WRONG = HTTPException(401, "아이디 또는 비밀번호 불일치.")
+
+
+# 이번 달에 내 한도에서 쓴 금액을 서비스마다 더한다. 합계는 EMPLOYEE_USAGE와 같다
+MY_SERVICES = SQL(
+    """
+    SELECT COALESCE(s.name, k.name) AS name, count(*) AS requests,
+           COALESCE(sum(r.budget_usd), 0) AS used_usd
+    FROM request_logs r JOIN api_keys k ON k.id = r.api_key_id
+    LEFT JOIN services s ON s.id = k.service_id
+    WHERE r.account_id = %s AND r.created_at >= {}
+    GROUP BY 1 ORDER BY used_usd DESC, name
+    """
+).format(MONTH_START)
 
 
 class Login(BaseModel):
@@ -57,9 +71,17 @@ class Me(BaseModel):
     permissions: dict[str, Teams]  # 권한마다 적용되는 조직 번호. null이면 회사 전체
 
 
+class MyService(BaseModel):
+    name: str
+    used_usd: Decimal
+    requests: int
+
+
 class MyUsage(BaseModel):
     used_usd: Decimal  # 이번 달에 내 한도에서 쓴 금액
     limit_usd: Decimal | None  # 비어 있으면 한도가 없다
+    used_percent: float | None  # 한도가 없거나 0이면 비어 있다
+    services: list[MyService]  # 어디에 썼는지. 많이 쓴 것부터
 
 
 def me(actor: Actor) -> Me:
@@ -198,7 +220,7 @@ def give_cookie(app: App, token: str, response: Response) -> None:
 
 @router.post("/login", summary="로그인")
 def login(body: Login, request: Request, response: Response) -> Me:
-    """성공하면 쿠키를 준다. 콘솔 역할이 없는 직원은 개발 도구 연결 화면만 쓴다."""
+    """성공하면 쿠키를 준다. 콘솔 역할이 없는 직원은 내 페이지와 개발 도구 연결만 쓴다."""
     refuse_other_site(request)
     login_id = body.login_id.strip().lower()
     if "\x00" in login_id:
@@ -229,7 +251,7 @@ def refresh(app: App, request: Request, response: Response) -> Me:
             " WHERE token_hash = %s AND app = %s AND expires_at > now()",
             (SESSION_HOURS, token_hash(token), app),
         )
-    actor = find_session(request, app)
+    actor = find_session(request, app, needs_role=False)
     if actor is None:
         raise HTTPException(401, "로그인이 필요합니다")
     give_cookie(app, token, response)
@@ -237,12 +259,15 @@ def refresh(app: App, request: Request, response: Response) -> Me:
 
 
 @router.get("/me", summary="지금 로그인한 사람")
-def get_me(app: App, request: Request, response: Response) -> Me:
+def get_me(
+    app: App, request: Request, response: Response, needs_role: bool = False
+) -> Me:
+    """needs_role은 콘솔 화면 서버(nginx)가 관리자용 주소를 열어 줄지 물을 때 쓴다."""
     response.headers["Cache-Control"] = "no-store"
     actor = find_session(request, app, needs_role=False)
     if actor is None:
         raise HTTPException(401, "로그인이 필요합니다")
-    if app == "console" and not can_open_console(actor):
+    if needs_role and not can_open_console(actor):
         raise HTTPException(403, "콘솔 역할 없음. 전체 관리자에게 역할 요청 필요.")
     return me(actor)
 
@@ -251,10 +276,13 @@ def get_me(app: App, request: Request, response: Response) -> Me:
 def get_my_usage(app: App, request: Request, response: Response) -> MyUsage | None:
     """로그인한 본인의 것만 보낸다. 팀이 없으면 쓸 수 있는 예산도 없어 null이다."""
     response.headers["Cache-Control"] = "no-store"
-    actor = find_session(request, app)
+    actor = find_session(request, app, needs_role=False)
     if actor is None:
         raise HTTPException(401, "로그인이 필요합니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(EMPLOYEE_USAGE, {"id": actor.account_id, "teams": None})
         row = cur.fetchone()
-    return MyUsage(**row) if row else None
+        if row is None:
+            return None
+        cur.execute(MY_SERVICES, (actor.account_id,))
+        return MyUsage(**row, services=cur.fetchall())

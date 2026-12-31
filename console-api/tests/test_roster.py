@@ -98,7 +98,6 @@ def test_한_줄이라도_틀리면_아무것도_바꾸지_않는다(mark):
         row(mark, 2, email=f"used@{mark}.kr"),
         row(mark, 2, team="없는 팀"),
         row(mark, 2, position="없는 직위"),
-        row(mark, 9, name="다른 사람"),
     ):
         assert statuses([good, bad])[:2] == ["new", "error"], bad
         assert send([good, bad]).status_code == 409
@@ -167,6 +166,38 @@ def test_빠진_직원은_확인한_사람만_퇴사_처리하고_중지한다(m
     after = saved(mark)
     assert (after["2"]["is_active"], after["2"]["left_at"]) == (True, None)
     assert after["3"]["is_active"] is False
+
+
+def test_이름은_같은_사람인_것을_확인해야_바꾼다(mark):
+    old = [row(mark, 1), row(mark, 2)]
+    send(old)
+    root.put(
+        "/accounts/roles",
+        json={"account_ids": [saved(mark)["1"]["id"]], "role": "auditor"},
+    )
+    before = saved(mark)
+    rows = [row(mark, 1, name="김새봄"), row(mark, 2, name="이여름"), row(mark, 3)]
+    found = send(rows, "/preview").json()
+    assert [(r["id"], r["status"], r["old_name"], r["message"]) for r in found] == [
+        (before["1"]["id"], "changed", "직원1", "이름 직원1 → 김새봄"),
+        (before["2"]["id"], "changed", "직원2", "이름 직원2 → 이여름"),
+        (None, "new", None, ""),
+    ]
+
+    # 한 명이라도 확인하지 않으면 아무것도 바꾸지 않는다
+    body = {"rows": rows, "renamed": [before["1"]["id"]]}
+    refused = root.post("/accounts/import", json=body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "이름이 바뀐 직원 확인 필요: 직원2"
+    assert saved(mark) == before
+
+    body["renamed"].append(before["2"]["id"])
+    assert root.post("/accounts/import", json=body).is_success
+    after = saved(mark)
+    assert [after[n]["name"] for n in "123"] == ["김새봄", "이여름", "직원3"]
+    kept = ("id", "role", "email", "team")
+    assert [after["1"][k] for k in kept] == [before["1"][k] for k in kept]
+    assert statuses(rows) == ["same"] * 3
 
 
 def test_퇴사_처리는_콘솔에서_되돌릴_수_있다(mark):
