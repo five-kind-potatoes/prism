@@ -39,7 +39,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
-  [TEAM_PAGE]: () => <TeamPage />,
+  [TEAM_PAGE]: ({ me }) => <TeamPage isAdmin={me.role === 'admin'} myNo={me.employee_no} />,
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,

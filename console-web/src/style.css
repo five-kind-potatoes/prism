@@ -707,6 +707,16 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
 .alias-table li { padding-block: 12px; }
 /* AI 모델관리: 공급사 키와 모델 */
 .model-page { display: grid; gap: 16px; }
+.team-page { display: grid; gap: 16px; }
+.team-actions-cell { white-space: nowrap; text-align: right; }
+.team-members-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.team-assign-form { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); }
+.team-assign-bar { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; align-items: end; gap: 8px; }
+.team-member-controls { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.team-member-controls select { width: auto; min-width: 112px; height: 34px; }
+@media (max-width: 640px) {
+  .team-assign-bar { grid-template-columns: minmax(0, 1fr); }
+}
 .model-page .usage-table td:last-child { width: 72px; }
 .provider-row { padding-block: 12px; }
 dialog h3 { margin: 0; }
