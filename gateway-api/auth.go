@@ -44,10 +44,29 @@ type findCaller func(ctx context.Context, keyHash []byte) (caller, error)
 // findCallerInDB는 요청마다 DB에서 키를 찾는다. 그래서 키를 폐기하면 다음 요청부터 거부한다.
 func findCallerInDB(db *pgxpool.Pool) findCaller {
 	return func(ctx context.Context, keyHash []byte) (caller, error) {
-		var c caller
-		var revoked, expired bool
-		l := &c.Limits
-		err := db.QueryRow(ctx, `
+		c, err := findCallerBy(ctx, db, `api_keys.key_hash = $1`, keyHash)
+		if errors.Is(err, errKeyNotFound) {
+			return findCallerBy(ctx, db, byToolToken, keyHash)
+		}
+		return c, err
+	}
+}
+
+// byToolToken은 연결 프로그램의 로그인으로 받은 짧은 토큰을 찾는다(console-api의 tool_login.py가 만든다).
+// 로그아웃하거나, 계정을 중지하거나, 팀의 개발 도구 로그인을 끄면 다음 요청부터 찾지 못한다.
+const byToolToken = `api_keys.id = (
+	SELECT t.api_key_id FROM tool_tokens t
+	JOIN tool_logins l ON l.id = t.login_id
+	JOIN login_accounts a ON a.id = l.account_id
+	JOIN teams mine ON mine.id = a.team_id
+	WHERE t.token_hash = $1 AND t.expires_at > now() AND l.expires_at > now() AND mine.allows_tool_login
+	  AND (a.is_active OR COALESCE(a.suspended_through < (now() AT TIME ZONE 'Asia/Seoul')::date, false)))`
+
+func findCallerBy(ctx context.Context, db *pgxpool.Pool, where string, hash []byte) (caller, error) {
+	var c caller
+	var revoked, expired bool
+	l := &c.Limits
+	err := db.QueryRow(ctx, `
 			SELECT api_keys.id, teams.id, teams.name, COALESCE(services.id, 0), api_keys.name, api_keys.allowed_aliases,
 			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false),
 			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
@@ -57,21 +76,23 @@ func findCallerInDB(db *pgxpool.Pool) findCaller {
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
 			LEFT JOIN services ON services.id = api_keys.service_id
-			WHERE api_keys.key_hash = $1`, keyHash,
-		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
-			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg)
-		c.OwnerID = c.TeamID
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return caller{}, errKeyNotFound
-		case err == nil && revoked:
-			return caller{}, errKeyRevoked
-		case err == nil && expired:
-			return caller{}, errKeyExpired
-		}
-		return c, err
+			WHERE `+where, hash,
+	).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
+		&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg)
+	c.OwnerID = c.TeamID
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return caller{}, errKeyNotFound
+	case err == nil && revoked:
+		return caller{}, errKeyRevoked
+	case err == nil && expired:
+		return caller{}, errKeyExpired
 	}
+	return c, err
 }
+
+// toolTokenPrefix는 로그인으로 받은 토큰의 앞부분이다. 안내 글을 고르는 데만 쓴다.
+const toolTokenPrefix = "prism-login-"
 
 type callerKey struct{}
 
@@ -95,7 +116,11 @@ func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
 		c, err := find(ctx, hash[:])
 		switch {
 		case errors.Is(err, errKeyNotFound):
-			rejectKeyFor(w, r, "Prism 키가 올바르지 않습니다")
+			message := "Prism 키가 올바르지 않습니다"
+			if strings.HasPrefix(key, toolTokenPrefix) {
+				message = "Prism 로그인이 끝났습니다. 연결 프로그램에서 다시 로그인해 주세요"
+			}
+			rejectKeyFor(w, r, message)
 			return
 		case errors.Is(err, errKeyRevoked):
 			rejectKeyFor(w, r, "폐기된 Prism 키입니다. 관리자에게 새 키를 받으세요")

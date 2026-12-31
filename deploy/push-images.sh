@@ -21,5 +21,5 @@ push migrate db
 push gateway-api gateway-api
 push console-api console-api
 push fake-llm fake-llm
-push console-web . --file console-web/Dockerfile --build-arg "PRISM_GATEWAY_URL=${PRISM_GATEWAY_URL:-https://api.prism-gateway.site}"
+push console-web . --file console-web/Dockerfile --build-arg "PRISM_GATEWAY_URL=${PRISM_GATEWAY_URL:-https://api.prism-gateway.site}" --build-arg "PRISM_CONSOLE_URL=${PRISM_CONSOLE_URL:-https://console.prism-gateway.site}"
 push router-api router-api

@@ -40,6 +40,7 @@ func TestRequireKey(t *testing.T) {
 		{"Bearer만 있음", "Bearer ", find, 401, "invalid_api_key"},
 		{"다른 인증 방식", "Basic valid-key", find, 401, "invalid_api_key"},
 		{"등록되지 않은 키", "Bearer wrong-key", find, 401, "invalid_api_key"},
+		{"끝난 로그인", "Bearer prism-login-x", find, 401, "연결 프로그램에서 다시 로그인"},
 		{"폐기된 키", "Bearer valid-key", fail(errKeyRevoked), 401, "폐기된"},
 		{"만료된 키", "Bearer valid-key", fail(errKeyExpired), 401, "만료된"},
 		{"DB 장애", "Bearer valid-key", dbDown, 503, "key_check_unavailable"},
@@ -102,4 +103,50 @@ func TestRequireKeyXAPIKeyAndAnthropicError(t *testing.T) {
 	if w2.Code != 401 || !strings.Contains(w2.Body.String(), `"type":"error"`) || !strings.Contains(w2.Body.String(), `"authentication_error"`) {
 		t.Fatalf("/v1/messages 401 응답 = %d %s", w2.Code, w2.Body.String())
 	}
+}
+
+func TestFindCallerByToolToken(t *testing.T) {
+	b, c := testDB(t)
+	id, _ := hire(t, b, c)
+	token := sha256.Sum256([]byte("token" + c.Team))
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := b.db.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var keyID int64
+	if err := b.db.QueryRow(t.Context(), `INSERT INTO api_keys (team_id, service_id, name, key_prefix, key_hash, account_id, tool)
+		VALUES ($1, $2, 'Claude Code', '로그인', sha256($3::bytea), $4, 'claude_code') RETURNING id`, c.TeamID, c.ServiceID, token[:], id).Scan(&keyID); err != nil {
+		t.Fatal(err)
+	}
+	exec(`WITH l AS (INSERT INTO tool_logins (account_id, token_hash, device_name, expires_at) VALUES ($1, sha256($2::bytea), 'PC', now() + interval '1 day') RETURNING id)
+		INSERT INTO tool_tokens (token_hash, login_id, api_key_id, expires_at) SELECT $2::bytea, id, $3, now() + interval '1 hour' FROM l`, id, token[:], keyID)
+	find := findCallerInDB(b.db)
+	check := func(name string, wantOK bool) {
+		t.Helper()
+		got, err := find(t.Context(), token[:])
+		if wantOK && (err != nil || got.KeyID != keyID || got.AccountID != id || got.Service != "Claude Code" || got.OwnerID != c.TeamID) {
+			t.Errorf("%s: %+v, 오류 = %v", name, got, err)
+		}
+		if !wantOK && !errors.Is(err, errKeyNotFound) {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+	check("팀을 켜지 않음", false)
+	exec(`UPDATE teams SET allows_tool_login = true WHERE id = $1`, c.TeamID)
+	check("사용 가능", true)
+	exec(`UPDATE login_accounts SET is_active = false WHERE id = $1`, id)
+	check("중지된 계정", false)
+	exec(`UPDATE login_accounts SET suspended_through = '2020-01-01' WHERE id = $1`, id)
+	check("중지 기간이 끝남", true)
+	exec(`UPDATE tool_tokens SET expires_at = now() WHERE token_hash = $1`, token[:])
+	check("토큰 만료", false)
+	exec(`UPDATE tool_tokens SET expires_at = now() + interval '1 hour' WHERE token_hash = $1`, token[:])
+	exec(`UPDATE tool_logins SET expires_at = now() WHERE account_id = $1`, id)
+	check("로그인 만료", false)
+	exec(`UPDATE tool_logins SET expires_at = now() + interval '1 hour' WHERE account_id = $1`, id)
+	check("다시 사용 가능", true)
+	exec(`DELETE FROM tool_logins WHERE account_id = $1`, id)
+	check("로그아웃", false)
 }

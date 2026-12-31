@@ -252,6 +252,7 @@ def import_roster(body: Roster, request: Request) -> list[RowResult]:
             (gone,),
         )
         cur.execute("DELETE FROM login_sessions WHERE account_id = ANY(%s)", (gone,))
+        cur.execute("DELETE FROM tool_logins WHERE account_id = ANY(%s)", (gone,))
         keep_admin(cur, admins)
         for id_, result in missing.items():
             result.message = "퇴사 처리, 계정 중지" if id_ in gone else "그대로 둠"
