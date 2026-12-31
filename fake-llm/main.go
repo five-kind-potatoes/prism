@@ -36,6 +36,8 @@ func main() {
 	http.HandleFunc("POST /v1/messages", remember(claudeChat))
 	http.HandleFunc("POST /v1/messages/count_tokens", remember(claudeCountTokens))
 	http.HandleFunc("POST /v1/responses", remember(openAIResponses))
+	http.HandleFunc("POST /v1/models/{spec}", remember(geminiChat))
+	http.HandleFunc("POST /v1beta/models/{spec}", remember(geminiChat))
 	http.HandleFunc("GET /received", showReceived)
 	http.HandleFunc("POST /break/{model}", setBroken(true))
 	http.HandleFunc("POST /fix/{model}", setBroken(false))

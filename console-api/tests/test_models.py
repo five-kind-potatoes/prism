@@ -102,13 +102,19 @@ def test_사내_LLM은_요금_0으로_등록한다(new_model):
     assert created.json()["provider"] == "local"
 
 
+def test_Gemini_모델을_등록할_수_있다(new_model):
+    created = client.post("/models", json=new_model | {"provider": "gemini"} | PRICES)
+    assert created.status_code == 201
+    assert created.json()["provider"] == "gemini"
+
+
 @pytest.mark.parametrize(
     "wrong",
     [
         *({name: None} for name in PRICES),
         {"input_price": -1},
         {"long_over": 0},
-        {"provider": "gemini"},
+        {"provider": "unknown"},
         {"model": " "},
         {"is_enabled": True},
     ],
