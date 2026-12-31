@@ -1,6 +1,9 @@
 export type ToolKind = 'claude' | 'codex' | 'curl'
 export type OsKind = 'windows' | 'unix'
 
+export const SETUP_DOWNLOAD_URL = '/downloads/prism-setup.exe'
+export const SETUP_FILENAME = 'prism-setup.exe'
+
 export interface SetupParams {
   gatewayUrl: string
   apiKey: string
@@ -12,9 +15,12 @@ export interface SetupParams {
 /** 현재 접속한 주소에 맞춰 기본 Prism Gateway 주소를 추측한다 */
 export function defaultGatewayUrl(): string {
   if (typeof window === 'undefined') return 'http://localhost:8002'
-  const { hostname, origin } = window.location
+  const { hostname, protocol, origin } = window.location
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return 'http://localhost:8002'
+  }
+  if (hostname.startsWith('console.')) {
+    return `${protocol}//api.${hostname.slice('console.'.length)}`
   }
   return origin
 }

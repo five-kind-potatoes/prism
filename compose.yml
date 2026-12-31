@@ -193,7 +193,11 @@ services:
 
   # 관리자 콘솔 화면. 관리자 계정으로 로그인해야 쓸 수 있다
   console-web:
-    build: ./console-web
+    build:
+      context: .
+      dockerfile: console-web/Dockerfile
+      args:
+        PRISM_GATEWAY_URL: ${PRISM_GATEWAY_URL:-http://localhost:8002}
     ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. HTTPS를 붙이기 전에는 밖에 열지 않는다
     depends_on: [console-api, gateway]
 
