@@ -1,10 +1,11 @@
 FROM golang:1.27-alpine AS setup-build
 ARG PRISM_GATEWAY_URL=http://localhost:8002
+ARG PRISM_CONSOLE_URL=http://localhost:3001
 WORKDIR /setup
 COPY prism-setup/go.mod ./
 COPY prism-setup/*.go prism-setup/ui.html ./
 RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
-    -ldflags "-s -w -X main.defaultGateway=${PRISM_GATEWAY_URL}" \
+    -ldflags "-s -w -X main.defaultGateway=${PRISM_GATEWAY_URL} -X main.defaultConsole=${PRISM_CONSOLE_URL}" \
     -o /out/prism-setup.exe .
 
 FROM node:24-alpine AS build

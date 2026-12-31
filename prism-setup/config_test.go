@@ -24,7 +24,7 @@ func TestClaudeConfigApplyAndDisconnectPreservesExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := ApplyClaudeConfig(home, "http://localhost:8002/v1/", "prism-test-key", "prism-claude", []string{"prism-claude", "prism-claude-haiku"}); err != nil {
+	if err := ApplyClaudeConfig(home, "http://localhost:8002/v1/", credential{key: "prism-test-key"}, "prism-claude", []string{"prism-claude", "prism-claude-haiku"}); err != nil {
 		t.Fatalf("ApplyClaudeConfig 실패: %v", err)
 	}
 
@@ -60,7 +60,7 @@ func TestClaudeConfigApplyAndDisconnectPreservesExisting(t *testing.T) {
 	if err := writeJSONFile(path, doc); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyClaudeConfig(home, "http://localhost:8002", "prism-rotated-key", "prism-claude", []string{"prism-claude"}); err != nil {
+	if err := ApplyClaudeConfig(home, "http://localhost:8002", credential{key: "prism-rotated-key"}, "prism-claude", []string{"prism-claude"}); err != nil {
 		t.Fatalf("재연결 실패: %v", err)
 	}
 
@@ -111,7 +111,7 @@ sandbox = "elevated"
 	}
 
 	// 1. 연결해도 기존 MCP 서버와 windows·approval_policy 설정이 그대로 남아야 한다
-	if err := ApplyCodexConfig(home, "http://localhost:8002", "prism-test-key", "prism-codex"); err != nil {
+	if err := ApplyCodexConfig(home, "http://localhost:8002", credential{key: "prism-test-key"}, "prism-codex"); err != nil {
 		t.Fatalf("ApplyCodexConfig 실패: %v", err)
 	}
 	st := InspectStatus(home)
@@ -139,7 +139,7 @@ sandbox = "elevated"
 	if err := os.WriteFile(path, []byte(withNewMCP), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyCodexConfig(home, "http://localhost:8002", "prism-rotated-key", "prism-codex"); err != nil {
+	if err := ApplyCodexConfig(home, "http://localhost:8002", credential{key: "prism-rotated-key"}, "prism-codex"); err != nil {
 		t.Fatalf("재연결 실패: %v", err)
 	}
 	s2Raw, _ := os.ReadFile(path)
@@ -227,10 +227,10 @@ func TestLegacyReconnectThenDisconnectDoesNotKeepPrismSettings(t *testing.T) {
 	_ = os.WriteFile(claudePath, []byte(legacyClaude), 0o600)
 	_ = os.WriteFile(codexPath, []byte(legacyCodex), 0o600)
 
-	if err := ApplyClaudeConfig(home, "http://localhost:8002", "prism-new-key", "prism-claude", []string{"prism-claude"}); err != nil {
+	if err := ApplyClaudeConfig(home, "http://localhost:8002", credential{key: "prism-new-key"}, "prism-claude", []string{"prism-claude"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyCodexConfig(home, "http://localhost:8002", "prism-new-key", "prism-codex"); err != nil {
+	if err := ApplyCodexConfig(home, "http://localhost:8002", credential{key: "prism-new-key"}, "prism-codex"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -268,8 +268,8 @@ func TestLegacyReconnectThenDisconnectDoesNotKeepPrismSettings(t *testing.T) {
 	_ = os.WriteFile(x2+".prism.bak", []byte("model = \"o3\"\n"), 0o600)
 	_ = os.WriteFile(x2, []byte(legacyCodex), 0o600)
 
-	_ = ApplyClaudeConfig(home2, "http://localhost:8002", "prism-new-key", "prism-claude", []string{"prism-claude"})
-	_ = ApplyCodexConfig(home2, "http://localhost:8002", "prism-new-key", "prism-codex")
+	_ = ApplyClaudeConfig(home2, "http://localhost:8002", credential{key: "prism-new-key"}, "prism-claude", []string{"prism-claude"})
+	_ = ApplyCodexConfig(home2, "http://localhost:8002", credential{key: "prism-new-key"}, "prism-codex")
 	_ = DisconnectClaudeConfig(home2)
 	_ = DisconnectCodexConfig(home2)
 

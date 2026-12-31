@@ -178,14 +178,29 @@ func (d tomlDoc) render() string {
 	return strings.Join(all, "\n") + "\n"
 }
 
-func prismCodexSectionLines(baseURL, apiKey string) []string {
-	authHeader := "Bearer " + strings.TrimSpace(apiKey)
-	return []string{
+// setPrismProvider는 Codex가 Prism에 연결하는 섹션을 쓴다. 로그인이면 프로그램이 토큰을 받아 오게 한다.
+func (d *tomlDoc) setPrismProvider(baseURL string, cred credential) {
+	lines := []string{
 		"[model_providers.prism]",
 		codexPrismMarker,
 		`name = "Prism Gateway"`,
 		fmt.Sprintf("base_url = %q", baseURL),
 		`wire_api = "responses"`,
-		fmt.Sprintf(`http_headers = { "Authorization" = %q }`, authHeader),
 	}
+	d.removeSection("model_providers.prism.auth")
+	if cred.program == "" {
+		d.setSection("model_providers.prism", append(lines, fmt.Sprintf(`http_headers = { "Authorization" = %q }`, "Bearer "+strings.TrimSpace(cred.key))))
+		return
+	}
+	d.setSection("model_providers.prism", lines)
+	d.setSection("model_providers.prism.auth", []string{
+		"[model_providers.prism.auth]",
+		fmt.Sprintf("command = %q", cred.program),
+		fmt.Sprintf(`args = ["token", %q]`, toolCodex),
+	})
+}
+
+func (d *tomlDoc) removePrismProvider() {
+	d.removeSection("model_providers.prism")
+	d.removeSection("model_providers.prism.auth")
 }

@@ -177,6 +177,10 @@
       padding-top: 14px;
       border-top: 1px solid var(--border);
     }
+    details { margin-top: 16px; }
+    summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+    details .field { margin-top: 12px; }
+    #who { margin: 0; font-size: 13px; }
     .hint { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
     @media (max-width: 520px) {
       .status-grid, .two-col { grid-template-columns: 1fr; }
@@ -210,6 +214,22 @@
       </div>
     </section>
 
+    <p id="who" class="status-meta" hidden></p>
+
+    <div class="checks">
+      <label><input id="enableClaude" type="checkbox" checked /> Claude Code 연결</label>
+      <label><input id="enableCodex" type="checkbox" checked /> Codex CLI 연결</label>
+    </div>
+
+    <button id="loginBtn" type="button" class="btn-primary">회사 계정으로 로그인</button>
+    <div id="resultBanner" class="banner" role="status"></div>
+    <p class="hint">
+      로그인하면 Prism 키 없이 사용합니다. 사용 모델은 관리자 콘솔 정책에 따라 자동 적용되고, 기존 설정 파일은 <code>.prism.bak</code>으로 자동 백업됩니다.
+    </p>
+
+    <details id="keyBox">
+    <summary>Prism 키로 연결</summary>
+    <p class="hint">소속 팀이 아직 로그인을 쓸 수 없을 때 관리자에게 받은 키를 넣습니다.</p>
     <div class="field">
       <label for="gateway">Prism Gateway 주소</label>
       <input id="gateway" type="text" value="__DEFAULT_GATEWAY__" placeholder="http://localhost:8002" />
@@ -224,17 +244,8 @@
     </div>
 
     <div id="verifyBanner" class="banner"></div>
-
-    <div class="checks">
-      <label><input id="enableClaude" type="checkbox" checked /> Claude Code 연결</label>
-      <label><input id="enableCodex" type="checkbox" checked /> Codex CLI 연결</label>
-    </div>
-
-    <button id="applyBtn" type="button" class="btn-primary">Prism 연결 적용</button>
-    <div id="resultBanner" class="banner"></div>
-    <p class="hint">
-      사용 모델은 관리자 콘솔 정책에 따라 자동 적용됩니다. 적용 전 기존 설정 파일은 <code>.prism.bak</code>으로 자동 백업됩니다.
-    </p>
+    <button id="applyBtn" type="button" class="btn-secondary">키로 연결</button>
+    </details>
 
     <div class="footer">
       <button id="disconnectBtn" type="button" class="btn-danger">연결 해제 (원복)</button>
@@ -251,17 +262,29 @@
       el.textContent = msg;
     }
 
+    function renderLogin(login) {
+      $("who").hidden = !login;
+      if (login) {
+        const until = new Date(login.expires_at).toLocaleDateString("ko-KR");
+        $("who").textContent = `로그인: ${login.name} (${login.team}) · ${until}까지`;
+      }
+      $("loginBtn").textContent = login ? "다시 로그인" : "회사 계정으로 로그인";
+    }
+
+    const how = (isLogin) => (isLogin ? "로그인" : "Prism 키");
+
     function renderStatus(st) {
+      if ("login" in st) renderLogin(st.login);
       $("claudeBadge").textContent = st.claude_connected ? "연결됨" : "미연결";
       $("claudeBadge").className = "badge" + (st.claude_connected ? " on" : "");
       $("claudeMeta").textContent = st.claude_connected
-        ? `${st.claude_gateway} (${st.claude_model || "-"})`
+        ? `${st.claude_gateway} (${st.claude_model || "-"}) · ${how(st.claude_login)}`
         : "아직 Prism에 연결되지 않았습니다.";
 
       $("codexBadge").textContent = st.codex_connected ? "연결됨" : "미연결";
       $("codexBadge").className = "badge" + (st.codex_connected ? " on" : "");
       $("codexMeta").textContent = st.codex_connected
-        ? `${st.codex_gateway} (${st.codex_model || "-"})`
+        ? `${st.codex_gateway} (${st.codex_model || "-"}) · ${how(st.codex_login)}`
         : "아직 Prism에 연결되지 않았습니다.";
     }
 
@@ -285,10 +308,28 @@
         const st = await api("/api/status");
         renderStatus(st);
         if (st.claude_connected && st.claude_gateway) $("gateway").value = st.claude_gateway;
+        if (st.notice) showBanner($("resultBanner"), st.notice.is_ok ? "ok" : "err", st.notice.text);
       } catch (e) {
         showBanner($("resultBanner"), "err", e.message);
       }
     }
+
+    $("loginBtn").addEventListener("click", async () => {
+      $("loginBtn").disabled = true;
+      try {
+        const { url } = await api("/api/login", {
+          enable_claude: $("enableClaude").checked,
+          enable_codex: $("enableCodex").checked,
+        });
+        location.href = url;
+      } catch (e) {
+        showBanner($("resultBanner"), "err", e.message);
+        $("loginBtn").disabled = false;
+      }
+    });
+
+    // 승인 화면에서 뒤로 돌아와도 버튼을 다시 누를 수 있게 한다
+    window.addEventListener("pageshow", () => { $("loginBtn").disabled = false; });
 
     $("verifyBtn").addEventListener("click", async () => {
       $("verifyBtn").disabled = true;
@@ -318,7 +359,7 @@
           enable_claude: $("enableClaude").checked,
           enable_codex: $("enableCodex").checked,
         });
-        renderStatus(res.status);
+        await loadStatus();
         const parts = [];
         if (res.claude_updated) parts.push("Claude Code");
         if (res.codex_updated) parts.push("Codex CLI");
@@ -337,7 +378,7 @@
       try {
         const res = await api("/api/disconnect", {});
         renderStatus(res.status);
-        showBanner($("resultBanner"), "ok", "Prism 연결을 해제하고 기존 설정으로 복원했습니다.");
+        showBanner($("resultBanner"), "ok", `Prism 연결을 해제하고 기존 설정으로 복원했습니다. ${res.note || ""}`);
       } catch (e) {
         showBanner($("resultBanner"), "err", e.message);
       } finally {
