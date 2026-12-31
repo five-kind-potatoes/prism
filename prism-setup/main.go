@@ -136,7 +136,7 @@ func applyTools(home string, opts ApplyOptions, cred credential) (ApplyResult, e
 		if err := ApplyClaudeConfig(home, opts.GatewayURL, cred, forcedAlias, []string{forcedAlias}); err != nil {
 			return res, err
 		}
-		if opts.EnableMCP {
+		if opts.EnableMCP && strings.TrimSpace(opts.APIKey) != "" {
 			if err := ApplyClaudeMCPConfig(home, opts.GatewayURL, opts.APIKey); err != nil {
 				return res, err
 			}
@@ -150,7 +150,7 @@ func applyTools(home string, opts ApplyOptions, cred credential) (ApplyResult, e
 		if err := ApplyCodexConfig(home, opts.GatewayURL, cred, forcedAlias); err != nil {
 			return res, err
 		}
-		if opts.EnableMCP {
+		if opts.EnableMCP && strings.TrimSpace(opts.APIKey) != "" {
 			if err := ApplyCodexMCPConfig(home, opts.GatewayURL, opts.APIKey); err != nil {
 				return res, err
 			}
@@ -166,13 +166,13 @@ func runDisconnect(ctx context.Context, home string) (note string, err error) {
 		return "", err
 	}
 	if err := DisconnectClaudeMCPConfig(home); err != nil {
-		return err
+		return "", err
 	}
 	if err := DisconnectCodexConfig(home); err != nil {
 		return "", err
 	}
 	if err := DisconnectCodexMCPConfig(home); err != nil {
-		return err
+		return "", err
 	}
 	_ = clearUserEnv("PRISM_API_KEY") // 이전 버전에서 등록했을 수 있는 환경변수도 정리한다
 	return dropLogin(ctx, home), nil
