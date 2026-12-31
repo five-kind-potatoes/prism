@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -21,6 +22,7 @@ type mask struct {
 	blocked []*rule           // 걸린 항목 중에서 막는 것
 	seen    map[string]bool   // Logged에 이미 센 값
 	labels  map[string]string // 번호 → 이름표
+	kinds   map[string]string // 이름표 → 종류
 	numbers map[string]string // 이름표 → 번호
 	last    map[string]int    // 종류별로 마지막에 쓴 순번
 	taken   map[string]bool   // 요청에 원래 있던 이름표. 다른 번호로 바뀌지 않게 쓰지 않는다
@@ -29,7 +31,7 @@ type mask struct {
 func newMask(g guards) *mask {
 	return &mask{
 		Counts: map[string]int{}, Logged: map[string]int{}, guards: g, seen: map[string]bool{},
-		labels: map[string]string{}, numbers: map[string]string{}, last: map[string]int{}, taken: map[string]bool{},
+		labels: map[string]string{}, kinds: map[string]string{}, numbers: map[string]string{}, last: map[string]int{}, taken: map[string]bool{},
 	}
 }
 
@@ -181,12 +183,32 @@ func (m *mask) labelFor(kind, number string) string {
 		m.last[kind]++
 		label = fmt.Sprintf("[%s_%d]", labelName(kind), m.last[kind])
 	}
-	m.labels[number] = label
+	m.labels[number], m.kinds[label] = label, kind
 	// 답변에서 찾을 때는 소문자로 바꿔 견준다
 	m.numbers[strings.ToLower(label)] = number
 	// LLM이 도구 인자의 한글을 "\uc804" 같은 글자 코드로 적기도 한다
 	m.numbers[strings.ToLower(strings.Trim(strconv.QuoteToASCII(label), `"`))] = number
 	return label
+}
+
+// inLast는 마지막 메시지에서 가린 값의 종류별 건수를 HTTP 헤더에 넣을 수 있는 글(전화번호=2&이메일=1을 URL 형식으로 바꾼 것)로 돌려준다.
+// 챗봇은 지난 대화를 매번 함께 보내므로, 전체를 세면 가릴 것이 없는 질문에도 안내가 나온다.
+func (m *mask) inLast(messages json.RawMessage) string {
+	var list []json.RawMessage
+	if len(m.kinds) == 0 || json.Unmarshal(messages, &list) != nil || len(list) == 0 {
+		return ""
+	}
+	last, counts := string(list[len(list)-1]), map[string]int{}
+	for label, kind := range m.kinds {
+		if strings.Contains(last, label) {
+			counts[kind]++
+		}
+	}
+	found := url.Values{}
+	for kind, count := range counts {
+		found.Set(kind, strconv.Itoa(count))
+	}
+	return found.Encode()
 }
 
 // labelName은 항목 이름에서 이름표나 JSON의 모양을 깨는 글자를 뺀다.

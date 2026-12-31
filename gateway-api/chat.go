@@ -156,6 +156,11 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 챗봇이 "전화번호 1건 가림"처럼 알릴 수 있게 종류와 건수만 보낸다
+	if found := masked.inLast(req.fields["messages"]); found != "" {
+		w.Header().Set("X-Prism-Masked", found)
+	}
+
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다
 	g.answer(&conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}, m)
 }

@@ -130,6 +130,7 @@ export function MessageItem({
               보안 정책으로 차단되어 이후 대화 기록에서 제외됨
             </span>
           )}
+          {message.maskedNote && <span className="masked-note">{message.maskedNote}</span>}
         </div>
       </article>
     );

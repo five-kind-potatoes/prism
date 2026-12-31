@@ -352,6 +352,12 @@ export function ChatbotSplitPane({
           },
           {
             onMeta(patch) {
+              setMessagesByBot((prev) => ({
+                ...prev,
+                [botId]: (prev[botId] ?? []).map((m) =>
+                  m.id === userMsg.id ? { ...m, maskedNote: patch.maskedNote } : m,
+                ),
+              }));
               patchAssistant((m) => ({
                 ...m,
                 meta: m.meta
@@ -567,6 +573,7 @@ export function ChatbotSplitPane({
                       {msg.excludedFromHistory && (
                         <span className="chatbot-excluded-note">보안 차단으로 기록 제외됨</span>
                       )}
+                      {msg.maskedNote && <span className="masked-note">{msg.maskedNote}</span>}
                     </div>
                   );
                 }

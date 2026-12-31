@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +193,24 @@ func TestMaskingBothProviders(t *testing.T) {
 				t.Errorf("기록 = %+v", e)
 			}
 		})
+	}
+}
+
+// 챗봇은 지난 대화를 함께 보내므로, 방금 보낸 메시지에서 가린 것만 알려야 한다
+func TestTellsWhatItMasked(t *testing.T) {
+	for last, want := range map[string]string{
+		"010-1111-2222와 010-3333-4444, a@example.com": "이메일=1&전화번호=2",
+		"아까 그 번호 010-9999-8888":                       "전화번호=1",
+		"고마워":                                         "",
+	} {
+		address, _ := startGateway(t, func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"choices":[{"message":{"content":"네"}}]}`)
+		}, time.Second)
+		resp := ask(t, t.Context(), address, `{"model":"prism-fake","messages":[{"role":"user","content":"010-9999-8888"},
+			{"role":"assistant","content":"네"},{"role":"user","content":"`+last+`"}]}`)
+		if got, _ := url.QueryUnescape(resp.Header.Get("X-Prism-Masked")); got != want {
+			t.Errorf("%q: 알린 것 = %q, 기대 = %q", last, got, want)
+		}
 	}
 }
 

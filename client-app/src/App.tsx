@@ -636,7 +636,13 @@ export function App({ employee }: { employee: Employee }) {
       });
 
       const callbacks = {
-        onMeta(patch: { requestId?: string; ignoredParams?: string[] }) {
+        onMeta(patch: { requestId?: string; ignoredParams?: string[]; maskedNote?: string }) {
+          updateThread(threadId, (t) => ({
+            ...t,
+            messages: t.messages.map((m) =>
+              m.id === userMessageId ? { ...m, maskedNote: patch.maskedNote } : m,
+            ),
+          }));
           patchAssistant((m) => ({
             ...m,
             meta: m.meta
