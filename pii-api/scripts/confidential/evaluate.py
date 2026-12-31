@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from app.confidential import Scorer  # noqa: E402
+from app.confidential import Scorer
 
 LINE = 0.7  # 게이트웨이가 기밀로 기록하는 점수(gateway-api의 confidentialLine)
 
