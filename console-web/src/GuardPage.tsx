@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
-import { actsFor, AddItems, DeleteDialog, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
+import { actsFor, AddItems, DeleteDialog, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryCard } from './GuardDialogs'
 import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -26,6 +26,8 @@ function Detail({
   guard,
   names,
   items,
+  sentence,
+  onSentence,
   onSave,
   onDelete,
 }: {
@@ -33,11 +35,14 @@ function Detail({
   /** 다른 가드레일의 이름 */
   names: string[]
   items: Item[]
+  /** 문장 시험에 적은 글. 다른 가드레일을 골라도 남는다 */
+  sentence: string
+  onSentence: (text: string) => void
   onSave: (g: Guard, reason: string) => Promise<void>
   onDelete: (reason: string) => Promise<void>
 }) {
   const [draft, setDraft] = useState(guard)
-  const [open, setOpen] = useState<'pick' | 'try' | null>(null)
+  const [open, setOpen] = useState<'pick' | null>(null)
   const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   const [isNaming, setIsNaming] = useState(false)
@@ -63,143 +68,142 @@ function Detail({
     void send(() => onSave({ ...draft, name: n }, why.trim()))
   }
   return (
-    <section className="card rail-detail" id="rail-detail" aria-label={`${guard.name} 자세히`}>
-      <div className="card-head">
-        {isNaming ? (
-          <input
-            id="rail-rename"
-            className="rail-rename"
-            aria-label="가드레일 이름"
-            autoFocus
-            maxLength={20}
-            value={draft.name}
-            onChange={(e) => change({ name: e.target.value })}
-            onBlur={() => setIsNaming(false)}
-            onKeyDown={(e) => e.key === 'Enter' && setIsNaming(false)}
-          />
-        ) : (
-          <h2 className="rail-title">
-            {draft.name || '이름 없음'}
-            <button className="icon" aria-label="이름 바꾸기" title="이름 바꾸기" onClick={() => setIsNaming(true)}>
-              <Pencil size={15} aria-hidden />
-            </button>
-          </h2>
-        )}
-        <button className="icon" aria-label="가드레일 지우기" title="가드레일 지우기" onClick={() => setIsAsking(true)}>
-          <Trash2 size={16} aria-hidden />
-        </button>
-      </div>
-      {isAsking && (
-        <DeleteDialog name={guard.name} onClose={() => setIsAsking(false)} onDelete={onDelete}>
-          <p>모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</p>
-          <p>담은 검사 대상은 그대로 남음</p>
-        </DeleteDialog>
-      )}
-      <div className="row">
-        <h3>
-          검사 대상 <span className="muted">{draft.items.length}종</span>
-        </h3>
-        <button onClick={() => setOpen('pick')}>
-          <Plus size={16} aria-hidden /> 검사 대상 추가
-        </button>
-      </div>
-      <ul className="rows rail-items" tabIndex={0} aria-label="검사 대상 목록">
-        {members.map((i) => (
-          <li key={i.id}>
-            <b>{i.name}</b>
-            <select
-              aria-label={`${i.name} 처리`}
-              value={i.act}
-              onChange={(e) => change({ items: draft.items.map((o) => (o.id === i.id ? { ...o, act: e.target.value as Act } : o)) })}
-            >
-              {actsFor(i.how).map((a) => (
-                <option key={a} value={a}>
-                  {ACTS[a]}
-                </option>
-              ))}
-            </select>
-            <button className="icon" aria-label={`${i.name} 빼기`} title="빼기" onClick={() => change({ items: draft.items.filter((o) => o.id !== i.id) })}>
-              <X size={16} aria-hidden />
-            </button>
-          </li>
-        ))}
-        {!draft.items.length && <li className="muted home-empty rail-none">검사 대상 없음</li>}
-      </ul>
-      <h3 className="rail-second">
-        적용 중인 정책 <span className="muted">{POLICIES.length}</span>
-      </h3>
-      <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
-        {POLICIES.map((p) => (
-          <li key={p.id}>
-            {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
-            <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
-              <b>{p.name}</b>
-              <ChevronRight size={16} aria-hidden />
-            </a>
-          </li>
-        ))}
-      </ul>
-      <button className="rail-try" disabled={!draft.items.length} onClick={() => setOpen('try')}>
-        <TextSearch size={16} aria-hidden /> 문장 시험
-      </button>
-      {changes.length > 0 && (
-        <form
-          className="rail-save"
-          onSubmit={(e) => {
-            e.preventDefault()
-            save()
-          }}
-        >
-          <p>
-            {changes.slice(0, 3).join(', ')}
-            {changes.length > 3 && ` 외 ${changes.length - 3}건`}
-          </p>
-          <label>
-            사유
+    <>
+      <section className="card rail-detail" id="rail-detail" aria-label={`${guard.name} 자세히`}>
+        <div className="card-head">
+          {isNaming ? (
             <input
-              id="rail-why"
-              maxLength={100}
-              value={why}
-              onChange={(e) => {
-                setError('')
-                setWhy(e.target.value)
-              }}
+              id="rail-rename"
+              className="rail-rename"
+              aria-label="가드레일 이름"
+              autoFocus
+              maxLength={20}
+              value={draft.name}
+              onChange={(e) => change({ name: e.target.value })}
+              onBlur={() => setIsNaming(false)}
+              onKeyDown={(e) => e.key === 'Enter' && setIsNaming(false)}
             />
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              setDraft(guard)
-              setWhy('')
-              setError('')
+          ) : (
+            <h2 className="rail-title">
+              {draft.name || '이름 없음'}
+              <button className="icon" aria-label="이름 바꾸기" title="이름 바꾸기" onClick={() => setIsNaming(true)}>
+                <Pencil size={15} aria-hidden />
+              </button>
+            </h2>
+          )}
+          <button className="icon" aria-label="가드레일 지우기" title="가드레일 지우기" onClick={() => setIsAsking(true)}>
+            <Trash2 size={16} aria-hidden />
+          </button>
+        </div>
+        {isAsking && (
+          <DeleteDialog name={guard.name} onClose={() => setIsAsking(false)} onDelete={onDelete}>
+            <p>모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</p>
+            <p>담은 검사 대상은 그대로 남음</p>
+          </DeleteDialog>
+        )}
+        <div className="row">
+          <h3>
+            검사 대상 <span className="muted">{draft.items.length}종</span>
+          </h3>
+          <button onClick={() => setOpen('pick')}>
+            <Plus size={16} aria-hidden /> 검사 대상 추가
+          </button>
+        </div>
+        <ul className="rows rail-items" tabIndex={0} aria-label="검사 대상 목록">
+          {members.map((i) => (
+            <li key={i.id}>
+              <b>{i.name}</b>
+              <select
+                aria-label={`${i.name} 처리`}
+                value={i.act}
+                onChange={(e) => change({ items: draft.items.map((o) => (o.id === i.id ? { ...o, act: e.target.value as Act } : o)) })}
+              >
+                {actsFor(i.how).map((a) => (
+                  <option key={a} value={a}>
+                    {ACTS[a]}
+                  </option>
+                ))}
+              </select>
+              <button className="icon" aria-label={`${i.name} 빼기`} title="빼기" onClick={() => change({ items: draft.items.filter((o) => o.id !== i.id) })}>
+                <X size={16} aria-hidden />
+              </button>
+            </li>
+          ))}
+          {!draft.items.length && <li className="muted home-empty rail-none">검사 대상 없음</li>}
+        </ul>
+        <h3 className="rail-second">
+          적용 중인 정책 <span className="muted">{POLICIES.length}</span>
+        </h3>
+        <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
+          {POLICIES.map((p) => (
+            <li key={p.id}>
+              {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
+              <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+                <b>{p.name}</b>
+                <ChevronRight size={16} aria-hidden />
+              </a>
+            </li>
+          ))}
+        </ul>
+        {changes.length > 0 && (
+          <form
+            className="rail-save"
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
             }}
           >
-            취소
-          </button>
-          <button className="primary" disabled={isSending}>
-            저장
-          </button>
-        </form>
-      )}
-      {error && (
-        <p role="alert" className="over small">
-          {error}
-        </p>
-      )}
-      {open === 'try' && <TryDialog name={draft.name} items={members} onClose={() => setOpen(null)} />}
-      {open === 'pick' && (
-        <PickItems
-          name={draft.name}
-          items={items}
-          old={draft.items}
-          onClose={() => setOpen(null)}
-          onPick={(list) => {
-            change({ items: list })
-            setOpen(null)
-          }}
-        />
-      )}
-    </section>
+            <p>
+              {changes.slice(0, 3).join(', ')}
+              {changes.length > 3 && ` 외 ${changes.length - 3}건`}
+            </p>
+            <label>
+              사유
+              <input
+                id="rail-why"
+                maxLength={100}
+                value={why}
+                onChange={(e) => {
+                  setError('')
+                  setWhy(e.target.value)
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(guard)
+                setWhy('')
+                setError('')
+              }}
+            >
+              취소
+            </button>
+            <button className="primary" disabled={isSending}>
+              저장
+            </button>
+          </form>
+        )}
+        {error && (
+          <p role="alert" className="over small">
+            {error}
+          </p>
+        )}
+        {open === 'pick' && (
+          <PickItems
+            name={draft.name}
+            items={items}
+            old={draft.items}
+            onClose={() => setOpen(null)}
+            onPick={(list) => {
+              change({ items: list })
+              setOpen(null)
+            }}
+          />
+        )}
+      </section>
+      <TryCard name={draft.name} items={members} text={sentence} onText={onSentence} />
+    </>
   )
 }
 
@@ -338,6 +342,7 @@ export function GuardPage() {
   const [isItems, setIsItems] = useState(false)
   const [picked, setPicked] = useState(0)
   const [open, setOpen] = useState<'new' | null>(null)
+  const [sentence, setSentence] = useState('')
   const [toast, setToast] = useToast()
   const guard = guards.find((g) => g.id === picked) ?? guards[0]
   const select = (id: number) => {
@@ -401,6 +406,8 @@ export function GuardPage() {
               guard={guard}
               names={guards.filter((g) => g.id !== guard.id).map((g) => g.name)}
               items={items}
+              sentence={sentence}
+              onSentence={setSentence}
               onSave={async ({ id, name, version, items: picked }, reason) => {
                 await consoleApi.saveGuardrail(id, { name, version, items: memberBody(picked), reason })
                 loaded.retry()

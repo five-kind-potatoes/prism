@@ -1002,11 +1002,12 @@ button.security-block { border-color: var(--red); color: var(--red); }
 }
 
 /* 보안 > 가드레일 */
-.rail-split { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; }
+.rail-split { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; align-items: start; }
 .rail-mask { background: light-dark(#e3eefc, #16304f); color: var(--blue-dark); }
 .rail-log { background: var(--selected); color: var(--muted); }
-.rail-rows { max-height: max(320px, calc(100dvh - 330px)); margin: 0 -12px; padding: 0; overflow-y: auto; list-style: none; }
+.rail-rows { max-height: 316px; margin: 0 -12px; padding: 0; overflow-y: auto; list-style: none; }
 .rail-rows li + li { border-top: 1px solid var(--line); }
+.rail-split > .rail-detail { grid-area: 1 / 2 / span 2; }
 .rail-detail .card-head { margin-bottom: 8px; }
 .rail-tools { display: flex; margin: -8px -12px -8px 0; }
 .rail-detail h3 + .rows { margin-top: 4px; }
@@ -1030,7 +1031,7 @@ dialog.rail-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100
 .rail-result blockquote, .rail-result .rows { margin: 0; }
 .rail-hits li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-block: 8px; }
 .rail-skipn { align-self: center; }
-@media (max-width: 1000px) { .rail-split { grid-template-columns: minmax(0, 1fr); } .rail-detail { scroll-margin-top: 72px; } }
+@media (max-width: 1000px) { .rail-split { grid-template: auto / minmax(0, 1fr); } .rail-split > .rail-detail { grid-area: auto; scroll-margin-top: 72px; } }
 @media (max-width: 760px) {
   .rail-hits li { grid-template-columns: minmax(0, 1fr) auto; } .rail-hits li > :nth-child(2) { grid-column: 1 / -1; order: 1; }
 }
@@ -1066,7 +1067,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-library .rail-tools { justify-content: flex-end; margin-block: -8px; }
 .rail-warn p { margin: 0; } .rail-warn p + p { margin-top: 4px; color: var(--muted); }
 .rail-users, .rail-field .rail-live { margin: 0; }
-.rail-try { display: flex; margin: 16px 0 0 auto; }
+.rail-try .rail-form { margin-top: 0; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 260px; margin: 8px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-tabs { margin-top: 12px; }

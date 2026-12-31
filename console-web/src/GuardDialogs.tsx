@@ -72,31 +72,42 @@ function useTrial(items: Member[], text: string) {
   return { trial, error }
 }
 
-const SAMPLE = '한빛상사 김OO 고객(CU-204817), 연락처 010-1234-5678, 환불 계좌 110-123-456789로 안내 메일 써 줘'
-/** 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다 */
-export function TryDialog({ name, items, onClose }: { name: string; items: Member[]; onClose: () => void }) {
-  const [text, setText] = useState(SAMPLE)
-  const { trial, error } = useTrial(items, text)
+/** 고른 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다 */
+export function TryCard({ name, items, text, onText }: { name: string; items: Member[]; text: string; onText: (text: string) => void }) {
+  const { trial, error } = useTrial(items, items.length ? text : '')
   return (
-    <Dialog title={`${name || '이름 없음'} 문장 시험`} onClose={onClose}>
-      <div className="rail-form">
-        <label>
-          질문
-          <textarea id="try-text" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-        <section className="rail-result" aria-live="polite">
-          {error ? (
-            <p role="alert" className="notice danger">
-              {error}
-            </p>
-          ) : trial ? (
-            <TrialView {...trial} />
-          ) : (
-            <p className="muted">{text.trim() ? '검사 중' : '질문 입력 필요'}</p>
-          )}
-        </section>
+    <section className="card rail-try" aria-label="문장 시험">
+      <div className="card-head">
+        <h2>
+          문장 시험 <span className="muted">{name || '이름 없음'}</span>
+        </h2>
       </div>
-    </Dialog>
+      <div className="rail-form">
+        <textarea
+          id="try-text"
+          aria-label="시험할 문장"
+          rows={3}
+          maxLength={500}
+          value={text}
+          disabled={!items.length}
+          placeholder={items.length ? '시험할 문장 입력' : '검사 대상 없음'}
+          onChange={(e) => onText(e.target.value)}
+        />
+        {items.length > 0 && text.trim() && (
+          <section className="rail-result" aria-live="polite">
+            {error ? (
+              <p role="alert" className="notice danger">
+                {error}
+              </p>
+            ) : trial ? (
+              <TrialView {...trial} />
+            ) : (
+              <p className="muted">검사 중</p>
+            )}
+          </section>
+        )}
+      </div>
+    </section>
   )
 }
 
