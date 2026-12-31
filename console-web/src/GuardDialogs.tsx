@@ -129,7 +129,7 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
   )
 }
 
-function TrialView({ items, result: { result, parts, sent, message } }: Trial) {
+function TrialView({ items, result: { result, parts, message } }: Trial) {
   return (
     <>
       <div className="row">
@@ -162,12 +162,9 @@ function TrialView({ items, result: { result, parts, sent, message } }: Trial) {
             </li>
           ))}
       </ul>
-      {result !== 'pass' && (
-        <>
-          <h3>{result === 'block' ? '직원에게 보일 안내' : 'AI에 보낼 내용'}</h3>
-          <blockquote>{result === 'block' ? message : sent}</blockquote>
-        </>
-      )}
+      <h3>직원에게 보일 안내</h3>
+      {/* 챗봇은 막았을 때만 직원에게 알린다. 가린 값은 답변에서 원래 값으로 돌려놓아 직원은 알 수 없다 */}
+      <blockquote>{{ block: message, mask: '안내 없음. 가린 값은 이름표로 바꿔 AI에 전송', pass: '안내 없음' }[result]}</blockquote>
     </>
   )
 }
@@ -664,7 +661,7 @@ export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: ()
           직접 만들기
         </button>
         <button type="button" aria-pressed={tab === 'file'} onClick={() => setTab('file')}>
-          파일
+          CSV 올리기
         </button>
         {lost.length > 0 && (
           <button type="button" aria-pressed={tab === 'lost'} onClick={() => setTab('lost')}>
