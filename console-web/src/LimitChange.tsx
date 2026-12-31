@@ -29,3 +29,13 @@ export function LimitChange({ used, limit, after }: { used: number; limit: numbe
     </div>
   )
 }
+
+/** 한도가 없던 직원에게 새 한도를 정할 때. 이미 그만큼 썼으면 승인하자마자 막히므로 알린다 */
+export function NewLimit({ amount, used }: { amount: number; used: number }) {
+  return (
+    <span className="new-limit">
+      현재 한도 없음 → 승인 시 월 한도 {dollars(amount)} · 이번 달 사용 {dollars(used)}
+      {amount <= used && <b className="over"> · 승인 즉시 사용 중단</b>}
+    </span>
+  )
+}

@@ -44,7 +44,7 @@ Status = Literal["pending", "approved", "rejected", "canceled"]
 class NewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    amount_usd: Amount  # 지금 한도에 더할 금액
+    amount_usd: Amount  # 지금 한도에 더할 금액. 한도가 없는 직원이면 새로 정할 한도
     reason: Text
 
 
@@ -52,8 +52,9 @@ class Approval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     approved_usd: Amount  # 신청한 금액보다 줄일 수 있다
-    # 승인하는 사람이 화면에서 본 지금 한도. 그사이 바뀌었으면 승인하지 않는다
-    seen_limit_usd: Decimal
+    # 승인하는 사람이 화면에서 본 지금 한도. 그사이 바뀌었으면 승인하지 않는다.
+    # 한도가 없는 직원이면 null이다
+    seen_limit_usd: Decimal | None
 
 
 class Rejection(BaseModel):
@@ -137,14 +138,15 @@ def list_mine(account_id: MyAccount) -> list[MyRequest]:
 
 @my_router.post("", status_code=201, summary="내 한도 올려 달라고 신청")
 def create(body: NewRequest, account_id: MyAccount) -> MyRequest:
-    """본인의 한도만 신청할 수 있다. 처리를 기다리는 신청은 한 사람에 하나다."""
+    """본인의 한도만 신청할 수 있다. 처리를 기다리는 신청은 한 사람에 하나다.
+
+    한도가 없는 직원도 신청할 수 있고, 승인되면 신청한 금액이 월 한도가 된다.
+    """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         person = lock_limit(cur, account_id)
         if person is None:
             raise HTTPException(409, "소속 팀이 없어 신청할 수 없습니다")
-        if person["limit_usd"] is None:
-            raise HTTPException(409, "정해진 한도가 없어 신청하지 않아도 됩니다")
-        if person["limit_usd"] + body.amount_usd > MAX_LIMIT:
+        if (person["limit_usd"] or 0) + body.amount_usd > MAX_LIMIT:
             raise HTTPException(422, "신청할 수 있는 금액을 넘었습니다")
         try:
             cur.execute(
@@ -219,7 +221,7 @@ def read(cur, request_id: int) -> BudgetRequest:
 def approve(
     team_id: TeamId, request_id: RequestId, body: Approval, request: Request
 ) -> BudgetRequest:
-    """직원의 한도를 올린다. 다음 요청부터 바로 적용되고, 다음 달에도 이어진다."""
+    """직원의 한도를 올리거나 새로 정한다. 다음 요청부터 바로 적용되고, 다음 달에도 이어진다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         found = lock_pending(cur, team_id, request_id)
         if body.approved_usd > found["amount_usd"]:
@@ -231,7 +233,8 @@ def approve(
             raise HTTPException(
                 409, "그사이 직원의 한도가 바뀌었습니다. 다시 확인해 주세요"
             )
-        limit = person["limit_usd"] + body.approved_usd
+        # 한도가 없던 직원은 승인한 금액이 새 한도가 된다
+        limit = (person["limit_usd"] or 0) + body.approved_usd
         if limit > MAX_LIMIT:
             raise HTTPException(422, "정할 수 있는 한도를 넘었습니다")
         cur.execute(

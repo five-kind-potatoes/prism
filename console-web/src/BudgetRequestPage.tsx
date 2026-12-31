@@ -5,7 +5,7 @@ import { BUDGET_PAGE } from './BudgetPage'
 import { type BudgetRequest, consoleApi, type EmployeeUsage } from './consoleApi'
 import { dollars, timeLabel } from './format'
 import { useSend } from './KeyPage'
-import { LimitChange } from './LimitChange'
+import { LimitChange, NewLimit } from './LimitChange'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
 import { pageLink } from './menu'
@@ -22,7 +22,13 @@ const TABS: [Status, string][] = [
 const LABEL = Object.fromEntries(TABS) as Record<Status, string>
 
 const load = async (status: Status) => {
-  const [requests, teams, usage, services, employees] = await Promise.all([consoleApi.budgetRequests(status), consoleApi.teams(), consoleApi.usage(), consoleApi.services(), consoleApi.employeeLimits()])
+  const [requests, teams, usage, services, employees] = await Promise.all([
+    consoleApi.budgetRequests(status),
+    consoleApi.teams(),
+    consoleApi.usage(),
+    consoleApi.services(),
+    consoleApi.employeeLimits(),
+  ])
   const orgs = new Map(teams.flatMap((team) => usage.filter((u) => u.team_id === team.id).map((u) => [team.id, toOrg(team, u, services, employees)] as const)))
   return { requests, orgs, people: new Map(employees.map((e) => [e.id, e])) }
 }
@@ -137,7 +143,7 @@ function Detail({ request: r, person, org, onDecide }: { request: BudgetRequest;
           {!person ? (
             <p className="notice warn">지금은 이 팀에서 쓰고 있는 직원이 아니라서 승인할 수 없어요.</p>
           ) : limit === null ? (
-            <p className="notice warn">지금은 한도가 없는 직원이에요. 올려 줄 한도가 없어서 승인할 수 없어요.</p>
+            <NewLimit amount={Number(r.amount_usd)} used={Number(person.used_usd)} />
           ) : (
             <LimitChange used={Number(person.used_usd)} limit={Number(limit)} after={Number(limit) + Number(r.amount_usd)} />
           )}
@@ -161,7 +167,7 @@ function Detail({ request: r, person, org, onDecide }: { request: BudgetRequest;
           {can('budget.edit', r.team_id) && (
             <div className="actions">
               <button onClick={() => onDecide('reject')}>반려하기</button>
-              <button className="primary" disabled={limit === null} onClick={() => onDecide('approve')}>
+              <button className="primary" disabled={!person} onClick={() => onDecide('approve')}>
                 승인하기
               </button>
             </div>
@@ -202,6 +208,7 @@ export function DecisionDialog({ kind, request: r, person, onClose }: { kind: 'a
   const dialog = useRef<HTMLDialogElement>(null)
   const isDone = useRef(false)
   const highest = Number(r.amount_usd)
+  const isNew = person?.limit_usd === null // 한도가 없던 직원이라 승인한 금액이 새 한도가 된다
   const limit = Number(person?.limit_usd ?? 0)
   const [amount, setAmount] = useState(String(highest))
   const [comment, setComment] = useState('')
@@ -215,7 +222,7 @@ export function DecisionDialog({ kind, request: r, person, onClose }: { kind: 'a
   function save(event: FormEvent) {
     event.preventDefault()
     void send(async () => {
-      if (isApproval) await consoleApi.approveBudgetRequest(r, amount, person!.limit_usd!)
+      if (isApproval) await consoleApi.approveBudgetRequest(r, amount, person!.limit_usd)
       else await consoleApi.rejectBudgetRequest(r, comment.trim())
       isDone.current = true
       dialog.current?.close()
@@ -229,10 +236,18 @@ export function DecisionDialog({ kind, request: r, person, onClose }: { kind: 'a
         </h2>
         {isApproval ? (
           <label>
-            올려 줄 금액 (달러)
+            {isNew ? '정할 월 한도 (달러)' : '올려 줄 금액 (달러)'}
             <input autoFocus required inputMode="decimal" aria-invalid={!isValid} aria-describedby="decision-help" value={amount} onChange={(event) => setAmount(event.target.value.trim())} />
             <span id="decision-help" className={`small ${isValid ? 'muted' : 'over'}`}>
-              {isValid ? `월 한도가 ${dollars(limit)}에서 ${dollars(limit + Number(amount))}로 바뀌어요.` : `0보다 크고 ${dollars(highest)}를 넘지 않는 금액을 적어 주세요.`}
+              {isValid ? (
+                isNew ? (
+                  <NewLimit amount={Number(amount)} used={Number(person.used_usd)} />
+                ) : (
+                  `월 한도가 ${dollars(limit)}에서 ${dollars(limit + Number(amount))}로 바뀌어요.`
+                )
+              ) : (
+                `0보다 크고 ${dollars(highest)}를 넘지 않는 금액을 적어 주세요.`
+              )}
             </span>
           </label>
         ) : (

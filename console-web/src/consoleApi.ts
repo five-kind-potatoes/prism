@@ -551,7 +551,7 @@ export const consoleApi = {
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
-  approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
+  approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
   rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 

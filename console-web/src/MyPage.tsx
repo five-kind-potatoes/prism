@@ -4,6 +4,7 @@ import { type ConnectedPC, consoleApi, type MyBudgetRequest, type MyUsage } from
 import { dayLabel, dollars, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { NewLimit } from './LimitChange'
 import { Meter, stepOf } from './Meter'
 import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
@@ -136,6 +137,7 @@ export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () =
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
+  const isNew = usage.limit_usd === null // 한도가 없으면 신청한 금액이 새 월 한도가 된다
   const limit = Number(usage.limit_usd)
   const isValid = /^\d{1,7}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0
   function save(event: FormEvent) {
@@ -150,10 +152,29 @@ export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () =
       <form onSubmit={save} onChange={() => setError('')}>
         <h2 id="request-title">한도 신청</h2>
         <label>
-          더 필요한 금액 (달러)
-          <input autoFocus required inputMode="decimal" placeholder="5" aria-invalid={amount !== '' && !isValid} aria-describedby="request-help" value={amount} onChange={(event) => setAmount(event.target.value.trim())} />
+          {isNew ? '필요한 월 한도 (달러)' : '더 필요한 금액 (달러)'}
+          <input
+            autoFocus
+            required
+            inputMode="decimal"
+            placeholder="5"
+            aria-invalid={amount !== '' && !isValid}
+            aria-describedby="request-help"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value.trim())}
+          />
           <span id="request-help" className={`small ${amount === '' || isValid ? 'muted' : 'over'}`}>
-            {isValid ? `승인되면 월 한도가 ${dollars(limit)}에서 ${dollars(limit + Number(amount))}로 올라요.` : amount === '' ? `지금 월 한도는 ${dollars(limit)}예요.` : '0보다 큰 금액을 소수 둘째 자리까지 적어 주세요.'}
+            {isValid && isNew ? (
+              <NewLimit amount={Number(amount)} used={Number(usage.used_usd)} />
+            ) : isValid ? (
+              `승인되면 월 한도가 ${dollars(limit)}에서 ${dollars(limit + Number(amount))}로 올라요.`
+            ) : amount === '' && isNew ? (
+              '현재 한도 없음'
+            ) : amount === '' ? (
+              `지금 월 한도는 ${dollars(limit)}예요.`
+            ) : (
+              '0보다 큰 금액을 소수 둘째 자리까지 적어 주세요.'
+            )}
           </span>
         </label>
         <label>
@@ -200,7 +221,9 @@ function ToolCard() {
         )}
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data && !data.who.is_allowed && <p className="muted">{data.who.team ? '소속 팀은 아직 개발 도구를 로그인으로 쓸 수 없어요. 필요하면 관리자에게 문의해 주세요.' : '소속 팀이 없어서 개발 도구를 로그인으로 쓸 수 없어요.'}</p>}
+      {data && !data.who.is_allowed && (
+        <p className="muted">{data.who.team ? '소속 팀은 아직 개발 도구를 로그인으로 쓸 수 없어요. 필요하면 관리자에게 문의해 주세요.' : '소속 팀이 없어서 개발 도구를 로그인으로 쓸 수 없어요.'}</p>
+      )}
       {data?.who.is_allowed && (
         <ol className="my-steps">
           <li>연결 프로그램을 내려받아 실행해요.</li>

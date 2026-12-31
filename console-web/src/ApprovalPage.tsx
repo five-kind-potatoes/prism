@@ -108,7 +108,9 @@ function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
     ...data.exception.requests
       .filter((r) => r.state !== 'canceled')
       .map((r) => ({ isOpen: isExceptionOpen(r), at: r.created_at, card: <MyExceptionCard key={`e${r.id}`} request={r} myName={myName} onChange={retry} /> })),
-    ...data.budgets.filter((r) => r.status !== 'canceled').map((r) => ({ isOpen: r.status === 'pending', at: r.created_at, card: <MyBudgetCard key={`b${r.id}`} request={r} onChange={retry} /> })),
+    ...data.budgets
+      .filter((r) => r.status !== 'canceled')
+      .map((r) => ({ isOpen: r.status === 'pending', at: r.created_at, card: <MyBudgetCard key={`b${r.id}`} request={r} limit={data.usage?.limit_usd ?? null} onChange={retry} /> })),
   ]
   const open = items.filter(({ isOpen }) => isOpen)
   const ended = items.filter(({ isOpen }) => !isOpen)
@@ -150,7 +152,7 @@ function KindDialog({ mine: { exception, budgets, usage }, onPick }: { mine: Min
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  const noBudget = !usage ? '소속 팀 없음' : usage.limit_usd === null ? '한도 없음' : budgets.some(({ status }) => status === 'pending') ? '승인 대기 중' : ''
+  const noBudget = !usage ? '소속 팀 없음' : budgets.some(({ status }) => status === 'pending') ? '승인 대기 중' : ''
   const kinds = [
     { kind: 'exception', name: '보안 예외 신청', problem: exception.items.length === 0 ? '검사 대상 없음' : '' },
     { kind: 'budget', name: '예산 신청', problem: noBudget },

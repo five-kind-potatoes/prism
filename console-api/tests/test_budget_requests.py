@@ -109,12 +109,23 @@ def test_직원이_신청하고_팀장이_승인하면_한도가_늘어난다(te
 def test_팀의_기본_한도에서도_늘어난다(teams):
     _, team, _ = teams
     number, chat, _ = hire(team, limit=None)
-    assert ask(chat).status_code == 409  # 한도가 없으면 신청할 것도 없다
     path = f"/teams/{team}/employee-limit"
     root.put(path, json={"default_user_limit_usd": 10})
     request = ask(chat).json()
     assert decide(root, team, request).status_code == 200
     assert limit_of(number) == 15
+
+
+def test_한도가_없는_직원은_승인한_금액이_새_한도가_된다(teams):
+    _, team, _ = teams
+    number, chat, _ = hire(team, limit=None)
+    made = ask(chat)
+    assert made.status_code == 201, made.text
+    request = made.json()
+    assert decide(root, team, request, seen_limit_usd="0").status_code == 409
+    done = decide(root, team, request, seen_limit_usd=None)
+    assert done.status_code == 200, done.text
+    assert (float(done.json()["limit_usd"]), limit_of(number)) == (5, 5)
 
 
 def test_반려하면_한도는_그대로고_이유가_보인다(teams):
