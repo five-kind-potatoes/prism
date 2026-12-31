@@ -29,9 +29,9 @@ export function ExceptionItemPicker(props: { items: Item[]; rails: ExceptionRail
           가드레일
         </button>
       </div>
-      <input type="search" autoComplete="off" aria-label="이름으로 찾기" placeholder="이름으로 찾기" value={text} onChange={(event) => setText(event.target.value)} />
+      <input type="search" autoComplete="off" aria-label="이름으로 찾기" placeholder="이름 검색" value={text} onChange={(event) => setText(event.target.value)} />
       <div className="exception-choices">
-        {(byRail ? shownRails : shownItems).length === 0 && <p className="muted">찾은 결과 없음</p>}
+        {(byRail ? shownRails : shownItems).length === 0 && <p className="muted">검색 결과 없음</p>}
         {!byRail &&
           shownItems.map(({ id, name }) => (
             <label key={id} className="check">

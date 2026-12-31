@@ -150,19 +150,19 @@ function KindDialog({ mine: { exception, budgets, usage }, onPick }: { mine: Min
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  const noBudget = !usage ? '소속 팀 없음' : usage.limit_usd === null ? '정해진 한도가 없어 신청 불필요' : budgets.some(({ status }) => status === 'pending') ? '처리를 기다리는 예산 신청 있음' : ''
+  const noBudget = !usage ? '소속 팀 없음' : usage.limit_usd === null ? '한도 없음' : budgets.some(({ status }) => status === 'pending') ? '승인 대기 중' : ''
   const kinds = [
-    { kind: 'exception', name: '보안 예외', about: '막히거나 가려지는 정보를 정한 기간만 사용', problem: exception.items.length === 0 ? '신청할 수 있는 검사 대상 없음' : '' },
-    { kind: 'budget', name: '예산', about: '내 월 한도 올리기', problem: noBudget },
+    { kind: 'exception', name: '보안 예외 신청', problem: exception.items.length === 0 ? '검사 대상 없음' : '' },
+    { kind: 'budget', name: '예산 신청', problem: noBudget },
   ] as const
   return (
     <dialog ref={dialog} onClose={() => onPick(null)} aria-labelledby="kind-title">
       <h2 id="kind-title">결재 신청</h2>
       <div className="kind-choices">
-        {kinds.map(({ kind, name, about, problem }) => (
+        {kinds.map(({ kind, name, problem }) => (
           <button key={kind} disabled={problem !== ''} onClick={() => onPick(kind)}>
             <b>{name}</b>
-            <span className="small muted">{problem || about}</span>
+            {problem && <span className="small muted">{problem}</span>}
           </button>
         ))}
       </div>

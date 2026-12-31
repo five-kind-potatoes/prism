@@ -8,7 +8,7 @@ import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
 /** 결재자가 보는 보안 예외 한 건. onDone을 주면 승인하거나 반려할 수 있다 */
 export function ReceivedCard({ request: r, onDone }: { request: ReceivedException; onDone?: () => void }) {
   const [isApproval, setIsApproval] = useState<boolean | null>(null)
-  const problem = !r.is_requestable ? '삭제되었거나 예외를 줄 수 없는 검사 대상 포함. 반려만 가능' : r.is_expired ? '신청 기간 지남. 반려만 가능' : ''
+  const problem = !r.is_requestable ? '예외 불가 검사 대상 포함 · 반려만 가능' : r.is_expired ? '신청 기간 만료 · 반려만 가능' : ''
   return (
     <>
       <div className="my-request">
@@ -78,13 +78,13 @@ function DecisionDialog({ request: r, isApproval, onClose }: { request: Received
         {isApproval && r.is_final && <PeriodFields period={period} limit={limit} onChange={setPeriod} />}
         {isApproval && !r.is_final && (
           <p>
-            승인 후 {next?.kind} {next?.name}에게 전달
+            다음 결재자: {next?.kind} {next?.name}
           </p>
         )}
         {!isApproval && (
           <label>
             반려 사유
-            <textarea autoFocus required maxLength={500} rows={3} placeholder="신청한 직원에게 표시" value={comment} onChange={(event) => setComment(event.target.value)} />
+            <textarea autoFocus required maxLength={500} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} />
           </label>
         )}
         {error && (

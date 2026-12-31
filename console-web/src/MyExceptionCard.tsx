@@ -116,7 +116,7 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
           <PeriodFields period={period} onChange={setPeriod} />
           <label>
             사유
-            <textarea required maxLength={500} rows={2} placeholder="예: 직원 주소록 정리" value={reason} onChange={(event) => setReason(event.target.value)} />
+            <textarea required maxLength={500} rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
           <fieldset>
             <legend>결재경로</legend>
@@ -133,7 +133,7 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
           )}
           {isConfirming && (
             <p role="alert" className="notice warn">
-              1인 결재로 신청하시겠습니까? 다른 사람의 확인 없이 바로 허용됩니다.
+              1인 결재로 신청하시겠습니까?
             </p>
           )}
           <div className="actions">

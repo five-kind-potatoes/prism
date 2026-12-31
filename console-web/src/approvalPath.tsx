@@ -33,9 +33,9 @@ const placeOf = ({ team, position }: { team: string | null; position: string | n
 export function pathProblem(path: PathStep[]): string {
   const working = path.filter(({ kind }) => typeOf(kind) !== 'absent')
   const finals = working.filter(({ kind }) => typeOf(kind) === 'final')
-  if (finals.length === 0) return '결재, 전결, 대결, 전대결 중 1명 필요'
-  if (finals.length > 1) return '결재, 전결, 대결, 전대결은 합쳐서 1명만 가능'
-  if (working.at(-1) !== finals[0]) return '검토와 협조는 최종 승인하는 사람보다 앞에만 가능'
+  if (finals.length === 0) return '최종 승인자 없음 (결재·전결·대결·전대결)'
+  if (finals.length > 1) return '최종 승인자 중복 (1명만 가능)'
+  if (working.at(-1) !== finals[0]) return '최종 승인자 뒤에 검토·협조 불가'
   return ''
 }
 
@@ -167,7 +167,6 @@ export function PathDialog({ me, onPick, onClose, ...props }: { me: Approver; pa
               ))}
             </select>
           )}
-          <p className="small muted">{KINDS.find(({ name }) => name === kind)!.about}</p>
         </fieldset>
       </div>
       <div className="path-arrows">
@@ -278,7 +277,7 @@ function SaveGroup({ path, onSaved }: { path: PathStep[]; onSaved: () => void })
         maxLength={50}
         autoComplete="off"
         aria-label="그룹 이름"
-        placeholder="자주 쓰는 경로면 그룹 이름 입력"
+        placeholder="새 그룹 이름"
         value={name}
         onChange={(event) => {
           setName(event.target.value)
@@ -357,7 +356,7 @@ function GroupFinder(props: {
                   })
                 }}
               >
-                {isDeleting ? '정말 삭제' : '그룹 삭제'}
+                {isDeleting ? '삭제 확인' : '그룹 삭제'}
               </button>
             </p>
           </>
@@ -402,16 +401,7 @@ function PeopleFinder(props: { me: Approver; chosen: number[]; picked?: number; 
     <div className="path-finder">
       <div className="path-search">
         <Search size={16} aria-hidden />
-        <input
-          type="search"
-          autoFocus
-          autoComplete="off"
-          maxLength={50}
-          aria-label="직원 찾기"
-          placeholder="이름, 부서, 직위로 직원 찾기"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
+        <input type="search" autoFocus autoComplete="off" maxLength={50} aria-label="직원 찾기" placeholder="이름·부서·직위 검색" value={text} onChange={(event) => setText(event.target.value)} />
       </div>
       <section aria-label="조직도" className="path-box">
         <h3>조직도</h3>

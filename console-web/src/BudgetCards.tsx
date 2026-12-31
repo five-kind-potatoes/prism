@@ -21,7 +21,6 @@ export function MyBudgetCard({ request: r, onChange }: { request: MyBudgetReques
           {timeLabel(r.created_at)} 신청{r.closed_at && ` · ${r.decided_by} ${timeLabel(r.closed_at)}`}
         </p>
         <p>{r.reason}</p>
-        {r.status === 'pending' && <p className="muted small">결재자: 팀장 또는 예산 담당자</p>}
         {r.comment && <p>반려 사유: {r.comment}</p>}
         {error && (
           <p role="alert" className="notice danger">
@@ -59,7 +58,7 @@ export function BudgetApprovalCard({ request: r, person, onDone }: { request: Bu
           {onDone && (
             <>
               {limit === null ? (
-                <p className="notice warn">정해진 한도가 없거나 팀을 옮긴 직원. 반려만 가능</p>
+                <p className="notice warn">한도 없음 · 반려만 가능</p>
               ) : (
                 <LimitChange used={Number(person!.used_usd)} limit={Number(limit)} after={Number(limit) + Number(r.amount_usd)} />
               )}

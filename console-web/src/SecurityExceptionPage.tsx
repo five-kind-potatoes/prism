@@ -45,7 +45,7 @@ export function PeriodFields({ period, limit, onChange }: { period: Period; limi
         <input type="date" required min={period.start} max={lastOf(period.start)} value={period.end} onChange={(event) => event.target.value && onChange({ ...period, end: event.target.value })} />
       </label>
       <p className="small muted">
-        {daysOf(period.start, period.end)}일간 허용{limit ? ', 신청 기간 안에서 변경 가능' : `, 최대 ${MAX_DAYS}일`}
+        {daysOf(period.start, period.end)}일{!limit && ` (최대 ${MAX_DAYS}일)`}
       </p>
     </div>
   )
@@ -186,7 +186,7 @@ function StopDialog({ request: r, onClose }: { request: SecurityException; onClo
     <dialog ref={dialog} onClose={() => onClose(isDone.current)} aria-labelledby="exception-title">
       <form onSubmit={save}>
         <h2 id="exception-title">{r.name} 보안 예외 종료</h2>
-        <p>다음 질문부터 {itemNames(r)} 검사 다시 적용</p>
+        <p>검사 재적용: {itemNames(r)}</p>
         {error && (
           <p role="alert" className="notice danger">
             {error}
