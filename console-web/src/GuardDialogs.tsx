@@ -3,7 +3,9 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
 import { type Act, ACTS, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, lostItems, type Member, shapeText, wrong } from './guardExample'
 import { useSend } from './KeyPage'
+import itemForm from './guardItems.xlsx?url'
 import { readRosterFile, splitCsv } from './rosterFile'
+import { fillXlsx, readXlsx } from './xlsxFile'
 
 const LOOK: Record<Act, string> = { block: 'step-100', mask: 'rail-mask', log: 'rail-log' }
 const ActLabel = ({ act, past }: { act: Act; past?: boolean }) => (
@@ -478,25 +480,41 @@ export function ItemForm({
   )
 }
 
-/** 검사 항목에서 체크해서 담는다 */
+/** 검사 항목에서 체크해서 담는다. 가나다순이고, 찾느라 안 보이는 항목의 체크도 그대로 남는다 */
 function PickList({ items, picked, onPick }: { items: Item[]; picked: number[]; onPick: (ids: number[]) => void }) {
+  const [word, setWord] = useState('')
+  const plain = (text: string) => text.replace(/\s/g, '').toLowerCase()
+  const shown = items
+    .filter((i) => plain(`${i.name}\n${i.body}\n${i.category}`).includes(plain(word)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }))
   return (
-    <ul className="issue-aliases rail-ready">
-      {items.map((i) => (
-        <li key={i.id}>
-          <label>
-            <input
-              type="checkbox"
-              checked={picked.includes(i.id)}
-              onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
-            />
-            <span>
-              {i.name} <span className="small muted">{i.body}</span>
-            </span>
-          </label>
-        </li>
-      ))}
-    </ul>
+    <div className="rail-pick">
+      <input
+        type="search"
+        aria-label="검사 대상 검색"
+        placeholder="이름, 예시, 카테고리 검색"
+        value={word}
+        onChange={(e) => setWord(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+      />
+      <ul className="issue-aliases rail-ready">
+        {shown.map((i) => (
+          <li key={i.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={picked.includes(i.id)}
+                onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
+              />
+              <span>
+                {i.name} <span className="small muted">{i.body}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+        {!shown.length && <li className="muted">검색 결과 없음</li>}
+      </ul>
+    </div>
   )
 }
 
@@ -507,38 +525,44 @@ const pickedOf = (items: Item[], ids: number[], old: Picked[]): Picked[] => [
   ...items.filter(({ id }) => ids.includes(id) && !old.some((o) => o.id === id)).map((i) => ({ id: i.id, act: firstAct(i) })),
 ]
 
-const HEAD = ['이름', '찾는 방법', '찾을 내용', '제외할 값', '직원 안내']
-const EXAMPLES = `(예시) 사번,번호 모양,AB-12345,,사번 삭제 후 다시 질문
-(예시) 거래처,단어 목록,한빛상사;새봄물산,,
-(예시) 공사번호,정규식,PRJ-[0-9]{4},PRJ-0000,
-(예시) 채용 결과,AI 판단,지원자의 합격 여부를 묻는 질문,채용 공고 작성,채용 결과는 인사팀에 문의`
-/** 이름이 (예시)로 시작하는 줄은 올려도 넣지 않는다. 맨 앞의 BOM이 있어야 엑셀에서 한글이 깨지지 않는다 */
-const ITEM_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${HEAD.join()}\r\n${EXAMPLES.replace(/\n/g, '\r\n')}\r\n`)}`
+/** 서식(guardItems.xlsx)의 칸. 앞의 네 칸은 꼭 적어야 해서 서식에서 노란색이다 */
+const HEAD = ['대상 이름', '찾는 규칙', '찾을 내용', '카테고리', '제외할 값', '막을 때 직원 안내']
+/** 서버가 한 번에 받는 개수. 서식에도 이만큼만 줄이 있다 */
+const MAX_ROWS = 100
+
+/** 받을 때마다 지금의 찾는 규칙과 카테고리로 드롭다운을 채운다 */
+async function saveForm() {
+  const url = URL.createObjectURL(await fillXlsx(itemForm, { '@HOW': HOW_KEYS.map((key) => HOWS[key][0]), '@CATEGORY': CATEGORIES }))
+  Object.assign(document.createElement('a'), { href: url, download: '검사_대상_서식.xlsx' }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
 
 type FileRow = { g: Item; bad: string }
-function readItems(text: string, items: Item[]): FileRow[] {
-  const [head, ...rows] = splitCsv(text)
+/** 엑셀 파일은 ZIP이라 PK로 시작한다. 엑셀이 없으면 같은 칸으로 만든 CSV도 받는다 */
+async function readItems(file: File, items: Item[]): Promise<FileRow[]> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const [head, ...rows] = bytes[0] === 0x50 && bytes[1] === 0x4b ? await readXlsx(bytes) : splitCsv(await readRosterFile(file))
   if (HEAD.some((name, i) => head?.[i] !== name)) throw new Error('서식과 다른 파일')
   const seen = [...items]
-  const list = rows
-    .filter(([name]) => !name.startsWith('(예시)'))
-    .map((row, i) => {
-      const [name = '', how = '', body = '', skip = '', msg = ''] = row
-      const h = HOW_KEYS.find((key) => HOWS[key][0] === how)
-      const isList = h === 'word' || h === 'shape'
-      const g: Item = {
-        ...EMPTY,
-        id: -1 - i, // 이름이 겹치는지 볼 때 서로 다른 항목이 되게 한다
-        name,
-        how: h ?? 'shape',
-        body: isList ? body.replace(/;/g, ', ') : body,
-        skip: skip.replace(/;/g, ', '),
-        msg,
-      }
-      const bad = h ? wrong(g, seen) : `찾는 방법 오류: ${how || '빈칸'}`
-      if (!bad) seen.push(g)
-      return { g, bad }
-    })
+  if (rows.length > MAX_ROWS) throw new Error(`한 번에 ${MAX_ROWS}개까지`)
+  const list = rows.map(([name = '', how = '', body = '', kind = '', skip = '', msg = ''], i) => {
+    const h = HOW_KEYS.find((key) => HOWS[key][0] === how)
+    const isList = h === 'word' || h === 'shape'
+    const category = CATEGORIES.find((c) => c === kind)
+    const g: Item = {
+      ...EMPTY,
+      id: -1 - i, // 이름이 겹치는지 볼 때 서로 다른 항목이 되게 한다
+      name,
+      category: category ?? EMPTY.category,
+      how: h ?? 'shape',
+      body: isList ? body.replace(/;/g, ', ') : body,
+      skip: skip.replace(/;/g, ', '),
+      msg,
+    }
+    const bad = !h ? `찾는 규칙 오류: ${how || '빈칸'}` : !category ? `카테고리 오류: ${kind || '빈칸'}` : wrong(g, seen)
+    if (!bad) seen.push(g)
+    return { g, bad }
+  })
   if (!list.length) throw new Error('작성된 대상 없음')
   return list
 }
@@ -557,7 +581,7 @@ export function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: ()
     setError('')
     if (file.size > 1_000_000) return setError('1MB 초과')
     try {
-      setRows(readItems(await readRosterFile(file), items))
+      setRows(await readItems(file, items))
     } catch (reason) {
       setError((reason as Error).message)
     }
@@ -578,18 +602,18 @@ export function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: ()
         void read(e.dataTransfer.files[0])
       }}
     >
-      <a className="rail-link" href={ITEM_FORM} download="검사_대상_서식.csv">
-        <Download size={16} aria-hidden /> CSV 서식 다운로드
-      </a>
+      <button type="button" className="rail-link" onClick={() => void saveForm().catch(() => setError('서식을 받지 못함. 다시 시도'))}>
+        <Download size={16} aria-hidden /> 엑셀 서식 다운로드
+      </button>
       <label className={isOver ? 'file-drop dragging' : 'file-drop'}>
         <FileUp size={24} aria-hidden />
         <b>{fileName || '파일을 끌어다 놓거나 눌러서 선택'}</b>
-        <span className="small muted">{fileName ? '다른 파일로 바꾸기' : 'CSV, 1MB까지'}</span>
+        <span className="small muted">{fileName ? '다른 파일로 바꾸기' : 'XLSX, CSV'}</span>
         <input
           id="rail-file"
           type="file"
-          accept=".csv"
-          aria-label="CSV 파일 선택"
+          accept=".xlsx,.csv"
+          aria-label="파일 선택"
           onChange={(e) => {
             const file = e.target.files?.[0]
             e.target.value = ''

@@ -1096,6 +1096,9 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-policies.rows { max-height: 260px; margin: 8px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-tabs { margin-top: 12px; }
 .rail-ready { max-height: 340px; margin: 0; overflow-y: auto; }
+.rail-pick { display: grid; gap: 8px; }
+.rail-pick .rail-ready { height: 340px; } /* 검색해도 창 크기가 흔들리지 않게 */
+.rail-pick li.muted { padding: 12px 0; }
 @media (max-width: 760px) {
   .rail-rows { max-height: none; }
   .rail-items { max-height: 396px; }
