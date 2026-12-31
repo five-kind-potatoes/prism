@@ -90,6 +90,8 @@ export type RequestLog = {
   team: string
   service: string
   user_id: string | null
+  /** 직원 명단에 있는 이름. 명단에 없으면 null */
+  employee: string | null
   task_name: string | null
   prompt_version: string | null
   model_alias: string
@@ -172,7 +174,8 @@ export type Sum = {
   masked: number
 }
 export type DaySum = Sum & { day: string }
-export type NamedSum = Sum & { name: string | null; team: string | null }
+/** team은 돈을 낸 팀이다. employee와 employee_team은 직원별 합계에만 있고, 명단에 없는 직원이면 null이다 */
+export type NamedSum = Sum & { name: string | null; team: string | null; employee: string | null; employee_team: string | null }
 export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: NamedSum[]; models: NamedSum[]; users: NamedSum[] }
 
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
