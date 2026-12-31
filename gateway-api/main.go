@@ -73,7 +73,7 @@ func main() {
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
 		check:           checkWith(loadRulesInDB(db)),
-		pickAlias:       newHTTPRouterFromEnv(),
+		pickAlias:       withSettings(newHTTPRouterFromEnv(), loadRouterSettingsInDB(db), defaultFastAlias, defaultSmartAlias),
 		limits:          limits,
 		budget:          budget,
 		findEmployee:    findEmployeeInDB(db),
