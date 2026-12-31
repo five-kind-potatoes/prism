@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -125,6 +126,42 @@ func (claudeAdapter) readAnswer(body []byte) ([]byte, *usage, error) {
 
 func (claudeAdapter) newStreamTranslator() func(data []byte) ([][]byte, error) {
 	return new(claudeStream).translate
+}
+
+// geminiAdapter는 Google Gemini REST API(generateContent / streamGenerateContent) 전용 어댑터다.
+type geminiAdapter struct{}
+
+var defaultGeminiAdapter = geminiAdapter{}
+
+func (geminiAdapter) buildRequest(baseURL string, m model, req chatRequest, apiKey string) (*http.Request, int, []string, error) {
+	body, ignored, err := req.geminiBody(m)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	modelName := strings.TrimPrefix(m.Name, "models/")
+	endpoint := strings.TrimRight(baseURL, "/") + "/models/" + url.PathEscape(modelName)
+	if req.Stream {
+		endpoint += ":streamGenerateContent?alt=sse"
+	} else {
+		endpoint += ":generateContent"
+	}
+	out, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	out.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		out.Header.Set("x-goog-api-key", apiKey)
+	}
+	return out, len(body), ignored, nil
+}
+
+func (geminiAdapter) readAnswer(body []byte) ([]byte, *usage, error) {
+	return answerFromGemini(body)
+}
+
+func (geminiAdapter) newStreamTranslator() func(data []byte) ([][]byte, error) {
+	return new(geminiStream).translate
 }
 
 // answerFromOpenAI는 답변을 그대로 두고 사용량만 읽는다. 서비스가 쓰는 형식과 같기 때문이다.
