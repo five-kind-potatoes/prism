@@ -163,6 +163,35 @@ def switch_model(provider: str, model: str, body: ModelSwitch) -> Model:
         return Model(**cur.fetchone())
 
 
+@router.delete(
+    "/models/{provider}/{model:path}", status_code=204, summary="모델 지우기"
+)
+def delete_model(provider: str, model: str) -> None:
+    """요청 기록은 남는다. 별칭이나 대체 순서에서 쓰고 있는 모델은 지우지 않는다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        # 확인하는 사이에 다른 관리자가 별칭을 연결하지 못하게 잠근다
+        cur.execute(
+            "SELECT id FROM models WHERE provider = %s AND name = %s FOR UPDATE",
+            (provider, model),
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise HTTPException(404, "등록되지 않은 모델입니다")
+        cur.execute(
+            """
+            SELECT alias FROM model_aliases WHERE model_id = %(id)s
+            UNION SELECT alias FROM model_fallbacks WHERE model_id = %(id)s
+            ORDER BY alias
+            """,
+            row,
+        )
+        if users := [r["alias"] for r in cur]:
+            raise HTTPException(
+                409, f"쓰고 있는 별칭이 있어 지울 수 없습니다: {', '.join(users)}"
+            )
+        cur.execute("DELETE FROM models WHERE id = %(id)s", row)
+
+
 @router.get("/aliases", summary="별칭 목록")
 def list_aliases() -> list[Alias]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
