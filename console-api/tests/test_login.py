@@ -438,23 +438,9 @@ def test_직위만으로는_콘솔에_들어올_수_없다(make, org):
     account, password = make()
     positions = {p["name"]: p["id"] for p in root.get("/positions").json()}
     assert list(positions)[:5] == ["CEO", "본부장", "실장", "팀장", "팀원"]
-    # 예전에 직위에 붙여 둔 권한이 DB에 남아 있어도 쓰지 않는다
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO position_permissions VALUES (%s, 'budget.view', true)"
-            " ON CONFLICT DO NOTHING",
-            (positions["CEO"],),
-        )
     place = {"team_id": org[0], "position_id": positions["CEO"]}
-    try:
-        root.patch(f"/accounts/{account['id']}", json=place)
-        assert_no_console(account, password)
-    finally:
-        with connect() as conn:
-            conn.execute(
-                "DELETE FROM position_permissions WHERE position_id = %s",
-                (positions["CEO"],),
-            )
+    assert root.patch(f"/accounts/{account['id']}", json=place).is_success
+    assert_no_console(account, password)
 
 
 def test_역할은_팀을_옮기면_꺼지고_돌아와도_살아나지_않는다(make, org, position):

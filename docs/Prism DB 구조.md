@@ -31,7 +31,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 ![직원 계정을 중심으로 직위, 권한, 로그인, 회사 로그인 테이블 11개의 관계를 그린 ERD](images/db-erd-login.png)
 
-글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요. 나중에 추가한 `console_roles`는 그림에 없습니다.
+글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요. 나중에 추가한 `console_roles`는 그림에 없고, 그림의 `position_permissions`와 `console_permissions`는 `00043`에서 지웠습니다.
 
 | 테이블 | 저장하는 것 |
 |---|---|
@@ -47,7 +47,6 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
 | `tool_login_codes`, `tool_logins`, `tool_tokens` | 개발 도구 로그인의 1회용 코드(2분), 연결한 PC(30일), 요청에 붙이는 토큰(1시간). `00042`에서 추가해 그림에는 없음 |
 | `console_roles` | 직원의 콘솔 역할(조직 관리자, 예산 관리자, 개발자, 보안 관리자, 감사자)과 맡은 조직. `00032`에서 추가 |
-| `position_permissions`, `console_permissions` | 지금은 쓰지 않음. 배포 중에 이전 서버가 읽어서 남겨 두었고, 다음 배포에서 지움 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
 
 ## 그림만으로 알기 어려운 규칙
