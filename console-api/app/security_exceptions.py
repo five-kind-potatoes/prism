@@ -11,10 +11,16 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal, Self, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from psycopg import Connection
+from psycopg import Connection, errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app import gateway
 from app.auth import CAN_LOG_IN, require_admin
@@ -76,9 +82,13 @@ class PathStep(BaseModel):
         return self
 
 
+# 결재 순서대로
+ApprovalPath = Annotated[list[PathStep], Field(min_length=1, max_length=20)]
+
+
 class NewException(Period):
     item_ids: Annotated[list[RowId], Field(min_length=1, max_length=100)]
-    path: Annotated[list[PathStep], Field(min_length=1, max_length=20)]  # 결재 순서대로
+    path: ApprovalPath
     reason: Text
 
 
@@ -86,6 +96,18 @@ class Rejection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     comment: Text
+
+
+class NewGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=50, pattern=r"^[^\x00]+$"
+        ),
+    ]
+    path: ApprovalPath
 
 
 class Item(BaseModel):
@@ -98,6 +120,27 @@ class Approver(BaseModel):
     name: str
     team: str | None
     position: str | None
+
+
+class GroupStep(Approver):
+    kind: Kind
+    absence: Absence | None
+
+
+class Group(BaseModel):
+    """직원이 저장해 둔 결재경로"""
+
+    id: int
+    name: str
+    created_at: datetime
+    steps: list[GroupStep]
+    missing: list[str]  # 계정이 중지돼 빠진 사람의 이름
+
+
+class Team(BaseModel):
+    id: int
+    name: str
+    parent_id: int | None  # 위 조직
 
 
 class Step(BaseModel):
@@ -148,9 +191,19 @@ class Received(SecurityException):
     is_final: bool  # 최종 승인하는 사람. 승인하면 바로 허용된다
 
 
+class Rail(BaseModel):
+    """검사 대상을 한꺼번에 고르는 가드레일. 기록만 하는 대상은 뺀다."""
+
+    id: int
+    name: str
+    item_ids: list[int]
+    refused: list[str]  # 신청할 수 없어 함께 들어가지 않는 대상의 이름
+
+
 class MyExceptions(BaseModel):
     me: Approver
     items: list[Item]  # 신청할 수 있는 검사 대상
+    guardrails: list[Rail]
     suggested: Approver | None  # 처음에 넣어 둘 결재자. 가장 가까운 윗사람이다
     requests: list[MyException]  # 최근 것부터
 
@@ -220,6 +273,29 @@ def requestable(conn: Connection) -> dict[int, str]:
     )
 
 
+def rails_of(conn: Connection, allowed: dict[int, str]) -> list[Rail]:
+    """고를 대상이 없는 가드레일도 준다. 왜 고를 수 없는지 화면에서 보여 주기 위해서다."""
+    rows = conn.execute(
+        """
+        SELECT g.id, g.name, i.id, i.name FROM guardrails g
+        JOIN guardrail_members m ON m.guardrail_id = g.id
+        JOIN guardrail_items i ON i.id = m.item_id
+        WHERE m.action IN ('block', 'mask')
+        ORDER BY g.name, g.id, i.name
+        """
+    ).fetchall()
+    rails: dict[int, Rail] = {}
+    for number, name, item, item_name in rows:
+        rail = rails.setdefault(
+            number, Rail(id=number, name=name, item_ids=[], refused=[])
+        )
+        if item in allowed:
+            rail.item_ids.append(item)
+        else:
+            rail.refused.append(item_name)
+    return list(rails.values())
+
+
 def is_solo(steps: list[dict], account_id: int) -> bool:
     working = [step["account_id"] for step in steps if step["kind"] != ABSENT]
     return working == [account_id]
@@ -269,22 +345,35 @@ def suggest(conn: Connection, account_id: int) -> Approver | None:
     return Approver(**row) if row else None
 
 
+@my_router.get("/teams", summary="결재자를 찾을 조직도")
+def list_teams(_: MyAccount) -> list[Team]:
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT id, name, parent_id FROM teams ORDER BY name, id")
+        return [Team(**row) for row in cur]
+
+
 @my_router.get("/approvers", summary="결재자 찾기")
 def find_approvers(
-    _: MyAccount, q: Annotated[str, Query(min_length=1, max_length=50)]
+    _: MyAccount,
+    team_id: Annotated[int | None, Query(ge=1, lt=2**63)] = None,
+    q: Annotated[str, Query(max_length=50)] = "",
 ) -> list[Approver]:
-    """이름이나 팀으로 찾는다. 로그인할 수 없는 계정은 뺀다."""
+    """조직 하나를 고르거나 이름, 팀, 직위로 찾는다. 로그인할 수 없는 계정은 뺀다."""
+    text = q.replace("\x00", "").strip()
+    if team_id is None and not text:
+        raise HTTPException(422, "조직이나 찾을 이름이 필요합니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             SQL(
                 """
                 {} WHERE m.id IN (SELECT id FROM login_accounts WHERE {})
-                  AND (strpos(lower(m.name), lower(%(q)s)) > 0
-                       OR strpos(lower(t.name), lower(%(q)s)) > 0)
-                ORDER BY m.name, m.id LIMIT 20
+                  AND (%(team)s::bigint IS NULL OR m.team_id = %(team)s)
+                  AND (%(q)s = '' OR strpos(lower(
+                      concat_ws(' ', m.name, t.name, p.name)), lower(%(q)s)) > 0)
+                ORDER BY p.rank, m.name, m.id LIMIT 200
                 """
             ).format(APPROVER, CAN_LOG_IN),
-            {"q": q.replace("\x00", "").strip()},
+            {"team": team_id, "q": text},
         )
         return [Approver(**row) for row in cur]
 
@@ -304,10 +393,12 @@ def list_mine(account_id: MyAccount) -> MyExceptions:
             ).format(LIVE),
             {"id": account_id},
         )
+        allowed = requestable(conn)
         return MyExceptions(
             me=me,
+            guardrails=rails_of(conn, allowed),
             requests=[MyException(**row) for row in rows],
-            items=[Item(id=i, name=n) for i, n in requestable(conn).items()],
+            items=[Item(id=i, name=n) for i, n in allowed.items()],
             suggested=suggest(conn, account_id),
         )
 
@@ -415,6 +506,70 @@ def cancel(exception_id: ExceptionId, account_id: MyAccount) -> None:
         )
         if done.rowcount == 0:
             raise HTTPException(409, "이미 처리된 신청입니다")
+
+
+@my_router.get("/groups", summary="보고경로그룹")
+def list_groups(account_id: MyAccount) -> list[Group]:
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SQL(
+                """
+                SELECT g.id, g.name, g.created_at,
+                    COALESCE(json_agg(json_build_object(
+                        'id', a.id, 'name', a.name, 'team', t.name, 'position', p.name,
+                        'kind', s.kind, 'absence', s.absence) ORDER BY s.position)
+                        FILTER (WHERE a.can_log_in), '[]') AS steps,
+                    COALESCE(json_agg(a.name ORDER BY s.position)
+                        FILTER (WHERE NOT a.can_log_in), '[]') AS missing
+                FROM approval_groups g
+                LEFT JOIN approval_group_steps s ON s.group_id = g.id
+                LEFT JOIN (SELECT id, name, team_id, position_id, {} AS can_log_in
+                           FROM login_accounts) a ON a.id = s.account_id
+                LEFT JOIN teams t ON t.id = a.team_id
+                LEFT JOIN positions p ON p.id = a.position_id
+                WHERE g.account_id = %s GROUP BY g.id ORDER BY g.name
+                """
+            ).format(CAN_LOG_IN),
+            (account_id,),
+        )
+        return [Group(**row) for row in cur]
+
+
+@my_router.post("/groups", status_code=201, summary="보고경로그룹 저장")
+def save_group(body: NewGroup, account_id: MyAccount) -> None:
+    check_path(body.path, account_id)
+    with connect() as conn:
+        try:
+            number = conn.execute(
+                "INSERT INTO approval_groups (account_id, name) VALUES (%s, %s)"
+                " RETURNING id",
+                (account_id, body.name),
+            ).fetchone()[0]
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO approval_group_steps VALUES (%s, %s, %s, %s, %s)",
+                    [
+                        (number, n, step.account_id, step.kind, step.absence)
+                        for n, step in enumerate(body.path, 1)
+                    ],
+                )
+        except errors.UniqueViolation as error:
+            raise HTTPException(409, "같은 이름의 그룹이 있습니다") from error
+        except errors.ForeignKeyViolation as error:
+            raise HTTPException(409, "결재할 수 없는 직원이 있습니다") from error
+
+
+@my_router.delete("/groups/{group_id}", status_code=204, summary="보고경로그룹 삭제")
+def delete_group(
+    group_id: Annotated[int, Path(ge=1, lt=2**63)], account_id: MyAccount
+) -> None:
+    with connect() as conn:
+        done = conn.execute(
+            "DELETE FROM approval_groups WHERE id = %s AND account_id = %s",
+            (group_id, account_id),
+        )
+        if done.rowcount == 0:
+            raise HTTPException(404, "그룹을 찾을 수 없습니다")
 
 
 def received(row: dict, account_id: int) -> Received:

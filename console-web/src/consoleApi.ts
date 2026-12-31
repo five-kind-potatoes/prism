@@ -255,8 +255,13 @@ export type MyBudgetRequest = {
   created_at: string
   closed_at: string | null
 }
+/** 보안 예외를 신청할 때 한꺼번에 고르는 가드레일. refused는 신청할 수 없어 들어가지 않는 대상의 이름 */
+export type ExceptionRail = { id: number; name: string; item_ids: number[]; refused: string[] }
 export type PathKind = '검토' | '협조' | '결재' | '전결' | '대결' | '전대결' | '공석'
 export type Absence = '연가' | '출장' | '교육'
+/** 저장해 둔 결재경로(보고경로그룹). missing은 계정이 중지돼 빠진 사람의 이름 */
+export type ApprovalGroup = { id: number; name: string; created_at: string; steps: (Approver & { kind: PathKind; absence: Absence | null })[]; missing: string[] }
+export type ApproverTeam = { id: number; name: string; parent_id: number | null }
 export type Approver = { id: number; name: string; team: string | null; position: string | null }
 /** 결재 한 단계. waiting은 앞사람을 기다리는 것, absent는 자리에 없어 건너뛰는 사람 */
 export type ApprovalStep = Omit<Approver, 'id'> & { kind: PathKind; absence: Absence | null; status: 'waiting' | 'pending' | 'approved' | 'rejected' | 'absent'; at: string | null }
@@ -450,10 +455,16 @@ export const consoleApi = {
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
   myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
   sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
-  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
+  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; guardrails: ExceptionRail[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
   sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; reason: string }) =>
     call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', body),
-  findApprovers: (query: string) => call<Approver[]>('GET', `/auth/me/security-exceptions/approvers?app=console&q=${encodeURIComponent(query)}`),
+  approvalGroups: () => call<ApprovalGroup[]>('GET', '/auth/me/security-exceptions/groups?app=console'),
+  saveApprovalGroup: (name: string, path: { account_id: number; kind: PathKind; absence: Absence | null }[]) => call<null>('POST', '/auth/me/security-exceptions/groups?app=console', { name, path }),
+  deleteApprovalGroup: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/groups/${id}?app=console`),
+  approverTeams: () => call<ApproverTeam[]>('GET', '/auth/me/security-exceptions/teams?app=console'),
+  /** 조직 번호나 찾을 글자 */
+  findApprovers: (by: number | string) =>
+    call<Approver[]>('GET', `/auth/me/security-exceptions/approvers?app=console&${typeof by === 'number' ? `team_id=${by}` : `q=${encodeURIComponent(by)}`}`),
   receivedExceptions: () => call<ReceivedException[]>('GET', '/auth/me/security-exceptions/received?app=console'),
   /** 기간은 최종 승인할 때만 보낸다 */
   approveReceivedException: (id: number, period: { start: string; end: string } | null) =>

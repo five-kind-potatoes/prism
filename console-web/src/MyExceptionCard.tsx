@@ -1,6 +1,8 @@
+import { Plus, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { isSolo, PathEditor, PathProgress, pathProblem, type PathStep, stepOf } from './approvalPath'
+import { isSolo, PathDialog, PathProgress, PathSummary, pathBody, pathProblem, type PathStep, stepOf } from './approvalPath'
 import { consoleApi, type MySecurityException } from './consoleApi'
+import { ExceptionItemPicker } from './ExceptionItemPicker'
 import { addDays, dayLabel, timeLabel, today } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -59,7 +61,8 @@ function Request({ request: r, myName, onChange }: { request: MySecurityExceptio
     <div className="my-request">
       <div>
         <h3>
-          {itemNames(r)} · {stateOf(r)}{r.is_solo && ' · 1인 결재'}
+          {itemNames(r)} · {stateOf(r)}
+          {r.is_solo && ' · 1인 결재'}
         </h3>
         <p className="muted small">
           {r.since ? `허용 ${periodLabel(r.since, r.through!)}` : `신청 ${periodLabel(r.start_on, r.end_on)}`}
@@ -90,18 +93,25 @@ function AskDialog({ data, onClose }: { data: Data; onClose: () => void }) {
   const [period, setPeriod] = useState({ start: today(), end: addDays(today(), 6) })
   const [path, setPath] = useState<PathStep[]>(data.suggested ? [stepOf(data.suggested, '결재')] : [])
   const [reason, setReason] = useState('')
+  const [isRouting, setIsRouting] = useState(false)
+  const [isPicking, setIsPicking] = useState(false)
   const [isConfirming, setIsConfirming] = useState(false) // 1인 결재인지 한 번 더 묻는 중
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
+  function choose(items: number[]) {
+    setPicked(items)
+    setError('')
+    setIsConfirming(false)
+  }
   function save(event: FormEvent) {
     event.preventDefault()
     if (isSolo(path, data.me) && !isConfirming) return setIsConfirming(true)
     void send(async () => {
       await consoleApi.sendSecurityException({
         item_ids: picked,
-        path: path.map(({ id, kind, absence }) => ({ account_id: id, kind, absence })),
+        path: pathBody(path),
         start_on: period.start,
         end_on: period.end,
         reason: reason.trim(),
@@ -110,62 +120,80 @@ function AskDialog({ data, onClose }: { data: Data; onClose: () => void }) {
     })
   }
   return (
-    <dialog ref={dialog} className="exception-dialog" onClose={onClose} aria-labelledby="ask-exception-title">
-      <form
-        onSubmit={save}
-        onChange={() => {
-          setError('')
-          setIsConfirming(false)
-        }}
-      >
-        <h2 id="ask-exception-title">보안 예외 신청</h2>
-        <fieldset>
-          <legend>
-            검사 대상 {picked.length > 0 && <span className="muted">{picked.length}개 선택</span>}
-          </legend>
-          <div className="exception-items">
-            {data.items.map(({ id, name }) => (
-              <label key={id} className="check">
-                <input type="checkbox" checked={picked.includes(id)} onChange={(event) => setPicked(event.target.checked ? [...picked, id] : picked.filter((other) => other !== id))} />
-                {name}
-              </label>
-            ))}
+    <>
+      <dialog ref={dialog} className="exception-dialog" onClose={onClose} aria-labelledby="ask-exception-title">
+        <form
+          onSubmit={save}
+          onChange={() => {
+            setError('')
+            setIsConfirming(false)
+          }}
+        >
+          <h2 id="ask-exception-title">보안 예외 신청</h2>
+          <fieldset>
+            <legend>검사 대상 {picked.length > 0 && <span className="muted">{picked.length}개 선택</span>}</legend>
+            <div className="exception-picked">
+              {data.items
+                .filter(({ id }) => picked.includes(id))
+                .map(({ id, name }) => (
+                  <span key={id}>
+                    {name}
+                    <button type="button" className="icon" aria-label={`${name} 빼기`} title="빼기" onClick={() => choose(picked.filter((other) => other !== id))}>
+                      <X size={14} aria-hidden />
+                    </button>
+                  </span>
+                ))}
+              <button type="button" onClick={() => setIsPicking(true)}>
+                <Plus size={16} aria-hidden /> 검사 대상 추가
+              </button>
+            </div>
+          </fieldset>
+          <PeriodFields period={period} onChange={setPeriod} />
+          <label>
+            사유
+            <textarea required maxLength={500} rows={2} placeholder="예: 직원 주소록 정리" value={reason} onChange={(event) => setReason(event.target.value)} />
+          </label>
+          <fieldset>
+            <legend>결재경로</legend>
+            <PathSummary me={data.me} path={path} />
+            {pathProblem(path) && <p className="small over">{pathProblem(path)}</p>}
+            <button type="button" className="path-open" onClick={() => setIsRouting(true)}>
+              <Plus size={16} aria-hidden /> 결재경로 지정
+            </button>
+          </fieldset>
+          {error && (
+            <p role="alert" className="notice danger">
+              {error}
+            </p>
+          )}
+          {isConfirming && (
+            <p role="alert" className="notice warn">
+              1인 결재로 신청하시겠습니까? 다른 사람의 확인 없이 바로 허용됩니다.
+            </p>
+          )}
+          <div className="actions">
+            <button type="button" onClick={() => (isConfirming ? setIsConfirming(false) : dialog.current?.close())}>
+              {isConfirming ? '아니요' : '취소'}
+            </button>
+            <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !reason.trim() || pathProblem(path) !== ''}>
+              {isConfirming ? '1인 결재로 신청' : '신청'}
+            </button>
           </div>
-          <p className="small muted">주민등록번호, 카드번호, 비밀번호 등은 신청 불가</p>
-        </fieldset>
-        <PeriodFields period={period} onChange={setPeriod} />
-        <label>
-          사유
-          <textarea required maxLength={500} rows={2} placeholder="예: 직원 주소록 정리" value={reason} onChange={(event) => setReason(event.target.value)} />
-        </label>
-        <PathEditor
+        </form>
+      </dialog>
+      {isRouting && (
+        <PathDialog
           me={data.me}
           path={path}
-          onChange={(next) => {
+          onPick={(next) => {
             setPath(next)
             setError('')
             setIsConfirming(false)
           }}
+          onClose={() => setIsRouting(false)}
         />
-        {error && (
-          <p role="alert" className="notice danger">
-            {error}
-          </p>
-        )}
-        {isConfirming && (
-          <p role="alert" className="notice warn">
-            1인 결재로 신청하시겠습니까? 다른 사람의 확인 없이 바로 허용됩니다.
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => (isConfirming ? setIsConfirming(false) : dialog.current?.close())}>
-            {isConfirming ? '아니요' : '취소'}
-          </button>
-          <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !reason.trim() || pathProblem(path) !== ''}>
-            {isConfirming ? '1인 결재로 신청' : '신청'}
-          </button>
-        </div>
-      </form>
-    </dialog>
+      )}
+      {isPicking && <ExceptionItemPicker items={data.items} rails={data.guardrails} picked={picked} onPick={choose} onClose={() => setIsPicking(false)} />}
+    </>
   )
 }

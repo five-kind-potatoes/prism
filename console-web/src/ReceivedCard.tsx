@@ -17,9 +17,7 @@ export function ReceivedCard() {
   return (
     <section className="card" id="received">
       <div className="card-head">
-        <h2>
-          받은 결재 {waiting.length > 0 && <span className="count">{waiting.length}</span>}
-        </h2>
+        <h2>받은 결재 {waiting.length > 0 && <span className="count">{waiting.length}</span>}</h2>
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && waiting.length === 0 && <p className="muted">처리할 결재 없음</p>}

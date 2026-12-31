@@ -293,14 +293,49 @@ def test_가까운_윗사람을_먼저_넣어_두고_이름과_팀으로_찾는�
     }
     assert chief.get(MINE).json()["suggested"]["id"] == head.number
 
-    def find(browser, q):
+    def find(browser, q="", **team):
         path = "/auth/me/security-exceptions/approvers"
-        found = browser.get(path, params={"app": "console", "q": q}).json()
+        params = {"app": "console", "q": q, **team}
+        found = browser.get(path, params=params).json()
         return [person["name"] for person in found]
 
     assert find(mine, f"본부-{tag}") == [f"본부장{tag}"]
-    assert find(mine, f"팀-{tag}") == ["김직원", "옆자리", f"팀장{tag}"]
+    assert find(mine, f"팀-{tag}") == [f"팀장{tag}", "김직원", "옆자리"]
+    assert find(mine, team_id=top) == [f"본부장{tag}"]
+    path = "/auth/me/security-exceptions/{}?app=console"
+    assert mine.get(path.format("approvers")).status_code == 422
+    found = {t["id"]: t["parent_id"] for t in mine.get(path.format("teams")).json()}
+    assert (found[top], found[team]) == (None, top)
     assert mine.get(MINE).json()["me"]["id"] == mine.number
+
+
+def test_결재경로를_그룹으로_저장해_다시_쓴다(world):
+    mine, first, last_one = hire(), hire("박검토"), hire("최결재")
+    path = "/auth/me/security-exceptions/groups{}?app=console"
+    body = {"name": " 제안서 ", "path": path_of([first, last_one])}
+    assert mine.post(path.format(""), json=body).status_code == 201
+    assert mine.post(path.format(""), json=body).status_code == 409  # 같은 이름
+    wrong = {"name": "a", "path": path_of([(first, "검토")])}
+    assert mine.post(path.format(""), json=wrong).status_code == 422
+    wrong = {"name": "a", "path": path_of([2**62])}
+    assert mine.post(path.format(""), json=wrong).status_code == 409
+    [group] = mine.get(path.format("")).json()
+    assert group["name"] == "제안서" and group["missing"] == []
+    steps = [(s["id"], s["kind"]) for s in group["steps"]]
+    assert steps == [(first.number, "검토"), (last_one.number, "결재")]
+    with connect() as conn:
+        conn.execute(
+            "UPDATE login_accounts SET is_active = false WHERE id = %s", (first.number,)
+        )
+    [group] = mine.get(path.format("")).json()
+    assert [s["name"] for s in group["steps"]] == ["최결재"]
+    assert group["missing"] == ["박검토"]
+    # 남의 그룹은 보거나 지우지 못한다
+    assert last_one.get(path.format("")).json() == []
+    one = path.format(f"/{group['id']}")
+    assert last_one.delete(one).status_code == 404
+    assert mine.delete(one).status_code == 204
+    assert mine.get(path.format("")).json() == []
 
 
 def test_같은_대상은_끝난_뒤에_다시_신청한다(world):
@@ -370,7 +405,12 @@ def test_마지막_날이_지나면_저절로_끝난다(world):
 def test_막거나_가리는_것_가운데_위험하지_않은_것만_신청한다(world, monkeypatch):
     monkeypatch.setattr(gateway, "PII_URL", "")
     mine, boss = hire(), hire()
-    offered = {item["id"] for item in mine.get(MINE).json()["items"]}
+    data = mine.get(MINE).json()
+    offered = {item["id"] for item in data["items"]}
+    # 가드레일로 골라도 신청할 수 있는 대상만 들어간다. 기록만 하는 것은 보이지 않는다
+    [rail] = [r for r in data["guardrails"] if world["가림"] in r["item_ids"]]
+    assert set(rail["item_ids"]) == {world["가림"], world["막음"]}
+    assert [name.split("-")[0] for name in rail["refused"]] == ["위험"]
     assert offered & set(world.values()) == {world["가림"], world["막음"]}
     for name in ("기록만", "위험", "안담음"):
         assert ask(mine, [boss], world[name]).status_code == 409, name
