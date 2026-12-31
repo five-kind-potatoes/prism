@@ -198,7 +198,7 @@ function Detail({ request: r, person, org, onDecide }: { request: BudgetRequest;
   )
 }
 
-function DecisionDialog({ kind, request: r, person, onClose }: { kind: 'approve' | 'reject'; request: BudgetRequest; person?: EmployeeUsage; onClose: (isDone: boolean) => void }) {
+export function DecisionDialog({ kind, request: r, person, onClose }: { kind: 'approve' | 'reject'; request: BudgetRequest; person?: EmployeeUsage; onClose: (isDone: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const isDone = useRef(false)
   const highest = Number(r.amount_usd)

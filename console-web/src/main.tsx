@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, FileLock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -6,16 +6,17 @@ import { createRoot } from 'react-dom/client'
 import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE } from './AccountPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
+import { APPROVAL_PAGE, ApprovalPage, type Inbox, loadInbox, waitingCount } from './ApprovalPage'
 import { AutoRouterPage, ROUTER_PAGE } from './AutoRouterPage'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
-import { MY_EXCEPTION_PAGE, MyExceptionPage } from './MyExceptionPage'
 import { MY_PAGE, MyPage } from './MyPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
+import { type Loading, useLoad } from './load'
 import { can, LoginGate, logout } from './login'
 import { ConnectPage, connecting } from './ConnectPage'
 import { LoginTimer } from './LoginTimer'
@@ -41,11 +42,13 @@ type PageProps = {
   /** 주소 끝에 적힌 화면 안의 탭 */
   section?: string
   me: Me
+  /** 내가 결재할 신청 */
+  inbox: Loading<Inbox>
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
-  [HOME_PAGE]: () => <HomePage />,
+  [HOME_PAGE]: ({ inbox }) => <HomePage waiting={waitingCount(inbox.data)} />,
   [MY_PAGE]: () => <MyPage />,
-  [MY_EXCEPTION_PAGE]: ({ me, section }) => <MyExceptionPage myName={me.name} isReceived={section === 'received'} />,
+  [APPROVAL_PAGE]: ({ me, inbox }) => <ApprovalPage myName={me.name} inbox={inbox} />,
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
@@ -83,14 +86,14 @@ const NEEDED: Record<string, Permission> = {
   [EXCEPTION_PAGE]: 'security_record.view',
   [ACTION_PAGE]: 'security_record.view',
 }
-/** 콘솔 역할이 없는 직원. 내 페이지와 보안 예외 신청만 쓴다 */
+/** 모든 직원이 쓰는 화면. 콘솔 역할이 없으면 이것만 보인다 */
+const FOR_ALL = [MY_PAGE, APPROVAL_PAGE]
 const isEmployee = (me: Me) => Object.keys(me.permissions).length === 0
-const canOpen = (page: string, me: Me) => me.role === 'admin' || page === MY_PAGE || page === MY_EXCEPTION_PAGE || (page === HOME_PAGE && !isEmployee(me)) || (page in NEEDED && can(NEEDED[page]))
+const canOpen = (page: string, me: Me) => me.role === 'admin' || FOR_ALL.includes(page) || (page === HOME_PAGE && !isEmployee(me)) || (page in NEEDED && can(NEEDED[page]))
 
 const ICONS: Record<string, LucideIcon> = {
   홈: House,
   '내 페이지': UserRound,
-  '보안 예외 신청': FileLock,
   예산: Wallet,
   조직: Building2,
   'AI 모델관리': Cpu,
@@ -113,16 +116,25 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|received)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }
 
-function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
+/** 메뉴에 붙는 결재대기 건수 */
+const WaitingBadge = ({ count }: { count: number }) =>
+  count > 0 && (
+    <span className="menu-count" title={`결재대기 ${count}건`}>
+      {count}
+    </span>
+  )
+
+function MenuLink({ page, current, label, icon: Icon, count = 0 }: { page: string; current: string; label: string; icon?: LucideIcon; count?: number }) {
   return (
     <a href={pageLink(page)} aria-current={page === current ? 'page' : undefined}>
       {Icon && <Icon size={17} aria-hidden />}
       <span>{label}</span>
+      <WaitingBadge count={count} />
       {!READY[page] && <span className="soon">준비 중</span>}
     </a>
   )
@@ -154,7 +166,10 @@ function App({ me }: { me: Me }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
   const [menuName, pageName] = page.split('/')
   const [openMenus, setOpenMenus] = useState([menuName]) // 펼쳐 둔 큰 메뉴. 다른 화면으로 가도 접지 않는다
+  const inbox = useLoad(loadInbox)
+  const waiting = waitingCount(inbox.data)
   useEffect(() => {
+    inbox.retry() // 그사이 온 결재가 있을 수 있어, 화면을 옮길 때마다 다시 읽는다
     setIsMenuOpen(false)
     toggleMenu(menuName, true)
   }, [page])
@@ -194,9 +209,11 @@ function App({ me }: { me: Me }) {
                 <summary>
                   <Icon size={17} aria-hidden />
                   <span>{name}</span>
+                  {/* 접혀 있을 때만. 펼치면 전자결재 옆에 보인다 */}
+                  {APPROVAL_PAGE.startsWith(`${name}/`) && !openMenus.includes(name) && <WaitingBadge count={waiting} />}
                 </summary>
                 {pages.map((child) => (
-                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} />
+                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} count={`${name}/${child}` === APPROVAL_PAGE ? waiting : 0} />
                 ))}
               </details>
             )
@@ -238,7 +255,7 @@ function App({ me }: { me: Me }) {
             </div>
           </header>
         </div>
-        <div className="content">{READY[page]?.({ requestId, section, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
+        <div className="content">{READY[page]?.({ requestId, section, me, inbox }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )

@@ -5,12 +5,11 @@ import { consoleApi, type MySecurityException } from './consoleApi'
 import { ExceptionItemPicker } from './ExceptionItemPicker'
 import { addDays, dayLabel, timeLabel, today } from './format'
 import { useSend } from './KeyPage'
-import { useLoad, Waiting } from './load'
 import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
 
-type Data = Awaited<ReturnType<typeof consoleApi.mySecurityExceptions>>
+export type ExceptionData = Awaited<ReturnType<typeof consoleApi.mySecurityExceptions>>
 
-const isOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'scheduled' || state === 'active'
+export const isExceptionOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'scheduled' || state === 'active'
 
 function stateOf(r: MySecurityException): string {
   if (r.state === 'pending') return `${r.steps.find(({ status }) => status === 'pending')?.name ?? ''} 처리 대기`
@@ -19,58 +18,14 @@ function stateOf(r: MySecurityException): string {
   return r.state === 'rejected' ? '반려' : '종료'
 }
 
-/** 내 신청. 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고, 직접 정한 결재자에게 신청한다 */
-export function MyExceptionCard({ myName }: { myName: string }) {
-  const loaded = useLoad(consoleApi.mySecurityExceptions)
-  const [isAsking, setIsAsking] = useState(false)
-  const { data } = loaded
-  const open = data?.requests.filter(isOpen) ?? []
-  const ended = data?.requests.filter((r) => !isOpen(r) && r.state !== 'canceled') ?? []
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>내 신청</h2>
-        {data && data.items.length > 0 && (
-          <button className="primary" onClick={() => setIsAsking(true)}>
-            보안 예외 신청
-          </button>
-        )}
-      </div>
-      {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data && open.length === 0 && <p className="muted">진행 중인 신청 없음</p>}
-      {open.map((r) => (
-        <Request key={r.id} request={r} myName={myName} onChange={loaded.retry} />
-      ))}
-      {ended.length > 0 && (
-        <details>
-          <summary>끝난 신청 {ended.length}건</summary>
-          <div className="received-done">
-            {ended.map((r) => (
-              <Request key={r.id} request={r} myName={myName} onChange={loaded.retry} />
-            ))}
-          </div>
-        </details>
-      )}
-      {isAsking && data && (
-        <AskDialog
-          data={data}
-          onClose={() => {
-            setIsAsking(false)
-            loaded.retry()
-          }}
-        />
-      )}
-    </section>
-  )
-}
-
-function Request({ request: r, myName, onChange }: { request: MySecurityException; myName: string; onChange: () => void }) {
+/** 전자결재의 내 신청에 보이는 보안 예외 한 건 */
+export function MyExceptionCard({ request: r, myName, onChange }: { request: MySecurityException; myName: string; onChange: () => void }) {
   const { isSending, error, send } = useSend()
   return (
     <div className="my-request">
       <div>
         <h3>
-          {itemNames(r)} · {stateOf(r)}
+          <span className="tag">보안 예외</span> {itemNames(r)} · {stateOf(r)}
           {r.is_solo && ' · 1인 결재'}
         </h3>
         <p className="muted small">
@@ -96,7 +51,8 @@ function Request({ request: r, myName, onChange }: { request: MySecurityExceptio
   )
 }
 
-function AskDialog({ data, onClose }: { data: Data; onClose: () => void }) {
+/** 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고, 직접 정한 결재자에게 신청하는 창 */
+export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [period, setPeriod] = useState({ start: today(), end: addDays(today(), 6) })

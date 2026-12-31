@@ -3,75 +3,49 @@ import { PathProgress } from './approvalPath'
 import { consoleApi, type ReceivedException } from './consoleApi'
 import { today } from './format'
 import { useSend } from './KeyPage'
-import { type Loading, Waiting } from './load'
 import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
 
-/** 받은 결재. 결재경로에 들어간 직원이면 콘솔 역할이 없어도 여기서 처리한다 */
-export function ReceivedCard({ loaded }: { loaded: Loading<ReceivedException[]> }) {
-  const [decision, setDecision] = useState<{ request: ReceivedException; isApproval: boolean } | null>(null)
-  const { data } = loaded
-  const waiting = data?.filter((r) => r.is_my_turn) ?? []
-  const done = data?.filter((r) => !r.is_my_turn) ?? []
+/** 결재자가 보는 보안 예외 한 건. onDone을 주면 승인하거나 반려할 수 있다 */
+export function ReceivedCard({ request: r, onDone }: { request: ReceivedException; onDone?: () => void }) {
+  const [isApproval, setIsApproval] = useState<boolean | null>(null)
+  const problem = !r.is_requestable ? '삭제되었거나 예외를 줄 수 없는 검사 대상 포함. 반려만 가능' : r.is_expired ? '신청 기간 지남. 반려만 가능' : ''
   return (
-    <section className="card">
-      <div className="card-head">
-        <h2>받은 결재</h2>
+    <>
+      <div className="my-request">
+        <div>
+          <h3>
+            <span className="tag">보안 예외</span> {r.name} <span className="muted small">{r.team}</span>
+          </h3>
+          <p>
+            {itemNames(r)}
+            <br />
+            {r.since ? `허용 ${periodLabel(r.since, r.through!)}` : `신청 ${periodLabel(r.start_on, r.end_on)}`}
+          </p>
+          <blockquote>{r.reason}</blockquote>
+          <PathProgress drafter={r.name} request={r} />
+          {r.comment && <p>반려 사유: {r.comment}</p>}
+          {onDone && problem && <p className="notice warn">{problem}</p>}
+          {onDone && (
+            <div className="actions">
+              <button onClick={() => setIsApproval(false)}>반려</button>
+              <button className="primary" disabled={problem !== ''} onClick={() => setIsApproval(true)}>
+                승인
+              </button>
+            </div>
+          )}
+        </div>
       </div>
-      {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data && waiting.length === 0 && <p className="muted">처리할 결재 없음</p>}
-      {waiting.map((r) => (
-        <Request key={r.id} request={r} onDecide={(isApproval) => setDecision({ request: r, isApproval })} />
-      ))}
-      {done.length > 0 && (
-        <details>
-          <summary>처리한 결재 {done.length}건</summary>
-          <div className="received-done">
-            {done.map((r) => (
-              <Request key={r.id} request={r} />
-            ))}
-          </div>
-        </details>
-      )}
-      {decision && (
+      {onDone && isApproval !== null && (
         <DecisionDialog
-          {...decision}
+          request={r}
+          isApproval={isApproval}
           onClose={() => {
-            setDecision(null)
-            loaded.retry() // 그만둔 까닭이 그사이 취소돼서일 수 있다
+            setIsApproval(null)
+            onDone() // 그만둔 까닭이 그사이 취소돼서일 수 있다
           }}
         />
       )}
-    </section>
-  )
-}
-
-function Request({ request: r, onDecide }: { request: ReceivedException; onDecide?: (isApproval: boolean) => void }) {
-  const problem = !r.is_requestable ? '삭제되었거나 예외를 줄 수 없는 검사 대상 포함. 반려만 가능' : r.is_expired ? '신청 기간 지남. 반려만 가능' : ''
-  return (
-    <div className="my-request">
-      <div>
-        <h3>
-          {r.name} <span className="muted small">{r.team}</span>
-        </h3>
-        <p>
-          보안 예외 · {itemNames(r)}
-          <br />
-          {r.since ? `허용 ${periodLabel(r.since, r.through!)}` : `신청 ${periodLabel(r.start_on, r.end_on)}`}
-        </p>
-        <blockquote>{r.reason}</blockquote>
-        <PathProgress drafter={r.name} request={r} />
-        {r.comment && <p>반려 사유: {r.comment}</p>}
-        {onDecide && problem && <p className="notice warn">{problem}</p>}
-        {onDecide && (
-          <div className="actions">
-            <button onClick={() => onDecide(false)}>반려</button>
-            <button className="primary" disabled={problem !== ''} onClick={() => onDecide(true)}>
-              승인
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    </>
   )
 }
 

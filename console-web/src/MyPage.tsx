@@ -7,7 +7,7 @@ import { useLoad, Waiting } from './load'
 import { Meter, stepOf } from './Meter'
 import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
-export const MY_PAGE = '내 페이지/내 페이지'
+export const MY_PAGE = '내 페이지/내 정보'
 
 /** 직원이 자기 것만 보는 화면. 콘솔 역할이 없어도 쓴다. 챗봇의 한도 신청 링크도 여기로 온다 */
 export function MyPage() {
@@ -49,7 +49,7 @@ function UsageCard() {
         </>
       )}
       {isOpen && usage && (
-        <RequestDialog
+        <BudgetDialog
           usage={usage}
           onClose={() => {
             setIsOpen(false)
@@ -128,7 +128,7 @@ function LastRequest({ requests, onChange }: { requests: MyBudgetRequest[]; onCh
   )
 }
 
-function RequestDialog({ usage, onClose }: { usage: MyUsage; onClose: () => void }) {
+export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')

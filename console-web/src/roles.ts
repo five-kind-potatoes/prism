@@ -8,7 +8,7 @@ export const ROLES: { id: Role; name: string; about: string }[] = [
   { id: 'developer', name: '개발자', about: '맡은 조직의 Prism 키 조회와 발급, AI 사용 기록 조회, 모델 조회' },
   { id: 'security_admin', name: '보안 관리자', about: '보안총괄 처리, 가드레일 변경, 보안 예외 조회와 종료, AI 사용 기록 조회. 회사 전체' },
   { id: 'auditor', name: '감사자', about: '작업 기록, AI 사용 기록, 예산, 통계를 보기만 가능. 회사 전체' },
-  { id: 'employee', name: '일반 사용자', about: '콘솔에서는 내 페이지와 보안 예외 신청만 사용' },
+  { id: 'employee', name: '일반 사용자', about: '콘솔에서는 내 페이지만 사용' },
 ]
 export const roleName = (id: Role) => ROLES.find((role) => role.id === id)?.name ?? id
 /** 맡을 조직을 고르지 않고 회사 전체를 맡는 역할 */
