@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -49,12 +48,6 @@ func (e errBlocked) Error() string {
 	names := strings.Join(e.kinds, ", ")
 	return names + subjectMarker(names) + " 있어 요청을 LLM에 보내지 않았습니다. " + guide +
 		". 지난 대화에 남아 있으면 그 메시지도 빼야 합니다"
-}
-
-// notice는 가리고 보냈을 때 직원에게 보일 안내다. 아직 콘솔의 문장 시험만 쓰고, 챗봇에는 보내지 않는다.
-func (m *mask) notice() string {
-	names := strings.Join(slices.Sorted(maps.Keys(m.Counts)), ", ")
-	return names + subjectMarker(names) + " 있어 가린 뒤 LLM에 보냈습니다. 답변에는 원래 값으로 보입니다"
 }
 
 // subjectMarker는 받침이 있으면 "이", 없으면 "가"를 돌려준다. 한글이 아니면 "가"로 둔다.

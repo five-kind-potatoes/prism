@@ -86,7 +86,7 @@ func tryGuardrails(w http.ResponseWriter, r *http.Request) {
 	case blocked.kinds != nil:
 		result, answer["message"] = actBlock, blocked.Error()
 	case len(masked.Counts) > 0:
-		result, answer["message"] = actMask, masked.notice()
+		result = actMask
 	}
 	if result != actBlock {
 		var sent string
