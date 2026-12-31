@@ -372,6 +372,7 @@ def test_기본_제공_항목은_예시만_더한다(new_item):
     [
         ({"method": "shape", "find_values": ["AB-1"]}, "숫자 포함 4자"),
         ({"method": "shape", "find_values": ["한국-1234", "ABCD"]}, "숫자 포함 4자"),
+        ({"method": "shape", "find_values": ["1" * 101]}, "100자까지"),
         ({"find_values": ["가"]}, "두 글자"),
         ({"find_values": []}, "찾을 내용"),
         ({"method": "regex", "find_values": ["PRJ-["]}, "정규식 오류"),

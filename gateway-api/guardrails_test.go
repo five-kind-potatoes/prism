@@ -244,3 +244,16 @@ func TestBlockedGuide(t *testing.T) {
 		t.Errorf("오류 = %v, 원하는 것 = %s", err, want)
 	}
 }
+
+// 콘솔을 거치지 않고 저장된 값이라도, 항목 하나 때문에 모든 질문이 멈추면 안 된다
+func TestSkipsShapeThatIsTooLong(t *testing.T) {
+	long := strings.Repeat("1", 1001) // Go 정규식의 반복은 1000번까지다
+	for _, item := range []guardrailItem{
+		{Name: "긴 번호", Method: "shape", Action: actBlock, Values: []string{long}},
+		{Name: "카드번호", BuiltIn: "card", Action: actBlock, Examples: []string{long}},
+	} {
+		if made, err := item.rule(); err == nil {
+			t.Errorf("%s: 오류가 나야 한다: %+v", item.Name, made)
+		}
+	}
+}

@@ -123,8 +123,11 @@ func (item guardrailItem) rule() (*rule, error) {
 	if !slices.Contains(actions, item.Action) {
 		return nil, fmt.Errorf("모르는 처리: %q", item.Action)
 	}
+	var err error
 	if len(item.Skips) > 0 {
-		r.skips = wordsPattern(item.Skips)
+		if r.skips, err = wordsPattern(item.Skips); err != nil {
+			return nil, err
+		}
 	}
 	if item.BuiltIn != "" {
 		kind, ok := builtInKinds[item.BuiltIn]
@@ -132,18 +135,18 @@ func (item guardrailItem) rule() (*rule, error) {
 			return nil, fmt.Errorf("모르는 기본 제공 항목: %q", item.BuiltIn)
 		}
 		r.Kind, r.BuiltIn = kind, true
-		for _, example := range item.Examples {
-			r.patterns = append(r.patterns, shapePattern(example))
+		if r.patterns, err = shapePatterns(item.Examples); err != nil {
+			return nil, err
 		}
 		return r, nil
 	}
 	switch item.Method {
 	case "shape":
-		for _, example := range item.Values {
-			r.patterns = append(r.patterns, shapePattern(example))
-		}
+		r.patterns, err = shapePatterns(item.Values)
 	case "word":
-		r.patterns = []pattern{{wordsPattern(item.Values), false}}
+		var words *regexp.Regexp
+		words, err = wordsPattern(item.Values)
+		r.patterns = []pattern{{words, false}}
 	case "regex":
 		for _, value := range item.Values {
 			re, err := regexp.Compile(value)
@@ -157,22 +160,37 @@ func (item guardrailItem) rule() (*rule, error) {
 	default:
 		return nil, fmt.Errorf("모르는 찾는 방법: %q", item.Method)
 	}
+	if err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
 // wordsPattern은 대소문자를 가리지 않고, 긴 단어부터 찾는다.
-func wordsPattern(words []string) *regexp.Regexp {
+func wordsPattern(words []string) (*regexp.Regexp, error) {
 	sorted := slices.SortedFunc(slices.Values(words), func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	for i, word := range sorted {
 		sorted[i] = regexp.QuoteMeta(word)
 	}
-	return regexp.MustCompile(`(?i)` + strings.Join(sorted, "|"))
+	return regexp.Compile(`(?i)` + strings.Join(sorted, "|"))
 }
 
 var shapeParts = regexp.MustCompile(`[0-9]+|[A-Za-z]+|[^0-9A-Za-z]+`)
 
+func shapePatterns(examples []string) ([]pattern, error) {
+	var made []pattern
+	for _, example := range examples {
+		p, err := shapePattern(example)
+		if err != nil {
+			return nil, err
+		}
+		made = append(made, p)
+	}
+	return made, nil
+}
+
 // shapePattern은 예시와 모양이 같은 값을 찾는다. 숫자와 영문은 글자 수만 보고, 나머지는 그대로 찾는다.
-func shapePattern(example string) pattern {
+func shapePattern(example string) (pattern, error) {
 	var out strings.Builder
 	for _, part := range shapeParts.FindAllString(strings.TrimSpace(example), -1) {
 		switch {
@@ -184,7 +202,8 @@ func shapePattern(example string) pattern {
 			out.WriteString(regexp.QuoteMeta(part))
 		}
 	}
-	return pattern{regexp.MustCompile(out.String()), true}
+	re, err := regexp.Compile(out.String())
+	return pattern{re, true}, err
 }
 
 // find는 이 내용이 있는 자리를 앞에서부터 돌려준다.

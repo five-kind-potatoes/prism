@@ -242,7 +242,7 @@ def shape_problem(example: str) -> str:
     letters = re.sub(r"[^0-9A-Za-z]", "", example)
     if len(letters) < 4 or not re.search(r"[0-9]", letters):
         return f"숫자 포함 4자 이상 필요: {example}"
-    return ""
+    return "번호 예시는 100자까지" if len(example) > 100 else ""
 
 
 def regex_problem(pattern: str) -> str:
