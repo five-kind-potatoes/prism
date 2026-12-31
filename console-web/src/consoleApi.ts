@@ -185,14 +185,22 @@ export type Alias = Target & { alias: string; updated_at: string }
 /** 요금은 토큰 100만 개당 달러이고 글자로 온다. 꺼진 모델은 별칭에 연결할 수 없다 */
 export type Model = Target & { is_enabled: boolean; input_price: string; cached_price: string; cache_write_price: string; output_price: string }
 export type NewModel = Omit<Model, 'is_enabled' | 'provider'> & {
-  provider: 'openai' | 'anthropic' | 'local' | 'fake' | 'fake-claude'
+  provider: 'openai' | 'anthropic' | 'gemini' | 'local' | 'fake' | 'fake-claude' | 'fake-gemini'
   long_over?: number
   long_input_rate?: string
   long_output_rate?: string
 }
-export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', local: '사내 LLM', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
+export const PROVIDERS: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Gemini',
+  local: '사내 LLM',
+  fake: '가짜 LLM (시험용)',
+  'fake-claude': '가짜 Claude (시험용)',
+  'fake-gemini': '가짜 Gemini (시험용)',
+}
 /** 공급사 키를 등록해야 쓸 수 있는 공급사인지. 사내 LLM과 가짜 LLM은 키가 없다 */
-export const needsKey = (provider: string) => provider === 'openai' || provider === 'anthropic'
+export const needsKey = (provider: string) => provider === 'openai' || provider === 'anthropic' || provider === 'gemini'
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 
