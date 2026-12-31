@@ -8,6 +8,7 @@ from app import (
     accounts,
     auto_router,
     budget_import,
+    budget_requests,
     company_login,
     employee_limits,
     guardrails,
@@ -42,6 +43,8 @@ app.include_router(teams.keys_router)
 app.include_router(limits.router)
 app.include_router(services.router)
 app.include_router(employee_limits.router)
+app.include_router(budget_requests.my_router)
+app.include_router(budget_requests.router)
 app.include_router(models.router)
 app.include_router(auto_router.router)
 app.include_router(providers.router)

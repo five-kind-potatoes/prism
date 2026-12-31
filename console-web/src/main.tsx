@@ -8,6 +8,7 @@ import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { AutoRouterPage, ROUTER_PAGE } from './AutoRouterPage'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
+import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
@@ -42,6 +43,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
+  [BUDGET_REQUEST_PAGE]: () => <BudgetRequestPage />,
   [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
@@ -62,6 +64,7 @@ const NEEDED: Record<string, Permission> = {
   [USAGE_PAGE]: 'stats.view',
   [REQUEST_PAGE]: 'record.view',
   [BUDGET_PAGE]: 'budget.view',
+  [BUDGET_REQUEST_PAGE]: 'budget.view',
   [TEAM_PAGE]: 'team.edit',
   [STATUS_PAGE]: 'model.view',
   [MODEL_PAGE]: 'model.view',

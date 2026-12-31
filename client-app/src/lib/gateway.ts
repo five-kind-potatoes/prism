@@ -132,7 +132,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "이번 달 개인 한도를 모두 사용했습니다",
-        guidance: "팀 예산이 아니라 본인에게 정해진 한도입니다. 콘솔 관리자에게 한도 증액을 요청하세요.",
+        guidance: "팀 예산이 아니라 본인에게 정해진 한도입니다. 왼쪽 아래의 한도 신청으로 팀장에게 요청하세요.",
       };
     case "org_budget_exceeded":
       return {

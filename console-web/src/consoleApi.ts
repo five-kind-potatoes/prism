@@ -32,7 +32,7 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 }
 
 /** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
-export type Role = 'admin' | 'budget_manager' | 'developer' | 'employee'
+export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
 export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
@@ -218,7 +218,30 @@ export type EmployeeUsage = {
   used_percent: number | null
   requests: number
 }
-export type BudgetAlert = { team: string; month: string; budget_usd: string; used_usd: string; created_at: string }
+/** is_org면 아래 조직까지 합친 예산의 알림이다 */
+export type BudgetAlert = { team: string; is_org: boolean; month: string; budget_usd: string; used_usd: string; created_at: string }
+
+/** 직원이 자기 한도를 올려 달라고 낸 신청 */
+export type BudgetRequest = {
+  id: number
+  account_id: number
+  employee_no: string
+  name: string
+  /** 기다리는 신청은 직원의 지금 팀 */
+  team_id: number
+  team: string
+  amount_usd: string
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'canceled'
+  approved_usd: string | null
+  /** 승인해서 바뀐 한도 */
+  limit_usd: string | null
+  /** 반려한 이유 */
+  comment: string | null
+  decided_by: string | null
+  created_at: string
+  closed_at: string | null
+}
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
 export type Sum = {
@@ -436,6 +459,10 @@ export const consoleApi = {
   setDefaultLimit: (teamId: number, limit: string | null) => call<Team>('PUT', `/teams/${teamId}/employee-limit`, { default_user_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
+  budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
+  /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
+  approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
+  rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 
   models: () => call<Model[]>('GET', '/models'),

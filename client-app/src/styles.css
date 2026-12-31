@@ -4369,3 +4369,28 @@ button:disabled {
 
 /* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* 한도 신청 */
+.budget-request {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  font-size: 13px;
+}
+
+.budget-request p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.budget-request span,
+.budget-request-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
