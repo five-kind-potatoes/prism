@@ -149,6 +149,8 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		g.record(r.Context(), entry)
 	}
 
+	unpaid := g.findPayer(r.Context(), &entry)
+
 	// 개인정보·API 키를 찾아 차단하거나 이름표로 가린다.
 	masked, err := g.check(r.Context(), &chatRequest{fields: req.Fields})
 	if err != nil {
@@ -167,6 +169,12 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+	if unpaid != nil {
+		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
+		spec.writeErr(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)
+		record()
+		return
+	}
 
 	if !entry.Caller.canUse(req.Alias) {
 		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
@@ -178,7 +186,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		if name := spec.unpredictable(req.Fields); name != "" {
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "cost_not_predictable"
 			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "cost_not_predictable",
-				"최대 비용을 미리 계산할 수 없는 항목이 있어, 예산을 다 쓰면 차단하는 팀에서는 쓸 수 없습니다: "+name)
+				"최대 비용을 미리 계산할 수 없는 항목이 있어, 예산이나 한도를 넘으면 차단하는 서비스에서는 쓸 수 없습니다: "+name)
 			record()
 			return
 		}

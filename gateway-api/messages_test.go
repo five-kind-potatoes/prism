@@ -277,6 +277,36 @@ func TestMessagesBudgetExceededAnthropicError(t *testing.T) {
 	}
 }
 
+// 서비스 한도만 넘은 장부
+type overService struct{ memBudget }
+
+func (*overService) reserve(context.Context, *requestLog, money, money) (*hold, error) {
+	return nil, errOverService
+}
+
+func TestMessagesServiceLimitAnthropicError(t *testing.T) {
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("서비스 한도를 넘은 요청이 공급사까지 전달됐다")
+	}, nil, func(g *gateway) { g.budget = &overService{} })
+
+	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
+		"model":"prism-claude","max_tokens":1000,"messages":[{"role":"user","content":"코드 짜줘"}]
+	}`))
+	req.Header.Set("x-api-key", "prism-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(string(body), `"rate_limit_error"`) {
+		t.Fatalf("서비스 한도 초과 응답 = %d %s", resp.StatusCode, body)
+	}
+	if e := nextLog(t, logs); e.ErrorCode != "service_limit_exceeded" {
+		t.Errorf("서비스 한도 초과 로그 = %+v", e)
+	}
+}
+
 func TestMessagesCountTokens(t *testing.T) {
 	var gotPath, gotModel string
 	baseURL, _ := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {

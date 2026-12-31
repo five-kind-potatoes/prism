@@ -76,6 +76,7 @@ func main() {
 		pickAlias:       newHTTPRouterFromEnv(),
 		limits:          limits,
 		budget:          budget,
+		findEmployee:    findEmployeeInDB(db),
 		save:            saveLogInDB(db),
 		timeout:         maxRequestTime,
 		firstTokenLimit: firstTokenLimit,
@@ -124,6 +125,7 @@ func knownProviders() map[string]provider {
 	providers := map[string]provider{
 		"openai":    {BaseURL: "https://api.openai.com/v1", NeedsKey: true, Adapter: defaultOpenAIAdapter},
 		"anthropic": {BaseURL: "https://api.anthropic.com/v1", NeedsKey: true, Adapter: defaultClaudeAdapter},
+		"gemini":    {BaseURL: "https://generativelanguage.googleapis.com/v1beta", NeedsKey: true, Adapter: defaultGeminiAdapter},
 	}
 	// 회사 서버에서 직접 실행하는 LLM(vLLM). 회사 안에서만 접속하므로 공급사 키가 없다
 	if url := os.Getenv("LOCAL_LLM_URL"); url != "" {
@@ -132,6 +134,7 @@ func knownProviders() map[string]provider {
 	if url := os.Getenv("FAKE_LLM_URL"); url != "" {
 		providers["fake"] = provider{BaseURL: url, Adapter: defaultOpenAIAdapter}
 		providers["fake-claude"] = provider{BaseURL: url, Adapter: defaultClaudeAdapter}
+		providers["fake-gemini"] = provider{BaseURL: url, Adapter: defaultGeminiAdapter}
 	}
 	return providers
 }

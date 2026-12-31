@@ -72,6 +72,14 @@ def test_키는_암호화해_저장하고_응답에_보이지_않는다(box, con
     assert box.decrypt(sealed[:12], sealed[12:], b"openai") == b"sk-new"
 
 
+def test_Gemini_공급사_키도_암호화해_저장한다(box, conn):
+    response = client.put("/providers/gemini/key", json={"key": "AIza-test-key"})
+    assert response.status_code == 200
+    sealed = stored(conn, "gemini")
+    assert b"AIza-test-key" not in sealed
+    assert box.decrypt(sealed[:12], sealed[12:], b"gemini") == b"AIza-test-key"
+
+
 def test_gateway_api와_같은_방식으로_암호화한다(box, monkeypatch):
     monkeypatch.setattr(crypto.os, "urandom", lambda n: bytes(n))
     assert crypto.seal_key(box, "openai", "sk-test-key").hex() == SEALED

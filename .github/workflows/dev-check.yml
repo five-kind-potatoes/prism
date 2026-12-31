@@ -1,0 +1,38 @@
+# dev에 합쳐진 뒤에 DB 테이블 변경 파일을 빈 PostgreSQL에 처음부터 실행한다
+# PR은 하나씩 따로 검사하므로, 번호가 같은 파일을 추가한 PR 2개가 모두 통과할 수 있다. 여기서 실패하면 합친 사람에게 메일이 간다
+name: dev-check
+on:
+  push:
+    branches: [dev]
+    paths: ["db/**", "compose.yml", "compose.ci.yml", ".github/workflows/dev-check.yml"]
+
+permissions:
+  contents: read
+
+env:
+  COMPOSE_FILE: compose.yml:compose.ci.yml
+
+jobs:
+  migrations:
+    name: DB 변경을 처음부터 실행
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+
+      - name: 이미지 빌드 도구 준비하기
+        uses: docker/setup-buildx-action@v4
+
+      - name: 이미지 만들기 (바뀐 부분만)
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: |
+            compose.yml
+            compose.ci.yml
+          targets: migrate
+          load: true
+
+      - name: 빈 DB에 처음부터 실행하기
+        run: docker compose run --rm migrate

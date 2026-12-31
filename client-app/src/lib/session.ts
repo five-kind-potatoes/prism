@@ -1,4 +1,4 @@
-import type { Employee } from "../types";
+import type { Employee, MyUsage } from "../types";
 
 // 로그인한 직원. 화면을 그리기 전에 한 번만 정하고, 페이지가 열려 있는 동안 바꾸지 않는다.
 // 이름과 사번은 화면에 보여 주고 대화를 나눠 저장하는 데만 쓴다. AI 요청의 직원 ID는 서버가 넣는다.
@@ -16,6 +16,28 @@ async function askEmployee(path: string, method: string): Promise<Employee | nul
   const res = await fetch(`/api/client/${path}`, { method });
   if (res.status !== 401 && !res.ok) throw new Error("로그인을 확인하지 못했습니다.");
   return res.ok ? ((await res.json()) as Employee) : null;
+}
+
+/** 본인이 이번 달에 쓴 금액과 한도. 읽지 못하면 null이다 */
+export async function loadUsage(): Promise<MyUsage | null> {
+  try {
+    if (window.prismDesktop) return await window.prismDesktop.usage();
+    const res = await fetch("/api/client/usage");
+    return res.ok ? ((await res.json()) as MyUsage | null) : null;
+  } catch {
+    return null;
+  }
+}
+
+const dollars = (amount: number) => `$${amount.toFixed(2)}`;
+
+/** 화면에 보일 사용액. 한도가 없고 쓴 금액도 없으면 보이지 않는다 */
+export function usageLabel(usage: MyUsage | null): string {
+  if (!usage) return "";
+  const used = Number(usage.used_usd);
+  if (usage.limit_usd === null) return used > 0 ? `${dollars(used)} 사용` : "";
+  const limit = Number(usage.limit_usd);
+  return `${dollars(used)} 사용 · ${dollars(Math.max(limit - used, 0))} 남음`;
 }
 
 /** 남은 로그인 시간(초). isRefresh면 처음부터 다시 센다. 로그인이 끝났으면 0이다 */

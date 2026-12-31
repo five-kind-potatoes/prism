@@ -33,6 +33,7 @@ def request_log():
     with connect() as conn:
         conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM api_keys WHERE team_id = %s", (team["id"],))
+        conn.execute("DELETE FROM services WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM teams WHERE id = %s", (team["id"],))
 
 
@@ -75,6 +76,20 @@ def test_막은_요청과_가린_요청을_따로_본다(request_log):
     today = datetime.now(ZoneInfo("Asia/Seoul")).date()
     assert listed(privacy="blocked", start=today) == [request_log["id"]]
     assert listed(privacy="blocked", start=today + timedelta(days=1)) == []
+
+
+def test_명단에_있는_직원은_이름을_보낸다(request_log):
+    path = f"/requests/{request_log['id']}"
+    assert client.get(path).json()["employee"] is None
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO login_accounts (employee_no, name) VALUES ('emp-1', '김직원')"
+        )
+    try:
+        assert client.get(path).json()["employee"] == "김직원"
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM login_accounts WHERE employee_no = 'emp-1'")
 
 
 def test_없는_요청은_404를_보낸다():

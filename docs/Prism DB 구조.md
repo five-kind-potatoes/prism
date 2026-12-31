@@ -6,7 +6,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 ![팀, 키, 모델, 요청 기록 등 테이블 10개의 컬럼과 관계를 그린 ERD](images/db-erd.png)
 
-글자가 작으면 [SVG 파일](images/db-erd.svg)을 열어 확대하세요.
+글자가 작으면 [SVG 파일](images/db-erd.svg)을 열어 확대하세요. 그림은 `00012`까지라서, 아래 표에서 단계가 A로 시작하는 테이블은 그림에 없습니다.
 
 ## 테이블
 
@@ -14,6 +14,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 |---|---|---|
 | `teams` | 팀, 월 예산과 초과 방식, 분당 한도 | 1, 4 |
 | `api_keys` | 서비스에 발급한 Prism 키와 만료·폐기·교체 상태 | 1, 3, 4 |
+| `services` | 서비스와 월 한도 | A-1 |
 | `request_logs` | AI 요청마다 한 줄씩 남기는 기록 | 1, 3, 4 |
 | `models` | 실제로 호출하는 모델과 요금 | 2 |
 | `model_aliases` | 서비스가 부르는 이름(별칭)과 연결된 모델 | 2 |
@@ -21,6 +22,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `budget_alerts` | 예산의 80%를 넘었다는 알림 | 4 |
 | `model_fallbacks` | 원래 모델이 실패했을 때 쓸 모델과 순서 | 4 |
 | `budget_months` | 팀마다 한 달 동안 쓴 금액과 예약한 금액 | 보완 5 |
+| `service_budget_months` | 서비스마다 한 달 동안 쓴 금액과 예약한 금액 | A-1 |
+| `account_budget_months` | 직원마다 한 달 동안 쓴 금액과 예약한 금액 | A-4 |
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
 
 아래 표는 로그인과 권한을 만들며 `00015`와 `00016`에서 추가했습니다.
@@ -53,6 +56,15 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `api_keys.allowed_aliases`가 비어 있으면 모든 별칭을 쓸 수 있습니다. 배열이라서 `model_aliases`와 외래 키로 연결되지 않습니다.
 - `teams.on_limit`은 예산을 넘었을 때의 동작입니다. `block`은 차단, `downgrade`는 80%부터 `low_cost_alias`로 전환하고 100%에서 차단, `notify`는 알림만입니다. `downgrade`면 `low_cost_alias`가 꼭 있어야 합니다.
 
+**서비스**
+
+- 서비스는 키를 발급할 때 등록됩니다. 팀과 이름이 같으면 같은 서비스라서, 키를 교체하거나 다시 발급해도 한도와 사용액이 이어집니다.
+- `services.monthly_limit_usd`가 비어 있으면 한도가 없고 팀 예산만 확인합니다. `0`이면 모두 막습니다. 한도가 없어도 `service_budget_months`에는 사용액을 셉니다.
+- `services.billed_to`가 `owner_team`이면 운영하는 팀이, `user_team`이면 질문한 직원의 팀이 비용을 냅니다. 분당 한도는 항상 운영하는 팀의 것을 씁니다.
+- `api_keys.account_id`는 직원용 키의 주인입니다. 이 키는 팀마다 "직원용 키"라는 서비스 하나에 모입니다. 비용은 항상 주인의 팀이 냅니다.
+- `request_logs`에는 서비스 칸이 없습니다. `api_key_id`로 키를 찾고, 키의 `service_id`로 서비스를 찾습니다.
+- `api_keys.service_id`는 배포하는 동안 이전 버전의 콘솔이 발급한 키에서만 비어 있을 수 있습니다.
+
 **모델**
 
 - `models.is_enabled`가 꺼진 모델은 별칭에 연결할 수 없고 게이트웨이도 부르지 않습니다. 관리자 API로 등록한 모델은 꺼진 채로 시작합니다.
@@ -64,7 +76,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 **예산**
 
 - `budget_holds`의 한 줄은 답변 중인 요청 하나입니다. `id`는 요청 ID와 같고, 답변이 끝나면 지워지면서 `request_logs`에 기록됩니다.
-- `budget_months.held_usd`는 그 팀과 달의 `budget_holds`를 더한 값과 같습니다. 두 값은 항상 함께 바뀝니다.
+- `budget_months.held_usd`는 그 팀과 달의 `budget_holds`를 더한 값과 같습니다. 두 값은 항상 함께 바뀝니다. `service_budget_months.held_usd`도 서비스마다, `account_budget_months.held_usd`도 직원마다 똑같이 셉니다.
+- 직원 한도는 `login_accounts.monthly_limit_usd`이고, 비어 있으면 `teams.default_user_limit_usd`를 씁니다. 둘 다 비어 있으면 한도가 없습니다. 조금이라도 남아 있으면 요청을 시작하므로 마지막 요청은 한도를 조금 넘을 수 있습니다.
+- 장부의 줄은 항상 직원, 서비스, 팀 순서로 잠급니다. 순서가 섞이면 요청끼리 서로 기다리다 멈춥니다.
 - 서버가 꺼져 6분 넘게 남은 예약은 최대 비용을 쓴 요청(`error_code`가 `server_stopped`)으로 기록합니다.
 
 **로그인과 권한**
@@ -79,6 +93,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 **기록과 알림**
 
+- `request_logs.user_id`는 서비스가 보낸 직원 ID입니다. `login_accounts.employee_no`와 같으면 화면에 이름이 보입니다. 명단에 없는 직원의 요청도 기록하므로 외래 키로 연결하지 않습니다.
+- `request_logs.team_id`는 돈을 낸 팀입니다. 키를 가진 팀과 다를 수 있습니다. `account_id`는 직원 한도에 들어간 요청에만 있습니다.
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
 - `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다.

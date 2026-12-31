@@ -33,6 +33,9 @@ beforeAll(async () => {
     if (req.url === "/auth/me?app=chat" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { employee_no: "emp-027", name: "박민재", team: null });
     }
+    if (req.url === "/auth/me/usage?app=chat" && req.headers.cookie === "prism_chat_session=good") {
+      return reply(200, { used_usd: "1.5", limit_usd: "10" });
+    }
     if (req.url === "/auth/refresh?app=chat" && req.method === "POST" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { expires_in: 10800 }, { "Set-Cookie": "prism_chat_session=good; Max-Age=10800" });
     }
@@ -70,7 +73,7 @@ describe("챗봇 로그인", () => {
     const res = await ask();
     expect(res.status).toBe(401);
     expect((await res.json()).error.code).toBe("login_required");
-    for (const path of ["/v1/key", "/api/client/aliases", "/api/client/me", "/api/github/repos"]) {
+    for (const path of ["/v1/key", "/api/client/aliases", "/api/client/me", "/api/client/usage", "/api/github/repos"]) {
       expect((await fetch(base + path)).status).toBe(401);
     }
     expect(received).toBeUndefined();
@@ -122,6 +125,11 @@ describe("챗봇 로그인", () => {
     expect(ok.headers.get("set-cookie")).toContain("Max-Age=10800");
     expect((await refresh({})).status).toBe(401);
     expect((await refresh({ cookie, "sec-fetch-site": "cross-site" })).status).toBe(403);
+  });
+
+  it("로그인한 본인의 사용액만 보낸다", async () => {
+    const res = await fetch(`${base}/api/client/usage?user=emp-001`, { headers: { cookie } });
+    expect(await res.json()).toEqual({ used_usd: "1.5", limit_usd: "10" });
   });
 
   it("로그인을 확인할 수 없으면 보내지 않는다", async () => {
