@@ -18,6 +18,10 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
       upload={consoleApi.importRoster}
       sub={(result) => result.employee_no || '사번 없음'}
       gone={{ ask: (count) => `명단에 없는 ${count}명을 퇴사 처리하고 계정 중지`, note: '사용 기록은 남고, 계정은 지우지 않아요. 직접 등록한 계정은 묻지 않아요.' }}
+      confirm={{
+        ask: ({ old_name, name, employee_no }) => (old_name ? `${old_name} → ${name} (${employee_no})` : ''),
+        note: '이름이 바뀐 직원이 있어요. 같은 사람이면 체크해 주세요. 다른 사람이면 이전 사람의 권한과 사용 기록이 넘어가니, 파일에서 새 사번으로 고쳐 주세요.',
+      }}
       note={(results, isDone) => {
         const moved = results.filter((result) => result.needs_check).length
         return (
@@ -29,7 +33,7 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
       }}
       onClose={onClose}
     >
-      <p className="muted">필수 항목: 사번, 이름. 팀은 조직 코드로 찾고, 없으면 팀 이름으로 찾음. 올린 직원의 이메일, 팀, 직위는 파일로만 변경 가능.</p>
+      <p className="muted">필수 항목: 사번, 이름. 팀은 조직 코드로 찾고, 없으면 팀 이름으로 찾음. 올린 직원의 이름, 이메일, 팀, 직위는 파일로만 변경 가능.</p>
       <p className="roster-form">
         <a href={ROSTER_FORM} download="직원명단_서식.csv">
           <Download size={16} aria-hidden /> CSV 서식 다운로드

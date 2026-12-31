@@ -14,6 +14,7 @@ services:
     environment:
       GATEWAY_URL: https://api.prism-gateway.site
       CONSOLE_API_URL: https://console.prism-gateway.site/api   # 로그인을 확인한다
+      CONSOLE_URL: https://console.prism-gateway.site   # 한도 신청 링크가 여는 콘솔
       # 범용 채팅의 키와 챗봇별 키. 하나라도 비어 있으면 켜지 않는다
       PRISM_API_KEY: ${PRISM_API_KEY:?}
       PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:?}

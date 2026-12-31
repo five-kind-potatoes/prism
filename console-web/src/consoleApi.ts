@@ -22,8 +22,8 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
   }
   if (response.status === 204) return undefined as T
   if (response.status === 401 && !path.startsWith('/auth/')) dispatchEvent(new Event(LOGIN_ENDED))
-  const data = await response.json().catch(() => null)
-  if (!response.ok || data === null) {
+  const data = await response.json().catch(() => undefined) // 보여 줄 것이 없으면 null을 보내는 주소가 있다
+  if (!response.ok || data === undefined) {
     // 입력 형식이 틀리면(422) detail이 글자가 아니라 목록으로 온다
     const message = response.status === 422 ? '입력한 값을 확인해 주세요.' : '서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.'
     throw new ConsoleError(response.status, typeof data?.detail === 'string' ? data.detail : message)
@@ -33,6 +33,10 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 
 /** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
 export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'security_admin' | 'auditor' | 'employee'
+/** 이번 달에 내 한도에서 쓴 금액. 한도가 없으면 limit_usd가 비어 있다 */
+export type MyUsage = { used_usd: string; limit_usd: string | null; used_percent: number | null; services: { name: string; used_usd: string; requests: number }[] }
+/** 연결 프로그램으로 로그인한 내 PC */
+export type ConnectedPC = { id: number; device_name: string; created_at: string; last_used_at: string; expires_at: string }
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
 export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'action.view'
 /** is_allowed는 소속 팀이 개발 도구를 로그인으로 쓸 수 있는지 */
@@ -48,8 +52,8 @@ export type Account = Place & { id: number; employee_no: string; login_id: strin
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team_code: string; team: string; position: string }
 /** 파일을 올리면 한 줄이 어떻게 되는지 */
-export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)일 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
-export type RosterResult = ImportResult & { employee_no: string }
+export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)이거나 이름이 바뀔 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
+export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null }
 /** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
 export type BudgetRow = { code: string; name: string; budget: string }
 /** parent는 위 조직의 코드다. 비어 있으면 맨 위 조직이다 */
@@ -228,14 +232,17 @@ export type EmployeeUsage = {
 export type BudgetAlert = { team: string; is_org: boolean; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 직원이 자기 한도를 올려 달라고 낸 신청 */
-export type BudgetRequest = {
-  id: number
+export type BudgetRequest = MyBudgetRequest & {
   account_id: number
   employee_no: string
   name: string
   /** 기다리는 신청은 직원의 지금 팀 */
   team_id: number
   team: string
+}
+/** 본인이 낸 신청 */
+export type MyBudgetRequest = {
+  id: number
   amount_usd: string
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
@@ -397,6 +404,13 @@ export const consoleApi = {
   /** 연결 프로그램을 승인하는 직원. 콘솔 역할이 없어도 된다 */
   connector: () => call<Connector>('GET', '/auth/tools/me'),
   approveTool: (challenge: string, deviceName: string) => call<{ code: string }>('POST', '/auth/tools/approve', { challenge, device_name: deviceName }),
+  /** 소속 팀이 없으면 null */
+  myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
+  myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
+  sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
+  cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
+  myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
+  disconnectPC: (id: number) => call<void>('DELETE', `/auth/tools/logins/${id}`),
   loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
   loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
   setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
@@ -409,7 +423,7 @@ export const consoleApi = {
   /** team_ids가 null이면 각자 자기가 속한 조직을 맡는다 */
   setRoles: (body: { account_ids: number[]; role: Role; team_ids: number[] | null }) => call<Account[]>('PUT', '/accounts/roles', body),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
-  importRoster: (rows: RosterRow[], gone: number[]) => call<RosterResult[]>('POST', '/accounts/import', { rows, gone }),
+  importRoster: (rows: RosterRow[], gone: number[], renamed: number[]) => call<RosterResult[]>('POST', '/accounts/import', { rows, gone, renamed }),
   /** 전체 관리자만 할 수 있다 */
   renameTeam: (teamId: number, name: string) => call<Team>('PATCH', `/teams/${teamId}`, { name }),
   /** 아래 조직, 직원, 키, 사용 기록이 있으면 서버가 거절한다 */

@@ -1,7 +1,6 @@
 import { Briefcase, Code2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatbotLauncher, ChatbotSplitPane } from "./components/ChatbotWidget";
-import { BudgetRequestModal } from "./components/BudgetRequestModal";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
@@ -183,13 +182,19 @@ export function App({ employee }: { employee: Employee }) {
   const employeeId = employee.employee_no;
 
   const [usage, setUsage] = useState<MyUsage | null>(null);
-  const [isBudgetRequestOpen, setIsBudgetRequestOpen] = useState(false);
+  const [consoleUrl, setConsoleUrl] = useState("");
   // 답변이 끝난 뒤에 비용이 정산되므로 조금 기다렸다 읽는다
   useEffect(() => {
     if (streaming) return;
     const t = window.setTimeout(() => void loadUsage().then(setUsage), 1000);
     return () => window.clearTimeout(t);
   }, [streaming]);
+  // 콘솔에서 한도를 신청하고 돌아오면 새 한도를 보여 준다
+  useEffect(() => {
+    const update = () => void loadUsage().then((found) => found && setUsage(found));
+    window.addEventListener("focus", update);
+    return () => window.removeEventListener("focus", update);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
@@ -276,6 +281,7 @@ export function App({ employee }: { employee: Employee }) {
     Promise.all([loadClientConfig(), loadClientAliases()]).then(([cfg, res]) => {
       if (cancelled) return;
       defaultAliasRef.current = cfg.modelAlias;
+      setConsoleUrl(cfg.consoleUrl ?? "");
       setAliases(res.aliases);
       setAliasStatus(res.status);
       setModelAlias((prev) =>
@@ -1008,17 +1014,8 @@ export function App({ employee }: { employee: Employee }) {
         onToggleTheme={() =>
           setPrefs((p) => ({ ...p, theme: p.theme === "dark" ? "light" : "dark" }))
         }
-        onRequestBudget={() => setIsBudgetRequestOpen(true)}
+        consoleUrl={consoleUrl}
       />
-      {isBudgetRequestOpen && usage && (
-        <BudgetRequestModal
-          usage={usage}
-          onClose={() => {
-            setIsBudgetRequestOpen(false);
-            void loadUsage().then((found) => found && setUsage(found));
-          }}
-        />
-      )}
 
       <div className="workspace-main">
         <header className="topbar">

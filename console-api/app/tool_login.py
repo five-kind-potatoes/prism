@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
@@ -92,6 +92,14 @@ class Logout(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     login_token: Secret
+
+
+class ConnectedPC(BaseModel):
+    id: int
+    device_name: str
+    created_at: datetime
+    last_used_at: datetime  # 마지막으로 토큰을 받은 때
+    expires_at: datetime
 
 
 class Setting(BaseModel):
@@ -302,6 +310,34 @@ def log_out(body: Logout) -> None:
         conn.execute(
             "DELETE FROM tool_logins WHERE token_hash = %s",
             (token_hash(body.login_token.get_secret_value()),),
+        )
+
+
+@router.get("/logins", summary="내가 연결한 PC")
+def list_my_logins(actor: Me) -> list[ConnectedPC]:
+    """최근에 쓴 것부터"""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, device_name, created_at, last_used_at, expires_at
+            FROM tool_logins WHERE account_id = %s AND expires_at > now()
+            ORDER BY last_used_at DESC, id DESC
+            """,
+            (actor.account_id,),
+        )
+        return [ConnectedPC(**row) for row in cur]
+
+
+@router.delete("/logins/{login_id}", status_code=204, summary="내 PC 연결 끊기")
+def disconnect(
+    login_id: Annotated[int, Path(ge=1, le=2**63 - 1)], request: Request, actor: Me
+) -> None:
+    """잃어버린 PC도 여기서 끊는다. 다음 요청부터 거부된다."""
+    refuse_other_site(request)
+    with connect() as conn:
+        conn.execute(
+            "DELETE FROM tool_logins WHERE id = %s AND account_id = %s",
+            (login_id, actor.account_id),
         )
 
 

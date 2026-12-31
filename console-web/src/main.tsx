@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -12,13 +12,14 @@ import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
+import { MY_PAGE, MyPage } from './MyPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
 import { can, LoginGate, logout } from './login'
 import { ConnectPage, connecting } from './ConnectPage'
 import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
-import { FIRST_PAGE, MENU, pageLink } from './menu'
+import { MENU, pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
@@ -41,6 +42,7 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
+  [MY_PAGE]: () => <MyPage />,
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
@@ -76,10 +78,13 @@ const NEEDED: Record<string, Permission> = {
   [GUARDRAIL_PAGE]: 'guardrail.edit',
   [ACTION_PAGE]: 'security_record.view',
 }
-const canOpen = (page: string, me: Me) => me.role === 'admin' || page === HOME_PAGE || (page in NEEDED && can(NEEDED[page]))
+/** 콘솔 역할이 없는 직원. 내 페이지만 쓴다 */
+const isEmployee = (me: Me) => Object.keys(me.permissions).length === 0
+const canOpen = (page: string, me: Me) => me.role === 'admin' || page === MY_PAGE || (page === HOME_PAGE && !isEmployee(me)) || (page in NEEDED && can(NEEDED[page]))
 
 const ICONS: Record<string, LucideIcon> = {
   홈: House,
+  '내 페이지': UserRound,
   예산: Wallet,
   조직: Building2,
   'AI 모델관리': Cpu,
@@ -104,7 +109,7 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
   }, [])
   const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
-  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
+  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }
 
 function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
@@ -165,7 +170,7 @@ function App({ me }: { me: Me }) {
       <aside className={isMenuOpen ? 'open' : ''}>
         <div className="brand">
           <div className="logo">Prism</div>
-          <span className="tag">관리자 콘솔</span>
+          <span className="tag">{isEmployee(me) ? '직원 페이지' : '관리자 콘솔'}</span>
           <button id="hide-menu" className="icon menu-toggle" aria-label="메뉴 숨기기" title="메뉴 숨기기" onClick={() => hideMenu(true)}>
             <PanelLeftClose size={18} aria-hidden />
           </button>

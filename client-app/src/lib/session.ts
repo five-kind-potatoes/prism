@@ -1,4 +1,4 @@
-import type { BudgetRequestCall, Employee, MyBudgetRequest, MyUsage } from "../types";
+import type { Employee, MyUsage } from "../types";
 
 // 로그인한 직원. 화면을 그리기 전에 한 번만 정하고, 페이지가 열려 있는 동안 바꾸지 않는다.
 // 이름과 사번은 화면에 보여 주고 대화를 나눠 저장하는 데만 쓴다. AI 요청의 직원 ID는 서버가 넣는다.
@@ -38,40 +38,6 @@ export function usageLabel(usage: MyUsage | null): string {
   if (usage.limit_usd === null) return used > 0 ? `${dollars(used)} 사용` : "";
   const limit = Number(usage.limit_usd);
   return `${dollars(used)} 사용 · ${dollars(Math.max(limit - used, 0))} 남음`;
-}
-
-/** 실패하면 서버가 알려준 까닭을 담아 오류를 던진다 */
-async function callBudgetRequests({ method, id, body }: BudgetRequestCall): Promise<unknown> {
-  let result: { ok: boolean; data: unknown };
-  try {
-    if (window.prismDesktop) {
-      result = await window.prismDesktop.budgetRequests({ method, id, body });
-    } else {
-      const res = await fetch(`/api/client/budget-requests${id ? `/${id}` : ""}`, {
-        method,
-        headers: body && { "Content-Type": "application/json" },
-        body: body && JSON.stringify(body),
-      });
-      result = { ok: res.ok, data: await res.json().catch(() => null) };
-    }
-  } catch {
-    result = { ok: false, data: null };
-  }
-  if (result.ok) return result.data;
-  const detail = (result.data as { detail?: unknown } | null)?.detail;
-  // 입력 형식이 틀리면 detail이 글자가 아니라 목록으로 온다
-  throw new Error(typeof detail === "string" ? `${detail}.` : "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
-}
-
-/** 내 한도 신청. 최근 것부터 */
-export const loadBudgetRequests = async () => (await callBudgetRequests({ method: "GET" })) as MyBudgetRequest[];
-
-export async function sendBudgetRequest(amount_usd: string, reason: string): Promise<void> {
-  await callBudgetRequests({ method: "POST", body: { amount_usd, reason } });
-}
-
-export async function cancelBudgetRequest(id: number): Promise<void> {
-  await callBudgetRequests({ method: "DELETE", id });
 }
 
 /** 남은 로그인 시간(초). isRefresh면 처음부터 다시 센다. 로그인이 끝났으면 0이다 */

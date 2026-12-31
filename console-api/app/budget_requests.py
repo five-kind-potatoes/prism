@@ -103,7 +103,7 @@ SELECT = SQL(
 
 def my_account(app: App, request: Request, response: Response) -> int:
     response.headers["Cache-Control"] = "no-store"
-    actor = find_session(request, app)
+    actor = find_session(request, app, needs_role=False)
     if actor is None:
         raise HTTPException(401, "로그인이 필요합니다")
     if request.method != "GET":
