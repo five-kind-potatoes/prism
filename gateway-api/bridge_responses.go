@@ -20,6 +20,9 @@ func responsesBridge() *nativeBridge {
 
 // responsesToChatRequest는 OpenAI Responses API 요청을 통합 OpenAI Chat Completions chatRequest로 변환한다.
 func responsesToChatRequest(req nativeRequest, target model) (chatRequest, error) {
+	if !isNull(req.Fields["previous_response_id"]) {
+		return chatRequest{}, unsupported("previous_response_id는 OpenAI 네이티브 모델에서만 사용할 수 있습니다")
+	}
 	fields := map[string]json.RawMessage{}
 	fields["model"], _ = json.Marshal(req.Alias)
 	if req.Stream {

@@ -50,6 +50,7 @@ type nativeSpec struct {
 	validate         func(fields map[string]json.RawMessage) error
 	allowProvider    func(provider string) bool
 	allowFallback    func(fields map[string]json.RawMessage) bool
+	requiresNative   func(fields map[string]json.RawMessage) bool
 	unpredictable    func(fields map[string]json.RawMessage) string
 	buildRequest     func(r *http.Request, p provider, m model, apiKey string, body []byte) (*http.Request, error)
 	parseAnswer      func(body []byte) (*usage, error)
@@ -136,6 +137,58 @@ func (g *gateway) resolveNativeAlias(ctx context.Context, c caller, requested st
 		}
 	}
 	return decision.Alias, true, decision
+}
+
+// findNativeAlias는 previous_response_id처럼 네이티브 공급사가 필수인 요청에서
+// Auto Router가 비-네이티브 모델을 골랐을 때, 키로 쓸 수 있고 연결 가능한 네이티브 별칭을 찾는다.
+func (g *gateway) findNativeAlias(ctx context.Context, c caller, spec nativeSpec, origAlias, skipAlias string) (string, model, bool) {
+	seen := map[string]bool{autoAlias: true}
+	if skipAlias != "" {
+		seen[skipAlias] = true
+	}
+	tryCandidate := func(alias string) (model, bool) {
+		if alias == "" || seen[alias] || !c.canUse(alias) {
+			return model{}, false
+		}
+		seen[alias] = true
+		findCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		m, err := g.findModel(findCtx, alias)
+		cancel()
+		if err != nil || !spec.allowProvider(m.Provider) {
+			return model{}, false
+		}
+		if _, _, connFail := g.connect(ctx, m); connFail != nil {
+			return model{}, false
+		}
+		return m, true
+	}
+
+	for _, cand := range []string{origAlias, defaultSmartAlias, defaultFastAlias} {
+		if m, ok := tryCandidate(cand); ok {
+			return cand, m, true
+		}
+	}
+	for _, cand := range c.Aliases {
+		if m, ok := tryCandidate(cand); ok {
+			return cand, m, true
+		}
+	}
+	if g.listAliasInfos != nil {
+		listCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		infos, err := g.listAliasInfos(listCtx)
+		cancel()
+		if err == nil {
+			for _, info := range infos {
+				if !spec.allowProvider(info.Provider) {
+					continue
+				}
+				if m, ok := tryCandidate(info.Alias); ok {
+					return info.Alias, m, true
+				}
+			}
+		}
+	}
+	return "", model{}, false
 }
 
 // passthrough는 네이티브 API 요청에 Prism의 인증·별칭·보안·한도·예산·기록 정책을 적용하고 공급사로 전달한다.
@@ -228,6 +281,8 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 
+	needNative := spec.requiresNative != nil && spec.requiresNative(req.Fields)
+
 	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
 	first, err := g.findModel(findCtx, req.Alias)
 	cancelFind()
@@ -244,7 +299,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 			origCtx, cancelOrig := context.WithTimeout(r.Context(), 3*time.Second)
 			origModel, origErr := g.findModel(origCtx, origAlias)
 			cancelOrig()
-			if origErr == nil {
+			if origErr == nil && (!needNative || spec.allowProvider(origModel.Provider)) {
 				if _, _, origConnFail := g.connect(r.Context(), origModel); origConnFail == nil {
 					first, err = origModel, nil
 					req.Alias = origAlias
@@ -255,6 +310,17 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 					w.Header().Del("X-Prism-Route-Score")
 				}
 			}
+		}
+	}
+	// previous_response_id처럼 네이티브 공급사가 필수인 요청은 Auto Router가 비-네이티브 모델을 골라도
+	// 브릿지로 넘기지 않고 사용 가능한 네이티브 별칭으로 우회한다.
+	if needNative && routed && (err != nil || !spec.allowProvider(first.Provider)) {
+		if candAlias, candModel, ok := g.findNativeAlias(r.Context(), entry.Caller, spec, origAlias, req.Alias); ok {
+			first, err = candModel, nil
+			req.Alias = candAlias
+			entry.Alias, entry.RouteReason = candAlias, "native_required"
+			w.Header().Set("X-Prism-Routed-Alias", candAlias)
+			w.Header().Set("X-Prism-Route-Reason", "native_required")
 		}
 	}
 	if errors.Is(err, errModelNotFound) {
@@ -270,11 +336,23 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		record()
 		return
 	}
-	if spec.bridge == nil && !spec.allowProvider(first.Provider) {
-		entry.Status, entry.ErrorCode = http.StatusBadRequest, "unsupported_provider"
-		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", spec.providerMismatch)
-		record()
-		return
+	if !spec.allowProvider(first.Provider) {
+		if spec.bridge == nil {
+			entry.Status, entry.ErrorCode = http.StatusBadRequest, "unsupported_provider"
+			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", spec.providerMismatch)
+			record()
+			return
+		}
+		if needNative {
+			msg := spec.providerMismatch
+			if _, convErr := spec.bridge.toChatRequest(req, first); convErr != nil {
+				msg = convErr.Error()
+			}
+			entry.Status, entry.ErrorCode = http.StatusBadRequest, "unsupported_parameter"
+			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_parameter", msg)
+			record()
+			return
+		}
 	}
 
 	if entry.Caller.Limits.hasCap() && spec.unpredictable != nil {
@@ -353,11 +431,12 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 		}
 	}()
 
+	needNative := c.spec.requiresNative != nil && c.spec.requiresNative(c.req.Fields)
 	last := &failure{status: http.StatusServiceUnavailable, code: "no_provider_available", message: "지금은 이 모델에 답할 수 있는 LLM이 없습니다. 잠시 후 다시 시도하세요"}
 	queue := []model{first}
 	if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
 		routed := g.route(ctx, c.req.Alias, c.req.Task, first)
-		if c.spec.bridge != nil {
+		if c.spec.bridge != nil && !needNative {
 			queue = routed
 		} else {
 			queue = g.filterModels(routed, c.spec.allowProvider)
@@ -446,11 +525,11 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 					findCtx, cancelFind := context.WithTimeout(ctx, 3*time.Second)
 					low, findErr := g.findModel(findCtx, caller.Limits.LowCostAlias)
 					cancelFind()
-					if findErr == nil && (c.spec.bridge != nil || c.spec.allowProvider(low.Provider)) {
+					if findErr == nil && ((c.spec.bridge != nil && !needNative) || c.spec.allowProvider(low.Provider)) {
 						queue = []model{low}
 						if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
 							routed := g.route(ctx, caller.Limits.LowCostAlias, c.req.Task, low)
-							if c.spec.bridge != nil {
+							if c.spec.bridge != nil && !needNative {
 								queue = routed
 							} else {
 								queue = g.filterModels(routed, c.spec.allowProvider)

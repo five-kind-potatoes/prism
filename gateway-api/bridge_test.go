@@ -355,3 +355,146 @@ func TestResponsesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		t.Errorf("Codex → Gemini 사용량 오류: %+v", e2.Usage)
 	}
 }
+
+// TestResponsesPreviousResponseIDNeverBridges는 previous_response_id가 있는 이어 말하기 요청이
+// 비-OpenAI 브릿지(vLLM·Gemini)로 흘러가 이전 맥락을 버리는 일이 없고,
+// 네이티브 OpenAI 별칭으로 우회하거나 네이티브 별칭이 없으면 400 unsupported_parameter로 거부하는지 검증한다.
+func TestResponsesPreviousResponseIDNeverBridges(t *testing.T) {
+	// 1. responsesToChatRequest 단위 검증: previous_response_id가 null이 아니면 errUnsupported
+	_, err := responsesToChatRequest(nativeRequest{
+		Alias: "prism-local",
+		Fields: map[string]json.RawMessage{
+			"model":                json.RawMessage(`"prism-local"`),
+			"previous_response_id": json.RawMessage(`"resp_prev_99"`),
+			"input":                json.RawMessage(`"이어서 설명해줘"`),
+		},
+	}, model{Provider: "local", Name: "qwen-32b"})
+	if err == nil {
+		t.Fatal("previous_response_id가 있는데 responsesToChatRequest가 변환을 허용함")
+	}
+
+	// 2. Auto Router가 local을 골랐지만 네이티브 OpenAI 별칭(prism-codex)이 등록돼 있으면 네이티브 /v1/responses로 우회한다
+	var gotPath string
+	var gotBody map[string]any
+	bridgeCalled := false
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		if r.URL.Path != "/v1/responses" {
+			bridgeCalled = true
+			http.Error(w, "should not bridge", http.StatusInternalServerError)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{
+			"id":"resp_next","object":"response","status":"completed","model":"gpt-5.4",
+			"output":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"이전 대화 이어받음"}]}],
+			"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}
+		}`)
+	}, nil, func(g *gateway) {
+		base := g.providers["fake"].BaseURL
+		g.providers["local"] = provider{BaseURL: base, Local: true, Adapter: vllmAdapter}
+		g.providers["gemini"] = provider{BaseURL: base, NeedsKey: true, Adapter: defaultGeminiAdapter}
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-fast", Difficulty: "easy", Reason: "embedding"}
+		}
+		g.findModel = func(_ context.Context, alias string) (model, error) {
+			switch alias {
+			case "prism-fast":
+				return model{Provider: "local", Name: "qwen-32b"}, nil
+			case "prism-smart":
+				return model{Provider: "gemini", Name: "gemini-2.5-flash"}, nil
+			case "prism-codex":
+				return model{Provider: "fake", Name: "gpt-5.4"}, nil
+			default:
+				return model{}, errModelNotFound
+			}
+		}
+		g.listAliasInfos = func(context.Context) ([]aliasInfo, error) {
+			return []aliasInfo{
+				{Alias: "prism-fast", Provider: "local"},
+				{Alias: "prism-smart", Provider: "gemini"},
+				{Alias: "prism-codex", Provider: "fake"},
+			}, nil
+		}
+	})
+
+	req1, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
+		"model":"prism-auto",
+		"previous_response_id":"resp_prev_1",
+		"input":"아까 말한 함수 마저 써줘"
+	}`))
+	req1.Header.Set("Authorization", "Bearer prism-key")
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, _ := io.ReadAll(resp1.Body)
+	resp1.Body.Close()
+	if resp1.StatusCode != 200 || bridgeCalled || gotPath != "/v1/responses" {
+		t.Fatalf("네이티브 OpenAI 우회 실패: status=%d path=%q bridgeCalled=%v body=%s", resp1.StatusCode, gotPath, bridgeCalled, b1)
+	}
+	if gotBody["previous_response_id"] != "resp_prev_1" || gotBody["model"] != "gpt-5.4" {
+		t.Errorf("previous_response_id 또는 모델명 누락: %v", gotBody)
+	}
+	if resp1.Header.Get("X-Prism-Routed-Alias") != "prism-codex" {
+		t.Errorf("우회된 별칭 헤더 불일치: %q", resp1.Header.Get("X-Prism-Routed-Alias"))
+	}
+	e1 := nextLog(t, logs)
+	if e1.Alias != "prism-codex" || e1.Model.Provider != "fake" || e1.RouteReason != "native_required" {
+		t.Errorf("네이티브 우회 로그 불일치: %+v", e1)
+	}
+
+	// 3. 사용 가능한 네이티브 OpenAI 별칭이 전혀 없으면 브릿지로 보내지 않고 400 unsupported_parameter를 돌려준다
+	upstreamHit := false
+	baseURL2, logs2 := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		upstreamHit = true
+		http.Error(w, "must not call upstream", http.StatusInternalServerError)
+	}, nil, func(g *gateway) {
+		base := g.providers["fake"].BaseURL
+		g.providers["local"] = provider{BaseURL: base, Local: true, Adapter: vllmAdapter}
+		g.providers["gemini"] = provider{BaseURL: base, NeedsKey: true, Adapter: defaultGeminiAdapter}
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-fast", Difficulty: "easy", Reason: "embedding"}
+		}
+		g.findModel = func(_ context.Context, alias string) (model, error) {
+			switch alias {
+			case "prism-fast":
+				return model{Provider: "local", Name: "qwen-32b"}, nil
+			case "prism-smart":
+				return model{Provider: "gemini", Name: "gemini-2.5-flash"}, nil
+			default:
+				return model{}, errModelNotFound
+			}
+		}
+		g.listAliasInfos = func(context.Context) ([]aliasInfo, error) {
+			return []aliasInfo{
+				{Alias: "prism-fast", Provider: "local"},
+				{Alias: "prism-smart", Provider: "gemini"},
+			}, nil
+		}
+	})
+
+	req2, _ := http.NewRequest("POST", baseURL2+"/v1/responses", strings.NewReader(`{
+		"model":"prism-auto",
+		"previous_response_id":"resp_prev_2",
+		"input":"이어서 답해줘"
+	}`))
+	req2.Header.Set("Authorization", "Bearer prism-key")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if upstreamHit {
+		t.Fatal("네이티브 OpenAI 별칭이 없는데 비-OpenAI 업스트림을 호출함")
+	}
+	if resp2.StatusCode != http.StatusBadRequest || !strings.Contains(string(b2), "unsupported_parameter") || !strings.Contains(string(b2), "previous_response_id") {
+		t.Fatalf("예상 400 unsupported_parameter와 다름: %d %s", resp2.StatusCode, b2)
+	}
+	e2 := nextLog(t, logs2)
+	if e2.Status != http.StatusBadRequest || e2.ErrorCode != "unsupported_parameter" {
+		t.Errorf("거부 로그 불일치: %+v", e2)
+	}
+}
