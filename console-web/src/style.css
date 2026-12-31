@@ -823,6 +823,34 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 }
 
 /* 계정, 권한, 작업 기록 */
+/* 조직도. 칸의 위아래 여백을 없애야 줄과 줄 사이의 세로선이 이어진다 */
+.org-table thead button { margin-left: 12px; color: var(--blue-dark); }
+.org-table tbody :is(th, td) { padding-block: 0; }
+.org-table tbody th { font-weight: 400; }
+.org-table .org-parent :is(th, td) { font-weight: var(--strong); }
+.org-table .org-parent { background: color-mix(in srgb, var(--ground) 60%, transparent); }
+.org-table td:last-child button { height: 32px; margin-block: 6px; font-weight: 400; }
+.org-name { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.org-name > svg { flex: none; color: var(--muted); }
+.org-name button.icon { flex: none; width: 28px; height: 28px; min-height: 0; }
+.org-name button.icon svg { transition: transform 0.15s; }
+.org-name button[aria-expanded='true'] svg { transform: rotate(90deg); }
+.org-table .org-parent .org-name > span:not(.tag) { font-weight: var(--strong); }
+.org-leaf { flex: none; width: 28px; }
+.org-rail + .org-leaf { border-top: 1px solid var(--edge); }
+/* 단계마다 한 칸. 접기 단추의 가운데에 맞춰 선을 긋는다 */
+.org-rail { position: relative; flex: none; align-self: stretch; width: 28px; margin-right: -8px; }
+.org-rail::before { content: ''; position: absolute; top: 0; bottom: 0; left: 14px; }
+.org-rail.on::before, .org-rail.turn::before { border-left: 1px solid var(--edge); }
+.org-rail.turn:not(.on)::before { bottom: 50%; }
+.org-rail.turn::after { content: ''; position: absolute; top: 50%; left: 14px; width: 14px; border-top: 1px solid var(--edge); }
+.org-delete { justify-self: start; }
+@media (max-width: 760px) {
+  .org-table tbody tr { grid-template-columns: 1fr 1fr auto; padding-block: 0 8px; }
+  .org-table tbody th { grid-column: 1 / 3; }
+  .org-table tbody td:last-child { grid-area: 1 / 3; }
+  .org-table td:not(:last-child) { font-size: var(--size-s); }
+}
 .account-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .granted { display: block; }
 .permission-dialog { width: min(520px, calc(100vw - 32px)); }

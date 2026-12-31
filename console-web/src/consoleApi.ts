@@ -284,6 +284,9 @@ export const consoleApi = {
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
   importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),
   /** 전체 관리자만 할 수 있다 */
+  renameTeam: (teamId: number, name: string) => call<Team>('PATCH', `/teams/${teamId}`, { name }),
+  /** 아래 조직, 직원, 키, 사용 기록이 있으면 서버가 거절한다 */
+  deleteTeam: (teamId: number) => call<void>('DELETE', `/teams/${teamId}`),
   previewOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import/preview', { rows }),
   importOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import', { rows }),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),

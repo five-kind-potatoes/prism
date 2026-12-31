@@ -195,6 +195,56 @@ def list_teams(teams: AllowedTeams) -> list[Team]:
         return [Team(**row) for row in cur]
 
 
+@router.patch("/{team_id}", tags=["팀"], summary="팀 이름 바꾸기")
+def rename_team(team_id: TeamId, body: NewTeam) -> Team:
+    """키, 예산, 사용 기록은 팀 번호로 이어져 있어 그대로다. 전체 관리자만 할 수 있다."""
+    try:
+        with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                SQL("UPDATE teams SET name = %s WHERE id = %s RETURNING {}").format(
+                    TEAM_COLUMNS
+                ),
+                (body.name, team_id),
+            )
+            row = cur.fetchone()
+    except errors.UniqueViolation as error:
+        raise HTTPException(409, "같은 이름의 팀이 이미 있습니다") from error
+    if row is None:
+        raise HTTPException(404, "팀을 찾을 수 없습니다")
+    return Team(**row)
+
+
+@router.delete("/{team_id}", status_code=204, tags=["팀"], summary="팀 지우기")
+def delete_team(team_id: TeamId) -> None:
+    """아무것도 이어지지 않은 팀만 지운다. 전체 관리자만 할 수 있다.
+
+    키와 사용 기록이 있는 팀을 지우면 지난 비용을 누가 냈는지 알 수 없게 된다.
+    """
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT 1 FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+        if cur.fetchone() is None:
+            raise HTTPException(404, "팀을 찾을 수 없습니다")
+        cur.execute(
+            """
+            SELECT EXISTS (SELECT 1 FROM teams WHERE parent_id = %(id)s) AS "아래 조직",
+                   EXISTS (SELECT 1 FROM login_accounts WHERE team_id = %(id)s) AS "직원",
+                   EXISTS (SELECT 1 FROM services WHERE team_id = %(id)s)
+                       OR EXISTS (SELECT 1 FROM api_keys WHERE team_id = %(id)s)
+                       AS "Prism 키",
+                   EXISTS (SELECT 1 FROM request_logs WHERE team_id = %(id)s)
+                       OR EXISTS (SELECT 1 FROM budget_months WHERE team_id = %(id)s)
+                       OR EXISTS (SELECT 1 FROM budget_alerts WHERE team_id = %(id)s)
+                       AS "사용 기록"
+            """,
+            {"id": team_id},
+        )
+        if left := [name for name, is_there in cur.fetchone().items() if is_there]:
+            raise HTTPException(
+                409, f"지울 수 없습니다. 남아 있는 것: {', '.join(left)}"
+            )
+        cur.execute("DELETE FROM teams WHERE id = %s", (team_id,))
+
+
 @router.put("/{team_id}/parent", tags=["팀"], summary="위 조직 정하기")
 def set_parent(team_id: TeamId, body: Parent) -> Team:
     """다음 요청부터 바로 적용된다. 이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨진다.

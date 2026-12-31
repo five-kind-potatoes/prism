@@ -114,3 +114,29 @@ def test_없는_팀과_틀린_값은_거부한다(orgs):
     budget = f"/teams/{orgs[0]}/org-budget"
     assert client.put(budget, json={"org_budget_usd": -1}).status_code == 422
     assert client.put(budget, json={"org_budget_usd": None}).status_code == 200
+
+
+def test_이름을_바꿔도_키와_예산은_그대로다(orgs):
+    team, other, _ = orgs
+    client.patch(f"/teams/{team}/limits", json={"monthly_budget_usd": 7})
+    name = f"test-{uuid.uuid4()}"
+    renamed = client.patch(f"/teams/{team}", json={"name": f" {name} "}).json()
+    assert (renamed["name"], float(renamed["monthly_budget_usd"])) == (name, 7)
+    assert client.patch(f"/teams/{other}", json={"name": name}).status_code == 409
+    assert client.patch(f"/teams/{team}", json={"name": " "}).status_code == 422
+    assert client.patch(f"/teams/{2**62}", json={"name": "없음"}).status_code == 404
+
+
+def test_아무것도_이어지지_않은_팀만_지운다(orgs):
+    company, division, team = orgs
+    put_under(division, company)
+    refused = client.delete(f"/teams/{company}")
+    assert refused.status_code == 409
+    assert refused.json()["detail"].endswith("남아 있는 것: 아래 조직")
+    spend(team, 1)
+    assert (
+        client.delete(f"/teams/{team}").json()["detail"].endswith("Prism 키, 사용 기록")
+    )
+    assert client.delete(f"/teams/{division}").status_code == 204
+    assert client.delete(f"/teams/{division}").status_code == 404
+    assert client.delete(f"/teams/{company}").status_code == 204
