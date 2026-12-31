@@ -1,8 +1,10 @@
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app.learned import MAX_CHARS, LearnedRouter
 from app.router import DifficultyRouter, RouteFeatures, load_router_from_env
 
 
@@ -30,15 +32,23 @@ class RouteResponse(BaseModel):
     matched_example: str
     router_version: str
     latency_ms: float
+    # 학습한 라우터의 판단. 아직 참고용이라 alias에는 반영하지 않는다
+    learned_alias: str | None = None
+    learned_score: float | None = None
+    learned_version: str | None = None
 
 
-def create_app(router_instance: DifficultyRouter | None = None) -> FastAPI:
+def create_app(
+    router_instance: DifficultyRouter | None = None,
+    learned: LearnedRouter | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if router_instance is not None:
             app.state.router = router_instance
         else:
             app.state.router = load_router_from_env()
+        app.state.learned = learned or (LearnedRouter.load() if router_instance is None else None)
         yield
 
     app = FastAPI(title="Prism Difficulty Router API", lifespan=lifespan)
@@ -61,6 +71,18 @@ def create_app(router_instance: DifficultyRouter | None = None) -> FastAPI:
         r: DifficultyRouter | None = getattr(app.state, "router", None)
         if r is None:
             raise HTTPException(status_code=503, detail="라우터 모델이 아직 준비되지 않았습니다")
+        started = time.perf_counter()
+        learned_result: dict[str, object] = {}
+        vector = None
+        model: LearnedRouter | None = app.state.learned
+        if model is not None and body.query.strip():
+            vector = r.encoder.encode([body.query.strip()[:MAX_CHARS]])[0]
+            score = model.score(vector)
+            learned_result = {
+                "learned_alias": r.fast_alias if score >= model.threshold else r.smart_alias,
+                "learned_score": round(score, 4),
+                "learned_version": model.version,
+            }
         decision = r.route(
             body.query,
             RouteFeatures(
@@ -72,6 +94,7 @@ def create_app(router_instance: DifficultyRouter | None = None) -> FastAPI:
                 ref_chars=body.features.ref_chars,
                 has_tools=body.features.has_tools,
             ),
+            vector,
         )
         return RouteResponse(
             alias=decision.alias,
@@ -81,7 +104,8 @@ def create_app(router_instance: DifficultyRouter | None = None) -> FastAPI:
             reason=decision.reason,
             matched_example=decision.matched_example,
             router_version=decision.router_version,
-            latency_ms=decision.latency_ms,
+            latency_ms=round((time.perf_counter() - started) * 1000, 2),
+            **learned_result,
         )
 
     return app

@@ -77,6 +77,7 @@ services:
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}   # console-api와 같은 값이어야 한다
       ROUTER_URL: http://router-api:8000
       ROUTER_TIMEOUT_MS: ${ROUTER_TIMEOUT_MS:-200}
+      ROUTER_RECORD_ONLY: ${ROUTER_RECORD_ONLY:-}   # true면 라우터의 판단은 기록만 하고 모두 prism-smart로 보낸다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}

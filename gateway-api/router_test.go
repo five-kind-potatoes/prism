@@ -197,3 +197,42 @@ func (noopBudget) reserve(context.Context, *requestLog, money, money) (*hold, er
 }
 func (noopBudget) extend(context.Context, *hold, money, money) error { return nil }
 func (noopBudget) settle(context.Context, *hold, money, *requestLog) {}
+
+func TestRecordOnlyAlwaysUsesSmart(t *testing.T) {
+	answer := `{"alias":"prism-fast","difficulty":"easy","p_fast":0.9,"reason":"embedding_router","learned_alias":"prism-smart","learned_score":-0.2}`
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	t.Setenv("ROUTER_URL", srv.URL)
+
+	pick := func(recordOnly string) routeDecision {
+		t.Setenv("ROUTER_RECORD_ONLY", recordOnly)
+		return newHTTPRouterFromEnv()(context.Background(), chatRequest{})
+	}
+
+	// 기록만: 학습한 라우터의 판단이 이유에 남고 항상 고성능으로 보낸다
+	d := pick("true")
+	if d.Alias != "prism-smart" || d.Reason != "record_only_smart" || d.Judged != "prism-fast" || d.LearnedScore != -0.2 {
+		t.Fatalf("기록만 할 때의 판단이 다름: %+v", d)
+	}
+	answer = strings.Replace(answer, `"learned_alias":"prism-smart"`, `"learned_alias":"prism-fast"`, 1)
+	if d := pick("true"); d.Alias != "prism-smart" || d.Reason != "record_only_fast" {
+		t.Fatalf("저비용으로 판단해도 고성능으로 보내야 함: %+v", d)
+	}
+
+	// 꺼져 있으면 지금처럼 라우터의 선택을 따른다
+	for _, off := range []string{"", "false"} {
+		if d := pick(off); d.Alias != "prism-fast" || d.Reason != "embedding_router" {
+			t.Fatalf("ROUTER_RECORD_ONLY=%q일 때 기존 동작이 바뀜: %+v", off, d)
+		}
+	}
+
+	// 라우터가 고장 나도 고성능으로 보내고 고장을 기록한다
+	status = http.StatusInternalServerError
+	if d := pick("true"); d.Alias != "prism-smart" || d.Reason != "router_fallback" {
+		t.Fatalf("고장 났을 때의 판단이 다름: %+v", d)
+	}
+}

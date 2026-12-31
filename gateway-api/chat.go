@@ -123,6 +123,10 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		decision := g.chooseAlias(r.Context(), req)
 		writeRouteHeaders(w, decision)
+		if decision.HasScore { // 두 라우터를 비교하기 위한 기록. 질문 내용은 남기지 않는다
+			log.Printf("라우터 판단: id=%s sent=%s current=%s current_score=%.4f learned=%q learned_score=%.4f",
+				id, decision.Alias, decision.Judged, decision.Score, decision.LearnedAlias, decision.LearnedScore)
+		}
 		req.Alias = decision.Alias
 		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, decision.Alias, decision.Reason
 
