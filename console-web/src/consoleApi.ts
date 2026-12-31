@@ -128,6 +128,8 @@ export type RequestLog = {
   personal_info: Record<string, number> | null
   /** 그대로 보내고 기록만 한 값. 가드레일에서 "기록만"으로 정한 항목이다 */
   logged_info: Record<string, number> | null
+  /** 질문이 회사 기밀인 정도(0~1). 검사하지 않았으면 비어 있다 */
+  confidential_score: number | null
   first_token_ms: number | null
   latency_ms: number
   created_at: string
@@ -285,7 +287,7 @@ export const needsKey = (provider: string) => provider === 'openai' || provider 
 export type Fallbacks = { task_name: string; models: Target[] }
 
 /** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
-export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password' | 'name' | 'address'
+export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password' | 'name' | 'address' | 'confidential'
 /** 검사 항목을 묶어 보이는 이름 */
 export type Category = '고유식별정보' | '금융정보' | '연락처' | '인증정보' | '회사 정보'
 /** 검사 항목. 여러 가드레일에 담을 수 있다 */
@@ -309,7 +311,7 @@ type GuardAction = { action: 'block' | 'mask' | 'log' }
 export type GuardrailMember = GuardAction & { id: number }
 export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
-export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
+export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
 export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */

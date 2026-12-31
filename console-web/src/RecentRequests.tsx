@@ -350,6 +350,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ...Object.entries(r.personal_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 ${r.error_code === 'personal_info_blocked' ? '차단' : '마스킹'}`]),
             ...Object.entries(r.logged_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 기록만`]),
+            ...(r.confidential_score === null ? [] : [['기밀 점수', `${Math.round(r.confidential_score * 100)}점`] as [string, string]]),
             ...(r.personal_info || r.logged_info ? [] : [['탐지 항목', '없음'] as [string, string]]),
           ]}
         />

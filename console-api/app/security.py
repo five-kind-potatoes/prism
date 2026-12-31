@@ -28,8 +28,10 @@ MANY_LOCKS = 2  # 하루에 로그인이 이만큼 잠기면 심각
 MAX_HITS = 50  # 팝업에 보여줄 요청 수
 
 # 처음부터 켜져 있는 검사. 어느 가드레일에도 없거나 기록만 하면 꺼진 것으로 본다
-# 이름과 주소는 찾는 서버(pii-api)가 따로 있어 관리자가 담아야 켜진다
-DEFAULT_CHECKS = tuple(c for c in BUILT_IN_NAMES if c not in ("name", "address"))
+# 이름, 주소, 기밀 질문은 찾는 서버(pii-api)가 따로 있어 관리자가 담아야 켜진다
+DEFAULT_CHECKS = tuple(
+    c for c in BUILT_IN_NAMES if c not in ("name", "address", "confidential")
+)
 SERIOUS_CHECKS = {"rrn", "passport", "license", "card", "password", "key"}
 
 Result = Literal[

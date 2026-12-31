@@ -155,7 +155,7 @@ function Detail({
                 value={i.act}
                 onChange={(e) => change({ items: draft.items.map((o) => (o.id === i.id ? { ...o, act: e.target.value as Act } : o)) })}
               >
-                {actsFor(i.how).map((a) => (
+                {actsFor(i).map((a) => (
                   <option key={a} value={a}>
                     {ACTS[a]}
                   </option>

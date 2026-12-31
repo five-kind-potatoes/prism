@@ -157,7 +157,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		var blocked errBlocked
 		switch {
 		case errors.As(err, &blocked):
-			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+			entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "personal_info_blocked"
 			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 		default:
@@ -168,7 +168,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		record()
 		return
 	}
-	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+	entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		spec.writeErr(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)

@@ -51,7 +51,7 @@ export type Item = {
 /** 가드레일에 담은 항목. 처리는 가드레일마다 정한다 */
 export type Member = Item & { act: Act }
 type Ready = Record<BuiltIn, [body: string, rule: string, act: Act, name: string, category: Category]>
-/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리, 이름, 카테고리. 이름은 서버의 BUILT_IN_NAMES와 같다. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있고, 이름과 주소는 pii-api의 모델이 찾는다 */
+/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리, 이름, 카테고리. 이름은 서버의 BUILT_IN_NAMES와 같다. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있고, 이름과 주소, 기밀 질문은 pii-api의 모델이 찾는다 */
 const READY: Ready = {
   rrn: [
     '900101-1234567, 외국인등록번호 포함',
@@ -70,6 +70,7 @@ const READY: Ready = {
   password: ['비밀번호: abcd1234!', '비밀번호, 비번, 암호, password, pw 뒤에 적은 값. 숫자나 기호가 든 4자 이상만 찾음', 'block', '비밀번호', '인증정보'],
   name: ['박지훈', 'AI 모델이 문장을 읽고 사람 이름을 찾음. 드문 이름은 놓칠 수 있음', 'mask', '이름', '연락처'],
   address: ['서울시 강남구 테헤란로 12', 'AI 모델이 문장을 읽고 동, 도로명, 건물까지 적은 주소를 찾음. 서울처럼 지역 이름만 있으면 찾지 않음', 'mask', '주소', '연락처'],
+  confidential: ['발표 전인데 3분기 매출이 120억에서 80억으로 줄었어', 'AI 모델이 질문마다 기밀 점수를 매김. 막지 않고 70점이 넘으면 기록', 'log', '기밀 질문', '회사 정보'],
 }
 /** 문장 시험에 넣는 지어낸 값 */
 const SAMPLES: Record<BuiltIn, string> = {
@@ -84,6 +85,7 @@ const SAMPLES: Record<BuiltIn, string> = {
   password: 'abcd1234!',
   name: '박지훈',
   address: '서울시 강남구 테헤란로 12',
+  confidential: '발표 전인데 3분기 매출이 120억에서 80억으로 줄었어',
 }
 /** 지워서 목록에 없는 기본 제공 항목. 찾는 규칙이 코드에 있어 직접 만들 수 없으므로 다시 넣게 한다 */
 export const lostItems = (items: Item[]): Item[] =>

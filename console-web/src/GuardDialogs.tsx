@@ -27,7 +27,8 @@ const ActLabel = ({ act, past }: { act: Act; past?: boolean }) => (
   <span className={`status ${LOOK[act]}`}>{past ? { block: '막음', mask: '가림', log: '기록' }[act] : ACTS[act]}</span>
 )
 const HOW_KEYS = Object.keys(HOWS) as How[]
-export const actsFor = (how: How) => (['block', 'mask', 'log'] as Act[]).filter((a) => how !== 'ai' || a !== 'mask')
+/** 기밀 질문은 틀릴 때가 있어 기록만 한다. 서버도 다른 처리를 받지 않는다 */
+export const actsFor = ({ how, built }: Item) => (['block', 'mask', 'log'] as Act[]).filter((a) => (built === 'confidential' ? a === 'log' : how !== 'ai' || a !== 'mask'))
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null),
@@ -146,7 +147,7 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
   )
 }
 
-function TrialView({ items, result: { result, parts, message } }: Trial) {
+function TrialView({ items, result: { result, parts, message, confidential } }: Trial) {
   // 게이트웨이의 기록과 똑같이 같은 값은 한 건으로 센다
   const masked: Record<string, Set<string>> = {}
   for (const { text, item } of parts) if (item !== null && items[item].act === 'mask') (masked[items[item].name] ??= new Set()).add(text)
@@ -171,6 +172,13 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
                 <ActLabel act={items[item].act} past />
               </li>
             ),
+        )}
+        {confidential !== null && (
+          <li>
+            <b>기밀 질문</b>
+            <span className="muted">{Math.round(confidential * 100)}점</span>
+            {confidential > 0.7 ? <ActLabel act="log" past /> : <span className="muted small">70점 이하</span>}
+          </li>
         )}
         {items
           .filter(({ how }) => how === 'ai')
@@ -337,8 +345,8 @@ export function ItemForm({
                   <b>{g.body}</b> {g.rule}
                 </p>
               </div>
-              {/* 이름과 주소는 번호가 아니라 예시를 더할 수 없다 */}
-              {g.built !== 'name' && g.built !== 'address' && (
+              {/* 이름, 주소, 기밀 질문은 번호가 아니라 예시를 더할 수 없다 */}
+              {g.built !== 'name' && g.built !== 'address' && g.built !== 'confidential' && (
               <label>
                 추가할 번호 예시
                 <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
@@ -417,16 +425,18 @@ export function ItemForm({
               </select>
             </label>
           )}
-          <label>
-            제외할 값
-            <input
-              id="rail-skip"
-              maxLength={500}
-              value={g.skip}
-              placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
-              onChange={(e) => set({ skip: e.target.value })}
-            />
-          </label>
+          {g.built !== 'confidential' && (
+            <label>
+              제외할 값
+              <input
+                id="rail-skip"
+                maxLength={500}
+                value={g.skip}
+                placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
+                onChange={(e) => set({ skip: e.target.value })}
+              />
+            </label>
+          )}
           {g.how === 'ai' && (
             <div className="rail-field">
               <div className="row">
@@ -441,7 +451,7 @@ export function ItemForm({
               <span className="small muted">{'{판단 기준}, {제외할 값} 자리에 위에 적은 내용이 들어감'}</span>
             </div>
           )}
-          {g.how !== 'ai' && (
+          {g.how !== 'ai' && g.built !== 'confidential' && (
             <label>
               시험 문장
               <input id="rail-try" maxLength={300} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />

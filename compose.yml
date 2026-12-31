@@ -108,7 +108,7 @@ services:
       ROUTER_TIMEOUT_MS: ${ROUTER_TIMEOUT_MS:-200}
       ROUTER_RECORD_ONLY: ${ROUTER_RECORD_ONLY:-}   # true면 라우터의 판단은 기록만 하고 모두 prism-smart로 보낸다
       ROUTER_USE_LEARNED: ${ROUTER_USE_LEARNED:-}   # true면 학습한 라우터의 판단대로 보낸다
-      PII_URL: http://pii-api:8000   # 가드레일에 이름이나 주소를 담았을 때만 부른다
+      PII_URL: http://pii-api:8000   # 가드레일에 이름, 주소, 기밀 질문을 담았을 때만 부른다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}
@@ -132,12 +132,16 @@ services:
   # 글에서 이름과 주소를 찾는 모델. 모델 파일(model.onnx, tokenizer.json)은 저장소에 없어 따로 받아야 한다
   # .env에 COMPOSE_PROFILES=pii와 PII_MODEL_DIR(파일이 있는 폴더)를 적으면 함께 켜진다
   # 꺼져 있는데 가드레일에 이름이나 주소를 담으면, 검사하지 못한 질문이 나가지 않게 모든 질문을 막는다
+  # 기밀 질문의 점수도 매긴다. 모델 파일(model.onnx, tokenizer.json, words.json)이 있는 폴더를 CONFIDENTIAL_MODEL_DIR에 적는다
+  # 이 점수는 기록만 하므로 파일이 없거나 꺼져 있어도 질문을 막지 않는다
   pii-api:
     profiles: [pii]
     build: ./pii-api
     environment:
       PII_THREADS: 4
-    volumes: ["${PII_MODEL_DIR:-./pii-api/model}:/model:ro"]
+    volumes:
+      - ${PII_MODEL_DIR:-./pii-api/model}:/model:ro
+      - ${CONFIDENTIAL_MODEL_DIR:-./pii-api/confidential-model}:/confidential:ro
 
   # docker compose run --rm --build pii-test 로 실행할 때만 켜진다. 모델 파일이 없어도 된다
   pii-test:

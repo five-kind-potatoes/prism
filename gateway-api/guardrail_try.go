@@ -29,7 +29,7 @@ type tryPart struct {
 }
 
 // tryGuardrails는 문장 하나를 실제 질문과 같은 코드로 검사해 보여준다. 문장은 저장하거나 LLM에 보내지 않는다.
-func tryGuardrails(ask findPeople) http.HandlerFunc {
+func tryGuardrails(ask findPeople, score scoreQuestion) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		refuse := func(message string) {
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", message)
@@ -64,6 +64,12 @@ func tryGuardrails(ask findPeople) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "이름과 주소를 검사하는 서버에 연결할 수 없습니다")
 			return
 		}
+		confidential, err := g.confidential(r.Context(), body.Text, score)
+		if err != nil {
+			log.Printf("문장 시험 실패: %v", err)
+			writeError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "기밀 점수를 매기는 서버에 연결할 수 없습니다")
+			return
+		}
 		masked, err := maskFields(fields, g)
 		var blocked errBlocked
 		if err != nil && !errors.As(err, &blocked) {
@@ -88,7 +94,7 @@ func tryGuardrails(ask findPeople) http.HandlerFunc {
 		}
 		add(body.Text[done:], nil)
 
-		result, answer := "pass", object{"parts": parts, "message": "", "sent": ""}
+		result, answer := "pass", object{"parts": parts, "message": "", "sent": "", "confidential": confidential}
 		switch {
 		case blocked.kinds != nil:
 			result, answer["message"] = actBlock, blocked.Error()

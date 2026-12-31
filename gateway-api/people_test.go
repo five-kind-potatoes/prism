@@ -50,7 +50,7 @@ func TestPeople(t *testing.T) {
 		t.Run(tt.title, func(t *testing.T) {
 			var asked []string
 			rules := makeGuards(t, tt.items...)
-			check := checkWith(func(context.Context) ([]rule, error) { return rules, nil }, fakePeople(&asked))
+			check := checkWith(func(context.Context) ([]rule, error) { return rules, nil }, fakePeople(&asked), nil)
 			body, _ := json.Marshal(object{"model": "a", "messages": []object{{"role": "user", "content": tt.in}}})
 			req, err := parseChat(body)
 			if err != nil {

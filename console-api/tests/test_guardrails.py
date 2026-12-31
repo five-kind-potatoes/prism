@@ -437,6 +437,7 @@ def test_문장_시험은_게이트웨이가_하고_기록하지_않는다(answe
         "parts": [{"text": "010-1234-5678", "item": 0}],
         "sent": "[전화번호_1]",
         "message": "",
+        "confidential": 0.4,
     }
     sent = answer(200, reply)
     before = last_action()
@@ -493,6 +494,15 @@ def test_사내_LLM이_꺼져_있으면_알린다(answer):
     response = client.post("/guardrails/suggest", json={"name": "연봉"})
     assert response.status_code == 502 and "사내 LLM" in response.json()["detail"]
     assert len(sent) == 1, "다른 AI로 다시 보내지 않는다"
+
+
+def test_기밀_질문은_기록만_할_수_있다(new):
+    item = built_in("confidential")
+    guardrail = new((item, "log"))
+    for action in ("block", "mask"):
+        items = [{"id": item["id"], "action": action}]
+        assert save(guardrail, items=items).status_code == 400
+    assert save_item(item, skip_values=["매출"]).status_code == 400
 
 
 def test_콘솔용_키가_없으면_알린다(monkeypatch):

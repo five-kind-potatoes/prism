@@ -37,6 +37,7 @@ BuiltIn = Literal[
     "key",
     "name",
     "address",
+    "confidential",
 ]
 Category = Literal["고유식별정보", "금융정보", "연락처", "인증정보", "회사 정보"]
 # 기본 제공 항목의 이름. 콘솔 화면의 READY와 같다
@@ -52,6 +53,7 @@ BUILT_IN_NAMES: dict[str, str] = {
     "key": "비밀 키",
     "name": "이름",
     "address": "주소",
+    "confidential": "기밀 질문",
 }
 # request_logs.personal_info에는 게이트웨이가 정한 이름으로 남는다. 키만 이름이 다르다
 LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
@@ -174,6 +176,7 @@ class TrialResult(BaseModel):
     parts: list[TrialPart]  # 이어 붙이면 시험한 문장이 된다
     sent: str  # AI에 보낼 내용. 막으면 비어 있다
     message: str  # 막았을 때 직원에게 보일 안내
+    confidential: float | None = None  # 기밀 점수(0~1). 항목에 기밀 질문이 없으면 빈다
 
 
 class ItemName(BaseModel):
@@ -225,6 +228,10 @@ def problem_of(item: Item) -> str:
             return "기본 제공 대상은 이름 변경 불가"
         if item.method != "shape" or item.find_values:
             return "기본 제공 대상은 찾는 규칙 변경 불가"
+        if item.built_in == "confidential" and (
+            item.extra_examples or item.skip_values
+        ):
+            return "기밀 질문은 번호 예시와 제외할 값 사용 불가"
         return ""
     if item.extra_examples:
         return "추가 번호 예시는 기본 제공 대상만 가능"
@@ -367,19 +374,23 @@ def write_members(conn: Connection, guardrail_id: int, members: list[Member]) ->
     )
     # 담는 동안 다른 관리자가 항목을 지우지 못하게 잠근다
     ids = [member.id for member in members]
-    methods = dict(
-        conn.execute(
-            "SELECT id, method FROM guardrail_items WHERE id = ANY(%s) FOR SHARE",
+    items = {
+        item_id: (method, built_in)
+        for item_id, method, built_in in conn.execute(
+            "SELECT id, method, built_in FROM guardrail_items WHERE id = ANY(%s) FOR SHARE",
             (ids,),
-        ).fetchall()
-    )
+        )
+    }
     for position, member in enumerate(members, start=1):
-        if member.id not in methods:
+        if member.id not in items:
             raise HTTPException(
                 409, "지워진 검사 대상이 있음. 새로고침 후 다시 수정 필요"
             )
-        if methods[member.id] == "ai" and member.action == "mask":
+        method, built_in = items[member.id]
+        if method == "ai" and member.action == "mask":
             raise HTTPException(400, "AI 판단은 가리기 불가")
+        if built_in == "confidential" and member.action != "log":
+            raise HTTPException(400, "기밀 질문은 기록만 가능")
         conn.execute(
             "INSERT INTO guardrail_members VALUES (%s, %s, %s, %s)",
             (guardrail_id, member.id, position, member.action),
