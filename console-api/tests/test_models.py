@@ -152,6 +152,11 @@ def test_잘못된_별칭은_거부한다(name):
     assert client.put(f"/aliases/{name}", json=FAKE).status_code == 422
 
 
+@pytest.mark.parametrize("name", ["prism-fast", "prism-smart"])
+def test_Auto_Router가_쓰는_별칭은_지우지_않는다(name):
+    assert client.delete(f"/aliases/{name}").status_code == 409
+
+
 def test_별칭을_지우면_목록과_DB에서_없어진다(alias):
     assert client.put(f"/aliases/{alias}", json=FAKE).status_code == 200
 

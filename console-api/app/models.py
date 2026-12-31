@@ -203,8 +203,12 @@ def set_alias(alias: AliasName, body: Target) -> Alias:
 def delete_alias(alias: AliasName) -> None:
     """대체 순서도 함께 지워진다. 요청 기록은 남는다.
 
-    팀 예산이나 Prism 키가 쓰고 있으면 지우지 않는다.
+    Auto Router가 쓰는 별칭과, 팀 예산이나 Prism 키가 쓰는 별칭은 지우지 않는다.
     """
+    if alias in ("prism-fast", "prism-smart"):
+        raise HTTPException(
+            409, "Auto Router가 쓰는 별칭은 지울 수 없습니다. 연결 모델만 바꾸세요"
+        )
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT 1 FROM model_aliases WHERE alias = %s FOR UPDATE", (alias,))
         if cur.fetchone() is None:

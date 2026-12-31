@@ -70,7 +70,7 @@ export function AliasPage() {
                       <Pencil size={16} aria-hidden />
                     </button>
                   )}
-                  {can('model.edit') && (
+                  {can('model.edit') && !ROUTER_ALIASES.includes(row.alias) && (
                     <button className="icon" aria-label={`${row.alias} 삭제`} title="별칭 삭제" onClick={() => setRemoving(row.alias)}>
                       <Trash2 size={16} aria-hidden />
                     </button>
@@ -105,6 +105,9 @@ export function AliasPage() {
   )
 }
 
+/** prism-auto가 보내는 곳이라 지울 수 없다 */
+const ROUTER_ALIASES = ['prism-fast', 'prism-smart']
+
 function DeleteAlias({ alias, onClose }: { alias: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { isSending, error, send } = useSend()
@@ -123,8 +126,7 @@ function DeleteAlias({ alias, onClose }: { alias: string; onClose: () => void })
       <form onSubmit={remove}>
         <h2>{alias} 별칭을 삭제할까요?</h2>
         <p className="muted">DB에서 지워지고 되돌릴 수 없어요. 이 이름으로 요청하는 서비스는 바로 실패해요.</p>
-        {(alias === 'prism-fast' || alias === 'prism-smart') && <p className="notice danger">Auto Router(prism-auto)가 쓰는 별칭이에요.</p>}
-        {error && (
+          {error && (
           <p role="alert" className="notice danger">
             {error}
           </p>
