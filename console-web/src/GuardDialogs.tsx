@@ -130,6 +130,7 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
 }
 
 function TrialView({ items, result: { result, parts, message } }: Trial) {
+  const masked = [...new Set(parts.flatMap(({ item }) => (item !== null && items[item].act === 'mask' ? [items[item].name] : [])))]
   return (
     <>
       <div className="row">
@@ -162,19 +163,22 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
             </li>
           ))}
       </ul>
-      <h3>직원에게 보일 안내</h3>
-      <blockquote>
-        {/* 챗봇은 막았을 때만 직원에게 알린다. 가린 값은 답변에서 원래 값으로 되돌린다 */}
-        {result === 'block' ? (
-          <>
+      {result === 'block' ? (
+        <>
+          <h3>직원에게 보일 안내</h3>
+          <blockquote>
             {/* client-app/src/lib/gateway.ts의 personal_info_blocked 제목과 똑같이 둔다 */}
             <b>전송 차단</b>
             {`\n${message}`}
-          </>
-        ) : (
-          '안내 없이 답변이 그대로 나갑니다'
-        )}
-      </blockquote>
+          </blockquote>
+        </>
+      ) : (
+        <>
+          {/* 챗봇에는 뜨지 않는 내용이라 제목을 직원 안내와 다르게 둔다 */}
+          <h3>LLM 전송</h3>
+          <blockquote>{result === 'mask' ? `${masked.join(', ')} 가린 뒤 LLM에 전송` : '가린 값 없이 그대로 LLM에 전송'}</blockquote>
+        </>
+      )}
     </>
   )
 }
