@@ -10,7 +10,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.auth import require_admin
+from app.auth import AllowedTeams, require_admin
 from app.db import connect
 
 # 이 파일의 모든 주소는 관리자만 쓸 수 있다
@@ -154,9 +154,18 @@ def create_team(body: NewTeam) -> Team:
 
 
 @router.get("", tags=["팀"], summary="팀 목록")
-def list_teams() -> list[Team]:
+def list_teams(teams: AllowedTeams) -> list[Team]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(SQL("SELECT {} FROM teams ORDER BY id").format(TEAM_COLUMNS))
+        cur.execute(
+            SQL(
+                """
+                SELECT {} FROM teams
+                WHERE %(teams)s::bigint[] IS NULL OR id = ANY(%(teams)s)
+                ORDER BY id
+                """
+            ).format(TEAM_COLUMNS),
+            {"teams": teams},
+        )
         return [Team(**row) for row in cur]
 
 
@@ -272,7 +281,7 @@ def list_keys(team_id: TeamId) -> list[Key]:
 
 
 @keys_router.get("", summary="모든 팀의 키 목록")
-def list_all_keys() -> list[TeamKey]:
+def list_all_keys(teams: AllowedTeams) -> list[TeamKey]:
     """팀마다 따로 부르지 않고 한 번에 본다. 콘솔의 키 관리 화면이 쓴다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -280,8 +289,11 @@ def list_all_keys() -> list[TeamKey]:
                 """
                 SELECT {}, team_id, replaced_at, revoked_at,
                        (SELECT t.name FROM teams t WHERE t.id = team_id) AS team
-                FROM api_keys ORDER BY id
+                FROM api_keys
+                WHERE %(teams)s::bigint[] IS NULL OR team_id = ANY(%(teams)s)
+                ORDER BY id
                 """
-            ).format(KEY_COLUMNS)
+            ).format(KEY_COLUMNS),
+            {"teams": teams},
         )
         return [TeamKey(**row) for row in cur]

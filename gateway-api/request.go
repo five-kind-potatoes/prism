@@ -113,7 +113,7 @@ func (req chatRequest) openAIBody(m model, adapter openAIAdapter) ([]byte, error
 			fields["max_tokens"], _ = json.Marshal(req.MaxTokens)
 		}
 		delete(fields, "max_completion_tokens")
-	} else if isNull(fields["max_completion_tokens"]) && isNull(fields["max_tokens"]) {
+	} else if isNull(fields["max_completion_tokens"]) && isNull(fields["max_tokens"]) && !adapter.noDefaultLimit {
 		fields[limitField], _ = json.Marshal(req.MaxTokens) // 상한이 있어야 최대 비용을 알 수 있다
 	}
 

@@ -5,12 +5,13 @@ import { consoleApi } from './consoleApi'
 import { exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can, ifCan } from './login'
 import { pageLink } from './menu'
 
 export const TEAM_PAGE = '조직/조직관리'
 
 const load = async () => {
-  const [teams, usage, keys] = await Promise.all([consoleApi.teams(), consoleApi.usage(), consoleApi.keys()])
+  const [teams, usage, keys] = await Promise.all([consoleApi.teams(), ifCan('budget.view', consoleApi.usage, []), ifCan('key.view', consoleApi.keys, [])])
   return teams.map((team) => ({
     ...team,
     requests: usage.find((u) => u.team_id === team.id)?.requests ?? 0,
@@ -52,8 +53,8 @@ export function TeamPage() {
             {data.map((team) => (
               <tr key={team.id}>
                 <th scope="row">{team.name}</th>
-                <td data-label="키를 쓰는 서비스">{team.services}개</td>
-                <td data-label="이번 달 요청">{team.requests.toLocaleString('ko-KR')}건</td>
+                <td data-label="키를 쓰는 서비스">{can('key.view', team.id) ? `${team.services}개` : '-'}</td>
+                <td data-label="이번 달 요청">{can('budget.view', team.id) ? `${team.requests.toLocaleString('ko-KR')}건` : '-'}</td>
                 <td data-label="등록일">{exactTime(team.created_at).slice(0, 10)}</td>
               </tr>
             ))}

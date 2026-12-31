@@ -9,7 +9,10 @@ export class ConsoleError extends Error {
   }
 }
 
-/** 관리자 토큰은 화면을 보내 주는 서버가 붙인다 */
+/** 화면을 보던 중에 로그인이 끝났다고 알리는 이벤트 */
+export const LOGIN_ENDED = 'prism-login-ended'
+
+/** 누구인지는 브라우저가 함께 보내는 로그인 쿠키로 서버가 안다 */
 async function call<T>(method: string, path: string, body?: object): Promise<T> {
   let response: Response
   try {
@@ -17,6 +20,8 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
   } catch {
     throw new ConsoleError(0, '서버에 연결할 수 없습니다.')
   }
+  if (response.status === 204) return undefined as T
+  if (response.status === 401 && !path.startsWith('/auth/')) dispatchEvent(new Event(LOGIN_ENDED))
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
     // 입력 형식이 틀리면(422) detail이 글자가 아니라 목록으로 온다
@@ -24,6 +29,58 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
     throw new ConsoleError(response.status, typeof data?.detail === 'string' ? data.detail : message)
   }
   return data as T
+}
+
+export type Role = 'admin' | 'employee'
+/** 콘솔 권한. 서버의 app/auth.py와 같다 */
+export type Permission = 'budget.view' | 'budget.edit' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
+/** permissions는 권한마다 쓸 수 있는 팀 번호다. null이면 회사 전체 */
+/** expires_in은 로그인이 끝날 때까지 남은 초 */
+export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
+export type Grant = { permission: Permission; team_ids: number[] | null }
+/** 직위에 붙은 권한. is_company가 거짓이면 그 직원의 팀에만 적용한다 */
+export type PositionGrant = { permission: Permission; is_company: boolean }
+export type Position = { id: number; name: string; permissions: PositionGrant[] }
+export type Place = { team_id: number | null; position_id: number | null }
+/** permissions에는 직위 권한 말고 이 사람에게 따로 준 것만 들어 있다 */
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; permissions: Grant[]; created_at: string }
+/** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
+export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
+export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
+export type RosterResult = { employee_no: string; name: string; status: 'new' | 'changed' | 'same' | 'error'; message: string }
+/** 회사 로그인에서 직원을 찾는 값 */
+export type MatchBy = 'email' | 'employee_no'
+export type LoginSettings = {
+  /** 직원의 비밀번호 로그인. 전체 관리자는 언제나 된다 */
+  is_password_on: boolean
+  /** 비밀번호가 있는 직원 수. 직원 비밀번호를 끄면 이만큼 지워진다 */
+  password_count: number
+  is_company_on: boolean
+  issuer: string | null
+  client_id: string | null
+  /** 비밀 값의 원문은 서버가 다시 보내지 않는다 */
+  has_secret: boolean
+  match_by: MatchBy
+  employee_no_claim: string
+  tested_at: string | null
+  /** 시험할 때 회사가 보낸 값과, 그 값으로 찾은 직원 */
+  test_value: string | null
+  test_name: string | null
+  callback_urls: string[]
+  links: { console: string; chat: string }
+}
+export type Connection = { issuer: string; client_id: string; client_secret?: string; match_by: MatchBy; employee_no_claim: string }
+export type AdminAction = {
+  id: number
+  /** 비어 있으면 사람이 아니라 관리자 토큰을 쓴 프로그램이다 */
+  employee_no: string | null
+  name: string
+  action: string
+  method: string
+  path: string
+  details: unknown
+  status_code: number | null
+  created_at: string
 }
 
 /** 요청 기록 하나. 콘솔 GET /requests의 응답과 이름이 같다 */
@@ -143,12 +200,14 @@ export type Alias = Target & { alias: string; updated_at: string }
 /** 요금은 토큰 100만 개당 달러이고 글자로 온다. 꺼진 모델은 별칭에 연결할 수 없다 */
 export type Model = Target & { is_enabled: boolean; input_price: string; cached_price: string; cache_write_price: string; output_price: string }
 export type NewModel = Omit<Model, 'is_enabled' | 'provider'> & {
-  provider: 'openai' | 'anthropic' | 'fake' | 'fake-claude'
+  provider: 'openai' | 'anthropic' | 'local' | 'fake' | 'fake-claude'
   long_over?: number
   long_input_rate?: string
   long_output_rate?: string
 }
-export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
+export const PROVIDERS: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', local: '사내 LLM', fake: '가짜 LLM (시험용)', 'fake-claude': '가짜 Claude (시험용)' }
+/** 공급사 키를 등록해야 쓸 수 있는 공급사인지. 사내 LLM과 가짜 LLM은 키가 없다 */
+export const needsKey = (provider: string) => provider === 'openai' || provider === 'anthropic'
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 
@@ -156,6 +215,30 @@ export type Fallbacks = { task_name: string; models: Target[] }
 export const REQUEST_LIMIT = 100
 
 export const consoleApi = {
+  me: () => call<Me>('GET', '/auth/me?app=console'),
+  login: (loginId: string, password: string) => call<Me>('POST', '/auth/login', { login_id: loginId, password, app: 'console' }),
+  logout: () => call<void>('POST', '/auth/logout?app=console'),
+
+  /** 로그인 시간을 처음으로 되돌린다 */
+  refreshLogin: () => call<Me>('POST', '/auth/refresh?app=console'),
+  loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
+  loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
+  setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
+  setLoginMethods: (isPasswordOn: boolean, isCompanyOn: boolean) => call<LoginSettings>('PUT', '/login-settings/methods', { is_password_on: isPasswordOn, is_company_on: isCompanyOn }),
+  startLoginTest: () => call<{ url: string }>('POST', '/login-settings/test'),
+  unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
+  accounts: () => call<Account[]>('GET', '/accounts'),
+  createAccounts: (accounts: NewAccount[]) => call<(Account & { password: string | null })[]>('POST', '/accounts/batch', { accounts }),
+  changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; suspended_through?: string | null; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
+  previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
+  importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),
+  resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
+  positions: () => call<Position[]>('GET', '/positions'),
+  createPosition: (name: string) => call<Position>('POST', '/positions', { name }),
+  setPositionPermissions: (id: number, permissions: PositionGrant[]) => call<Position>('PUT', `/positions/${id}/permissions`, { permissions }),
+  deletePosition: (id: number) => call<void>('DELETE', `/positions/${id}`),
+  adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
+
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
 
@@ -165,7 +248,7 @@ export const consoleApi = {
   usage: () => call<TeamUsage[]>('GET', '/usage'),
   services: () => call<Service[]>('GET', '/services'),
   /** null이면 한도를 없앤다 */
-  setServiceLimit: (serviceId: number, limit: string | null) => call<Service>('PUT', `/services/${serviceId}/limit`, { monthly_limit_usd: limit }),
+  setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),

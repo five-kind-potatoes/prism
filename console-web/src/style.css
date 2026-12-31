@@ -100,6 +100,30 @@ nav a[aria-current] svg { color: inherit; }
 .soon { flex: none; color: var(--muted); font-size: var(--size-s); font-weight: 400; }
 .login { display: flex; align-items: center; gap: 12px; padding: 16px 12px 0; border-top: 1px solid var(--line); font-size: var(--size-s); color: var(--muted); }
 .login b { color: var(--text); font-size: var(--size-m); font-weight: var(--strong); }
+.login > div { flex: 1; min-width: 0; }
+.login button.icon { flex: none; width: 32px; height: 32px; }
+.login-page { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+.login-page form { display: grid; gap: 16px; width: min(360px, 100%); }
+.login-page button { height: 44px; }
+.login-page form > div { margin-bottom: 8px; }
+.login-page form.card > a { display: grid; place-items: center; height: 44px; border: 1px solid var(--edge); border-radius: 8px; color: var(--text); text-decoration: none; }
+.login-page form.card > a.primary:not(.rows a, .notice a) { border-color: var(--button); background: var(--button); color: var(--on-button); font-weight: var(--strong); }
+.login-page button.link { height: auto; }
+/* 남은 로그인 시간. 10분 남으면 붉게 바뀐다 */
+.login-timer { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: var(--size-s); font-variant-numeric: tabular-nums; }
+.login-timer button.icon { width: 28px; height: 28px; color: inherit; }
+.login-timer.soon { border-color: #b42318; background: #b42318; color: #fff; }
+.login-timer.soon button.icon:hover { background: #912018; color: #fff; }
+.login-connection { display: grid; gap: 16px; max-width: 560px; margin-top: 16px; }
+.login-connection .actions { margin-top: 0; }
+.login-secret, .login-secret > div { display: grid; gap: 8px; }
+.login-secret > div { grid-template-columns: 1fr auto auto; }
+.login-secret button { height: 40px; }
+.login-methods .rows { margin-top: 8px; }
+.login-methods .rows a.side-link { width: auto; margin: -6px -12px -6px 0; padding: 6px 12px; color: var(--blue-dark); }
+.login-methods, .login-company, .login-servers { margin-bottom: 16px; }
+.login-passed { background: var(--green-soft); color: var(--green); }
+.login-address { overflow-wrap: anywhere; }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 main { flex: 1; }
 /* 열어 둔 화면의 탭. 지금 탭은 아래 제목 줄과 이어져 보인다 */
@@ -415,6 +439,8 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
   .login { padding: 16px 0 8px; margin-top: 8px; }
   header { padding: 0 16px; }
   .content { padding: 16px 16px 48px; }
+  .login-secret > div { grid-template-columns: 1fr 1fr; }
+  .login-secret input { grid-column: 1 / -1; }
   .summary { grid-template-columns: 1fr; }
   .weekday { display: block; }
   .number-cards { grid-template-columns: minmax(0, 1fr); }
@@ -483,6 +509,7 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
 
 /* 홈의 예산, 최근 요청, 모델 상태 */
 .home-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-bottom: 16px; }
+.home-two > :only-child { grid-column: 1 / -1; }
 .budget-card { container-type: inline-size; }
 .budget-total { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 4px 16px; margin-top: 8px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 .budget-total .muted:first-child { grid-column: 1 / -1; }
@@ -732,8 +759,17 @@ dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .issue-summary dl { display: grid; gap: 8px; }
 .issue-summary dd { text-align: right; }
 .issue-summary h3 { padding-top: 12px; border-top: 1px solid var(--line); }
-dialog.issued { width: min(600px, calc(100vw - 32px)); }
-.issued pre { margin: 8px 0 16px; padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--ground); font-family: Consolas, Menlo, 'Malgun Gothic', monospace; }
+dialog.issued { width: min(680px, calc(100vw - 32px)); }
+.issued pre { margin: 8px 0 12px; padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--ground); font-family: Consolas, Menlo, 'Malgun Gothic', monospace; white-space: pre-wrap; word-break: break-all; }
+.issued-tools-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.issued-tools-head h3 { margin: 0; }
+.issued-tools-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 10px 0 6px; }
+.issued-tools-bar label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px; }
+.issued-tools-bar input { width: 100%; }
+.issued-code-wrap { position: relative; }
+.issued-copy { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.issued-reset { margin-bottom: 12px; }
+.issued-reset summary { cursor: pointer; user-select: none; margin-bottom: 4px; }
 @media (max-width: 1000px) {
   .issue { grid-template-columns: minmax(0, 1fr); }
   .issue-summary { position: static; }
@@ -776,6 +812,44 @@ dialog.issued { width: min(600px, calc(100vw - 32px)); }
   .usage-table tbody th { grid-column: 1 / -1; }
   .usage-table td::before { content: attr(data-label) ' '; color: var(--muted); }
 }
+
+/* 계정, 권한, 작업 기록 */
+.account-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.granted { display: block; }
+.permission-dialog { width: min(520px, calc(100vw - 32px)); }
+.permissions { display: grid; gap: 12px; }
+.position-permission { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.position-permission select { flex: none; width: 120px; height: 36px; }
+.permission-card { margin-bottom: 16px; }
+.permissions legend { margin-bottom: 8px; }
+.check { display: flex; align-items: flex-start; gap: 8px; }
+.permission-teams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--ground); }
+.roster-dialog { width: min(640px, calc(100vw - 32px)); }
+.roster-rows { max-height: 320px; margin: 0; overflow-y: auto; }
+.roster-dialog .actions > :only-child { grid-column: 1 / -1; }
+/* 한 줄에 직원 한 명 */
+.accounts-dialog { width: min(1040px, calc(100vw - 32px)); }
+.account-rows { display: grid; gap: 8px; max-height: 50vh; margin: 0; padding: 2px; overflow-y: auto; list-style: none; }
+.account-rows li { display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 1.2fr 1fr 40px; align-items: center; gap: 8px; }
+.account-more { justify-self: start; }
+@media (max-width: 720px) {
+  .account-rows .account-names { display: none; }
+  .account-rows li { grid-template-columns: 1fr 1fr; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .account-rows input[type='email'] { grid-column: 1 / -1; }
+  .account-rows li button { justify-self: end; grid-column: 2; }
+}
+.dialog-body { display: grid; gap: 16px; }
+.roster-form { display: grid; justify-items: start; gap: 4px; margin: 0; }
+.roster-form a { display: inline-flex; align-items: center; gap: 8px; }
+.file-drop { position: relative; display: grid; justify-items: center; gap: 8px; padding: 32px 24px; border: 1px dashed var(--field); border-radius: 8px; text-align: center; overflow-wrap: anywhere; }
+.file-drop svg { color: var(--muted); }
+.file-drop:hover, .file-drop.dragging { background: var(--selected); }
+.file-drop.dragging { border-color: var(--blue); }
+.file-drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.action-table :is(th, td) { vertical-align: top; }
+.action-table td { white-space: nowrap; }
+.action-details { overflow-wrap: anywhere; }
 
 /* 정책관리 */
 fieldset { margin: 0; padding: 0; border: 0; }
@@ -862,3 +936,6 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .guard-table .guard-users { max-width: 180px; }
   .policy-table > div { margin-top: 0; }
 }
+
+/* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

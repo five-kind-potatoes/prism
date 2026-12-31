@@ -1,0 +1,22 @@
+# 연습용 회사 계정 서버(LDAP)의 직원. 사번은 db/dev-seed.sql과 같다. 비밀번호는 모두 company-local
+dn: ou=people,dc=company,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=emp-014,ou=people,dc=company,dc=test
+objectClass: inetOrgPerson
+uid: emp-014
+cn: Kim Jihun
+sn: Kim
+givenName: Jihun
+mail: emp-014@company.test
+userPassword: company-local
+
+dn: uid=emp-027,ou=people,dc=company,dc=test
+objectClass: inetOrgPerson
+uid: emp-027
+cn: Park Minjae
+sn: Park
+givenName: Minjae
+mail: emp-027@company.test
+userPassword: company-local

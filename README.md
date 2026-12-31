@@ -14,6 +14,8 @@
 | `client-app` | 직원이 쓰는 챗봇 화면 | React, Node.js |
 | `db` | DB 테이블 변경 관리 | SQL, goose |
 | `fake-llm` | 비용 없이 시험하는 가짜 LLM | Go |
+| `fake-company` | 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지 | Go |
+| `practice-keycloak` | LDAP만 있는 회사를 연결하는 연습용 Keycloak 설정 | 설정 파일 |
 | `e2e` | 전체 흐름 점검 | Python |
 | `docs` | 기획과 설계 문서 | Markdown |
 
@@ -43,6 +45,7 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 | Gateway API (두 대의 입구) | http://localhost:8002 (모델 상태: http://localhost:8002/health/models) |
 | 관리자 콘솔 화면 | http://localhost:3001 |
 | 챗봇 화면 (아래의 테스트용 키를 먼저 넣기) | http://localhost:3000 |
+| 가짜 회사 홈페이지 | http://company.localhost:3002 |
 | 가짜 LLM이 받은 요청 보기 | http://localhost:8003/received |
 
 ### 테스트용 키 만들기
@@ -53,9 +56,56 @@ curl http://localhost:8002/health/redis   # Gateway API → Redis
 docker compose exec -T db psql -U prism -d prism < db/dev-seed.sql
 ```
 
-직접 발급하려면 콘솔(http://localhost:3001)의 **조직관리**에서 팀을 등록하고 **Prism 키 관리**에서 키를 발급하세요. 콘솔에는 아직 로그인이 없어 접속한 사람이 모두 관리자이므로, 로컬에서만 사용하세요.
+같은 파일이 로그인 계정도 넣습니다. 콘솔과 챗봇이 같은 계정을 쓰고, 비밀번호는 모두 `prism-local`입니다. 원래 직원은 회사 계정(SSO)으로만 로그인하지만, 연습할 때 바로 들어가 보도록 직원 비밀번호를 켜 둡니다.
+
+| 사번 | 직원 | 콘솔에서 할 수 있는 일 |
+|---|---|---|
+| `emp-001` | 관리자 (전체 관리자) | 모두. 권한과 계정도 여기서 관리 |
+| `emp-014` | 김지훈 (IT·총무팀 팀장) | 자기 팀의 예산과 통계 보기 |
+| `emp-022` | 이서연 (IT·총무팀 팀원) | 없음. 챗봇만 사용 |
+| `emp-027` | 박민재 (마케팅팀 팀원) | 없음. 챗봇만 사용 |
+
+**전에 받아 둔 저장소를 업데이트했다면 위 명령을 다시 실행하세요.** 계정이 없으면 로그인할 수 없습니다.
+
+직접 발급하려면 콘솔(http://localhost:3001)에 `emp-001`로 로그인해, **조직관리**에서 팀을 등록하고 **Prism 키 관리**에서 키를 발급하세요.
 
 API를 직접 부르려면 http://localhost:8001/docs 에서 **Authorize**를 누르고 로컬용 관리자 토큰 `local-admin-token`을 넣으세요.
+
+### 회사 로그인(SSO) 연습하기
+
+회사 홈페이지에 로그인한 직원이 링크만 눌러 챗봇으로 들어오는 기능입니다. 가짜 회사 홈페이지로 연습합니다.
+
+1. 아래 "질문 보내기"의 1번처럼 `.env`에 `PROVIDER_KEY_SECRET`을 넣습니다. 회사 로그인의 비밀 값도 이 키로 암호화합니다.
+2. 콘솔에 `emp-001`로 로그인해 **보안 > 로그인 관리**에 아래 값을 넣고 저장합니다.
+
+   | 칸 | 값 |
+   |---|---|
+   | 로그인 서버 주소 | `http://company.localhost:3002` |
+   | 클라이언트 ID | `prism` |
+   | 클라이언트 시크릿 | `practice-secret` |
+   | 직원 확인 기준 | 사번 또는 사내 아이디 (항목 이름 `employee_no`) |
+
+3. **연결 시험**을 누르고 회사 로그인 화면에서 `emp-027`, 비밀번호 `company-local`을 넣습니다. 통과하면 **회사 계정 (SSO)** 을 켭니다.
+4. http://company.localhost:3002 에서 **사내 AI 챗봇**을 누르면 다시 로그인하지 않고 챗봇이 열립니다.
+5. **직원 아이디와 비밀번호**를 끄면 직원은 회사 계정으로만 로그인합니다. 이때 직원의 비밀번호는 지워지고 되돌릴 수 없습니다. 전체 관리자 `emp-001`은 계속 비밀번호로 들어옵니다.
+
+### LDAP만 있는 회사 연결 연습하기
+
+프리즘은 OIDC 방식의 로그인 서버와 바로 연결됩니다. 사내 계정 서버(LDAP, Active Directory)만 있는 회사는 Keycloak을 사이에 두고 연결합니다. 연습용 LDAP와 Keycloak으로 해 볼 수 있습니다.
+
+1. `docker compose --profile keycloak up -d`로 켭니다. 평소의 `docker compose up`으로는 켜지지 않습니다.
+2. 콘솔의 **보안 > 로그인 관리**에 아래 값을 넣고 저장합니다. 연결은 하나만 저장되므로 쓰던 값이 있으면 먼저 적어 두세요.
+
+   | 칸 | 값 |
+   |---|---|
+   | 로그인 서버 주소 | `http://keycloak.localhost:8180/realms/company` |
+   | 클라이언트 ID | `prism` |
+   | 클라이언트 시크릿 | `practice-secret` |
+   | 직원 확인 기준 | 사번 또는 사내 아이디 (항목 이름 `preferred_username`) |
+
+3. **연결 시험**을 누르고 Keycloak 화면에서 `emp-014`나 `emp-027`, 비밀번호 `company-local`로 로그인합니다. 비밀번호는 LDAP에 있는 것으로 확인합니다.
+
+Keycloak 설정은 http://keycloak.localhost:8180/admin 에서 `admin`, `admin-local`로 봅니다. 이메일로 직원을 찾으려면 LDAP 설정의 **Trust Email**이 켜져 있어야 합니다. 꺼져 있으면 확인되지 않은 이메일로 보고 프리즘이 거절합니다.
 
 ### 질문 보내기
 

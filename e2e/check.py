@@ -488,7 +488,7 @@ service = next(
 
 
 def set_service_limit(limit):
-    url = f"{CONSOLE}/services/{service['id']}/limit"
+    url = f"{CONSOLE}/teams/{team_id}/services/{service['id']}/limit"
     status, _, text, _ = call(url, ADMIN_TOKEN, {"monthly_limit_usd": limit}, "PUT")
     assert status == 200, text
 
@@ -502,6 +502,8 @@ check(
     and find_log(request_id)["error_code"] == "service_limit_exceeded",
     body,
 )
+status, _, body, _ = call(f"{GATEWAY}/v1/responses", issued["key"], {"model": "prism-fake", "input": "안녕하세요"})
+check("개발 도구의 요청도 서비스 한도로 거부", (status, code(body)) == (402, "service_limit_exceeded"), body)
 check("같은 팀의 다른 서비스는 계속 답변", ask(other["key"], "안녕하세요")[0] == 200)
 rotated = json.loads(call(f"{CONSOLE}/teams/{team_id}/keys/{issued['id']}/rotate", ADMIN_TOKEN, {"overlap_hours": 1})[2])
 check("키를 교체해도 서비스 한도가 이어짐", ask(rotated["key"], "안녕하세요")[0] == 402)

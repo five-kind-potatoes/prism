@@ -191,7 +191,20 @@ export interface DesktopWorkspaceResult {
   files?: Array<{ path: string; name: string; size: number }>;
 }
 
+/** 로그인한 직원. console-api의 GET /auth/me와 이름이 같다 */
+export interface Employee {
+  employee_no: string;
+  name: string;
+  team: string | null;
+  /** 로그인이 끝날 때까지 남은 초 */
+  expires_in: number;
+}
+
 export interface DesktopBridge {
+  login: (body: { login_id: string; password: string }) => Promise<{ ok: boolean; detail?: unknown }>;
+  logout: () => Promise<void>;
+  me: () => Promise<Employee | null>;
+  refresh: () => Promise<Employee | null>;
   platform: string;
   isDesktop: true;
   requestJson: (args: {

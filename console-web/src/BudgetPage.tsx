@@ -3,6 +3,7 @@ import { type Alias, consoleApi, type Service, type Team, type TeamUsage } from 
 import { dollars, monthLabel, shortNumber, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 import { Meter, Status, stepOf } from './Meter'
 import { Rows } from './Rows'
 
@@ -89,9 +90,11 @@ export function BudgetPage() {
                   </span>
                   <Meter percent={percentOf(usage)} step={step} label={`${t.name} 예산 사용률`} />
                 </span>
-                <button aria-label={`${t.name} 예산 변경`} onClick={() => setTeam(t)}>
-                  변경
-                </button>
+                {can('budget.edit', t.id) && (
+                  <button aria-label={`${t.name} 예산 변경`} onClick={() => setTeam(t)}>
+                    변경
+                  </button>
+                )}
               </li>
             )
           })}
@@ -122,9 +125,11 @@ export function BudgetPage() {
                   </span>
                   <Meter percent={used} step={step} label={`${s.name} 한도 사용률`} />
                 </span>
-                <button aria-label={`${s.team} ${s.name} 한도 변경`} onClick={() => setService(s)}>
-                  변경
-                </button>
+                {can('budget.edit', s.team_id) && (
+                  <button aria-label={`${s.team} ${s.name} 한도 변경`} onClick={() => setService(s)}>
+                    변경
+                  </button>
+                )}
               </li>
             )
           }}
@@ -184,7 +189,7 @@ function ServiceLimitDialog({ service, onClose }: { service: Service; onClose: (
     event.preventDefault()
     if (limit && (!BUDGET_PATTERN.test(limit) || Number(limit) > 1_000_000)) return setError('월 한도는 0부터 1,000,000 사이의 달러로 입력해 주세요')
     void send(async () => {
-      await consoleApi.setServiceLimit(service.id, limit || null)
+      await consoleApi.setServiceLimit(service, limit || null)
       dialog.current?.close()
     })
   }

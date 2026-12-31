@@ -7,17 +7,16 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL
 from pydantic import BaseModel, ConfigDict
 
-from app.auth import require_admin
+from app.auth import AllowedTeams, require_admin
 from app.db import connect
 from app.limits import MONTH_START, Budget
+from app.teams import TeamId
 
-router = APIRouter(
-    prefix="/services", dependencies=[Depends(require_admin)], tags=["서비스"]
-)
+router = APIRouter(dependencies=[Depends(require_admin)], tags=["서비스"])
 
 ServiceId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
-# service_id가 비어 있으면 모든 서비스를 센다
+# id가 비어 있으면 모든 서비스를, teams가 있으면 그 팀의 서비스만 고른다
 SELECT = SQL(
     """
     WITH used AS (
@@ -34,7 +33,8 @@ SELECT = SQL(
     FROM services s
     JOIN teams t ON t.id = s.team_id
     LEFT JOIN used u ON u.service_id = s.id
-    WHERE %(id)s::bigint IS NULL OR s.id = %(id)s
+    WHERE (%(id)s::bigint IS NULL OR s.id = %(id)s)
+      AND (%(teams)s::bigint[] IS NULL OR s.team_id = ANY(%(teams)s))
     ORDER BY t.name, s.name
     """
 ).format(MONTH_START)
@@ -60,23 +60,27 @@ class ServiceLimit(BaseModel):
     monthly_limit_usd: Budget | None  # null을 보내면 한도를 없앤다
 
 
-@router.get("", summary="서비스 목록과 이번 달 사용량")
-def list_services() -> list[Service]:
+@router.get("/services", summary="서비스 목록과 이번 달 사용량")
+def list_services(teams: AllowedTeams) -> list[Service]:
     """서비스는 키를 발급할 때 등록된다. 키를 교체해도 서비스는 그대로다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(SELECT, {"id": None})
+        cur.execute(SELECT, {"id": None, "teams": teams})
         return [Service(**row) for row in cur]
 
 
-@router.put("/{service_id}/limit", summary="서비스 한도 정하기")
-def set_service_limit(service_id: ServiceId, body: ServiceLimit) -> Service:
+@router.put(
+    "/teams/{team_id}/services/{service_id}/limit", summary="서비스 한도 정하기"
+)
+def set_service_limit(
+    team_id: TeamId, service_id: ServiceId, body: ServiceLimit
+) -> Service:
     """다음 요청부터 바로 적용된다. 한도를 다 쓰면 이 서비스의 요청만 막는다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "UPDATE services SET monthly_limit_usd = %s WHERE id = %s",
-            (body.monthly_limit_usd, service_id),
+            "UPDATE services SET monthly_limit_usd = %s WHERE id = %s AND team_id = %s",
+            (body.monthly_limit_usd, service_id, team_id),
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "서비스를 찾을 수 없습니다")
-        cur.execute(SELECT, {"id": service_id})
+        cur.execute(SELECT, {"id": service_id, "teams": None})
         return Service(**cur.fetchone())

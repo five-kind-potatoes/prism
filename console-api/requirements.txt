@@ -1,4 +1,6 @@
 cryptography==51.0.1
 fastapi==0.168.4
+httpx2==2.18.2
 psycopg[binary]==3.3.11
+pyjwt==2.15.1
 uvicorn==0.58.0

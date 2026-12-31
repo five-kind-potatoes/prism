@@ -1,14 +1,19 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE, PermissionPage } from './AccountPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
+import type { Me, Permission } from './consoleApi'
+import { can, LoginGate, logout } from './login'
+import { LoginTimer } from './LoginTimer'
+import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
@@ -22,18 +27,36 @@ import { USAGE_PAGE, UsagePage } from './UsagePage'
 type PageProps = {
   /** 주소 끝의 요청 ID(UUID) */
   requestId?: string
+  me: Me
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
   [USAGE_PAGE]: () => <UsagePage />,
-  [REQUEST_PAGE]: ({ requestId }) => <RequestsPage id={requestId} />,
+  [REQUEST_PAGE]: ({ requestId, me }) => <RequestsPage id={requestId} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
   [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
   [KEY_PAGE]: () => <KeyPage />,
+  [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
+  [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
+  [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
+  [ACTION_PAGE]: () => <ActionPage />,
 }
+
+/** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
+const NEEDED: Record<string, Permission> = {
+  [USAGE_PAGE]: 'stats.view',
+  [REQUEST_PAGE]: 'record.view',
+  [BUDGET_PAGE]: 'budget.view',
+  [TEAM_PAGE]: 'team.edit',
+  [STATUS_PAGE]: 'model.view',
+  [MODEL_PAGE]: 'model.view',
+  [ALIAS_PAGE]: 'model.view',
+  [KEY_PAGE]: 'key.view',
+}
+const canOpen = (page: string, me: Me) => me.role === 'admin' || page === HOME_PAGE || (page in NEEDED && can(NEEDED[page]))
 
 const ICONS: Record<string, LucideIcon> = {
   홈: House,
@@ -46,10 +69,13 @@ const ICONS: Record<string, LucideIcon> = {
   통계: ChartColumn,
 }
 
-const ALL_PAGES = MENU.flatMap((menu) => menu.pages.map((page) => `${menu.name}/${page}`))
+type MenuList = typeof MENU
+const pagesOf = (menus: MenuList) => menus.flatMap((menu) => menu.pages.map((page) => `${menu.name}/${page}`))
+/** 볼 수 있는 화면만 남긴 메뉴 */
+const menuFor = (me: Me): MenuList => MENU.map(({ name, pages }) => ({ name, pages: pages.filter((page) => canOpen(`${name}/${page}`, me)) })).filter(({ pages }) => pages.length > 0)
 
 /** 주소의 # 뒤에 적힌 화면. 새로고침하거나 뒤로 가도 보던 화면이 나온다. */
-function usePage(): { page: string; link: string; id?: number; requestId?: string } {
+function usePage(pages: string[]): { page: string; link: string; id?: number; requestId?: string } {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
     const update = () => setHash(location.hash)
@@ -57,7 +83,7 @@ function usePage(): { page: string; link: string; id?: number; requestId?: strin
     return () => removeEventListener('hashchange', update)
   }, [])
   const [, link, id, requestId] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})))?$/)!
-  const page = ALL_PAGES.find((page) => pageLink(page) === link)
+  const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
 }
 
@@ -72,7 +98,7 @@ function MenuLink({ page, current, label, icon: Icon }: { page: string; current:
 }
 
 /** 위쪽 경로의 큰 메뉴 이름. 큰 메뉴에는 자기 화면이 없어서, 누르면 그 안의 화면들을 펼친다 */
-function MenuPath({ name, current }: { name: string; current: string }) {
+function MenuPath({ menus, name, current }: { menus: MenuList; name: string; current: string }) {
   const panel = useRef<HTMLElement>(null)
   return (
     <>
@@ -81,7 +107,7 @@ function MenuPath({ name, current }: { name: string; current: string }) {
       </button>
       {/* 바깥을 누르거나 Esc를 누르면 브라우저가 닫는다 */}
       <nav ref={panel} id="path-panel" className="path-panel" popover="auto" aria-label={`${name} 메뉴`} onClick={(event) => (event.target as HTMLElement).closest('a') && panel.current?.hidePopover()}>
-        {MENU.find((menu) => menu.name === name)?.pages.map((child) => (
+        {menus.find((menu) => menu.name === name)?.pages.map((child) => (
           <MenuLink key={child} page={`${name}/${child}`} current={current} label={child} />
         ))}
       </nav>
@@ -89,8 +115,10 @@ function MenuPath({ name, current }: { name: string; current: string }) {
   )
 }
 
-function App() {
-  const { page, link, requestId } = usePage()
+function App({ me }: { me: Me }) {
+  const [menus] = useState(() => menuFor(me))
+  const [allPages] = useState(() => pagesOf(menus))
+  const { page, link, requestId } = usePage(allPages)
   const [isMenuHidden, setIsMenuHidden] = useState(() => localStorage.getItem('prism-menu') === 'hidden') // 넓은 화면에서만 쓴다
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
   const [menuName, pageName] = page.split('/')
@@ -126,9 +154,9 @@ function App() {
           </button>
         </div>
         <nav>
-          {MENU.map(({ name, pages }) => {
+          {menus.map(({ name, pages }) => {
             const Icon = ICONS[name]
-            return pages.length === 1 ? (
+            return name === pages[0] ? (
               <MenuLink key={name} page={`${name}/${pages[0]}`} current={page} label={name} icon={ICONS[name]} />
             ) : (
               <details key={name} open={openMenus.includes(name)} onToggle={(event) => toggleMenu(name, event.currentTarget.open)}>
@@ -145,17 +173,20 @@ function App() {
         </nav>
         <div className="login">
           <span className="avatar" aria-hidden>
-            관
+            {me.name.slice(0, 1)}
           </span>
           <div>
-            <b>관리자</b>
-            <div>로그인 준비 중</div>
+            <b>{me.name}</b>
+            <div>{me.role === 'admin' ? '전체 관리자' : [me.team, me.position].filter(Boolean).join(' ') || me.employee_no}</div>
           </div>
+          <button className="icon" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}>
+            <LogOut size={16} aria-hidden />
+          </button>
         </div>
       </aside>
       <main>
         <div className="top">
-          <OpenTabs page={page} link={link} pages={ALL_PAGES} />
+          <OpenTabs page={page} link={link} pages={allPages} />
           <header>
             {isMenuHidden && (
               <button id="show-menu" className="icon menu-toggle" aria-label="메뉴 열기" title="메뉴 열기" onClick={() => hideMenu(false)}>
@@ -165,17 +196,18 @@ function App() {
             <PageIcon size={18} aria-hidden />
             {menuName !== pageName && (
               <>
-                <MenuPath name={menuName} current={page} />
+                <MenuPath menus={menus} name={menuName} current={page} />
                 <ChevronRight size={14} aria-hidden />
               </>
             )}
             <h1>{pageName}</h1>
             <div className="header-tools">
+              <LoginTimer me={me} />
               <ThemeSwitch />
             </div>
           </header>
         </div>
-        <div className="content">{READY[page]?.({ requestId }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
+        <div className="content">{READY[page]?.({ requestId, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )
@@ -183,6 +215,6 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <LoginGate>{(me) => <App me={me} />}</LoginGate>
   </StrictMode>,
 )

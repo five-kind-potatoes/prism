@@ -1,4 +1,5 @@
-# PR을 올리거나 PR에 커밋을 추가할 때마다 서버를 켜서 검사한다
+# PR을 올리거나 PR에 커밋을 추가할 때마다 검사한다
+# 문서나 배포 설정만 바꾼 PR은 서버를 켜지 않는다. deploy로 가는 PR은 언제나 모두 검사한다
 name: ci
 on:
   pull_request:
@@ -6,17 +7,92 @@ on:
 permissions:
   contents: read
 
+# 커밋을 또 올리면 앞의 검사는 멈춘다
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
+  quick:
+    name: 빠른 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needs_servers: ${{ steps.changes.outputs.needs_servers }}
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2   # 합치기 전과 비교하려면 커밋이 2개 필요하다
+
+      - name: 서버를 켜서 검사해야 하는지 보기
+        id: changes
+        env:
+          TO: ${{ github.base_ref }}
+        run: |
+          # 서버의 동작과 관계없는 파일. 여기 없는 파일이 하나라도 바뀌면 모두 검사한다
+          skip='^(docs/|deploy/|[^/]+\.md$|\.github/(scripts/|potato-review-prompt\.md$|workflows/(deploy|potato-review|pr-rules)\.yml$))'
+          changed=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)
+          echo "$changed"
+          needs_servers=true
+          if [[ "$TO" == dev ]] && ! grep -qvE "$skip" <<< "$changed"; then needs_servers=false; fi
+          echo "needs_servers=$needs_servers" | tee -a "$GITHUB_OUTPUT"
+
+      - name: 위험한 DB 변경 경고하기
+        run: python3 db/check_migrations.py
+
+      - name: AWS와 시연용 VM의 배포 설정에 문법 오류가 없는지 보기
+        env:
+          REGISTRY: test
+          TAG: test
+          DATABASE_URL: test
+          REDIS_URL: test
+          PROVIDER_KEY_SECRET: test
+          ADMIN_TOKEN: test
+          PRISM_API_KEY: test
+          PRISM_KEY_HR_LEAVE: test
+          PRISM_KEY_IT_HELPDESK: test
+          PRISM_KEY_SEC_POLICY: test
+        run: |
+          for file in deploy/*.sh; do bash -n "$file"; done
+          docker compose -f deploy/compose.aws.yml config --quiet
+          docker compose -f deploy/demo/compose.yml config --quiet
+
+  # 건너뛰어도 GitHub는 통과로 본다
   servers:
     name: 서버 검사
+    needs: quick
+    if: needs.quick.outputs.needs_servers == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: compose.yml:compose.ci.yml
     steps:
       - name: 코드 받기
         uses: actions/checkout@v7
 
-      - name: 이미지를 만들고 서버, PostgreSQL, Redis 켜기
-        run: docker compose up -d --build
+      - name: 이미지 빌드 도구 준비하기
+        uses: docker/setup-buildx-action@v4
+
+      - name: 이미지 만들기 (바뀐 부분만)
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: |
+            compose.yml
+            compose.ci.yml
+          targets: migrate,gateway-api,console-api,console-test,router-api,fake-llm,fake-company,client-app,console-web
+          load: true
+
+      - name: Go 컴파일 결과 가져오기
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/go
+          key: go-${{ hashFiles('gateway-api/**') }}
+          restore-keys: go-
+
+      - name: 서버, PostgreSQL, Redis 켜기
+        run: docker compose up -d
 
       - name: 연결 확인하기
         run: |
@@ -27,10 +103,20 @@ jobs:
 
       - name: 화면과 서버의 연결 확인하기
         run: |
-          for path in 3000/api/client/config 3001/ 3001/api/health/db 3001/api/usage 3001/api/gateway/models; do
+          for path in 3000/api/client/config 3001/ 3001/api/health/db; do
             echo "확인: $path"
             curl --fail --silent --show-error --output /dev/null --retry 10 --retry-delay 2 --retry-all-errors "http://localhost:$path"
           done
+          docker compose exec -T db psql -q -U prism -d prism < db/dev-seed.sql
+          curl --fail --silent --show-error --output /dev/null --cookie-jar /tmp/console-cookie -H 'Content-Type: application/json' \
+            -d '{"login_id":"emp-001","password":"prism-local","app":"console"}' http://localhost:3001/api/auth/login
+          for path in api/usage api/gateway/models; do
+            echo "확인: $path 는 로그인해야 볼 수 있음"
+            curl --fail --silent --show-error --output /dev/null --cookie /tmp/console-cookie "http://localhost:3001/$path"
+            test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://localhost:3001/$path")" = 401
+          done
+          echo "확인: 챗봇도 로그인해야 질문할 수 있음"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -d '{}' http://localhost:3000/v1/chat/completions)" = 401
           echo "확인: 다른 사이트가 보낸 요청은 거부"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' -H 'Sec-Fetch-Site: cross-site' http://localhost:3001/api/usage)" = 403
 
@@ -41,7 +127,7 @@ jobs:
         run: docker compose run --rm gateway-test
 
       - name: console-api 테스트하기
-        run: docker compose run --rm --build console-test
+        run: docker compose run --rm console-test
 
       - name: 전체 흐름 확인하기
         run: python3 e2e/check.py

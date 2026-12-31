@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
-from app.auth import require_admin
+from app.auth import AllowedTeams, require_admin
 from app.db import connect
 
 router = APIRouter(
@@ -81,6 +81,7 @@ QUERY = """
         WHERE r.created_at >= %(start)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
           AND r.created_at < %(until)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
           AND (%(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s)
+          AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
     )
     SELECT GROUPING(day, team, service, model, user_id) AS kind,
            day, team, service, model, user_id,
@@ -103,6 +104,7 @@ QUERY = """
 
 @router.get("/usage", summary="기간별 사용량 합계")
 def get_stats(
+    teams: AllowedTeams,
     start: date,
     end: date,
     team_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
@@ -124,6 +126,7 @@ def get_stats(
                 "start": start,
                 "until": end + timedelta(days=1),
                 "team_id": team_id,
+                "teams": teams,
                 "not_failed": NOT_FAILED,
             },
         )

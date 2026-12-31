@@ -1,0 +1,91 @@
+# dev로 가는 PR을 Claude가 읽고, 심각한 문제가 있으면 해당 줄에 댓글을 단다
+# 문제가 없으면 읽었다는 댓글 하나만 남긴다. 이 검사가 실패해도 PR은 합칠 수 있다
+#
+# 필요한 시크릿
+# - CLAUDE_CODE_OAUTH_TOKEN: 없으면 리뷰를 건너뛴다
+# - PROGRAMMER_APP_CLIENT_ID, PROGRAMMER_APP_PRIVATE_KEY: 감자 프로그래머 앱.
+#   없으면 github-actions 계정으로 댓글을 단다
+name: 감자 프로그래머
+on:
+  pull_request:
+    branches: [dev]   # dev에서 deploy로 가는 PR은 이미 본 코드라 다시 보지 않는다
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# 리뷰 중에 커밋이 또 올라오면 앞의 리뷰는 멈추고 새 코드로 다시 본다
+concurrency:
+  group: potato-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+  HAS_APP: ${{ secrets.PROGRAMMER_APP_CLIENT_ID != '' }}
+
+jobs:
+  review:
+    name: 심각한 문제 찾기
+    # 공개 저장소라서 포크에서 온 PR은 보지 않는다 (시크릿도 전달되지 않는다)
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Claude 토큰이 있는지 보기
+        if: env.HAS_CLAUDE != 'true'
+        run: echo "::warning::CLAUDE_CODE_OAUTH_TOKEN 시크릿이 없어 리뷰를 건너뛴다"
+
+      - name: 코드 받기
+        if: env.HAS_CLAUDE == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 바뀐 내용과 전에 단 댓글 모으기
+        if: env.HAS_CLAUDE == 'true'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { collect } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
+            await collect({ github, context });
+
+      # 코드를 읽기만 한다. 명령 실행, 파일 수정, 인터넷 접속은 막는다
+      - name: Claude가 코드 읽기
+        id: claude
+        if: env.HAS_CLAUDE == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action/base-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt_file: .github/potato-review-prompt.md
+          claude_args: |
+            --max-turns 60
+            --allowedTools "Read,Glob,Grep"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Read(//proc/**),Read(//home/runner/.claude/**)"
+            --json-schema '{"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"problem":{"type":"string"},"fix":{"type":"string"},"certain":{"type":"boolean"}},"required":["path","line","title","problem","fix","certain"]}}},"required":["findings"]}'
+
+      - name: 리뷰를 끝내지 못했을 때 알리기
+        if: env.HAS_CLAUDE == 'true' && steps.claude.outputs.structured_output == ''
+        run: echo "::warning::Claude가 리뷰를 끝내지 못했다. 문제가 없다는 뜻이 아니다. 위 단계의 로그를 확인한다"
+
+      - name: 감자 프로그래머 앱 토큰 받기
+        id: app-token
+        if: steps.claude.outputs.structured_output != '' && env.HAS_APP == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.PROGRAMMER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PROGRAMMER_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: 결과를 댓글로 달기
+        if: steps.claude.outputs.structured_output != ''
+        uses: actions/github-script@v9
+        env:
+          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const { post } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
+            await post({ github, context, core });
