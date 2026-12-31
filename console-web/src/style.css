@@ -1044,7 +1044,7 @@ button.rail-group:hover { background: var(--ground); }
 button.rail-group[aria-pressed='true'] { background: var(--selected); }
 button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-group b { font-size: var(--size-l); }
-.rail-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+.rail-name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
 .rail-new { width: 100%; margin-top: 12px; border-style: dashed; }
 .rail-title { display: flex; align-items: center; gap: 4px; }
 .rail-title .icon { margin-block: -8px; }
