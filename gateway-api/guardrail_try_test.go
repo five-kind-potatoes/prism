@@ -28,7 +28,7 @@ func TestTryGuardrails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			tryGuardrails(w, httptest.NewRequest("POST", "/v1/guardrails/try", strings.NewReader(tt.body)))
+			tryGuardrails(nil)(w, httptest.NewRequest("POST", "/v1/guardrails/try", strings.NewReader(tt.body)))
 			if w.Code != tt.status {
 				t.Fatalf("응답 = %d %s", w.Code, w.Body)
 			}

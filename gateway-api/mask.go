@@ -63,15 +63,19 @@ var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개
 type checkNumbers func(ctx context.Context, req *chatRequest) (*mask, error)
 
 // checkWith는 저장된 가드레일로 검사한다. 설정을 읽지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
-func checkWith(load loadRules) checkNumbers {
+func checkWith(load loadRules, ask findPeople) checkNumbers {
 	return func(ctx context.Context, req *chatRequest) (*mask, error) {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		loading, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		rules, err := load(ctx)
+		rules, err := load(loading)
 		if err != nil {
 			return nil, fmt.Errorf("가드레일을 읽지 못함: %w", err)
 		}
-		return maskRequest(req, rules)
+		g, err := guards(rules).withPeople(ctx, req.fields, ask)
+		if err != nil {
+			return nil, err
+		}
+		return maskRequest(req, g)
 	}
 }
 

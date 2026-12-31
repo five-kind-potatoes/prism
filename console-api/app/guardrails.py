@@ -35,6 +35,8 @@ BuiltIn = Literal[
     "email",
     "password",
     "key",
+    "name",
+    "address",
 ]
 Category = Literal["고유식별정보", "금융정보", "연락처", "인증정보", "회사 정보"]
 # 기본 제공 항목의 이름. 콘솔 화면의 READY와 같다
@@ -48,6 +50,8 @@ BUILT_IN_NAMES: dict[str, str] = {
     "email": "이메일",
     "password": "비밀번호",
     "key": "비밀 키",
+    "name": "이름",
+    "address": "주소",
 }
 # request_logs.personal_info에는 게이트웨이가 정한 이름으로 남는다. 키만 이름이 다르다
 LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
@@ -618,18 +622,27 @@ SUGGEST = """너는 회사의 AI 사용 규칙을 만드는 보안 담당자를 
 @router.post("/suggest", summary="AI 판단 기준 추천")
 def suggest(body: ItemName) -> Suggestion:
     """항목 이름만 AI에 보내 기준을 추천받는다. 저장하지 않으므로 화면에서 확인하고 쓴다."""
-    answer = ask_gateway(
-        "/v1/chat/completions",
-        {
-            "model": AI_ALIAS,
-            "messages": [
-                {"role": "system", "content": SUGGEST},
-                {"role": "user", "content": f"검사 항목의 이름: {body.name}"},
-            ],
-            "prism": {"task": "가드레일 AI 추천"},
-        },
-        timeout=60,
-    )
+    try:
+        answer = ask_gateway(
+            "/v1/chat/completions",
+            {
+                "model": AI_ALIAS,
+                "messages": [
+                    {"role": "system", "content": SUGGEST},
+                    {"role": "user", "content": f"검사 항목의 이름: {body.name}"},
+                ],
+                "prism": {"task": "가드레일 AI 추천"},
+            },
+            timeout=60,
+        )
+    except HTTPException as error:
+        if error.status_code != 502:
+            raise
+        # 다른 AI로 대신 보내지 않고 알린다
+        raise HTTPException(
+            502,
+            "사내 LLM이 꺼져 있거나 연결되지 않음. 직접 입력하거나 나중에 다시 시도",
+        ) from error
     try:
         content = answer["choices"][0]["message"]["content"]
         found = json.loads(content[content.index("{") : content.rindex("}") + 1])

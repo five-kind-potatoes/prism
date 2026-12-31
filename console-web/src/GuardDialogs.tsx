@@ -337,11 +337,14 @@ export function ItemForm({
                   <b>{g.body}</b> {g.rule}
                 </p>
               </div>
+              {/* 이름과 주소는 번호가 아니라 예시를 더할 수 없다 */}
+              {g.built !== 'name' && g.built !== 'address' && (
               <label>
                 추가할 번호 예시
                 <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
                 {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
               </label>
+              )}
             </>
           )}
           {!g.built && (

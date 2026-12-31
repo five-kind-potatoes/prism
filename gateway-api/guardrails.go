@@ -29,7 +29,8 @@ type rule struct {
 	Action   string
 	BuiltIn  bool // 찾는 방법이 코드에 있는 항목
 	patterns []pattern
-	skips    *regexp.Regexp // 찾아도 그냥 두는 값
+	skips    *regexp.Regexp           // 찾아도 그냥 두는 값
+	people   map[string][]foundNumber // 글마다 모델이 찾은 이름과 주소. 요청마다 새로 붙인다
 }
 
 // pattern은 관리자가 정한 찾을 내용이다. whole이면 더 긴 번호의 일부는 찾지 않는다.
@@ -42,7 +43,7 @@ type pattern struct {
 var builtInKinds = map[string]string{
 	"rrn": kindResident, "card": kindCard, "key": kindKey, "phone": kindPhone, "email": kindEmail,
 	"account": kindAccount, "passport": kindPassport, "license": kindLicense,
-	"password": kindPassword,
+	"password": kindPassword, "name": kindName, "address": kindAddress,
 }
 
 // loadRules는 지금 적용할 검사 항목을 읽는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
@@ -245,6 +246,14 @@ var defaultGuards = guards{
 // isContent가 false면 "role"의 "user"처럼 형식을 이루는 글이라, 관리자가 정한 단어는 찾지 않는다.
 func (g guards) find(text, before string, isContent bool) []foundNumber {
 	builtIn := findBuiltIn(text, before)
+	if isContent {
+		for i := range g {
+			if g[i].people != nil { // 이름과 주소 항목에 붙은 목록은 같다
+				builtIn = append(builtIn, g[i].people[text])
+				break
+			}
+		}
+	}
 	var found []foundNumber
 	for _, action := range actions {
 		for _, numbers := range builtIn {

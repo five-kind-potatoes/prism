@@ -467,7 +467,7 @@ def test_AI_추천은_항목_이름만_보낸다(answer):
     response = client.post("/guardrails/suggest", json={"name": "연봉"})
     assert response.status_code == 200 and response.json() == tip
     body = sent[0][1]["json"]
-    assert body["model"] == "prism-fast"
+    assert body["model"] == "prism-local"
     assert body["messages"][-1]["content"] == "검사 항목의 이름: 연봉"
 
 
@@ -486,6 +486,13 @@ def test_AI_추천이_실패하면_이유를_알린다(answer, status, reply, ex
     answer(status, reply)
     response = client.post("/guardrails/suggest", json={"name": "연봉"})
     assert response.status_code == expected and response.json()["detail"]
+
+
+def test_사내_LLM이_꺼져_있으면_알린다(answer):
+    sent = answer(503, {"error": {"message": "답할 수 있는 LLM이 없습니다"}})
+    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    assert response.status_code == 502 and "사내 LLM" in response.json()["detail"]
+    assert len(sent) == 1, "다른 AI로 다시 보내지 않는다"
 
 
 def test_콘솔용_키가_없으면_알린다(monkeypatch):

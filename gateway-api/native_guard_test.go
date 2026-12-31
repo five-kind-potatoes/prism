@@ -32,7 +32,7 @@ func TestNativeUsesSavedGuardrails(t *testing.T) {
 		}
 		io.WriteString(w, `{"type":"message","input_tokens":1,"usage":{"input_tokens":1,"output_tokens":1}}`)
 	}, nil, func(g *gateway) {
-		g.check = checkWith(func(context.Context) ([]rule, error) { return rules, failure })
+		g.check = checkWith(func(context.Context) ([]rule, error) { return rules, failure }, nil)
 	})
 	post := func(path, body string) (int, string) {
 		t.Helper()

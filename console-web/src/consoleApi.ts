@@ -285,7 +285,7 @@ export const needsKey = (provider: string) => provider === 'openai' || provider 
 export type Fallbacks = { task_name: string; models: Target[] }
 
 /** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
-export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password'
+export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password' | 'name' | 'address'
 /** 검사 항목을 묶어 보이는 이름 */
 export type Category = '고유식별정보' | '금융정보' | '연락처' | '인증정보' | '회사 정보'
 /** 검사 항목. 여러 가드레일에 담을 수 있다 */

@@ -146,7 +146,7 @@ func TestBrokenGuardrailItems(t *testing.T) {
 	if r, err := (guardrailItem{Name: "a", Method: "ai", Values: []string{"기준"}, Action: actBlock}).rule(); r != nil || err != nil {
 		t.Errorf("AI 판단 = %v, %v", r, err)
 	}
-	check := checkWith(func(context.Context) ([]rule, error) { return nil, errors.New("DB 고장") })
+	check := checkWith(func(context.Context) ([]rule, error) { return nil, errors.New("DB 고장") }, nil)
 	if _, err := check(context.Background(), &chatRequest{}); err == nil {
 		t.Error("가드레일을 읽지 못했는데 통과시켰다")
 	}
