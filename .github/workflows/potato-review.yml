@@ -1,5 +1,6 @@
 # dev로 가는 PR을 Claude가 읽고, 심각한 문제가 있으면 해당 줄에 댓글을 단다
 # 문제가 없으면 읽었다는 댓글 하나만 남긴다. 이 검사가 실패해도 PR은 합칠 수 있다
+# 커밋이 더 올라오면 전에 지적한 문제가 고쳐졌는지 그 댓글에 답글로 알린다
 # DB 변경 파일(db/migrations)의 번호가 최신 dev와 겹치는지는 Claude가 아니라 코드로 검사한다.
 # dev에 새 DB 변경이 합쳐지면 열려 있는 PR의 번호를 모두 다시 본다
 #
@@ -76,7 +77,17 @@ jobs:
             --max-turns 60
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Read(//proc/**),Read(//home/runner/.claude/**)"
-            --json-schema '{"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"problem":{"type":"string"},"fix":{"type":"string"},"certain":{"type":"boolean"}},"required":["path","line","title","problem","fix","certain"]}}},"required":["findings"]}'
+            --json-schema '{"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"problem":{"type":"string"},"fix":{"type":"string"},"certain":{"type":"boolean"}},"required":["path","line","title","problem","fix","certain"]}},"followups":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"note":{"type":"string"},"status":{"type":"string","enum":["fixed","remaining","skip"]}},"required":["id","note","status"]}}},"required":["findings","followups"]}'
+
+      - name: 쓴 토큰 적기
+        if: env.HAS_CLAUDE == 'true' && steps.claude.outputs.execution_file != ''
+        continue-on-error: true
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r 'flatten | map(select(.type == "result")) | last | .modelUsage | to_entries[]
+            | "- \(.key): 입력 \(.value.inputTokens), 캐시 저장 \(.value.cacheCreationInputTokens), 캐시 읽기 \(.value.cacheReadInputTokens), 출력 \(.value.outputTokens)"' \
+            "$FILE" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 리뷰를 끝내지 못했을 때 알리기
         if: env.HAS_CLAUDE == 'true' && steps.claude.outputs.structured_output == ''

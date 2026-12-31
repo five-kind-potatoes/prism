@@ -31,9 +31,12 @@ func geminiChat(w http.ResponseWriter, r *http.Request) {
 			} `json:"parts"`
 		} `json:"contents"`
 		GenerationConfig any `json:"generationConfig"`
-		Tools            []struct {
+		Tools []struct {
 			FunctionDeclarations []struct {
-				Name string `json:"name"`
+				Name                 string          `json:"name"`
+				Description          string          `json:"description"`
+				Parameters           json.RawMessage `json:"parameters"`
+				ParametersJsonSchema json.RawMessage `json:"parametersJsonSchema"`
 			} `json:"functionDeclarations"`
 		} `json:"tools"`
 		ToolConfig any `json:"toolConfig"`

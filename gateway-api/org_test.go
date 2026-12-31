@@ -20,6 +20,9 @@ func orgOf(t *testing.T, b *dbBudget, budget money, members ...*caller) (id int6
 		if _, err := b.db.Exec(ctx, `UPDATE teams SET parent_id = NULL WHERE parent_id = $1`, id); err != nil {
 			t.Error(err)
 		}
+		if _, err := b.db.Exec(ctx, `DELETE FROM budget_alerts WHERE team_id = $1`, id); err != nil {
+			t.Error(err)
+		}
 		if _, err := b.db.Exec(ctx, `DELETE FROM teams WHERE id = $1`, id); err != nil {
 			t.Error(err)
 		}
@@ -95,6 +98,51 @@ func TestOrgBudgetHoldsUnderConcurrency(t *testing.T) {
 	all.Wait()
 	if passed.Load() != 3 {
 		t.Errorf("10달러에 3달러짜리가 %d건 통과", passed.Load())
+	}
+}
+
+func TestOrgBudgetAlertsOnce(t *testing.T) {
+	b, one := testDB(t)
+	other, two := testDB(t) // 다른 서버
+	division := orgOf(t, b, 10*dollar, &one, &two)
+	company := orgOf(t, b, 100*dollar)
+	if _, err := b.db.Exec(t.Context(), `UPDATE teams SET parent_id = $1 WHERE id = $2`, company, division); err != nil {
+		t.Fatal(err)
+	}
+	alerts := func(org int64) (n int) {
+		if err := b.db.QueryRow(t.Context(), `SELECT count(*) FROM budget_alerts WHERE team_id = $1 AND is_org`, org).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	use := func(server *dbBudget, c caller, amount money) {
+		t.Helper()
+		e := entryOf(c)
+		h, err := server.reserve(t.Context(), e, amount, noCap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, server, h, e, amount)
+	}
+	// 한 팀이 4달러씩 썼을 때는 두 팀을 합쳐야 80%가 된다
+	for i, want := range []int{0, 1, 1} {
+		server, c := b, one
+		if i == 1 {
+			server, c = other, two
+		}
+		use(server, c, []money{4, 4, 1}[i]*dollar)
+		if got := alerts(division); got != want {
+			t.Errorf("%d번째 뒤 본부 알림 = %d, 기대값 %d", i+1, got, want)
+		}
+	}
+	if got := alerts(company); got != 0 {
+		t.Errorf("9%%만 쓴 회사의 알림 = %d", got)
+	}
+	// 예산을 바꾸면 새 예산으로 다시 알린다
+	b.db.Exec(t.Context(), `UPDATE teams SET org_budget_usd = 11 WHERE id = $1`, division)
+	use(b, one, 0)
+	if got := alerts(division); got != 2 {
+		t.Errorf("예산을 바꾼 뒤 알림 = %d, 기대값 2", got)
 	}
 }
 

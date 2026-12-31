@@ -71,6 +71,7 @@ func main() {
 		providers:       knownProviders(),
 		client:          newLLMClient(),
 		findModel:       findModelInDB(db),
+		listAliasInfos:  listAliasInfosInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
 		check:           checkWith(loadRulesInDB(db), ask, score),

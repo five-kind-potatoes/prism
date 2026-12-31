@@ -1,4 +1,4 @@
-// 콘솔 API. 응답 설명은 docs/의 home.md, budget-limits.md, budget-requests.md, high-tier-requests.md에 있다.
+// 콘솔 API. 응답 설명은 docs/의 home.md, budget-limits.md, high-tier-requests.md에 있다.
 export type LimitStep = 0 | 80 | 90 | 100
 
 export type Organization = {
@@ -62,19 +62,6 @@ export type ApprovalRequest = {
   }[]
 }
 
-export type BudgetRequest = ApprovalRequest & {
-  requested_amount_krw: number
-  approved_amount_krw: number | null
-  period: 'this_month' | 'permanent'
-  ends_on: string | null
-  used_krw: number
-  usage_percent: number | null
-  limit_step: LimitStep
-  team_limit_name: string | null
-  team_left_krw: number | null
-  max_increase_krw: number | null
-}
-
 export type HighTierRequest = ApprovalRequest & {
   work_category: string
   work_name: string
@@ -93,7 +80,7 @@ export type Task = {
   organization_name: string
   created_at: string
   amount_krw: number | null
-  period: BudgetRequest['period'] | null
+  period: 'this_month' | 'permanent' | null
   work_name: string | null
   requested_ends_on: string | null
 }
@@ -182,11 +169,6 @@ export const budgetApi = (loginId: number) => ({
     call(loginId, 'PUT', `/budgets/users/${id}`, { monthly_limit_krw: amount, is_confirmed: isConfirmed }),
   resetUser: (id: number, isConfirmed: boolean) =>
     call(loginId, 'DELETE', `/budgets/users/${id}?is_confirmed=${isConfirmed}`),
-  requests: (status: string, organizationId: string) => call<BudgetRequest[]>(loginId, 'GET', `/budget-requests?${filters(status, organizationId)}`),
-  request: (id: number) => call<BudgetRequest>(loginId, 'GET', `/budget-requests/${id}`),
-  approve: (id: number, amount: number, comment: string, isHandover: boolean) =>
-    call<BudgetRequest>(loginId, 'POST', `/budget-requests/${id}/approve`, { approved_amount_krw: amount, comment, is_handover: isHandover }),
-  reject: (id: number, reason: string) => call<BudgetRequest>(loginId, 'POST', `/budget-requests/${id}/reject`, { reason }),
 })
 
 export const highTierApi = (loginId: number) => ({

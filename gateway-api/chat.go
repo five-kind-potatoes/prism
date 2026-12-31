@@ -17,10 +17,11 @@ const (
 
 // gateway는 질문을 LLM에 전달하는 데 필요한 것을 모아 둔다.
 type gateway struct {
-	providers     map[string]provider // 설정된 공급사만 들어 있다
-	client        *http.Client
-	findModel     findModel
-	findFallbacks findFallbacks
+	providers      map[string]provider // 설정된 공급사만 들어 있다
+	client         *http.Client
+	findModel      findModel
+	listAliasInfos listAliasInfos
+	findFallbacks  findFallbacks
 	findKey       findProviderKey
 	check         checkNumbers
 	pickAlias     routeModel // prism-auto 요청의 난이도 라우터

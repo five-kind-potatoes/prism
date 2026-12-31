@@ -26,7 +26,7 @@ positions_router = APIRouter(
 )
 
 KOREA = ZoneInfo("Asia/Seoul")
-Role = Literal["admin", "budget_manager", "developer", "employee"]
+Role = Literal["admin", "org_manager", "budget_manager", "developer", "employee"]
 EmployeeNo = Annotated[
     str,
     StringConstraints(

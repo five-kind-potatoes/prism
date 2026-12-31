@@ -1,6 +1,7 @@
 import { AiStatusCard } from './AiStatus'
 import { byPercent, percentOf } from './budgetMath'
 import { BUDGET_PAGE } from './BudgetPage'
+import { BUDGET_REQUEST_PAGE } from './BudgetRequestPage'
 import { consoleApi, type TeamUsage } from './consoleApi'
 import { dollars } from './format'
 import { GatewayNumbers } from './GatewayNumbers'
@@ -40,6 +41,7 @@ export function HomePage() {
 
 function BudgetCard() {
   const usage = useLoad(consoleApi.usage)
+  const waiting = useLoad(() => consoleApi.budgetRequests('pending')).data?.length ?? 0
   return (
     <section className="card budget-card">
       <div className="card-head">
@@ -48,6 +50,11 @@ function BudgetCard() {
           예산 배분 보기
         </a>
       </div>
+      {waiting > 0 && (
+        <p className="notice info">
+          <a href={pageLink(BUDGET_REQUEST_PAGE)}>승인을 기다리는 예산 신청 {waiting}건</a>
+        </p>
+      )}
       {usage.data ? <Budget usage={usage.data} /> : <Waiting {...usage} />}
     </section>
   )

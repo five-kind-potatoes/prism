@@ -505,6 +505,31 @@ def test_기밀_질문은_기록만_할_수_있다(new):
     assert save_item(item, skip_values=["매출"]).status_code == 400
 
 
+def test_이름과_주소는_찾는_서버가_켜져_있어야_담는다(monkeypatch, new):
+    def health(status):
+        def get(url, **_):
+            return httpx2.Response(status, request=httpx2.Request("GET", url))
+
+        monkeypatch.setattr(gateway.httpx2, "get", get)
+
+    name, phone = built_in("name"), built_in("phone")
+    guardrail = new((phone, "mask"))
+    both = [{"id": i["id"], "action": "mask"} for i in (phone, name)]
+    monkeypatch.setattr(gateway, "PII_URL", "")
+    assert save(guardrail, items=both).status_code == 503
+    monkeypatch.setattr(gateway, "PII_URL", "http://pii")
+    health(500)
+    assert save(guardrail, items=both).status_code == 503
+    health(200)
+    saved = save(guardrail, items=both)
+    assert saved.status_code == 200
+    health(500)
+    both[0]["action"] = "log"
+    saved = save(saved.json(), items=both)
+    assert saved.status_code == 200, "이미 담았으면 다른 항목은 고칠 수 있다"
+    assert save(saved.json(), items=both[:1]).status_code == 200, "빼는 것도 된다"
+
+
 def test_콘솔용_키가_없으면_알린다(monkeypatch):
     monkeypatch.setattr(gateway, "PRISM_KEY", "")
     response = client.post("/guardrails/suggest", json={"name": "연봉"})

@@ -320,6 +320,7 @@ func (b *dbBudget) settle(ctx context.Context, h *hold, charged money, e *reques
 		return
 	}
 	b.alertIfNeeded(ctx, h.caller, h.month, spent)
+	b.alertOrgs(ctx, h)
 }
 
 // finished는 끝난 예약이다. 금액은 DB의 numeric을 글자 그대로 옮긴다.
@@ -434,5 +435,37 @@ func (b *dbBudget) alertIfNeeded(ctx context.Context, c caller, month time.Time,
 	}
 	if saved.RowsAffected() > 0 { // 서버가 여러 대여도 한 번만 남긴다
 		log.Printf("예산 알림: 팀 %q이 이번 달 예산 $%s의 %d%%를 넘었습니다. 지금까지 $%s", c.Team, limit, alertPercent, spent)
+	}
+}
+
+// alertOrgs는 돈을 낸 팀부터 맨 위 조직까지, 아래 팀들이 쓴 금액이 조직 전체 예산의 80%를 넘은 곳을 한 번만 알린다.
+// 정산을 저장한 뒤에 더하므로, 여러 팀이 동시에 끝나도 마지막 요청이 모두 본다.
+func (b *dbBudget) alertOrgs(ctx context.Context, h *hold) {
+	if !h.caller.Limits.HasOrg {
+		return
+	}
+	rows, err := b.db.Query(ctx, `
+		WITH line AS (
+			SELECT t.id, t.org_budget_usd AS budget, (
+				SELECT COALESCE(sum(b.spent_usd), 0)
+				FROM org_members(t.id) m JOIN budget_months b ON b.team_id = m.id AND b.month = $2::date
+			) AS spent
+			FROM org_line($1) o JOIN teams t ON t.id = o.id WHERE t.org_budget_usd > 0
+		), saved AS (
+			INSERT INTO budget_alerts (team_id, month, budget_usd, used_usd, is_org)
+			SELECT id, $2::date, budget, spent, true FROM line WHERE spent * 100 >= budget * $3
+			ON CONFLICT DO NOTHING RETURNING team_id, budget_usd, used_usd
+		)
+		SELECT t.name, s.budget_usd::text, s.used_usd::text FROM saved s JOIN teams t ON t.id = s.team_id`,
+		h.caller.TeamID, h.day(), alertPercent)
+	if err == nil {
+		var name, limit, spent string
+		_, err = pgx.ForEachRow(rows, []any{&name, &limit, &spent}, func() error {
+			log.Printf("예산 알림: 조직 %q이 이번 달 전체 예산 $%s의 %d%%를 넘었습니다. 지금까지 $%s", name, limit, alertPercent, spent)
+			return nil
+		})
+	}
+	if err != nil {
+		log.Printf("조직 예산 알림 저장 실패: team=%d: %v", h.caller.TeamID, err) // 다음 요청에서 다시 알린다
 	}
 }

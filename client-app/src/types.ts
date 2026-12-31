@@ -209,11 +209,31 @@ export interface MyUsage {
   limit_usd: string | null;
 }
 
+/** 내 한도를 올려 달라고 낸 신청 */
+export interface MyBudgetRequest {
+  id: number;
+  amount_usd: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | "canceled";
+  approved_usd: string | null;
+  /** 승인해서 바뀐 한도 */
+  limit_usd: string | null;
+  /** 반려한 이유 */
+  comment: string | null;
+}
+
+export interface BudgetRequestCall {
+  method: "GET" | "POST" | "DELETE";
+  id?: number;
+  body?: { amount_usd: string; reason: string };
+}
+
 export interface DesktopBridge {
   login: (body: { login_id: string; password: string }) => Promise<{ ok: boolean; detail?: unknown }>;
   logout: () => Promise<void>;
   me: () => Promise<Employee | null>;
   usage: () => Promise<MyUsage | null>;
+  budgetRequests: (args: BudgetRequestCall) => Promise<{ ok: boolean; data: unknown }>;
   refresh: () => Promise<Employee | null>;
   platform: string;
   isDesktop: true;

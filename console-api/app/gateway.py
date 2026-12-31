@@ -8,6 +8,22 @@ GATEWAY_URL = os.environ.get("GATEWAY_URL", "").rstrip("/")
 PRISM_KEY = os.environ.get("CONSOLE_PRISM_KEY", "")
 # 검사 항목의 이름이 회사 밖으로 나가지 않게 사내 LLM을 쓴다
 AI_ALIAS = os.environ.get("CONSOLE_AI_ALIAS", "prism-local")
+# 이름과 주소를 찾는 서버. gateway-api와 같은 값이어야 한다
+PII_URL = os.environ.get("PII_URL", "").rstrip("/")
+
+
+def need_pii() -> None:
+    """이름과 주소를 찾는 서버가 켜져 있는지 본다.
+
+    없는 곳에서 가드레일에 담으면 게이트웨이가 모든 질문을 막는다.
+    """
+    try:
+        if PII_URL:
+            httpx2.get(PII_URL + "/health", timeout=3).raise_for_status()
+            return
+    except (httpx2.HTTPError, httpx2.InvalidURL):
+        pass
+    raise HTTPException(503, "이름·주소 검사 서버 연결 필요. 연결 전에는 추가 불가")
 
 
 def ask_gateway(path: str, body: dict, timeout: float) -> dict:

@@ -33,6 +33,12 @@ func TestNativeUsesSavedGuardrails(t *testing.T) {
 		io.WriteString(w, `{"type":"message","input_tokens":1,"usage":{"input_tokens":1,"output_tokens":1}}`)
 	}, nil, func(g *gateway) {
 		g.check = checkWith(func(context.Context) ([]rule, error) { return rules, failure }, nil, nil)
+		g.pickAlias = func(_ context.Context, req chatRequest) routeDecision {
+			if _, hasMax := req.fields["max_completion_tokens"]; hasMax {
+				return routeDecision{Alias: "prism-claude", Difficulty: "hard", Reason: "test"}
+			}
+			return routeDecision{Alias: "prism-codex", Difficulty: "hard", Reason: "test"}
+		}
 	})
 	post := func(path, body string) (int, string) {
 		t.Helper()
@@ -47,9 +53,9 @@ func TestNativeUsesSavedGuardrails(t *testing.T) {
 		out, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(out)
 	}
-	claude := `{"model":"prism-claude","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"%s"}]},
+	claude := `{"model":"prism-auto","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"%s"}]},
 		{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"cmd":"grep %[1]s"}}]}]}`
-	codex := `{"model":"prism-codex","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"%s"}]},
+	codex := `{"model":"prism-auto","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"%s"}]},
 		{"type":"local_shell_call","action":{"type":"exec","command":["grep","%[1]s"]}}]}`
 
 	for path, body := range map[string]string{"/v1/messages": claude, "/v1/messages/count_tokens": claude, "/v1/responses": codex} {

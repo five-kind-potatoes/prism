@@ -334,6 +334,46 @@ def test_개발자는_맡은_조직의_키와_사용_기록과_모델을_본다(
                 conn.execute(f"DELETE FROM {table} WHERE team_id = ANY(%s)", (org,))
 
 
+def test_조직_관리자는_예산과_키를_함께_다루지만_파일은_못_올린다(make, org):
+    account, password = make()
+    top, team, part, other = org
+    assert give(account, "org_manager", team).json()[0]["role"] == "org_manager"
+    browser, response = log_in(account, password)
+    mine = [team, part]
+    permissions = response.json()["permissions"]
+    assert permissions.pop("model.view") is None  # 모델은 회사가 함께 쓴다
+    assert {k: sorted(v) for k, v in permissions.items()} == {
+        "budget.view": mine,
+        "budget.edit": mine,
+        "budget.total": [part],  # 자기에게 내려온 예산은 스스로 올리지 못한다
+        "stats.view": mine,
+        "key.view": mine,
+        "key.edit": mine,
+        "record.view": mine,
+    }
+    for number, status in ((team, 200), (part, 200), (top, 403), (other, 403)):
+        body = {"default_user_limit_usd": 1}
+        changed = browser.put(f"/teams/{number}/employee-limit", json=body)
+        assert changed.status_code == status
+        assert browser.get(f"/teams/{number}/keys").status_code == status
+    for path in ("/keys", "/requests", "/models", "/usage"):
+        assert browser.get(path).status_code == 200, path
+    for method, path in (
+        ("GET", "/accounts"),
+        ("PUT", "/accounts/roles"),
+        ("GET", "/admin-actions"),
+        ("GET", "/guardrails"),
+        ("POST", "/models"),
+        ("POST", "/teams"),
+    ):
+        assert browser.request(method, path).status_code == 403, path
+    # 회사 전체를 맡아도 재무 시스템의 예산은 올리지 못한다
+    with connect() as conn:
+        roots = conn.execute("SELECT id FROM teams WHERE parent_id IS NULL").fetchall()
+    give(account, "org_manager", *(row[0] for row in roots))
+    assert browser.post("/budgets/import/preview", json={}).status_code == 403
+
+
 def test_맡은_조직_아래에_새_팀이_생기면_바로_보인다(make, org):
     account, password = make()
     top, team, part, other = org
@@ -470,7 +510,8 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
         assert {key["team_id"] for key in coder.get("/keys").json()} == {mine}
         assert {log["team"] for log in coder.get("/requests").json()} == {name}
         assert coder.get(f"/requests?team_id={other}").json() == []
-        assert {a["team"] for a in browser.get("/budget-alerts").json()} == {name}
+        alerts = browser.get("/budget-alerts").json()
+        assert [(a["team"], a["is_org"]) for a in alerts] == [(name, False)]
         assert {s["team_id"] for s in browser.get("/services").json()} == {mine}
         services = {s["team_id"]: s["id"] for s in root.get("/services").json()}
         for team, status in ((mine, 200), (other, 403)):
