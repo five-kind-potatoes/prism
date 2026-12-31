@@ -117,13 +117,13 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
           </p>
         )}
         {/* 보낸 뒤에 문장이나 처리를 바꾸면 맞지 않는 결과라서 지운다 */}
-        <div aria-live="polite">
-          {trial?.key === key && (
+        {trial?.key === key && (
+          <div className="rail-live-result" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
             <section className="rail-result">
               <TrialView {...trial} />
             </section>
-          )}
-        </div>
+          </div>
+        )}
       </form>
     </section>
   )

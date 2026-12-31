@@ -1007,7 +1007,7 @@ button.security-block { border-color: var(--red); color: var(--red); }
 .rail-log { background: var(--selected); color: var(--muted); }
 .rail-rows { max-height: 316px; margin: 0 -12px; padding: 0; overflow-y: auto; list-style: none; }
 .rail-rows li + li { border-top: 1px solid var(--line); }
-.rail-split > .rail-detail { grid-area: 1 / 2 / span 2; }
+.rail-split > .rail-detail { grid-area: 1 / 2 / span 2; align-self: stretch; }
 .rail-detail .card-head { margin-bottom: 8px; }
 .rail-tools { display: flex; margin: -8px -12px -8px 0; }
 .rail-detail h3 + .rows { margin-top: 4px; }
@@ -1055,7 +1055,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-items li { display: grid; grid-template-columns: minmax(0, 1fr) 112px 40px; align-items: center; gap: 12px; padding-block: 8px; }
 .rail-items li.rail-none { display: block; }
 .rail-items select { height: 36px; }
-.rail-items button.icon { margin: 0 -12px 0 -4px; }
+.rail-items button.icon { justify-self: end; margin: 0 -12px 0 0; }
 .rail-split[hidden] { display: none; }
 .rail-library { table-layout: fixed; }
 .rail-library :is(th, td) { text-align: left; }
@@ -1067,8 +1067,15 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-library .rail-tools { justify-content: flex-end; margin-block: -8px; }
 .rail-warn p { margin: 0; } .rail-warn p + p { margin-top: 4px; color: var(--muted); }
 .rail-users, .rail-field .rail-live { margin: 0; }
+.rail-try textarea { max-height: 240px; field-sizing: content; }
+/* 오른쪽 카드와 아래 끝을 맞춘다. 문장이나 결과가 길면 카드를 늘리지 않고 안에서 스크롤한다 */
+@media (min-width: 1001px) {
+  .rail-try { display: flex; flex-direction: column; align-self: stretch; min-height: 480px; contain: size; }
+  .rail-try .rail-form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .rail-try textarea { flex: 1 1 0; min-height: 88px; max-height: none; resize: none; field-sizing: fixed; }
+  .rail-try .rail-live-result { flex: 2 1 0; min-height: 0; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
+}
 .rail-try .rail-form { gap: 12px; margin-top: 0; }
-.rail-try textarea { max-height: 320px; field-sizing: content; }
 .rail-try .rail-result > :is(p, blockquote) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 260px; margin: 8px -12px 0; padding-inline: 12px; overflow-y: auto; }
