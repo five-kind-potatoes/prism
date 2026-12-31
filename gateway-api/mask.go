@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"regexp"
 	"slices"
@@ -16,16 +17,17 @@ import (
 
 // mask는 요청 하나에서 가린 번호와 이름표의 짝이다. 메모리에만 두고 저장하지 않는다.
 type mask struct {
-	Counts  map[string]int    // 막거나 가린 서로 다른 값의 종류별 개수. 기록에 남긴다
-	Logged  map[string]int    // "기록만" 하는 항목에 걸린 서로 다른 값의 종류별 개수
-	guards  guards            // 적용할 가드레일 항목
-	blocked []*rule           // 걸린 항목 중에서 막는 것
-	seen    map[string]bool   // Logged에 이미 센 값
-	labels  map[string]string // 번호 → 이름표
-	kinds   map[string]string // 이름표 → 종류
-	numbers map[string]string // 이름표 → 번호
-	last    map[string]int    // 종류별로 마지막에 쓴 순번
-	taken   map[string]bool   // 요청에 원래 있던 이름표. 다른 번호로 바뀌지 않게 쓰지 않는다
+	Counts       map[string]int    // 막거나 가린 서로 다른 값의 종류별 개수. 기록에 남긴다
+	Logged       map[string]int    // "기록만" 하는 항목에 걸린 서로 다른 값의 종류별 개수
+	Confidential *float64          // 질문이 회사 기밀인 정도(0~1). 검사하지 않았으면 nil
+	guards       guards            // 적용할 가드레일 항목
+	blocked      []*rule           // 걸린 항목 중에서 막는 것
+	seen         map[string]bool   // Logged에 이미 센 값
+	labels       map[string]string // 번호 → 이름표
+	kinds        map[string]string // 이름표 → 종류
+	numbers      map[string]string // 이름표 → 번호
+	last         map[string]int    // 종류별로 마지막에 쓴 순번
+	taken        map[string]bool   // 요청에 원래 있던 이름표. 다른 번호로 바뀌지 않게 쓰지 않는다
 }
 
 func newMask(g guards) *mask {
@@ -63,15 +65,31 @@ var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개
 type checkNumbers func(ctx context.Context, req *chatRequest) (*mask, error)
 
 // checkWith는 저장된 가드레일로 검사한다. 설정을 읽지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
-func checkWith(load loadRules) checkNumbers {
+func checkWith(load loadRules, ask findPeople, score scoreQuestion) checkNumbers {
 	return func(ctx context.Context, req *chatRequest) (*mask, error) {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		loading, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		rules, err := load(ctx)
+		rules, err := load(loading)
 		if err != nil {
 			return nil, fmt.Errorf("가드레일을 읽지 못함: %w", err)
 		}
-		return maskRequest(req, rules)
+		g, err := guards(rules).withPeople(ctx, req.fields, ask)
+		if err != nil {
+			return nil, err
+		}
+		// 기록만 하는 점수라 매기지 못해도 질문은 보낸다. 가리면 글이 바뀌므로 먼저 매긴다
+		confidential, err := g.confidential(ctx, newQuestion(req.fields), score)
+		if err != nil {
+			log.Printf("기밀 점수를 매기지 못함: %v", err)
+		}
+		m, err := maskRequest(req, g)
+		if m != nil && confidential != nil {
+			m.Confidential = confidential
+			if *confidential > confidentialLine {
+				m.Logged[kindConfidential]++
+			}
+		}
+		return m, err
 	}
 }
 

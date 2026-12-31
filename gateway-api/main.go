@@ -67,6 +67,10 @@ func main() {
 	store := &shared{rdb: cache}
 	limits, budget := newSharedLimits(store), newDBBudget(db)
 	rules := loadRulesInDB(db)
+	ask, score := newPeopleFinder(os.Getenv("PII_URL")), newQuestionScorer(os.Getenv("PII_URL"))
+	if ask == nil {
+		log.Println("PII_URL이 없어 이름, 주소, 기밀 질문은 검사하지 않습니다")
+	}
 	g := &gateway{
 		providers:       knownProviders(),
 		client:          newLLMClient(),
@@ -74,7 +78,7 @@ func main() {
 		listAliasInfos:  listAliasInfosInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
-		check:           checkWith(rules),
+		check:           checkWith(rules, ask, score),
 		pickAlias:       withSettings(newHTTPRouterFromEnv(), loadRouterSettingsInDB(db), defaultFastAlias, defaultSmartAlias),
 		limits:          limits,
 		budget:          budget,
@@ -94,7 +98,7 @@ func main() {
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
-	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, tryGuardrails))
+	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, tryGuardrails(ask, score)))
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
 	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
 	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))

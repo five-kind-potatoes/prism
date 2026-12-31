@@ -32,9 +32,9 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 }
 
 /** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
-export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'employee'
+export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'security_admin' | 'auditor' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
-export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
+export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'action.view'
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
 /** expires_in은 로그인이 끝날 때까지 남은 초 */
 export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
@@ -231,6 +231,8 @@ export type RequestLog = {
   personal_info: Record<string, number> | null
   /** 그대로 보내고 기록만 한 값. 가드레일에서 "기록만"으로 정한 항목이다 */
   logged_info: Record<string, number> | null
+  /** 질문이 회사 기밀인 정도(0~1). 검사하지 않았으면 비어 있다 */
+  confidential_score: number | null
   first_token_ms: number | null
   latency_ms: number
   created_at: string
@@ -411,7 +413,7 @@ export const needsKey = (provider: string) => provider === 'openai' || provider 
 export type Fallbacks = { task_name: string; models: Target[] }
 
 /** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
-export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password'
+export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password' | 'name' | 'address' | 'confidential'
 /** 검사 항목을 묶어 보이는 이름 */
 export type Category = '고유식별정보' | '금융정보' | '연락처' | '인증정보' | '회사 정보'
 /** 검사 항목. 여러 가드레일에 담을 수 있다 */
@@ -429,13 +431,13 @@ export type GuardrailItem = {
   system_prompt: string
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
-export type SavedItem = GuardrailItem & { id: number; version: number; week: number }
+export type SavedItem = GuardrailItem & { id: number; version: number; week: number; is_off: boolean }
 type GuardAction = { action: 'block' | 'mask' | 'log' }
 /** 가드레일에는 담은 항목의 번호와 처리만 있다 */
 export type GuardrailMember = GuardAction & { id: number }
 export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
-export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
+export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
 export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
@@ -464,6 +466,8 @@ export type SecurityOverview = {
   guardrails: { name: string; checks: number; log_only: number }[]
   /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
   off_checks: string[]
+  /** 최근 7일에 막거나 가린 요청 수 */
+  week: Record<Privacy, number>
 }
 export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
 /** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */

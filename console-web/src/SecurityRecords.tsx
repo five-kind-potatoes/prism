@@ -3,6 +3,7 @@ import { consoleApi, type GuardrailRecord, type SecurityReview } from './console
 import { dayLabel, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can, isAdmin } from './login'
 import { pageLink } from './menu'
 import { Fact, Frame, Hits, useToast, whereLabel } from './SecurityDialog'
 
@@ -126,7 +127,7 @@ export function SecurityRecords() {
           {review?.task.type === 'info' && <Hits hits={review.task.hits} />}
           {open.result === '계정 중지' && (
             <p>
-              <a href={pageLink('조직/사용자관리')}>사용자관리</a>에서 중지 해제 가능.
+              {isAdmin() ? <a href={pageLink('조직/사용자관리')}>사용자관리</a> : '전체 관리자가 사용자관리'}에서 중지 해제 가능.
             </p>
           )}
           {error && (
@@ -134,7 +135,7 @@ export function SecurityRecords() {
               {error}
             </p>
           )}
-          {review?.can_reopen && (
+          {review?.can_reopen && can('security.edit') && (
             <div className="security-actions">
               <button type="button" disabled={isSending} onClick={() => reopen(review.id)}>
                 다시 열기

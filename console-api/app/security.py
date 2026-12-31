@@ -16,7 +16,6 @@ from app.db import connect
 from app.guardrails import BUILT_IN_NAMES, text
 from app.login import MAX_FAILURES
 
-# 권한 목록(NEEDED)에 없어서 전체 관리자만 쓴다
 router = APIRouter(
     prefix="/security", dependencies=[Depends(require_admin)], tags=["보안총괄"]
 )
@@ -28,7 +27,10 @@ MANY_LOCKS = 2  # 하루에 로그인이 이만큼 잠기면 심각
 MAX_HITS = 50  # 팝업에 보여줄 요청 수
 
 # 처음부터 켜져 있는 검사. 어느 가드레일에도 없거나 기록만 하면 꺼진 것으로 본다
-DEFAULT_CHECKS = tuple(BUILT_IN_NAMES)
+# 이름, 주소, 기밀 질문은 찾는 서버(pii-api)가 따로 있어 관리자가 담아야 켜진다
+DEFAULT_CHECKS = tuple(
+    c for c in BUILT_IN_NAMES if c not in ("name", "address", "confidential")
+)
 SERIOUS_CHECKS = {"rrn", "passport", "license", "card", "password", "key"}
 
 Result = Literal[
@@ -78,10 +80,18 @@ class GuardrailState(BaseModel):
     log_only: int  # 기록만 하는 항목
 
 
+class Week(BaseModel):
+    """최근 7일(한국 시각, 오늘 포함)의 요청. 세는 방법은 stats.py와 같다."""
+
+    blocked: int  # 개인정보 때문에 막은 요청
+    masked: int  # 개인정보를 가리고 보낸 요청
+
+
 class Overview(BaseModel):
     tasks: list[Task]
     guardrails: list[GuardrailState]
     off_checks: list[str]  # 꺼진 기본 검사
+    week: Week
 
 
 class NewReview(BaseModel):
@@ -398,8 +408,23 @@ def read_overview() -> Overview:
             GROUP BY g.id ORDER BY g.id
             """
         )
+        guardrails = [GuardrailState(**row) for row in cur.fetchall()]
+        # 보안 관리자는 통계를 볼 수 없어 여기서 함께 보낸다
+        cur.execute(
+            """
+            SELECT count(*) FILTER (WHERE error_code = 'personal_info_blocked')
+                       AS blocked,
+                   count(*) FILTER (WHERE personal_info IS NOT NULL
+                       AND error_code IS DISTINCT FROM 'personal_info_blocked')
+                       AS masked
+            FROM request_logs
+            WHERE created_at >= ((now() AT TIME ZONE 'Asia/Seoul')::date - 6)::timestamp
+                AT TIME ZONE 'Asia/Seoul'
+            """
+        )
         return Overview(
-            guardrails=[GuardrailState(**row) for row in cur.fetchall()],
+            week=Week(**cur.fetchone()),
+            guardrails=guardrails,
             off_checks=[
                 f"{BUILT_IN_NAMES[check]} {state}"
                 for check, state in off_checks(cur).items()
@@ -434,6 +459,14 @@ def create_review(body: NewReview, request: Request) -> Review:
         if body.result == "계정 중지":
             if not task.is_active:
                 raise HTTPException(409, "중지할 계정 없음.")
+            is_admin = conn.execute(
+                "SELECT role = 'admin' FROM login_accounts WHERE id = %s",
+                (task.account_id,),
+            ).fetchone()[0]
+            if is_admin and request.state.actor.role != "admin":
+                raise HTTPException(
+                    403, "전체 관리자의 계정은 전체 관리자만 중지 가능."
+                )
             # 실패하면 오류가 나서 위의 기록도 남지 않는다
             change_account(
                 task.account_id,

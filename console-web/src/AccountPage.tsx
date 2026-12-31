@@ -5,6 +5,7 @@ import { dayLabel, exactTime } from './format'
 import { HrLock } from './HrLock'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { usePeopleFilter } from './peopleFilter'
@@ -402,6 +403,8 @@ function resultOf({ status_code }: AdminAction): string {
 
 /** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
 export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
+  // 보안 관리자는 보안 기록만 본다
+  if (!can('action.view')) return <SecurityRecords />
   return (
     <>
       <div className="tabs action-tabs" role="group" aria-label="기록 종류">

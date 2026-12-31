@@ -103,7 +103,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 			return
 		case errors.As(err, &blocked):
-			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+			entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 			entry.reject(w, http.StatusBadRequest, "personal_info_blocked", blocked.Error())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
@@ -113,7 +113,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		record()
 		return
 	}
-	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+	entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		writeError(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)

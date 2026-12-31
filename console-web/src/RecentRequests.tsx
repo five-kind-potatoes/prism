@@ -231,7 +231,7 @@ export function RequestsPage({ id, section }: { id?: string; section?: string })
 /** 보안총괄의 막음과 가림. 누르면 AI 사용 기록이 이 종류만 고른 채로 열린다 */
 export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '가림' }
 const PRIVACY_KIND: Record<Privacy, Kind> = { blocked: '개인정보 차단', masked: '개인정보 마스킹' }
-export const privacyStart = () => addDays(today(), -6)
+const privacyStart = () => addDays(today(), -6)
 
 /** 최근 100건에 최근 7일의 막은(가린) 요청을 더한다. 요청이 많은 날에도 보안총괄에서 센 요청이 빠지지 않는다 */
 async function withPrivacy(privacy: Privacy): Promise<RequestLog[]> {
@@ -350,6 +350,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ...Object.entries(r.personal_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 ${r.error_code === 'personal_info_blocked' ? '차단' : '마스킹'}`]),
             ...Object.entries(r.logged_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 기록만`]),
+            ...(r.confidential_score === null ? [] : [['기밀 점수', `${Math.round(r.confidential_score * 100)}점`] as [string, string]]),
             ...(r.personal_info || r.logged_info ? [] : [['탐지 항목', '없음'] as [string, string]]),
           ]}
         />
