@@ -57,6 +57,7 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
   const [picked, setPicked] = useState<number[]>([])
   const [period, setPeriod] = useState({ start: today(), end: addDays(today(), 6) })
   const [path, setPath] = useState<PathStep[]>(data.suggested ? [stepOf(data.suggested, '결재')] : [])
+  const [title, setTitle] = useState('')
   const [reason, setReason] = useState('')
   const [isRouting, setIsRouting] = useState(false)
   const [isPicking, setIsPicking] = useState(false)
@@ -79,6 +80,7 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
         path: pathBody(path),
         start_on: period.start,
         end_on: period.end,
+        title: title.trim(),
         reason: reason.trim(),
       })
       dialog.current?.close()
@@ -95,6 +97,10 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
           }}
         >
           <h2 id="ask-exception-title">보안 예외 신청</h2>
+          <label>
+            제목
+            <input autoFocus required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} />
+          </label>
           <fieldset>
             <legend>검사 대상 {picked.length > 0 && <span className="muted">{picked.length}개 선택</span>}</legend>
             <div className="exception-picked">
@@ -140,7 +146,7 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
             <button type="button" onClick={() => (isConfirming ? setIsConfirming(false) : dialog.current?.close())}>
               {isConfirming ? '아니요' : '취소'}
             </button>
-            <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !reason.trim() || pathProblem(path) !== ''}>
+            <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !title.trim() || !reason.trim() || pathProblem(path) !== ''}>
               {isConfirming ? '1인 결재로 신청' : '신청'}
             </button>
           </div>

@@ -132,6 +132,7 @@ function LastRequest({ requests, onChange }: { requests: MyBudgetRequest[]; onCh
 export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [amount, setAmount] = useState('')
+  const [title, setTitle] = useState('')
   const [reason, setReason] = useState('')
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
@@ -143,7 +144,7 @@ export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () =
   function save(event: FormEvent) {
     event.preventDefault()
     void send(async () => {
-      await consoleApi.sendBudgetRequest(amount, reason.trim())
+      await consoleApi.sendBudgetRequest(amount, title.trim(), reason.trim())
       dialog.current?.close()
     })
   }
@@ -152,9 +153,12 @@ export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () =
       <form onSubmit={save} onChange={() => setError('')}>
         <h2 id="request-title">한도 신청</h2>
         <label>
+          제목
+          <input autoFocus required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} />
+        </label>
+        <label>
           {isNew ? '필요한 월 한도 (달러)' : '더 필요한 금액 (달러)'}
           <input
-            autoFocus
             required
             inputMode="decimal"
             placeholder="5"
@@ -191,7 +195,7 @@ export function BudgetDialog({ usage, onClose }: { usage: MyUsage; onClose: () =
           <button type="button" onClick={() => dialog.current?.close()}>
             취소
           </button>
-          <button type="submit" className="primary" disabled={isSending || !isValid || !reason.trim()}>
+          <button type="submit" className="primary" disabled={isSending || !isValid || !title.trim() || !reason.trim()}>
             신청하기
           </button>
         </div>

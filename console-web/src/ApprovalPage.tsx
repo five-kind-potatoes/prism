@@ -82,8 +82,8 @@ export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading
 
 const newestFirst = (a: ApprovalRow, b: ApprovalRow) => Date.parse(b.at) - Date.parse(a.at)
 const RESULT = { pending: '승인 대기', approved: '승인', rejected: '반려', canceled: '취소' } as const
-const exceptionRow = (r: MySecurityException) => ({ key: `e${r.id}`, kind: 'exception' as const, title: itemNames(r), reason: r.reason, at: r.created_at })
-const budgetRow = (r: MyBudgetRequest) => ({ key: `b${r.id}`, kind: 'budget' as const, title: dollars(r.approved_usd ?? r.amount_usd), reason: r.reason, at: r.created_at })
+const exceptionRow = (r: MySecurityException) => ({ key: `e${r.id}`, kind: 'exception' as const, title: r.title, about: itemNames(r), reason: r.reason, at: r.created_at })
+const budgetRow = (r: MyBudgetRequest) => ({ key: `b${r.id}`, kind: 'budget' as const, title: r.title, about: dollars(r.approved_usd ?? r.amount_usd), reason: r.reason, at: r.created_at })
 
 function waitingException(r: ReceivedException, onDone: () => void): ApprovalRow {
   const canApprove = r.is_requestable && !r.is_expired

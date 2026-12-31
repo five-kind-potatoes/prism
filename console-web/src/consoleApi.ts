@@ -244,6 +244,8 @@ export type BudgetRequest = MyBudgetRequest & {
 export type MyBudgetRequest = {
   id: number
   amount_usd: string
+  /** 제목 없이 낸 신청이면 null */
+  title: string | null
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
   approved_usd: string | null
@@ -285,6 +287,8 @@ export type MySecurityException = {
   /** 신청한 기간 */
   start_on: string
   end_on: string
+  /** 제목 없이 낸 신청이면 null */
+  title: string | null
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
   /** 승인한 것은 시작 전(scheduled), 적용 중(active), 끝난 것(ended)으로 나뉜다 */
@@ -454,9 +458,9 @@ export const consoleApi = {
   /** 소속 팀이 없으면 null */
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
   myBudgetRequests: (limit = 5) => call<MyBudgetRequest[]>('GET', `/auth/me/budget-requests?app=console&limit=${limit}`),
-  sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
+  sendBudgetRequest: (amount: string, title: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, title, reason }),
   mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; guardrails: ExceptionRail[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
-  sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; reason: string }) =>
+  sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; title: string; reason: string }) =>
     call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', body),
   approvalGroups: () => call<ApprovalGroup[]>('GET', '/auth/me/security-exceptions/groups?app=console'),
   saveApprovalGroup: (name: string, path: { account_id: number; kind: PathKind; absence: Absence | null }[]) => call<null>('POST', '/auth/me/security-exceptions/groups?app=console', { name, path }),

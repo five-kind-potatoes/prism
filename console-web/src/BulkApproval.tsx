@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { type ApprovalRow, KIND_NAME, KindTag } from './ApprovalTable'
+import { type ApprovalRow, KIND_NAME, KindTag, nameOf } from './ApprovalTable'
 
 /** 고른 신청을 종류별로 보여 주고 확인받은 뒤 하나씩 승인한다. 안 된 것이 있어도 나머지는 계속한다 */
 export function BulkApproval({ rows, onClose, onCancel }: { rows: ApprovalRow[]; onClose: () => void; onCancel: () => void }) {
@@ -45,7 +45,7 @@ export function BulkApproval({ rows, onClose, onCancel }: { rows: ApprovalRow[];
               <li key={row.key}>
                 <KindTag kind={row.kind} />
                 <span>
-                  <b>{row.name}</b> {row.title}
+                  <b>{row.name}</b> {nameOf(row)}
                   <span className="small over">{why}</span>
                 </span>
               </li>
@@ -64,13 +64,14 @@ export function BulkApproval({ rows, onClose, onCancel }: { rows: ApprovalRow[];
                       <KindTag kind={kind} /> {items.length}건
                     </h3>
                     <ul className="bulk-list" aria-label={KIND_NAME[kind]}>
-                      {items.map(({ key, name, team, title, bulk }) => (
-                        <li key={key}>
+                      {items.map((row) => (
+                        <li key={row.key}>
                           <span>
-                            <b>{name}</b> <span className="small muted">{team}</span> {title}
+                            <b>{row.name}</b> <span className="small muted">{row.team}</span> {nameOf(row)}
                             <span className="small muted">
-                              {bulk!.note}
-                              {bulk!.warning && <b className="over"> · {bulk!.warning}</b>}
+                              {row.title && `${row.about} · `}
+                              {row.bulk!.note}
+                              {row.bulk!.warning && <b className="over"> · {row.bulk!.warning}</b>}
                             </span>
                           </span>
                         </li>

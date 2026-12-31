@@ -85,7 +85,8 @@ export function SecurityExceptionPage() {
           rows={sorted(data, status).map((r) => ({
             key: String(r.id),
             kind: 'exception',
-            title: itemNames(r),
+            title: r.title,
+            about: itemNames(r),
             reason: r.reason,
             name: r.name,
             team: r.team,

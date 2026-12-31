@@ -131,6 +131,7 @@ def ask(mine, path, *items, reason="주소록 정리", start=0, end=6):
     body = {
         "item_ids": list(items),
         "path": path_of(path),
+        "title": "연락처 정리",
         "reason": reason,
         **period(start, end),
     }
@@ -179,6 +180,7 @@ def test_고른_결재자가_순서대로_승인해야_허용된다(world):
     assert last(mine)["state"] == "pending"  # 아직 허용되지 않았다
     assert steps_of(last(mine)) == [("박결재", "approved"), ("최결재", "pending")]
     assert received(second)[0]["is_final"]
+    assert found["title"] == "연락처 정리"
     assert (found["my_kind"], found["my_at"]) == ("검토", None)
     assert received(first)[0]["my_at"] is not None  # 처리한 결재는 처리한 때를 보인다
     assert decide(second, request, **period(0, 7)).status_code == 422

@@ -24,7 +24,7 @@ from pydantic import (
 
 from app import gateway
 from app.auth import CAN_LOG_IN, require_admin
-from app.budget_requests import MyAccount, Status, Text
+from app.budget_requests import MyAccount, Status, Text, Title
 from app.db import connect
 from app.guardrails import NEED_PII
 from app.security import SERIOUS_CHECKS
@@ -89,6 +89,7 @@ ApprovalPath = Annotated[list[PathStep], Field(min_length=1, max_length=20)]
 class NewException(Period):
     item_ids: Annotated[list[RowId], Field(min_length=1, max_length=100)]
     path: ApprovalPath
+    title: Title
     reason: Text
 
 
@@ -162,6 +163,7 @@ class MyException(BaseModel):
     items: list[Item]
     start_on: date  # 신청한 기간
     end_on: date
+    title: str | None  # 제목을 받기 전에 낸 신청이면 비어 있다
     reason: str
     status: Status
     state: Literal["pending", "scheduled", "active", "ended", "rejected", "canceled"]
@@ -221,7 +223,7 @@ LIVE = SQL(
 ).format(TODAY)
 COLUMNS = SQL(
     """
-    e.id, e.start_on, e.end_on, e.reason, e.status, e.since, e.through, e.comment,
+    e.id, e.start_on, e.end_on, e.title, e.reason, e.status, e.since, e.through, e.comment,
     e.created_at, e.closed_at, e.stopped_at, e.stopped_by,
     e.end_on < {today} AS is_expired,
     CASE WHEN e.status <> 'approved' THEN e.status
@@ -465,9 +467,9 @@ def create(body: NewException, account_id: MyAccount) -> MyException:
         if len(people) < len(path):
             raise HTTPException(409, "결재할 수 없는 직원이 있습니다")
         number = conn.execute(
-            "INSERT INTO security_exceptions (account_id, start_on, end_on, reason)"
-            " VALUES (%s, %s, %s, %s) RETURNING id",
-            (account_id, body.start_on, body.end_on, body.reason),
+            "INSERT INTO security_exceptions (account_id, start_on, end_on, title, reason)"
+            " VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (account_id, body.start_on, body.end_on, body.title, body.reason),
         ).fetchone()[0]
         with conn.cursor() as cur:
             cur.executemany(

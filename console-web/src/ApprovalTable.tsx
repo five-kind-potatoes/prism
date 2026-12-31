@@ -10,8 +10,10 @@ export const KIND_NAME: Record<Kind, string> = { exception: '보안 예외', bud
 export type ApprovalRow = {
   key: string
   kind: Kind
+  /** 제목을 받기 전에 낸 신청이면 null */
+  title: string | null
   /** 보안 예외는 검사 대상, 예산은 금액 */
-  title: string
+  about: string
   reason: string
   name: string
   team: string | null
@@ -32,6 +34,9 @@ export type Bulk = {
   warning?: string
   approve: () => Promise<unknown>
 }
+
+/** 제목이 없는 신청은 무엇을 신청했는지로 부른다 */
+export const nameOf = ({ title, about }: ApprovalRow) => title ?? about
 
 const PAGE_SIZE = 20
 
@@ -73,7 +78,7 @@ export function ApprovalTable({
   const word = text.trim().toLowerCase()
   const found = rows.filter((r) => {
     const day = dayOf(r.at)
-    return (!from || day >= from) && (!to || day <= to) && [r.title, r.reason, r.name, r.team ?? ''].some((value) => value.toLowerCase().includes(word))
+    return (!from || day >= from) && (!to || day <= to) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? ''].some((value) => value.toLowerCase().includes(word))
   })
   const shown = kind ? found.filter((r) => r.kind === kind) : found
   const lastPage = Math.max(Math.ceil(shown.length / PAGE_SIZE) - 1, 0)
@@ -188,7 +193,7 @@ export function ApprovalTable({
                   <td className="check">
                     <input
                       type="checkbox"
-                      aria-label={`${r.name} ${r.title} 선택`}
+                      aria-label={`${r.name} ${nameOf(r)} 선택`}
                       disabled={!r.bulk}
                       checked={!!r.bulk && checked.has(r.key)}
                       onChange={(event) => check([r], event.target.checked)}
@@ -202,7 +207,7 @@ export function ApprovalTable({
                 )}
                 <th scope="row" className="title">
                   <button className="row-open one-line" onClick={() => setOpenKey(r.key)}>
-                    {r.title} <span className="muted">{r.reason}</span>
+                    {nameOf(r)} <span className="muted">{r.title ? r.about : r.reason}</span>
                   </button>
                 </th>
                 {hasName && (
@@ -234,7 +239,7 @@ export function ApprovalTable({
         </nav>
       )}
       {open && (
-        <DetailDialog key={open.key} title={`${KIND_NAME[open.kind]} 신청`} onClose={() => setOpenKey(null)}>
+        <DetailDialog key={open.key} kind={open.kind} title={open.title ?? `${KIND_NAME[open.kind]} 신청`} onClose={() => setOpenKey(null)}>
           {open.detail}
         </DetailDialog>
       )}
@@ -253,7 +258,7 @@ export function ApprovalTable({
   )
 }
 
-function DetailDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+function DetailDialog({ kind, title, onClose, children }: { kind: Kind; title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -262,7 +267,9 @@ function DetailDialog({ title, onClose, children }: { title: string; onClose: ()
     // 이 창에서 연 승인 창을 닫을 때도 onClose가 불려서, 이 창이 닫힌 것인지 확인한다
     <dialog ref={dialog} className="approval-dialog" onClose={(event) => event.target === event.currentTarget && onClose()} aria-labelledby="approval-title">
       <div className="row">
-        <h2 id="approval-title">{title}</h2>
+        <h2 id="approval-title">
+          <KindTag kind={kind} /> {title}
+        </h2>
         <button className="icon" aria-label="닫기" onClick={() => dialog.current?.close()}>
           <X size={20} aria-hidden />
         </button>

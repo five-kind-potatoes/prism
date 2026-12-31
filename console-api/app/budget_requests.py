@@ -38,6 +38,12 @@ Text = Annotated[
         strip_whitespace=True, min_length=1, max_length=500, pattern=r"^[^\x00]+$"
     ),
 ]
+Title = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"
+    ),
+]
 Status = Literal["pending", "approved", "rejected", "canceled"]
 
 
@@ -45,6 +51,7 @@ class NewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     amount_usd: Amount  # 지금 한도에 더할 금액. 한도가 없는 직원이면 새로 정할 한도
+    title: Title | None = None  # 전자결재 목록에 보인다
     reason: Text
 
 
@@ -66,6 +73,7 @@ class Rejection(BaseModel):
 class MyRequest(BaseModel):
     id: int
     amount_usd: Decimal
+    title: str | None  # 제목 없이 신청했으면 비어 있다
     reason: str
     status: Status
     approved_usd: Decimal | None
@@ -86,7 +94,7 @@ class BudgetRequest(MyRequest):
 
 MY_COLUMNS = SQL(
     """
-    r.id, r.amount_usd, r.reason, r.status, r.approved_usd, r.limit_usd, r.comment,
+    r.id, r.amount_usd, r.title, r.reason, r.status, r.approved_usd, r.limit_usd, r.comment,
     r.decided_by, r.created_at, r.closed_at
     """
 )
@@ -154,10 +162,16 @@ def create(body: NewRequest, account_id: MyAccount) -> MyRequest:
             cur.execute(
                 SQL(
                     "INSERT INTO budget_requests AS r"
-                    " (account_id, team_id, amount_usd, reason)"
-                    " VALUES (%s, %s, %s, %s) RETURNING {}"
+                    " (account_id, team_id, amount_usd, title, reason)"
+                    " VALUES (%s, %s, %s, %s, %s) RETURNING {}"
                 ).format(MY_COLUMNS),
-                (account_id, person["team_id"], body.amount_usd, body.reason),
+                (
+                    account_id,
+                    person["team_id"],
+                    body.amount_usd,
+                    body.title,
+                    body.reason,
+                ),
             )
         except errors.UniqueViolation as error:
             raise HTTPException(409, "이미 처리를 기다리는 신청이 있습니다") from error
