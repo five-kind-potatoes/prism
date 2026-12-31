@@ -130,8 +130,9 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
 }
 
 function TrialView({ items, result: { result, parts, message } }: Trial) {
-  const masked: Record<string, number> = {}
-  for (const { item } of parts) if (item !== null && items[item].act === 'mask') masked[items[item].name] = (masked[items[item].name] ?? 0) + 1
+  // 게이트웨이의 기록과 똑같이 같은 값은 한 건으로 센다
+  const masked: Record<string, Set<string>> = {}
+  for (const { text, item } of parts) if (item !== null && items[item].act === 'mask') (masked[items[item].name] ??= new Set()).add(text)
   return (
     <>
       <div className="row">
@@ -180,7 +181,7 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
           <blockquote>
             {result === 'mask'
               ? `${Object.entries(masked)
-                  .map(([name, count]) => `${name} ${count}건`)
+                  .map(([name, values]) => `${name} ${values.size}건`)
                   .join(', ')} 가린 뒤 LLM에 전송`
               : '가린 값 없이 그대로 LLM에 전송'}
           </blockquote>

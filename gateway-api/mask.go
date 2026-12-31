@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // mask는 요청 하나에서 가린 번호와 이름표의 짝이다. 메모리에만 두고 저장하지 않는다.
@@ -39,27 +38,23 @@ const defaultGuide = "삭제 후 다시 질문해 주세요"
 // errBlocked는 밖으로 보내면 안 되는 번호나 키가 있다는 뜻이다. 원문은 담지 않는다.
 type errBlocked struct {
 	kinds    []string
-	messages []string // 어떻게 하면 되는지
+	counts   map[string]int // 종류별 건수. 같은 값은 한 건으로 센다
+	messages []string       // 어떻게 하면 되는지
 }
 
 // Error는 직원에게 그대로 보인다. 짧게 두고, 관리자가 따로 적은 안내가 있을 때만 붙인다.
 func (e errBlocked) Error() string {
-	names := strings.Join(e.kinds, ", ")
-	return names + subjectMarker(names) + " 있어 보내지 않았습니다. " + strings.Join(e.messages, ". ")
+	found := make([]string, len(e.kinds))
+	for i, kind := range e.kinds {
+		// 같은 값이 다른 종류로 먼저 세어졌으면 0일 수 있다
+		found[i] = fmt.Sprintf("%s %d건", kind, max(e.counts[kind], 1))
+	}
+	return strings.Join(found, ", ") + "이 있어 보내지 않았습니다. " + strings.Join(e.messages, ". ")
 }
 
 // forTools는 Claude Code 같은 개발 도구에 보낼 안내다. 챗봇과 달리 막힌 메시지를 대화에서 빼 주지 않아 다음 질문도 막힌다.
 func (e errBlocked) forTools() string {
 	return e.Error() + ". 지난 대화에 남아 있으면 그 메시지도 빼야 합니다"
-}
-
-// subjectMarker는 받침이 있으면 "이", 없으면 "가"를 돌려준다. 한글이 아니면 "가"로 둔다.
-func subjectMarker(word string) string {
-	last, _ := utf8.DecodeLastRuneInString(word)
-	if '가' <= last && last <= '힣' && (last-'가')%28 != 0 {
-		return "이"
-	}
-	return "가"
 }
 
 var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개인정보 번호, 이메일, API 키를 넣을 수 없습니다. 직원은 사번 같은 내부 ID로 적으세요")
@@ -128,7 +123,7 @@ func maskFields(fields map[string]json.RawMessage, g guards) (m *mask, err error
 	}
 
 	if len(m.blocked) > 0 {
-		var e errBlocked
+		e := errBlocked{counts: m.Counts}
 		for _, r := range m.blocked {
 			e.kinds = append(e.kinds, r.Kind)
 			// "주민등록번호 삭제 후 다시 질문"처럼 종류만 다른 기본 안내는 한 번만 적는다

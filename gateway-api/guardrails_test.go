@@ -88,7 +88,7 @@ func TestGuardrailActions(t *testing.T) {
 
 	_, m, err = maskWith(t, g, userSays("인수합병 새봄물산"))
 	var blocked errBlocked
-	if !errors.As(err, &blocked) || !strings.HasPrefix(err.Error(), "막음이 있어 ") || !strings.HasSuffix(err.Error(), "기밀은 삭제 후 질문") || !strings.Contains(blocked.forTools(), "지난 대화") || strings.Contains(err.Error(), "인수합병") {
+	if !errors.As(err, &blocked) || !strings.HasPrefix(err.Error(), "막음 1건이 있어 ") || !strings.HasSuffix(err.Error(), "기밀은 삭제 후 질문") || !strings.Contains(blocked.forTools(), "지난 대화") || strings.Contains(err.Error(), "인수합병") {
 		t.Errorf("오류 = %v", err)
 	}
 	if m.Counts["막음"] != 1 || m.Logged["기록"] != 1 {
@@ -250,8 +250,8 @@ func TestBlockedGuideIsShort(t *testing.T) {
 		g = append(g, *rule)
 	}
 	for text, want := range map[string]string{
-		"주민등록번호 카드번호 금지어": "금지어, 주민등록번호, 카드번호가 있어 보내지 않았습니다. 삭제 후 다시 질문해 주세요",
-		"채용": "채용이 있어 보내지 않았습니다. 인사팀에 문의",
+		"주민등록번호 카드번호 카드번호 금지어": "금지어 1건, 주민등록번호 1건, 카드번호 1건이 있어 보내지 않았습니다. 삭제 후 다시 질문해 주세요",
+		"채용": "채용 1건이 있어 보내지 않았습니다. 인사팀에 문의",
 	} {
 		if _, _, err := maskWith(t, g, userSays(text)); err == nil || err.Error() != want {
 			t.Errorf("오류 = %v, 원하는 것 = %s", err, want)
