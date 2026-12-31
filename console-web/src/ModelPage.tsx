@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { consoleApi, type Model, needsKey, type NewModel, PROVIDERS } from './consoleApi'
 import { dayLabel } from './format'
@@ -118,6 +118,7 @@ const price = (value: string) => `$${Number(value)}`
 
 function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[] | null }) {
   const [isOpen, setIsOpen] = useState(false)
+  const [removing, setRemoving] = useState<Model | null>(null)
   const { isSending, error, send } = useSend()
   const { data } = loaded
   const isKeyless = ({ provider }: Model) => keys !== null && needsKey(provider) && !keys.some((k) => k.provider === provider)
@@ -146,7 +147,7 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
               <th>캐시 읽기</th>
               <th>캐시 저장</th>
               <th>상태</th>
-              <th aria-label="켜고 끄기" />
+              <th aria-label="켜고 끄기와 삭제" />
             </tr>
           </thead>
           <tbody>
@@ -164,7 +165,7 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
                 <td data-label="캐시 읽기">{price(m.cached_price)}</td>
                 <td data-label="캐시 저장">{price(m.cache_write_price)}</td>
                 <td data-label="상태">{m.is_enabled ? '켜짐' : <span className="muted">꺼짐</span>}</td>
-                <td>
+                <td className="model-actions">
                   <button
                     disabled={isSending || !can('model.edit')}
                     aria-label={`${m.model} ${m.is_enabled ? '끄기' : '켜기'}`}
@@ -177,11 +178,25 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
                   >
                     {m.is_enabled ? '끄기' : '켜기'}
                   </button>
+                  {can('model.edit') && (
+                    <button className="icon" aria-label={`${m.model} 삭제`} title="모델 삭제" onClick={() => setRemoving(m)}>
+                      <Trash2 size={16} aria-hidden />
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {removing && (
+        <DeleteModel
+          target={removing}
+          onClose={() => {
+            setRemoving(null)
+            loaded.retry()
+          }}
+        />
       )}
       {isOpen && (
         <ModelDialog
@@ -192,6 +207,38 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
         />
       )}
     </section>
+  )
+}
+
+function DeleteModel({ target, onClose }: { target: Model; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { isSending, error, send } = useSend()
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  function remove(event: FormEvent) {
+    event.preventDefault()
+    void send(async () => {
+      await consoleApi.deleteModel(target)
+      dialog.current?.close()
+    })
+  }
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="delete-model-title">
+      <form onSubmit={remove}>
+        <h2 id="delete-model-title">{target.model} 모델을 삭제할까요?</h2>
+        <p className="muted">DB에서 지워지고 되돌릴 수 없어요. 다시 쓰려면 요금과 함께 새로 등록해야 해요. 지난 요청 기록은 남아요.</p>
+        <Failure error={error} />
+        <div className="actions">
+          <button type="button" onClick={() => dialog.current?.close()}>
+            취소
+          </button>
+          <button type="submit" className="primary" disabled={isSending}>
+            삭제
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 
