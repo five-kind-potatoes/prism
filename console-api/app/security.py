@@ -16,7 +16,6 @@ from app.db import connect
 from app.guardrails import BUILT_IN_NAMES, text
 from app.login import MAX_FAILURES
 
-# 권한 목록(NEEDED)에 없어서 전체 관리자만 쓴다
 router = APIRouter(
     prefix="/security", dependencies=[Depends(require_admin)], tags=["보안총괄"]
 )
@@ -81,10 +80,18 @@ class GuardrailState(BaseModel):
     log_only: int  # 기록만 하는 항목
 
 
+class Week(BaseModel):
+    """최근 7일(한국 시각, 오늘 포함)의 요청. 세는 방법은 stats.py와 같다."""
+
+    blocked: int  # 개인정보 때문에 막은 요청
+    masked: int  # 개인정보를 가리고 보낸 요청
+
+
 class Overview(BaseModel):
     tasks: list[Task]
     guardrails: list[GuardrailState]
     off_checks: list[str]  # 꺼진 기본 검사
+    week: Week
 
 
 class NewReview(BaseModel):
@@ -401,8 +408,23 @@ def read_overview() -> Overview:
             GROUP BY g.id ORDER BY g.id
             """
         )
+        guardrails = [GuardrailState(**row) for row in cur.fetchall()]
+        # 보안 관리자는 통계를 볼 수 없어 여기서 함께 보낸다
+        cur.execute(
+            """
+            SELECT count(*) FILTER (WHERE error_code = 'personal_info_blocked')
+                       AS blocked,
+                   count(*) FILTER (WHERE personal_info IS NOT NULL
+                       AND error_code IS DISTINCT FROM 'personal_info_blocked')
+                       AS masked
+            FROM request_logs
+            WHERE created_at >= ((now() AT TIME ZONE 'Asia/Seoul')::date - 6)::timestamp
+                AT TIME ZONE 'Asia/Seoul'
+            """
+        )
         return Overview(
-            guardrails=[GuardrailState(**row) for row in cur.fetchall()],
+            week=Week(**cur.fetchone()),
+            guardrails=guardrails,
             off_checks=[
                 f"{BUILT_IN_NAMES[check]} {state}"
                 for check, state in off_checks(cur).items()
@@ -437,6 +459,14 @@ def create_review(body: NewReview, request: Request) -> Review:
         if body.result == "계정 중지":
             if not task.is_active:
                 raise HTTPException(409, "중지할 계정 없음.")
+            is_admin = conn.execute(
+                "SELECT role = 'admin' FROM login_accounts WHERE id = %s",
+                (task.account_id,),
+            ).fetchone()[0]
+            if is_admin and request.state.actor.role != "admin":
+                raise HTTPException(
+                    403, "전체 관리자의 계정은 전체 관리자만 중지 가능."
+                )
             # 실패하면 오류가 나서 위의 기록도 남지 않는다
             change_account(
                 task.account_id,

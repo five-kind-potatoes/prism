@@ -5,6 +5,7 @@ import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, 
 import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { isAdmin } from './login'
 import { pageLink } from './menu'
 import { useToast } from './SecurityDialog'
 
@@ -216,18 +217,24 @@ function Detail({
             적용 중인 정책 <span className="muted">{POLICIES.length}</span>
           </h3>
           {/* 정책을 저장하는 곳이 생기면 여기서 바로 고르게 한다 */}
-          <button onClick={() => location.assign(pageLink('정책/정책관리'))}>
-            <Plus size={16} aria-hidden /> 정책 추가
-          </button>
+          {isAdmin() && (
+            <button onClick={() => location.assign(pageLink('정책/정책관리'))}>
+              <Plus size={16} aria-hidden /> 정책 추가
+            </button>
+          )}
         </div>
         <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
           {POLICIES.map((p) => (
             <li key={p.id}>
               {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
-              <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+              {isAdmin() ? (
+                <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+                  <b>{p.name}</b>
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+              ) : (
                 <b>{p.name}</b>
-                <ChevronRight size={16} aria-hidden />
-              </a>
+              )}
             </li>
           ))}
         </ul>
