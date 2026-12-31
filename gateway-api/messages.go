@@ -48,22 +48,13 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	alias = stripClaudeContextSuffix(alias)
+	if alias != autoAlias {
+		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "Claude Code·Codex에서는 Auto Router(prism-auto)만 사용할 수 있습니다")
+		return
+	}
 	caller := callerFrom(r.Context())
-	if !caller.canUse(alias) {
-		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+alias)
-		return
-	}
-
-	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
-	m, err := g.findModel(findCtx, alias)
-	cancelFind()
-	if errors.Is(err, errModelNotFound) {
-		writeAnthropicError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+alias)
-		return
-	}
-	if err != nil {
-		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
-		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+	if !caller.canUse(autoAlias) {
+		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
 		return
 	}
 	// 토큰 수 계산 요청에도 민감정보가 포함될 수 있어 차단/마스킹을 동일하게 적용한다.
@@ -74,6 +65,29 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "개인정보를 검사하지 못해 요청을 보내지 않았습니다. 잠시 후 다시 시도하세요")
+		return
+	}
+
+	routeReq := chatRequest{Alias: autoAlias, fields: fields}
+	if converted, convErr := anthropicToChatRequest(nativeRequest{Alias: autoAlias, Fields: fields}, model{}); convErr == nil {
+		routeReq = converted
+	}
+	routedAlias := g.chooseAlias(r.Context(), routeReq).Alias
+	if !caller.canUse(routedAlias) {
+		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+routedAlias)
+		return
+	}
+
+	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+	m, err := g.findModel(findCtx, routedAlias)
+	cancelFind()
+	if errors.Is(err, errModelNotFound) {
+		writeAnthropicError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+routedAlias)
+		return
+	}
+	if err != nil {
+		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
+		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
 		return
 	}
 

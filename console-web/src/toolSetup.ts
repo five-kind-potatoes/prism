@@ -51,17 +51,17 @@ export function buildSetupCommand(tool: ToolKind, os: OsKind, params: SetupParam
   }
 
   if (tool === 'claude') {
-    const model = params.claudeAlias
+    const model = params.claudeAlias || 'prism-auto'
     if (os === 'windows') {
       const b = escapePsSingle(base)
       const k = escapePsSingle(key)
       const m = escapePsSingle(model)
-      return `$d="$HOME\\.claude"; New-Item -ItemType Directory -Force $d | Out-Null; $f="$d\\settings.json"; $j=if(Test-Path $f){Get-Content $f -Raw | ConvertFrom-Json}else{[pscustomobject]@{}}; if(-not $j.env){$j | Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]@{})}; foreach($kv in @{ANTHROPIC_BASE_URL='${b}';ANTHROPIC_AUTH_TOKEN='${k}';ANTHROPIC_MODEL='${m}';ANTHROPIC_DEFAULT_HAIKU_MODEL='${m}';ANTHROPIC_DEFAULT_SONNET_MODEL='${m}';ANTHROPIC_DEFAULT_OPUS_MODEL='${m}';CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY='1'}.GetEnumerator()){$j.env | Add-Member -Force -NotePropertyName $kv.Key -NotePropertyValue $kv.Value}; $j | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $f; Write-Host "Claude Code가 Prism(${b})에 연결되었습니다."`
+      return `$d="$HOME\\.claude"; New-Item -ItemType Directory -Force $d | Out-Null; $f="$d\\settings.json"; $j=if(Test-Path $f){Get-Content $f -Raw | ConvertFrom-Json}else{[pscustomobject]@{}}; if(-not $j.env){$j | Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]@{})}; foreach($kv in @{ANTHROPIC_BASE_URL='${b}';ANTHROPIC_AUTH_TOKEN='${k}';ANTHROPIC_MODEL='${m}';ANTHROPIC_DEFAULT_HAIKU_MODEL='${m}';ANTHROPIC_DEFAULT_SONNET_MODEL='${m}';ANTHROPIC_DEFAULT_OPUS_MODEL='${m}';CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY='1'}.GetEnumerator()){$j.env | Add-Member -Force -NotePropertyName $kv.Key -NotePropertyValue $kv.Value}; $j | Add-Member -Force -NotePropertyName model -NotePropertyValue '${m}'; $j | Add-Member -Force -NotePropertyName availableModels -NotePropertyValue @('${m}'); $j | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $f; Write-Host "Claude Code가 Prism(${b})에 연결되었습니다."`
     }
     const b = escapeShSingle(base)
     const k = escapeShSingle(key)
     const m = escapeShSingle(model)
-    return `python3 -c 'import json,os,pathlib; p=pathlib.Path.home()/".claude"/"settings.json"; p.parent.mkdir(parents=True,exist_ok=True); d=json.loads(p.read_text()) if p.exists() else {}; e=d.setdefault("env",{}); e.update({"ANTHROPIC_BASE_URL":"${b}","ANTHROPIC_AUTH_TOKEN":"${k}","ANTHROPIC_MODEL":"${m}","ANTHROPIC_DEFAULT_HAIKU_MODEL":"${m}","ANTHROPIC_DEFAULT_SONNET_MODEL":"${m}","ANTHROPIC_DEFAULT_OPUS_MODEL":"${m}","CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY":"1"}); p.write_text(json.dumps(d,indent=2,ensure_ascii=False)+"\\n"); print("Claude Code가 Prism에 연결되었습니다.")'`
+    return `python3 -c 'import json,os,pathlib; p=pathlib.Path.home()/".claude"/"settings.json"; p.parent.mkdir(parents=True,exist_ok=True); d=json.loads(p.read_text()) if p.exists() else {}; e=d.setdefault("env",{}); e.update({"ANTHROPIC_BASE_URL":"${b}","ANTHROPIC_AUTH_TOKEN":"${k}","ANTHROPIC_MODEL":"${m}","ANTHROPIC_DEFAULT_HAIKU_MODEL":"${m}","ANTHROPIC_DEFAULT_SONNET_MODEL":"${m}","ANTHROPIC_DEFAULT_OPUS_MODEL":"${m}","CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY":"1"}); d["model"]="${m}"; d["availableModels"]=["${m}"]; p.write_text(json.dumps(d,indent=2,ensure_ascii=False)+"\\n"); print("Claude Code가 Prism에 연결되었습니다.")'`
   }
 
   // Codex CLI (http_headers로 인증해 환경변수 재시작 없이 바로 동작)

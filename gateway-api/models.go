@@ -159,40 +159,18 @@ func showAliasesWithProviders(list listAliases, listInfos listAliasInfos) http.H
 		}
 
 		if listInfos != nil && (wantProvider == "anthropic" || wantProvider == "openai") {
-			infos, err := listInfos(ctx)
-			if err != nil {
-				log.Printf("별칭 목록 확인 실패: %v", err)
-				writeProtocolError(w, r, http.StatusServiceUnavailable, "server_error", "models_unavailable", "지금은 모델 목록을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
-				return
-			}
-			// 브릿지로 모든 공급사 별칭을 쓸 수 있되, 네이티브 공급사 별칭을 먼저 배치해 기본 선택 우선순위를 지킨다.
-			prefer := isOpenAIProvider
-			if wantProvider == "anthropic" {
-				prefer = isAnthropicProvider
-			}
-			var nativeData, bridgedData []object
-			for _, info := range infos {
-				if info.Alias == autoAlias || !caller.canUse(info.Alias) {
-					continue
-				}
-				item := object{
-					"id":           info.Alias,
+			// Claude Code·Codex는 Auto Router(prism-auto)로만 연결하도록 강제한다.
+			data := []object{}
+			if caller.canUse(autoAlias) {
+				data = append(data, object{
+					"id":           autoAlias,
 					"type":         "model",
 					"object":       "model",
-					"display_name": info.Alias,
+					"display_name": autoAlias,
 					"created":      0,
 					"created_at":   "2026-01-01T00:00:00Z",
 					"owned_by":     "prism",
-				}
-				if prefer(info.Provider) {
-					nativeData = append(nativeData, item)
-				} else {
-					bridgedData = append(bridgedData, item)
-				}
-			}
-			data := append(nativeData, bridgedData...)
-			if data == nil {
-				data = []object{}
+				})
 			}
 			writeJSON(w, http.StatusOK, object{"object": "list", "data": data, "has_more": false})
 			return

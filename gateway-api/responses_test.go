@@ -24,10 +24,14 @@ func TestResponsesNonStreamAndUsage(t *testing.T) {
 			"output":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"테스트 통과"}]}],
 			"usage":{"input_tokens":500,"input_tokens_details":{"cached_tokens":300},"output_tokens":80,"total_tokens":580}
 		}`)
-	}, nil)
+	}, nil, func(g *gateway) {
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-codex", Difficulty: "hard", Reason: "tool_use"}
+		}
+	})
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-codex",
+		"model":"prism-auto",
 		"instructions":"You are Codex",
 		"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"함수 만들어줘"}]}],
 		"tools":[{"type":"function","name":"shell","parameters":{"type":"object"}}]
@@ -76,10 +80,14 @@ func TestResponsesStreamMaskRestoreAndUsage(t *testing.T) {
 		send("response.output_text.delta", `{"type":"response.output_text.delta","item_id":"msg_1","content_index":0,"delta":"일_1] 입니다"}`)
 		send("response.output_text.done", `{"type":"response.output_text.done","item_id":"msg_1","content_index":0,"text":"메일은 [이메일_1] 입니다"}`)
 		send("response.completed", `{"type":"response.completed","response":{"id":"resp_s1","object":"response","status":"completed","output":[{"id":"msg_1","type":"message","content":[{"type":"output_text","text":"메일은 [이메일_1] 입니다"}]}],"usage":{"input_tokens":200,"input_tokens_details":{"cached_tokens":50},"output_tokens":30,"total_tokens":230}}}`)
-	}, nil)
+	}, nil, func(g *gateway) {
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-codex", Difficulty: "easy", Reason: "embedding"}
+		}
+	})
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-codex",
+		"model":"prism-auto",
 		"stream":true,
 		"input":"dev@company.co.kr 로 알림 코드 작성해줘"
 	}`))
@@ -128,25 +136,28 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 	}, func() caller {
 		return caller{KeyID: 1, TeamID: 2, Limits: limits{Budget: 100 * dollar, OnLimit: onLimitBlock}}
 	}, func(g *gateway) {
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-codex", Difficulty: "hard", Reason: "tool_use"}
+		}
 		g.findFallbacks = func(context.Context, string, string) ([]model, error) {
 			return []model{{Provider: "fake", Name: "gpt-5.4-mini", Price: price{Input: 0.4, Output: 1.6}}}, nil
 		}
 	})
 
-	// 1. prism-auto는 /v1/responses에서 거부
+	// 1. prism-auto가 아닌 고정 별칭 지정은 /v1/responses에서 400 거부(Auto Router 강제)
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-auto","input":"안녕"
+		"model":"prism-codex","input":"안녕"
 	}`))
 	req1.Header.Set("Authorization", "Bearer prism-key")
 	resp1, _ := http.DefaultClient.Do(req1)
 	resp1.Body.Close()
 	if resp1.StatusCode != 400 {
-		t.Errorf("prism-auto 응답 = %d", resp1.StatusCode)
+		t.Errorf("비-auto 별칭 응답 = %d", resp1.StatusCode)
 	}
 
 	// 2. 예산 차단 팀에서 web_search_preview 같은 과금 예측 불가 툴은 거부
 	req2, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-codex","input":"검색해줘","tools":[{"type":"web_search_preview"}]
+		"model":"prism-auto","input":"검색해줘","tools":[{"type":"web_search_preview"}]
 	}`))
 	req2.Header.Set("Authorization", "Bearer prism-key")
 	resp2, _ := http.DefaultClient.Do(req2)
@@ -159,7 +170,7 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 
 	// 3. Codex의 namespace와 캐시 전용 web_search(external_web_access: false)는 예산 차단 팀에서도 허용되어야 한다
 	reqNs, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-codex","input":"안녕","tools":[{"type":"namespace","name":"local","tools":[]},{"type":"web_search","external_web_access":false}]
+		"model":"prism-auto","input":"안녕","tools":[{"type":"namespace","name":"local","tools":[]},{"type":"web_search","external_web_access":false}]
 	}`))
 	reqNs.Header.Set("Authorization", "Bearer prism-key")
 	respNs, _ := http.DefaultClient.Do(reqNs)
@@ -172,7 +183,7 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 
 	// 4. previous_response_id가 있으면 대체 모델(gpt-5.4-mini)로 폴백하지 않아야 한다
 	req3, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-codex","previous_response_id":"resp_prev_1","input":"이어서 작업해줘"
+		"model":"prism-auto","previous_response_id":"resp_prev_1","input":"이어서 작업해줘"
 	}`))
 	req3.Header.Set("Authorization", "Bearer prism-key")
 	resp3, _ := http.DefaultClient.Do(req3)
@@ -207,13 +218,16 @@ func TestResponsesReasoningUsesAnswerLimitAndResetsTimer(t *testing.T) {
 		send("response.output_text.delta", `{"type":"response.output_text.delta","item_id":"msg_1","content_index":0,"delta":"추론 완료"}`)
 		send("response.completed", `{"type":"response.completed","response":{"id":"resp_r1","object":"response","status":"completed","output":[{"id":"msg_1","type":"message","content":[{"type":"output_text","text":"추론 완료"}]}],"usage":{"input_tokens":300,"output_tokens":70,"total_tokens":370}}}`)
 	}, nil, func(g *gateway) {
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-codex", Difficulty: "hard", Reason: "complex_input"}
+		}
 		g.firstTokenLimit = 50 * time.Millisecond
 		g.answerLimit = 140 * time.Millisecond
 		g.timeout = 2 * time.Second
 	})
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-codex","stream":true,"input":"깊은 추론 문제"
+		"model":"prism-auto","stream":true,"input":"깊은 추론 문제"
 	}`))
 	req.Header.Set("Authorization", "Bearer prism-key")
 	resp, err := http.DefaultClient.Do(req)

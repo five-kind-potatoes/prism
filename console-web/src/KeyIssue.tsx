@@ -211,8 +211,8 @@ function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Te
         <Issued
           {...issued}
           alias={aliases[0] ?? 'prism-fast'}
-          claudeAlias={all.find((a) => aliases.includes(a.alias) && (a.provider === 'anthropic' || a.provider === 'fake-claude'))?.alias ?? aliases[0] ?? 'prism-smart'}
-          codexAlias={all.find((a) => aliases.includes(a.alias) && (a.provider === 'openai' || a.provider === 'fake'))?.alias ?? aliases[0] ?? 'prism-fast'}
+          claudeAlias="prism-auto"
+          codexAlias="prism-auto"
           onClose={onBack}
         />
       )}

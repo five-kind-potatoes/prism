@@ -134,34 +134,18 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 		return
 	}
-	if req.Alias == autoAlias {
-		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "이 엔드포인트에서는 prism-auto 자동 라우팅을 지원하지 않습니다. 고정 모델 별칭을 지정하세요")
-		return
-	}
-
-	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
-	first, err := g.findModel(findCtx, req.Alias)
-	cancelFind()
-	if errors.Is(err, errModelNotFound) {
-		spec.writeErr(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
-		return
-	}
-	if err != nil {
-		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
-		spec.writeErr(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
-		return
-	}
-	if spec.bridge == nil && !spec.allowProvider(first.Provider) {
-		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", spec.providerMismatch)
+	if req.Alias != autoAlias {
+		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "Claude Code·Codex에서는 Auto Router(prism-auto)만 사용할 수 있습니다")
 		return
 	}
 
 	entry := requestLog{
-		ID:     id,
-		Caller: callerFrom(r.Context()),
-		Prism:  prismInfo{Task: req.Task},
-		Alias:  req.Alias,
-		Stream: req.Stream,
+		ID:        id,
+		Caller:    callerFrom(r.Context()),
+		Prism:     prismInfo{Task: req.Task},
+		Alias:     req.Alias,
+		Requested: autoAlias,
+		Stream:    req.Stream,
 	}
 	record := func() {
 		entry.LatencyMS = time.Since(start).Milliseconds()
@@ -195,12 +179,59 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 
+	if !entry.Caller.canUse(autoAlias) {
+		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
+		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
+		record()
+		return
+	}
+
+	// 마스킹이 끝난 요청을 Auto Router에 넘겨 실제 별칭(prism-fast / prism-smart)을 고른다.
+	routeReq := chatRequest{Alias: req.Alias, fields: req.Fields}
+	if spec.bridge != nil {
+		if converted, convErr := spec.bridge.toChatRequest(req, model{}); convErr == nil {
+			routeReq = converted
+		}
+	}
+	decision := g.chooseAlias(r.Context(), routeReq)
+	writeRouteHeaders(w, decision)
+	if decision.HasScore {
+		log.Printf("코딩 도구 라우터 판단: id=%s task=%s sent=%s current=%s current_score=%.4f learned=%q learned_score=%.4f",
+			id, req.Task, decision.Alias, decision.Judged, decision.Score, decision.LearnedAlias, decision.LearnedScore)
+	}
+	req.Alias = decision.Alias
+	entry.Alias, entry.RouteReason = decision.Alias, decision.Reason
+
 	if !entry.Caller.canUse(req.Alias) {
 		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
 		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+req.Alias)
 		record()
 		return
 	}
+
+	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+	first, err := g.findModel(findCtx, req.Alias)
+	cancelFind()
+	if errors.Is(err, errModelNotFound) {
+		entry.Status, entry.ErrorCode = http.StatusNotFound, "model_not_found"
+		spec.writeErr(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)
+		record()
+		return
+	}
+	if err != nil {
+		log.Printf("라우팅된 별칭 확인 실패: id=%s alias=%s: %v", id, req.Alias, err)
+		entry.Status, entry.ErrorCode = http.StatusServiceUnavailable, "model_check_unavailable"
+		spec.writeErr(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+		record()
+		return
+	}
+	if spec.bridge == nil && !spec.allowProvider(first.Provider) {
+		entry.Status, entry.ErrorCode = http.StatusBadRequest, "unsupported_provider"
+		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", spec.providerMismatch)
+		record()
+		return
+	}
+
 	if entry.Caller.Limits.hasCap() && spec.unpredictable != nil {
 		if name := spec.unpredictable(req.Fields); name != "" {
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "cost_not_predictable"

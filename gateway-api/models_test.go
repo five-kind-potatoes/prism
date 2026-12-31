@@ -66,14 +66,13 @@ func TestShowAliases(t *testing.T) {
 		}
 	})
 
-	t.Run("Claude Code 게이트웨이 모델 탐색은 Anthropic 계열을 우선하고 다른 공급사 별칭도 함께 반환", func(t *testing.T) {
+	t.Run("Claude Code 게이트웨이 모델 탐색은 Auto Router(prism-auto)만 반환", func(t *testing.T) {
 		find := func(context.Context, []byte) (caller, error) { return caller{}, nil }
 		infos := func(context.Context) ([]aliasInfo, error) {
 			return []aliasInfo{
 				{Alias: "prism-local", Provider: "local"},
 				{Alias: "prism-claude-sonnet", Provider: "anthropic"},
 				{Alias: "prism-gemini", Provider: "gemini"},
-				{Alias: "prism-claude-demo", Provider: "fake-claude"},
 			}, nil
 		}
 		r := httptest.NewRequest("GET", "/v1/models", nil)
@@ -92,13 +91,8 @@ func TestShowAliases(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		got := []string{}
-		for _, item := range body.Data {
-			got = append(got, item.ID)
-		}
-		want := []string{"prism-claude-sonnet", "prism-claude-demo", "prism-local", "prism-gemini"}
-		if w.Code != 200 || !slices.Equal(got, want) || body.Data[0].Type != "model" {
-			t.Fatalf("Claude 탐색 응답 = %d %s (got=%v, want=%v)", w.Code, w.Body.String(), got, want)
+		if w.Code != 200 || len(body.Data) != 1 || body.Data[0].ID != "prism-auto" || body.Data[0].Type != "model" {
+			t.Fatalf("Claude 탐색 응답 = %d %s", w.Code, w.Body.String())
 		}
 	})
 }

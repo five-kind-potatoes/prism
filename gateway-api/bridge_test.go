@@ -15,6 +15,7 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 	var gotVLLMPath string
 	var gotVLLMBody map[string]any
 	var gotGeminiPath, gotGeminiQuery, gotGeminiBody string
+	var routeTarget string
 
 	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -70,6 +71,9 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		base := g.providers["fake"].BaseURL
 		g.providers["local"] = provider{BaseURL: base, Local: true, Adapter: vllmAdapter}
 		g.providers["gemini"] = provider{BaseURL: base, NeedsKey: true, Adapter: defaultGeminiAdapter}
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: routeTarget, Difficulty: "easy", Reason: "embedding"}
+		}
 		origFind := g.findModel
 		g.findModel = func(ctx context.Context, alias string) (model, error) {
 			switch alias {
@@ -90,9 +94,10 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		}
 	})
 
-	// 1. Claude Code 비스트리밍 → 사내 vLLM(local): max_completion_tokens 생략 + 전화번호 마스킹/복원 + Anthropic 응답 형식
+	// 1. Claude Code 비스트리밍 → prism-auto → 사내 vLLM(local): max_completion_tokens 생략 + 전화번호 마스킹/복원 + Anthropic 응답 형식
+	routeTarget = "prism-local"
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-local",
+		"model":"prism-auto",
 		"max_tokens":32000,
 		"system":[{"type":"text","text":"너는 코딩 도우미다"}],
 		"messages":[
@@ -124,9 +129,10 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		t.Errorf("vLLM 브릿지 로그 오류: %+v", e1)
 	}
 
-	// 2. Claude Code 스트리밍(텍스트 + 도구 호출 + 경계 마스킹 복원) → 사내 vLLM(local)
+	// 2. Claude Code 스트리밍(텍스트 + 도구 호출 + 경계 마스킹 복원) → prism-auto → 사내 vLLM(local)
+	routeTarget = "prism-local"
 	req2, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-local",
+		"model":"prism-auto",
 		"max_tokens":4096,
 		"stream":true,
 		"tools":[{"name":"Bash","description":"명령 실행","input_schema":{"type":"object","properties":{"cmd":{"type":"string"}}}}],
@@ -155,9 +161,10 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		t.Errorf("vLLM 스트림 사용량 오류: %+v", e2.Usage)
 	}
 
-	// 3. Claude Code 스트리밍 → Gemini: thought 필터링 + thoughtsTokenCount 합산 + tool_result 변환
+	// 3. Claude Code 스트리밍 → prism-auto → Gemini: thought 필터링 + thoughtsTokenCount 합산 + tool_result 변환
+	routeTarget = "prism-gemini"
 	req3, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-gemini",
+		"model":"prism-auto",
 		"max_tokens":1024,
 		"stream":true,
 		"messages":[
@@ -192,8 +199,9 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 	}
 
 	// 4. count_tokens는 비-Anthropic 모델에서도 200 근사치를 반환하고 [1m] 접미사도 정규화한다
+	routeTarget = "prism-local"
 	req4, _ := http.NewRequest("POST", baseURL+"/v1/messages/count_tokens", strings.NewReader(`{
-		"model":"prism-local[1m]","messages":[{"role":"user","content":"hello world"}]
+		"model":"prism-auto[1m]","messages":[{"role":"user","content":"hello world"}]
 	}`))
 	req4.Header.Set("x-api-key", "prism-key")
 	resp4, err := http.DefaultClient.Do(req4)
@@ -212,6 +220,7 @@ func TestMessagesBridgeToLocalVLLMAndGemini(t *testing.T) {
 func TestResponsesBridgeToLocalVLLMAndGemini(t *testing.T) {
 	var gotVLLMBody map[string]any
 	var gotGeminiPath string
+	var routeTarget string
 
 	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -257,6 +266,9 @@ func TestResponsesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		base := g.providers["fake"].BaseURL
 		g.providers["local"] = provider{BaseURL: base, Local: true, Adapter: vllmAdapter}
 		g.providers["gemini"] = provider{BaseURL: base, NeedsKey: true, Adapter: defaultGeminiAdapter}
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: routeTarget, Difficulty: "easy", Reason: "embedding"}
+		}
 		origFind := g.findModel
 		g.findModel = func(ctx context.Context, alias string) (model, error) {
 			switch alias {
@@ -277,9 +289,10 @@ func TestResponsesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		}
 	})
 
-	// 1. Codex 스트리밍 → 사내 vLLM(local): namespace/custom 도구 변환 + 이메일 경계 복원 + Responses SSE 시퀀스
+	// 1. Codex 스트리밍 → prism-auto → 사내 vLLM(local): namespace/custom 도구 변환 + 이메일 경계 복원 + Responses SSE 시퀀스
+	routeTarget = "prism-local"
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-local",
+		"model":"prism-auto",
 		"stream":true,
 		"instructions":"You are Codex",
 		"input":[
@@ -316,9 +329,10 @@ func TestResponsesBridgeToLocalVLLMAndGemini(t *testing.T) {
 		t.Errorf("Codex → vLLM 로그 오류: %+v", e1)
 	}
 
-	// 2. Codex 스트리밍 → Gemini
+	// 2. Codex 스트리밍 → prism-auto → Gemini
+	routeTarget = "prism-gemini"
 	req2, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-gemini",
+		"model":"prism-auto",
 		"stream":true,
 		"input":"간단히 답해줘"
 	}`))
