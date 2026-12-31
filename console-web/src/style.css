@@ -1066,7 +1066,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-library .rail-tools { justify-content: flex-end; margin-block: -8px; }
 .rail-warn p { margin: 0; } .rail-warn p + p { margin-top: 4px; color: var(--muted); }
 .rail-users, .rail-field .rail-live { margin: 0; }
-.rail-buttons { display: flex; gap: 8px; }
+.rail-try { display: flex; margin: 16px 0 0 auto; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 260px; margin: 8px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-tabs { margin-top: 12px; }

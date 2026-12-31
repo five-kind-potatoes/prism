@@ -99,14 +99,9 @@ function Detail({
         <h3>
           검사 대상 <span className="muted">{draft.items.length}종</span>
         </h3>
-        <span className="rail-buttons">
-          <button disabled={!draft.items.length} onClick={() => setOpen('try')}>
-            <TextSearch size={16} aria-hidden /> 문장 시험
-          </button>
-          <button onClick={() => setOpen('pick')}>
-            <Plus size={16} aria-hidden /> 검사 대상 추가
-          </button>
-        </span>
+        <button onClick={() => setOpen('pick')}>
+          <Plus size={16} aria-hidden /> 검사 대상 추가
+        </button>
       </div>
       <ul className="rows rail-items" tabIndex={0} aria-label="검사 대상 목록">
         {members.map((i) => (
@@ -144,6 +139,9 @@ function Detail({
           </li>
         ))}
       </ul>
+      <button className="rail-try" disabled={!draft.items.length} onClick={() => setOpen('try')}>
+        <TextSearch size={16} aria-hidden /> 문장 시험
+      </button>
       {changes.length > 0 && (
         <form
           className="rail-save"
