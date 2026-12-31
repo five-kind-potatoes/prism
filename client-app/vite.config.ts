@@ -14,7 +14,7 @@ function prismDevPlugin() {
       server.middlewares.use((req, res, next) => {
         if (req.url === "/api/client/config" && req.method === "GET") {
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ modelAlias: prismModelAlias }));
+          res.end(JSON.stringify({ modelAlias: prismModelAlias, consoleUrl: process.env.CONSOLE_URL || "http://localhost:3001" }));
           return;
         }
         handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget })

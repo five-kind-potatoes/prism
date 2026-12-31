@@ -24,6 +24,11 @@ function takeResult(name: string): string | null {
   return found
 }
 const loginError = takeResult('login_error')
+/** 회사 로그인을 다녀오면 # 뒤의 주소가 사라진다. 열려던 화면을 적어 두었다가 돌아오면 연다 */
+const RETURN_TO = 'prism-return'
+const returnTo = sessionStorage.getItem(RETURN_TO)
+if (returnTo && !location.hash) history.replaceState(null, '', location.pathname + location.search + returnTo)
+sessionStorage.removeItem(RETURN_TO)
 /** 연결 시험의 결과. 통과했으면 passed. 시험하고 돌아오면 설정 화면을 다시 연다 */
 const testCode = takeResult('login_test')
 if (testCode !== null) history.replaceState(null, '', location.pathname + pageLink('보안/로그인 관리'))
@@ -48,12 +53,11 @@ export const ifCan = <T,>(permission: Permission, load: () => Promise<T>, other:
 
 /** 로그인하지 않았으면 아무것도 읽지 않고 로그인 화면을 보여준다 */
 export function LoginGate({ children }: { children: (me: Me) => ReactNode }) {
-  const loaded = useLoad<{ me: Me | null; noRole?: string }>(() =>
+  const loaded = useLoad<{ me: Me | null }>(() =>
     consoleApi.me().then(
       (found) => ({ me: found }),
       (reason: unknown) => {
         if (reason instanceof ConsoleError && reason.status === 401) return { me: null }
-        if (reason instanceof ConsoleError && reason.status === 403) return { me: null, noRole: reason.message }
         throw reason
       },
     ),
@@ -72,27 +76,9 @@ export function LoginGate({ children }: { children: (me: Me) => ReactNode }) {
       </div>
     )
   }
-  if (loaded.data.noRole) return <NoRole message={loaded.data.noRole} />
   if (!loaded.data.me || isEnded) return <LoginPage isEnded={isEnded} />
   me = loaded.data.me
   return children(me)
-}
-
-/** 로그인은 했지만 콘솔에서 할 수 있는 일이 없는 직원 */
-function NoRole({ message }: { message: string }) {
-  return (
-    <main className="login-page">
-      <form className="card">
-        <div>
-          <span className="logo">Prism</span> <span className="tag">관리자 콘솔</span>
-        </div>
-        <p className="notice">{message}</p>
-        <button type="button" onClick={() => void logout()}>
-          다른 계정으로 로그인
-        </button>
-      </form>
-    </main>
-  )
 }
 
 export function LoginPage({ isEnded, tag = '관리자 콘솔' }: { isEnded: boolean; tag?: string }) {
@@ -150,7 +136,7 @@ export function LoginPage({ isEnded, tag = '관리자 콘솔' }: { isEnded: bool
           </button>
         )}
         {methods.company && (
-          <a className={hasForm ? undefined : 'primary'} href="/api/auth/company/start">
+          <a className={hasForm ? undefined : 'primary'} href="/api/auth/company/start" onClick={() => sessionStorage.setItem(RETURN_TO, location.hash)}>
             회사 계정으로 로그인
           </a>
         )}

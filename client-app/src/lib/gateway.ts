@@ -132,7 +132,7 @@ export function mapGatewayError(
         code: safeCode,
         message,
         title: "이번 달 개인 한도를 모두 사용했습니다",
-        guidance: "팀 예산이 아니라 본인에게 정해진 한도입니다. 왼쪽 아래의 한도 신청으로 팀장에게 요청하세요.",
+        guidance: "팀 예산이 아니라 본인에게 정해진 한도입니다. 왼쪽 아래의 한도 신청을 누르면 콘솔에서 팀장에게 요청할 수 있습니다.",
       };
     case "org_budget_exceeded":
       return {
@@ -406,7 +406,7 @@ export async function loadClientConfig(): Promise<ClientRuntimeConfig> {
     const res = await fetch("/api/client/config");
     if (!res.ok) return { modelAlias: "" };
     const data = (await res.json()) as Partial<ClientRuntimeConfig>;
-    return { modelAlias: data.modelAlias || "" };
+    return { modelAlias: data.modelAlias || "", consoleUrl: data.consoleUrl || "" };
   } catch {
     return { modelAlias: "" };
   }

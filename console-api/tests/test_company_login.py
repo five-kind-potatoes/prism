@@ -223,7 +223,7 @@ def test_직원_표에_없거나_꺼진_사람은_막는다(company):
     browser = start(company, "console")
     assert result(come_back(browser, company, "console")) is None
     assert browser.get("/auth/tools/me").status_code == 200
-    assert browser.get("/auth/me?app=console").status_code == 403
+    assert browser.get("/auth/me?app=console").json()["permissions"] == {}
     assert browser.get("/teams").status_code == 401
     assert result(come_back(start(company), company)) is None
     root.patch(f"/accounts/{account['id']}", json={"is_active": False})

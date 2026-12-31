@@ -17,9 +17,11 @@ type Props<Row, Result extends ImportResult> = {
   fileKind: string
   read: (file: File) => Promise<Row[]>
   preview: (rows: Row[]) => Promise<Result[]>
-  upload: (rows: Row[], gone: number[]) => Promise<Result[]>
+  upload: (rows: Row[], gone: number[], confirmed: number[]) => Promise<Result[]>
   /** 전에 받았는데 파일에서 빠진 것을 어떻게 처리할지. 관리자가 골라야 처리한다 */
   gone?: { ask: (count: number) => string; note: string }
+  /** 하나씩 확인해야 올릴 수 있는 줄. 확인할 것이 없는 줄이면 ask가 빈 글을 준다 */
+  confirm?: { ask: (result: Result) => string; note: string }
   /** 이름 옆에 작게 적을 말 */
   sub?: (result: Result) => string
   /** 결과 위에 적을 안내 */
@@ -29,7 +31,7 @@ type Props<Row, Result extends ImportResult> = {
   onClose: () => void
 }
 /** 파일로 여러 개를 한 번에 등록한다. 어떻게 바뀌는지 먼저 보여주고, 확인을 받은 다음 올린다 */
-export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitle, unit, action, accept, fileKind, read, preview, upload, gone, sub, note, children, onClose }: Props<Row, Result>) {
+export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitle, unit, action, accept, fileKind, read, preview, upload, gone, confirm, sub, note, children, onClose }: Props<Row, Result>) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [fileName, setFileName] = useState('')
   const [rows, setRows] = useState<Row[]>([])
@@ -38,6 +40,7 @@ export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitl
   const [isOver, setIsOver] = useState(false)
   const [isGone, setIsGone] = useState(false)
   const [isSure, setIsSure] = useState(false)
+  const [confirmed, setConfirmed] = useState<number[]>([])
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
@@ -48,7 +51,11 @@ export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitl
   // 일부만 든 파일을 잘못 올리면 많은 사람이 한꺼번에 막히므로 한 번 더 묻는다
   const isMany = missing * 10 > missing + count('same') + count('changed')
   const changes = count('new') + count('changed') + (isGone ? missing : 0)
-  const isAsking = isGone && isMany && !isSure
+  const asked = (results ?? []).flatMap((result) => {
+    const text = confirm?.ask(result)
+    return text && result.id ? [{ id: result.id, text }] : []
+  })
+  const isAsking = (isGone && isMany && !isSure) || asked.some(({ id }) => !confirmed.includes(id))
   function check(file: File) {
     setFileName(file.name)
     void send(async () => {
@@ -59,7 +66,7 @@ export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitl
   }
   const save = () =>
     void send(async () => {
-      setResults(await upload(rows, isGone ? (results ?? []).flatMap(({ status, id }) => (status === 'missing' && id ? [id] : [])) : []))
+      setResults(await upload(rows, isGone ? (results ?? []).flatMap(({ status, id }) => (status === 'missing' && id ? [id] : [])) : [], confirmed))
       setIsDone(true)
     })
   return (
@@ -95,8 +102,21 @@ export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitl
             </p>
             {!isDone && count('error') > 0 && <p className="notice warn">오류 수정 후 다시 선택 필요.</p>}
             {note?.(results, isDone)}
+            {confirm && !isDone && asked.length > 0 && (
+              <div className="notice warn import-ask">
+                <span>{confirm.note}</span>
+                <div className="import-ask-rows">
+                  {asked.map(({ id, text }) => (
+                    <label key={id} className="check">
+                      <input type="checkbox" checked={confirmed.includes(id)} onChange={(event) => setConfirmed(event.target.checked ? [...confirmed, id] : confirmed.filter((other) => other !== id))} />
+                      {text}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             {gone && !isDone && missing > 0 && (
-              <div className="notice warn import-gone">
+              <div className="notice warn import-ask">
                 <label className="check">
                   <input type="checkbox" checked={isGone} onChange={(event) => (setIsGone(event.target.checked), setIsSure(false))} />
                   {gone.ask(missing)}
@@ -159,7 +179,7 @@ export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitl
             </button>
           ) : results ? (
             <>
-              <button type="button" disabled={isSending} onClick={() => (setResults(null), setFileName(''), setError(''), setIsGone(false), setIsSure(false))}>
+              <button type="button" disabled={isSending} onClick={() => (setResults(null), setFileName(''), setError(''), setIsGone(false), setIsSure(false), setConfirmed([]))}>
                 다른 파일 선택
               </button>
               <button type="button" className="primary" disabled={isSending || count('error') > 0 || changes === 0 || isAsking} onClick={save}>

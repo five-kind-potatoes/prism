@@ -115,9 +115,9 @@ configs:
           add_header X-Frame-Options DENY;
         }
 
-        # Windows 원클릭 연결기(prism-setup.exe). 콘솔 로그인 사용자만 내려받을 수 있다
+        # Windows 원클릭 연결기(prism-setup.exe). 로그인한 직원이면 콘솔 역할이 없어도 내려받는다
         location /downloads/ {
-          auth_request /login-check;
+          auth_request /employee-check;
           add_header Cache-Control no-cache;
           add_header Content-Disposition "attachment";
           add_header X-Content-Type-Options nosniff;
@@ -129,9 +129,18 @@ configs:
           proxy_pass http://gateway/health/models;
         }
 
-        location = /login-check {
+        location = /employee-check {
           internal;
           proxy_pass http://console/auth/me?app=console;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Authorization "";
+        }
+
+        # 콘솔 역할이 있는 사람만
+        location = /login-check {
+          internal;
+          proxy_pass http://console/auth/me?app=console&needs_role=true;
           proxy_pass_request_body off;
           proxy_set_header Content-Length "";
           proxy_set_header Authorization "";
