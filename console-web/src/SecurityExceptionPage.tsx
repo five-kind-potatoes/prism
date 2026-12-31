@@ -10,6 +10,8 @@ export const EXCEPTION_PAGE = '보안/보안 예외 신청'
 
 type Status = SecurityException['status']
 type Kind = 'approve' | 'reject' | 'stop'
+/** 고를 수 있는 기간. 승인한 날도 하루로 센다. 서버는 30일까지 받는다 */
+export const DAYS = [1, 3, 7, 30]
 const TABS: [Status, string][] = [
   ['pending', '승인 대기'],
   ['approved', '승인'],
@@ -19,7 +21,7 @@ const TABS: [Status, string][] = [
 const LABEL: Record<SecurityException['state'], string> = { pending: '승인 대기', active: '적용 중', ended: '종료', rejected: '반려', canceled: '취소' }
 const STYLE: Record<SecurityException['state'], string> = { pending: 'canceled', active: 'approved', ended: 'canceled', rejected: 'rejected', canceled: 'canceled' }
 const DONE: Record<Kind, string> = { approve: '승인 완료', reject: '반려 완료', stop: '예외 종료' }
-const daysLabel = (days: number) => (days === 1 ? '승인 당일' : `${days}일`)
+export const daysLabel = (days: number) => (days === 1 ? '승인 당일' : `${days}일`)
 
 /** 직원이 검사 대상 하나를 며칠만 풀어 달라고 낸 신청. 승인하면 그 직원에게만 적용된다 */
 export function SecurityExceptionPage() {
@@ -184,7 +186,7 @@ function DecisionDialog({ kind, request: r, onClose }: { kind: Kind; request: Se
             허용 기간
             <select autoFocus value={days} onChange={(event) => setDays(Number(event.target.value))}>
               {/* 신청한 기간보다 길게 줄 수 없다 */}
-              {[...new Set([1, 3, 7, 30, r.days])]
+              {[...new Set([...DAYS, r.days])]
                 .filter((n) => n <= r.days)
                 .sort((a, b) => a - b)
                 .map((n) => (

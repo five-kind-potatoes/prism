@@ -5,6 +5,7 @@ import { dayLabel, dollars, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { Meter, stepOf } from './Meter'
+import { MyExceptionCard } from './MyExceptionCard'
 import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
 export const MY_PAGE = '내 페이지/내 페이지'
@@ -14,6 +15,7 @@ export function MyPage() {
   return (
     <div className="my-page">
       <UsageCard />
+      <MyExceptionCard />
       <ToolCard />
     </div>
   )

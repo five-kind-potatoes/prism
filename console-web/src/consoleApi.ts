@@ -255,12 +255,17 @@ export type MyBudgetRequest = {
   created_at: string
   closed_at: string | null
 }
-/** 직원이 검사 대상 하나를 며칠만 풀어 달라고 낸 신청 */
-export type SecurityException = {
-  id: number
+/** 관리자가 보는 보안 예외 신청 */
+export type SecurityException = MySecurityException & {
   employee_no: string
   name: string
   team: string | null
+  /** 거짓이면 그사이 대상이 지워졌거나 위험한 대상이 되어 승인할 수 없다 */
+  is_requestable: boolean
+}
+/** 직원이 검사 대상 하나를 며칠만 풀어 달라고 낸 신청 */
+export type MySecurityException = {
+  id: number
   /** 신청했을 때의 검사 대상 이름 */
   item: string
   days: number
@@ -277,8 +282,6 @@ export type SecurityException = {
   closed_at: string | null
   stopped_at: string | null
   stopped_by: string | null
-  /** 거짓이면 그사이 대상이 지워졌거나 위험한 대상이 되어 승인할 수 없다 */
-  is_requestable: boolean
 }
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
@@ -433,6 +436,9 @@ export const consoleApi = {
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
   myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
   sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
+  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
+  sendSecurityException: (item: number, days: number, reason: string) => call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', { item_id: item, days, reason }),
+  cancelSecurityException: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/${id}?app=console`),
   cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
   myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
   disconnectPC: (id: number) => call<void>('DELETE', `/auth/tools/logins/${id}`),
