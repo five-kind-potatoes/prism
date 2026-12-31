@@ -29,6 +29,10 @@ type routeDecision struct {
 	Reason     string
 	Score      float64
 	HasScore   bool
+
+	Judged       string  // 라우터가 고른 별칭. 기록만 할 때는 실제로 보낸 Alias와 다를 수 있다
+	LearnedAlias string  // 학습한 라우터가 고른 별칭. 참고용
+	LearnedScore float64 // 높을수록 저비용 모델로 충분할 가능성이 크다
 }
 
 // routeModel은 질문을 보고 저비용(prism-fast)과 고성능(prism-smart) 중 하나를 고른다.
@@ -82,7 +86,32 @@ func newHTTPRouterFromEnv() routeModel {
 			timeout = time.Duration(ms) * time.Millisecond
 		}
 	}
-	return newHTTPRouter(baseURL, smartAlias, timeout, &http.Client{Timeout: timeout + 100*time.Millisecond})
+	pick := newHTTPRouter(baseURL, smartAlias, timeout, &http.Client{Timeout: timeout + 100*time.Millisecond})
+	// 값을 잘못 적어도 안전하도록 비어 있거나 false일 때만 라우터의 선택을 따른다
+	if v := strings.TrimSpace(os.Getenv("ROUTER_RECORD_ONLY")); v != "" && !strings.EqualFold(v, "false") {
+		log.Printf("라우터의 판단은 기록만 하고 prism-auto 요청은 모두 %s로 보냅니다", smartAlias)
+		return recordOnly(pick, smartAlias)
+	}
+	return pick
+}
+
+// recordOnly는 라우터의 판단을 이유에만 남기고 항상 고성능 별칭으로 보낸다. 학습한 라우터의 판단이 있으면 그것을 남긴다.
+func recordOnly(next routeModel, smartAlias string) routeModel {
+	return func(ctx context.Context, req chatRequest) routeDecision {
+		d := next(ctx, req)
+		if !d.HasScore { // 라우터가 답하지 못했다. 이미 고성능 별칭이고 이유도 들어 있다
+			return d
+		}
+		judged := d.LearnedAlias
+		if judged == "" {
+			judged = d.Judged
+		}
+		d.Alias, d.Reason = smartAlias, "record_only_fast"
+		if judged == smartAlias {
+			d.Reason = "record_only_smart"
+		}
+		return d
+	}
 }
 
 func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *http.Client) routeModel {
@@ -149,6 +178,9 @@ func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *ht
 			Difficulty string  `json:"difficulty"`
 			PFast      float64 `json:"p_fast"`
 			Reason     string  `json:"reason"`
+
+			LearnedAlias string  `json:"learned_alias"`
+			LearnedScore float64 `json:"learned_score"`
 		}
 		if err := json.Unmarshal(raw, &parsed); err != nil || !validLabel(parsed.Alias) || parsed.Alias == "" {
 			return fallback("router_fallback")
@@ -163,6 +195,10 @@ func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *ht
 			Reason:     parsed.Reason,
 			Score:      parsed.PFast,
 			HasScore:   true,
+
+			Judged:       parsed.Alias,
+			LearnedAlias: parsed.LearnedAlias,
+			LearnedScore: parsed.LearnedScore,
 		}
 	}
 }

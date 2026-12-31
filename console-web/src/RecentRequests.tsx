@@ -47,6 +47,8 @@ const ROUTE_REASONS: Record<string, string> = {
   empty_query: '질문에 글이 없어 고성능 모델 사용',
   router_fallback: '라우터가 응답하지 않아 고성능 모델 사용',
   router_unconfigured: '라우터가 설정되지 않아 고성능 모델 사용',
+  record_only_fast: '라우터는 저비용으로 판단 (기록만, 고성능 모델 사용)',
+  record_only_smart: '라우터도 고성능으로 판단 (기록만)',
 }
 function routeReason(r: RequestLog): string {
   if (r.route_reason === 'embedding_router') return r.model_alias === 'prism-fast' ? '쉬운 질문' : '어려운 질문'
