@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,7 +19,7 @@ SELECT = """
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
-           r.personal_info, r.first_token_ms, r.latency_ms, r.created_at
+           r.personal_info, r.logged_info, r.first_token_ms, r.latency_ms, r.created_at
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
     JOIN api_keys k ON k.id = r.api_key_id
@@ -49,7 +49,8 @@ class RequestLog(BaseModel):
     cost_usd: Decimal | None  # 정확한 값을 지키려고 JSON에서는 문자열로 보낸다
     budget_usd: Decimal | None  # 예산에서 뺀 금액
     attempts: int | None  # LLM을 호출한 횟수
-    personal_info: dict[str, int] | None  # 찾은 번호의 종류와 개수
+    personal_info: dict[str, int] | None  # 막거나 가린 값의 종류와 개수
+    logged_info: dict[str, int] | None  # 그대로 보내고 기록만 한 값의 종류와 개수
     first_token_ms: int | None
     latency_ms: int
     created_at: datetime
@@ -60,16 +61,36 @@ def list_requests(
     teams: AllowedTeams,
     team_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    privacy: Literal["blocked", "masked"] | None = None,
+    start: date | None = None,
 ) -> list[RequestLog]:
+    """privacy는 개인정보를 찾아 막은 요청이나 가린 요청만 고른다. 세는 방법은 stats.py와 같다.
+
+    start를 보내면 그날(한국 시각)부터의 요청만 본다.
+    """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             SELECT
             + """
             WHERE (%(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s)
               AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
+              AND (%(start)s::date IS NULL
+                   OR r.created_at
+                      >= %(start)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+              AND (%(privacy)s::text IS NULL OR CASE %(privacy)s::text
+                   WHEN 'blocked' THEN r.error_code = 'personal_info_blocked'
+                   ELSE r.personal_info IS NOT NULL
+                        AND r.error_code IS DISTINCT FROM 'personal_info_blocked'
+                   END)
             ORDER BY r.created_at DESC LIMIT %(limit)s
             """,
-            {"team_id": team_id, "teams": teams, "limit": limit},
+            {
+                "team_id": team_id,
+                "teams": teams,
+                "limit": limit,
+                "privacy": privacy,
+                "start": start,
+            },
         )
         return [RequestLog(**row) for row in cur]
 

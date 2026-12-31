@@ -24,7 +24,8 @@ type requestLog struct {
 	Stream       bool
 	Status       int
 	ErrorCode    string
-	PersonalInfo map[string]int // 찾은 번호의 종류와 개수. 번호 자체는 담지 않는다
+	PersonalInfo map[string]int // 막거나 가린 값의 종류와 개수. 값 자체는 담지 않는다
+	LoggedInfo   map[string]int // "기록만" 하는 항목에 걸린 값의 종류와 개수
 	Usage        *usage         // 공급사가 알려주지 않으면 nil
 	Budget       *money         // 예산에서 뺀 금액. LLM을 부르지 않았으면 nil
 	Attempts     int            // LLM을 호출한 횟수
@@ -56,31 +57,40 @@ func insertLog(ctx context.Context, db execer, e requestLog) error {
 		amount := e.Budget.String()
 		budget = &amount
 	}
-	var personal *string
-	if len(e.PersonalInfo) > 0 {
-		data, err := json.Marshal(e.PersonalInfo)
-		if err != nil {
-			return err
-		}
-		text := string(data)
-		personal = &text
+	personal, err := countsJSON(e.PersonalInfo)
+	if err != nil {
+		return err
 	}
-	_, err := db.Exec(ctx, `
+	logged, err := countsJSON(e.LoggedInfo)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
 			INSERT INTO request_logs (
 				id, team_id, api_key_id, task_name, prompt_version,
 				model_alias, provider, provider_model, is_streaming,
 				status_code, error_code, input_tokens, output_tokens, cost_usd,
 				first_token_ms, latency_ms, user_id, personal_info, budget_usd, attempts,
-				requested_alias, route_reason, account_id
+				requested_alias, route_reason, logged_info, account_id
 			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
 				NULLIF($17, ''), $18::jsonb, $19::numeric, $20,
-				NULLIF($21, ''), NULLIF($22, ''), NULLIF($23::bigint, 0))`,
+				NULLIF($21, ''), NULLIF($22, ''), $23::jsonb, NULLIF($24::bigint, 0))`,
 		e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
 		e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
 		e.Status, e.ErrorCode, input, output, cost,
 		e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts,
-		e.Requested, e.RouteReason, e.Caller.AccountID)
+		e.Requested, e.RouteReason, logged, e.Caller.AccountID)
 	return err
+}
+
+// countsJSON은 하나도 없으면 빈칸(NULL)으로 남기도록 nil을 돌려준다.
+func countsJSON(counts map[string]int) (*string, error) {
+	if len(counts) == 0 {
+		return nil, nil
+	}
+	data, err := json.Marshal(counts)
+	text := string(data)
+	return &text, err
 }
 
 // record는 예산을 예약하지 않고 끝난 요청을 기록한다. 예약한 요청은 budget.settle이 정산과 함께 기록한다. 저장에 실패해도 답변에는 영향을 주지 않는다.

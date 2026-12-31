@@ -7,6 +7,7 @@ import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE, Pe
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
+import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
@@ -15,8 +16,10 @@ import { can, LoginGate, logout } from './login'
 import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
+import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
+import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
 import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
@@ -27,12 +30,14 @@ import { USAGE_PAGE, UsagePage } from './UsagePage'
 type PageProps = {
   /** 주소 끝의 요청 ID(UUID) */
   requestId?: string
+  /** 주소 끝에 적힌 화면 안의 탭 */
+  section?: string
   me: Me
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
   [USAGE_PAGE]: () => <UsagePage />,
-  [REQUEST_PAGE]: ({ requestId, me }) => <RequestsPage id={requestId} />,
+  [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
   [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
@@ -42,7 +47,10 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
   [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
-  [ACTION_PAGE]: () => <ActionPage />,
+  [ACTION_PAGE]: ({ section }) => <ActionPage isSecurity={section === 'security'} />,
+  // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
+  [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
+  [GUARDRAIL_PAGE]: () => <GuardPage />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
@@ -75,16 +83,16 @@ const pagesOf = (menus: MenuList) => menus.flatMap((menu) => menu.pages.map((pag
 const menuFor = (me: Me): MenuList => MENU.map(({ name, pages }) => ({ name, pages: pages.filter((page) => canOpen(`${name}/${page}`, me)) })).filter(({ pages }) => pages.length > 0)
 
 /** 주소의 # 뒤에 적힌 화면. 새로고침하거나 뒤로 가도 보던 화면이 나온다. */
-function usePage(pages: string[]): { page: string; link: string; id?: number; requestId?: string } {
+function usePage(pages: string[]): { page: string; link: string; id?: number; requestId?: string; section?: string } {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
     const update = () => setHash(location.hash)
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
-  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
+  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
 }
 
 function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
@@ -118,7 +126,7 @@ function MenuPath({ menus, name, current }: { menus: MenuList; name: string; cur
 function App({ me }: { me: Me }) {
   const [menus] = useState(() => menuFor(me))
   const [allPages] = useState(() => pagesOf(menus))
-  const { page, link, requestId } = usePage(allPages)
+  const { page, link, requestId, section } = usePage(allPages)
   const [isMenuHidden, setIsMenuHidden] = useState(() => localStorage.getItem('prism-menu') === 'hidden') // 넓은 화면에서만 쓴다
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
   const [menuName, pageName] = page.split('/')
@@ -207,7 +215,7 @@ function App({ me }: { me: Me }) {
             </div>
           </header>
         </div>
-        <div className="content">{READY[page]?.({ requestId, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
+        <div className="content">{READY[page]?.({ requestId, section, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )

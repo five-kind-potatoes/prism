@@ -16,13 +16,11 @@ const (
 	kindAccount  = "계좌번호"
 )
 
-// isBlocked가 true인 번호와 키는 가려서 보내지 않고 요청을 차단한다.
-func isBlocked(kind string) bool { return kind == kindResident || kind == kindCard || kind == kindKey }
-
 // foundNumber는 글에서 찾은 번호나 키 하나다. 원문은 text[Start:End]에 있다.
 type foundNumber struct {
 	Kind       string
 	Start, End int
+	rule       *rule // 이 값을 어떻게 할지 정한 가드레일 항목. 아직 고르지 않았으면 nil이다
 }
 
 const (
@@ -115,7 +113,7 @@ func numberAt(text string, start int, before string) (foundNumber, bool) {
 		if hasDigit(wordAfter(text, end)) || digits == number && inDecimal(text, start, end) || !valid(number, digits) {
 			return none, false
 		}
-		return foundNumber{kind, start, end}, true
+		return foundNumber{Kind: kind, Start: start, End: end}, true
 	}
 
 	if n, ok := try(kindResident, residentPattern, func(number, digits string) bool {

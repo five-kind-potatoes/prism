@@ -54,7 +54,7 @@ func TestMaskRequestBlocksKeys(t *testing.T) {
 	for name, body := range map[string]string{"질문": userSays(key), "도구 설명": tools} {
 		_, m, err := maskBody(t, body)
 		var blocked errBlocked
-		if !errors.As(err, &blocked) || m.Counts[kindKey] != 1 || !strings.Contains(err.Error(), "API 키가 있어") || strings.Contains(err.Error(), key) {
+		if !errors.As(err, &blocked) || m.Counts[kindKey] != 1 || !strings.Contains(err.Error(), "API 키 1건이 있어") || strings.Contains(err.Error(), key) {
 			t.Errorf("%s: 오류 = %v, 개수 = %v", name, err, m.Counts)
 		}
 	}

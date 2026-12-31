@@ -3,10 +3,19 @@ import type { ChatMessage } from "../types";
 import {
   buildRequestMessages,
   mapGatewayError,
+  maskedNoteOf,
   parseSseDataPayload,
   pickAvailableAlias,
   SseParser,
 } from "./gateway";
+
+describe("maskedNoteOf", () => {
+  it("종류별 건수를 한 줄로 바꾸고, 가린 것이 없으면 안내하지 않는다", () => {
+    const header = new URLSearchParams({ 전화번호: "2", "R&D 번호": "1" }).toString();
+    expect(maskedNoteOf(header)).toBe("전화번호 2건, R&D 번호 1건 가림");
+    expect(maskedNoteOf(null)).toBeUndefined();
+  });
+});
 
 describe("SseParser", () => {
   it("handles chunked SSE frames and CRLF line endings", () => {

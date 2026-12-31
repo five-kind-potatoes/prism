@@ -87,8 +87,8 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	// 돈을 낼 팀을 먼저 찾아, 막은 요청도 그 팀의 기록에 남긴다. 실패는 번호 검사를 통과한 뒤에 알린다
 	unpaid := g.findPayer(r.Context(), &entry)
 
-	// 3. 개인정보 번호를 찾아 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
-	masked, err := g.check(&req)
+	// 3. 저장된 가드레일로 검사해 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
+	masked, err := g.check(r.Context(), &req)
 	if err != nil {
 		var blocked errBlocked
 		switch {
@@ -96,7 +96,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 			return
 		case errors.As(err, &blocked):
-			entry.PersonalInfo = masked.Counts
+			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 			entry.reject(w, http.StatusBadRequest, "personal_info_blocked", blocked.Error())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
@@ -106,7 +106,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		record()
 		return
 	}
-	entry.PersonalInfo = masked.Counts
+	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		writeError(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)
@@ -154,6 +154,11 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			record()
 			return
 		}
+	}
+
+	// 챗봇이 "전화번호 1건 가림"처럼 알릴 수 있게 종류와 건수만 보낸다
+	if found := masked.inLast(req.fields["messages"]); found != "" {
+		w.Header().Set("X-Prism-Masked", found)
 	}
 
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다

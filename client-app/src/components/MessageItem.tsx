@@ -72,7 +72,7 @@ function ErrorCard({
           <strong>{error.title}</strong>
         </div>
         <p className="guardrail-msg">{error.message}</p>
-        <p className="guardrail-guidance">{error.guidance}</p>
+        {error.guidance && <p className="guardrail-guidance">{error.guidance}</p>}
 
         <div className="guardrail-actions">
           {canRetry &&
@@ -125,11 +125,7 @@ export function MessageItem({
           <div className={`user-bubble ${message.excludedFromHistory ? "excluded" : ""}`}>
             {message.content}
           </div>
-          {message.excludedFromHistory && (
-            <span className="excluded-note">
-              보안 정책으로 차단되어 이후 대화 기록에서 제외됨
-            </span>
-          )}
+          {message.maskedNote && <span className="masked-note">{message.maskedNote}</span>}
         </div>
       </article>
     );

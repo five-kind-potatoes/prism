@@ -1,0 +1,33 @@
+import os
+
+import httpx2
+from fastapi import HTTPException
+
+# 콘솔이 게이트웨이를 부를 때 쓰는 주소와 Prism 키. AI를 부른 비용은 이 키의 팀 예산에서 뺀다
+GATEWAY_URL = os.environ.get("GATEWAY_URL", "").rstrip("/")
+PRISM_KEY = os.environ.get("CONSOLE_PRISM_KEY", "")
+AI_ALIAS = os.environ.get("CONSOLE_AI_ALIAS", "prism-fast")
+
+
+def ask_gateway(path: str, body: dict, timeout: float) -> dict:
+    if not GATEWAY_URL or not PRISM_KEY:
+        raise HTTPException(503, "콘솔용 Prism 키 설정 필요")
+    try:
+        response = httpx2.post(
+            GATEWAY_URL + path,
+            json=body,
+            headers={"Authorization": f"Bearer {PRISM_KEY}"},
+            timeout=timeout,
+        )
+        data = response.json()
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as error:
+        raise HTTPException(503, "게이트웨이 연결 실패. 잠시 후 다시 시도") from error
+    if response.status_code == 200 and isinstance(data, dict):
+        return data
+    error = data.get("error") if isinstance(data, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    if response.status_code == 401:
+        # 그대로 401을 보내면 화면은 관리자의 로그인이 끝난 것으로 안다
+        raise HTTPException(503, "콘솔용 Prism 키 확인 필요")
+    status = response.status_code if response.status_code in (400, 429) else 502
+    raise HTTPException(status, str(message or "게이트웨이 오류"))

@@ -1,5 +1,7 @@
 import os
 import uuid
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -53,6 +55,27 @@ def test_팀별로_목록을_본다(request_log):
     listed = client.get("/requests", params={"team_id": team_id}).json()
     assert [r["id"] for r in listed] == [request_log["id"]]
     assert client.get("/requests", params={"team_id": 2**63 - 1}).json() == []
+
+
+def test_막은_요청과_가린_요청을_따로_본다(request_log):
+    team_id = request_log["team"]["id"]
+
+    def listed(**query):
+        found = client.get("/requests", params={"team_id": team_id, **query})
+        return [r["id"] for r in found.json()]
+
+    assert listed(privacy="masked") == [request_log["id"]]
+    assert listed(privacy="blocked") == []
+    with connect() as conn:
+        conn.execute(
+            "UPDATE request_logs SET error_code = 'personal_info_blocked'"
+            " WHERE id = %s",
+            (request_log["id"],),
+        )
+    assert listed(privacy="masked") == []
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    assert listed(privacy="blocked", start=today) == [request_log["id"]]
+    assert listed(privacy="blocked", start=today + timedelta(days=1)) == []
 
 
 def test_명단에_있는_직원은_이름을_보낸다(request_log):

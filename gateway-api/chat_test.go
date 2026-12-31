@@ -60,7 +60,7 @@ func startGateway(t *testing.T, llm http.HandlerFunc, timeout time.Duration, cha
 			return map[string]string{"fake": "provider-key", "fake-claude": "claude-key"}[provider], nil
 		},
 		findFallbacks: func(context.Context, string, string) ([]model, error) { return nil, nil },
-		check:         maskRequest,
+		check:         checkFixed,
 		limits:        noLimits{},
 		budget:        &memBudget{logs: logs},
 		save:          func(_ context.Context, e requestLog) error { logs <- e; return nil },
