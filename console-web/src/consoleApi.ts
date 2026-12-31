@@ -47,7 +47,11 @@ export type Account = Place & { id: number; employee_no: string; login_id: strin
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
-export type RosterResult = { employee_no: string; name: string; status: 'new' | 'changed' | 'same' | 'error'; message: string }
+/** 파일을 올리면 한 줄이 어떻게 되는지 */
+export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error'; message: string }
+export type RosterResult = ImportResult & { employee_no: string }
+/** parent가 비어 있으면 맨 위 조직이다 */
+export type OrgRow = { name: string; parent: string }
 /** 회사 로그인에서 직원을 찾는 값 */
 export type MatchBy = 'email' | 'employee_no'
 export type LoginSettings = {
@@ -279,6 +283,9 @@ export const consoleApi = {
   changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; suspended_through?: string | null; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
   importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),
+  /** 전체 관리자만 할 수 있다 */
+  previewOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import/preview', { rows }),
+  importOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import', { rows }),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
   positions: () => call<Position[]>('GET', '/positions'),
   createPosition: (name: string) => call<Position>('POST', '/positions', { name }),

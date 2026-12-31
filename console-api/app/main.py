@@ -11,6 +11,7 @@ from app import (
     limits,
     login,
     models,
+    org_import,
     providers,
     requests,
     roster,
@@ -31,6 +32,7 @@ app.include_router(roster.router)
 app.include_router(accounts.positions_router)
 app.include_router(accounts.actions_router)
 app.include_router(teams.router)
+app.include_router(org_import.router)
 app.include_router(teams.keys_router)
 app.include_router(limits.router)
 app.include_router(services.router)

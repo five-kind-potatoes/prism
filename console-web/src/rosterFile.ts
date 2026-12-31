@@ -45,11 +45,16 @@ function split(text: string, comma: string): string[][] {
   return rows.filter((row) => row.some((value) => value !== ''))
 }
 
-/** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
-export function parseRoster(text: string): RosterRow[] {
+/** 쉼표나 탭으로 나눈 글을 표로 읽는다 */
+export function splitTable(text: string): string[][] {
   const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
   // 엑셀의 '텍스트(탭으로 분리)' 파일은 칸 사이가 탭이다
-  const [header, ...rows] = split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
+  return split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
+}
+
+/** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
+export function parseRoster(text: string): RosterRow[] {
+  const [header, ...rows] = splitTable(text)
   const names = (header ?? []).map((name) => name.replace(/\s/g, '').toLowerCase())
   const at = (key: keyof RosterRow) => COLUMNS[key].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? -1
   if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번", "이름" 항목 필요.')

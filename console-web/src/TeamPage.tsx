@@ -1,12 +1,14 @@
-import { Plus } from 'lucide-react'
+import { Download, Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { BUDGET_PAGE } from './BudgetPage'
 import { consoleApi } from './consoleApi'
 import { exactTime } from './format'
+import { ImportDialog } from './ImportDialog'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, ifCan, isAdmin } from './login'
 import { pageLink } from './menu'
+import { ORG_FORM, readOrgFile } from './orgFile'
 import { inTree, type Place } from './orgTree'
 
 export const TEAM_PAGE = '조직/조직관리'
@@ -25,6 +27,7 @@ export function TeamPage() {
   const loaded = useLoad(load)
   const { data } = loaded
   const [isOpen, setIsOpen] = useState(false)
+  const [isImportOpen, setIsImportOpen] = useState(false)
   const [moving, setMoving] = useState<Place | null>(null)
   return (
     <section className="card">
@@ -32,9 +35,16 @@ export function TeamPage() {
         <h2>
           팀 <span className="muted">{data?.length}</span>
         </h2>
-        <button className="primary" onClick={() => setIsOpen(true)}>
-          <Plus size={16} aria-hidden /> 팀 등록
-        </button>
+        <span className="account-buttons">
+          {isAdmin() && (
+            <button disabled={!data} onClick={() => setIsImportOpen(true)}>
+              <Upload size={16} aria-hidden /> 조직도 올리기
+            </button>
+          )}
+          <button className="primary" onClick={() => setIsOpen(true)}>
+            <Plus size={16} aria-hidden /> 팀 등록
+          </button>
+        </span>
       </div>
       <p className="muted">
         팀마다 예산과 Prism 키를 따로 정해요. 본부가 있으면 본부도 팀으로 등록하고, 팀의 위 조직으로 골라요. 예산은 <a href={pageLink(BUDGET_PAGE)}>예산 배분</a>에서 바꿔요.
@@ -85,6 +95,15 @@ export function TeamPage() {
           }}
         />
       )}
+      {isImportOpen && data && (
+        <OrgImportDialog
+          teams={data}
+          onClose={() => {
+            setIsImportOpen(false)
+            loaded.retry()
+          }}
+        />
+      )}
       {isOpen && (
         <TeamDialog
           onClose={() => {
@@ -94,6 +113,37 @@ export function TeamPage() {
         />
       )}
     </section>
+  )
+}
+
+/** 엑셀 조직도로 조직을 한 번에 등록하고 잇는다 */
+function OrgImportDialog({ teams, onClose }: { teams: Place[]; onClose: () => void }) {
+  const [before] = useState(teams) // 올린 뒤에도 올리기 전의 목록과 비교한다
+  return (
+    <ImportDialog
+      title="조직도 올리기"
+      doneTitle="조직도 등록 완료"
+      unit="개"
+      action="반영"
+      accept=".xlsx,.csv,.tsv,.txt"
+      fileKind="엑셀(.xlsx) 또는 CSV"
+      read={readOrgFile}
+      preview={consoleApi.previewOrgChart}
+      upload={consoleApi.importOrgChart}
+      note={(results) => {
+        const others = before.filter((team) => !results.some(({ name }) => name === team.name))
+        return others.length > 0 && <p className="small muted">파일에 없어 그대로 두는 조직: {others.map(({ name }) => name).join(', ')}</p>
+      }}
+      onClose={onClose}
+    >
+      <p className="muted">필수 항목: 조직명, 위 조직. 맨 위 조직은 위 조직을 비워 둬요. 이미 있는 조직은 위 조직만 바뀌어요.</p>
+      <p className="roster-form">
+        <a href={ORG_FORM} download="조직도_서식.csv">
+          <Download size={16} aria-hidden /> CSV 서식 다운로드
+        </a>
+        <span className="small muted">엑셀은 첫 번째 시트만 읽어요. 새 조직의 월 예산은 $50로 시작해요.</span>
+      </p>
+    </ImportDialog>
   )
 }
 
