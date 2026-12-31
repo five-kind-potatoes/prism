@@ -55,7 +55,7 @@ LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
 RowId = Annotated[int, Path(ge=1, lt=2**63)]
 Action = Literal["block", "mask", "log"]
 # 검사 항목에서 바꾼 기록에는 가드레일 이름 대신 이것을 적는다
-LIBRARY = "검사 항목"
+LIBRARY = "검사 대상"
 # 변경 기록에 적는 칸 이름. 찾는 값 자체는 적지 않는다
 FIELD_NAMES = {
     "name": "이름",
@@ -137,7 +137,7 @@ class NewGuardrail(BaseModel):
     def check_ids(self):
         ids = [item.id for item in self.items]
         if len(ids) != len(set(ids)):
-            raise ValueError("같은 항목이 두 번 있습니다")
+            raise ValueError("같은 검사 대상이 두 번 있습니다")
         return self
 
 
@@ -209,12 +209,12 @@ def problem_of(item: Item) -> str:
             return problem
     if item.built_in:
         if item.name != BUILT_IN_NAMES[item.built_in]:
-            return "기본 제공 항목은 이름 변경 불가"
+            return "기본 제공 대상은 이름 변경 불가"
         if item.method != "shape" or item.find_values:
-            return "기본 제공 항목은 찾는 규칙 변경 불가"
+            return "기본 제공 대상은 찾는 규칙 변경 불가"
         return ""
     if item.extra_examples:
-        return "추가 번호 예시는 기본 제공 항목만 가능"
+        return "추가 번호 예시는 기본 제공 대상만 가능"
     if not item.find_values:
         return "찾을 내용 입력 필요"
     if item.method == "shape":
@@ -319,13 +319,13 @@ def summarize(conn: Connection, before: Guardrail, after: NewGuardrail) -> str:
         ).fetchall()
     )
     if not set(new) <= set(names):
-        raise HTTPException(409, "지워진 항목이 있음. 새로고침 후 다시 수정 필요")
+        raise HTTPException(409, "지워진 검사 대상이 있음. 새로고침 후 다시 수정 필요")
     changes = ["이름"] if after.name != before.name else []
     changes += [f"{names[i]} 추가" for i in new if i not in old]
     changes += [f"{names[i]} 빼기" for i in old if i not in new]
     changes += [f"{names[i]} 변경" for i in new if i in old and old[i] != new[i]]
     if not changes and list(old) != list(new):
-        changes = ["항목 순서"]
+        changes = ["검사 대상 순서"]
     return ", ".join(changes)
 
 
@@ -362,7 +362,9 @@ def write_members(conn: Connection, guardrail_id: int, members: list[Member]) ->
     )
     for position, member in enumerate(members, start=1):
         if member.id not in methods:
-            raise HTTPException(409, "지워진 항목이 있음. 새로고침 후 다시 수정 필요")
+            raise HTTPException(
+                409, "지워진 검사 대상이 있음. 새로고침 후 다시 수정 필요"
+            )
         if methods[member.id] == "ai" and member.action == "mask":
             raise HTTPException(400, "AI 판단은 가리기 불가")
         conn.execute(
@@ -420,7 +422,7 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
             )
             found = read_items(conn, [item_id])
             if not found:
-                raise HTTPException(404, "항목 없음")
+                raise HTTPException(404, "검사 대상 없음")
             before = found[0]
             if before.version != body.version:
                 raise HTTPException(409, MOVED)
@@ -481,7 +483,7 @@ def delete_item(item_id: RowId, reason: Reason, request: Request) -> None:
                 "DELETE FROM guardrail_items WHERE id = %s RETURNING name", (item_id,)
             ).fetchone()
             if row is None:
-                raise HTTPException(404, "항목 없음")
+                raise HTTPException(404, "검사 대상 없음")
             for user_id, user in sorted(users):
                 record(conn, request, user_id, user, f"{row[0]} 빼기", reason)
             record(conn, request, None, LIBRARY, f"{row[0]} 삭제", reason)

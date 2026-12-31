@@ -170,7 +170,7 @@ def test_항목_하나를_여러_가드레일에_담는다(new, new_item):
     assert stored(first) == first, "처리는 가드레일마다 그대로다"
     change = last_change()
     assert change["summary"] == f"{word['name']} 변경: 찾는 규칙"
-    assert change["guardrail"] == "검사 항목" and change["guardrail_id"] is None
+    assert change["guardrail"] == "검사 대상" and change["guardrail_id"] is None
     assert (change["reason"], change["name"]) == ("협력사 요청", "관리자 토큰")
 
 

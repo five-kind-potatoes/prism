@@ -47,7 +47,7 @@ function Detail({
     setError('')
     setDraft({ ...draft, ...more })
   }
-  const nameOf = (id: number) => items.find((i) => i.id === id)?.name ?? '지워진 항목'
+  const nameOf = (id: number) => items.find((i) => i.id === id)?.name ?? '지워진 대상'
   const oldAct = (id: number) => guard.items.find((o) => o.id === id)?.act
   const changes = [
     draft.name !== guard.name && '이름',
@@ -92,23 +92,23 @@ function Detail({
       {isAsking && (
         <DeleteDialog name={guard.name} onClose={() => setIsAsking(false)} onDelete={onDelete}>
           <p>모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</p>
-          <p>담은 항목은 검사 항목에 그대로 남음</p>
+          <p>담은 검사 대상은 그대로 남음</p>
         </DeleteDialog>
       )}
       <div className="row">
         <h3>
-          항목 <span className="muted">{draft.items.length}</span>
+          검사 대상 <span className="muted">{draft.items.length}종</span>
         </h3>
         <span className="rail-buttons">
           <button disabled={!draft.items.length} onClick={() => setOpen('try')}>
             <TextSearch size={16} aria-hidden /> 문장 시험
           </button>
           <button onClick={() => setOpen('pick')}>
-            <ListChecks size={16} aria-hidden /> 항목 고르기
+            <ListChecks size={16} aria-hidden /> 대상 고르기
           </button>
         </span>
       </div>
-      <ul className="rows rail-items" tabIndex={0} aria-label="항목 목록">
+      <ul className="rows rail-items" tabIndex={0} aria-label="검사 대상 목록">
         {members.map((i) => (
           <li key={i.id}>
             <b>{i.name}</b>
@@ -128,7 +128,7 @@ function Detail({
             </button>
           </li>
         ))}
-        {!draft.items.length && <li className="muted home-empty rail-none">항목 없음</li>}
+        {!draft.items.length && <li className="muted home-empty rail-none">검사 대상 없음</li>}
       </ul>
       <h3 className="rail-second">
         적용 중인 정책 <span className="muted">{POLICIES.length}</span>
@@ -212,7 +212,7 @@ const howOf = (i: Item) => (i.built ? '기본 제공' : HOWS[i.how][0])
 const WEEK = '최근 7일'
 /** 표의 칸. 이름을 누르면 value로 정렬한다 */
 const COLUMNS: { name: string; value: (i: Row) => string | number }[] = [
-  { name: '항목명', value: (i) => i.name },
+  { name: '대상 이름', value: (i) => i.name },
   { name: '예시', value: exampleOf },
   { name: '찾는 방법', value: howOf },
   { name: '카테고리', value: (i) => i.category },
@@ -238,10 +238,10 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
     <section className="card">
       <div className="card-head">
         <h2>
-          검사 항목 <span className="muted">{items.length}</span>
+          검사 대상 <span className="muted">{items.length}종</span>
         </h2>
         <button onClick={() => setOpen('add')}>
-          <Plus size={16} aria-hidden /> 검사 항목 추가
+          <Plus size={16} aria-hidden /> 검사 대상 추가
         </button>
       </div>
       <table className="usage-table rail-library">
@@ -299,7 +299,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           }}
         >
           {asking.users && <p>담은 가드레일: {asking.users}. 여기서도 빠지고 바로 검사 중단</p>}
-          <p>{asking.built ? '검사 항목 추가의 "지운 기본 항목"에서 다시 추가 가능' : '되돌릴 수 없음'}</p>
+          <p>{asking.built ? '검사 대상 추가의 "지운 기본 대상"에서 다시 추가 가능' : '되돌릴 수 없음'}</p>
         </DeleteDialog>
       )}
       {open === 'add' && (
@@ -355,7 +355,7 @@ export function GuardPage() {
           가드레일
         </button>
         <button aria-pressed={isItems} onClick={() => setIsItems(true)}>
-          검사 항목
+          검사 대상
         </button>
       </div>
       {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
@@ -384,7 +384,7 @@ export function GuardPage() {
                   <li key={g.id}>
                     <button className="rail-group" aria-pressed={g.id === guard?.id} onClick={() => select(g.id)}>
                       <span>
-                        <b>{g.name}</b> <span className="muted">{g.items.length}종</span>
+                        <b>{g.name}</b> <span className="muted">검사 대상 {g.items.length}종</span>
                       </span>
                       <span>
                         {TEAMS}/{TEAMS}팀 적용 중

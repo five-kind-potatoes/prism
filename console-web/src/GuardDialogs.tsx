@@ -275,7 +275,7 @@ export function ItemForm({
         {!g.built && (
           <>
             <label>
-              항목 이름
+              대상 이름
               <input
                 id="rail-name"
                 maxLength={20}
@@ -393,7 +393,7 @@ export function ItemForm({
         <Dialog title="AI 추천 적용" onClose={() => setTip(null)}>
           <dl className="rail-facts rail-tip">
             <div>
-              <dt>항목 이름</dt>
+              <dt>대상 이름</dt>
               <dd>{g.name}</dd>
             </div>
             <div>
@@ -491,7 +491,7 @@ function readItems(text: string, items: Item[]): FileRow[] {
       if (!bad) seen.push(g)
       return { g, bad }
     })
-  if (!list.length) throw new Error('작성된 항목 없음')
+  if (!list.length) throw new Error('작성된 대상 없음')
   return list
 }
 
@@ -530,7 +530,7 @@ function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => voi
         void read(e.dataTransfer.files[0])
       }}
     >
-      <a className="rail-link" href={ITEM_FORM} download="검사_항목_서식.csv">
+      <a className="rail-link" href={ITEM_FORM} download="검사_대상_서식.csv">
         <Download size={16} aria-hidden /> CSV 서식 다운로드
       </a>
       <label className={isOver ? 'file-drop dragging' : 'file-drop'}>
@@ -629,7 +629,7 @@ export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: ()
   const [tab, setTab] = useState<'new' | 'file' | 'lost'>('new')
   const lost = lostItems(items)
   return (
-    <Dialog title="검사 항목 추가" onClose={onClose}>
+    <Dialog title="검사 대상 추가" onClose={onClose}>
       <div className="tabs rail-tabs">
         <button type="button" aria-pressed={tab === 'new'} onClick={() => setTab('new')}>
           직접 만들기
@@ -639,7 +639,7 @@ export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: ()
         </button>
         {lost.length > 0 && (
           <button type="button" aria-pressed={tab === 'lost'} onClick={() => setTab('lost')}>
-            지운 기본 항목 {lost.length}
+            지운 기본 대상 {lost.length}
           </button>
         )}
       </div>
@@ -665,7 +665,7 @@ export function PickItems({
 }) {
   const [picked, setPicked] = useState(old.map(({ id }) => id))
   return (
-    <Dialog title={`${name || '이름 없음'} 항목 고르기`} onClose={onClose}>
+    <Dialog title={`${name || '이름 없음'} 대상 고르기`} onClose={onClose}>
       <div className="rail-form">
         <PickList items={items} picked={picked} onPick={setPicked} />
         <div className="security-actions">
@@ -721,7 +721,7 @@ export function NewGuard({
           />
         </label>
         <fieldset>
-          <legend>검사 항목</legend>
+          <legend>검사 대상</legend>
           <PickList items={items} picked={picked} onPick={setPicked} />
         </fieldset>
         {error && (

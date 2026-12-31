@@ -39,7 +39,7 @@ func tryGuardrails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if utf8.RuneCountInString(body.Text) > 2000 || len(body.Items) > 100 {
-		refuse("문장은 2000자, 항목은 100개까지 시험할 수 있습니다")
+		refuse("문장은 2000자, 검사 대상은 100개까지 시험할 수 있습니다")
 		return
 	}
 	var g guards
@@ -47,7 +47,7 @@ func tryGuardrails(w http.ResponseWriter, r *http.Request) {
 	for i, item := range body.Items {
 		made, err := guardrailItem{item.Name, item.BuiltIn, item.Method, item.Values, item.Examples, item.Skips, item.Action, item.Message}.rule()
 		if err != nil {
-			refuse(item.Name + ": 검사할 수 없는 항목입니다")
+			refuse(item.Name + ": 검사할 수 없는 대상입니다")
 			return
 		}
 		if made != nil {
