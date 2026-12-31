@@ -19,7 +19,7 @@ def main() -> None:
     parser.add_argument(
         "--admin",
         action="store_true",
-        help="전체 관리자. 직원에게 콘솔 권한을 나눠 준다",
+        help="전체 관리자. 직원에게 콘솔 역할을 준다",
     )
     args = parser.parse_args()
     try:

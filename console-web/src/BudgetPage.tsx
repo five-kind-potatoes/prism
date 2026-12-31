@@ -142,7 +142,7 @@ export function BudgetPage() {
           left={above}
           isOwnLeft={u.org_left_by_id === t.id}
           onEdit={
-            can('budget.edit', t.id)
+            can('budget.total', t.id)
               ? () =>
                   setDialog(
                     <LimitForm
@@ -177,7 +177,7 @@ export function BudgetPage() {
           left={left}
           isOwnLeft={left !== above}
           editLabel={`${t.name} 예산 변경`}
-          onEdit={can('budget.edit', t.id) ? () => setDialog(<TeamLimitDialog team={t} aliases={data.aliases} above={above} onClose={close} />) : undefined}
+          onEdit={can('budget.total', t.id) ? () => setDialog(<TeamLimitDialog team={t} aliases={data.aliases} above={above} onClose={close} />) : undefined}
         />
       ),
       ...own.map((s) => serviceRow(s, depth + 1, left)),
@@ -238,6 +238,7 @@ export function BudgetPage() {
         <p className="muted">
           안쪽으로 들어간 줄은 자기 한도가 남아도, 그 줄을 묶는 팀이나 조직의 예산을 다 쓰면 막혀요. <b>‘때문’</b>이라고 적힌 예산을 올리면 더 쓸 수 있어요.
         </p>
+        {!isAdmin() && <p className="muted">맡은 조직에 내려온 예산은 전체 관리자나 위 조직의 예산 관리자가 바꿔요. 그 안의 아래 조직, 서비스, 직원 한도는 직접 바꿀 수 있어요.</p>}
         <p className="small muted">매달 1일 0시에 새로 시작해요. 아직 답변 중인 요청은 들어 있지 않아요.</p>
         {rows.length === 0 && <p className="muted home-empty">등록된 팀이 없어요.</p>}
         {rows.length > 0 && <TreeHead />}

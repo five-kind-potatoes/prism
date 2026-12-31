@@ -27,10 +27,11 @@ COOKIES: dict[str, str] = {
     "chat": "prism_chat_session",
 }
 
-# 전체 관리자가 직원에게 나눠 줄 수 있는 콘솔 권한
+# 콘솔에서 할 수 있는 일. 사람에게는 하나씩 주지 않고 아래 역할로 묶어서 준다
 Permission = Literal[
     "budget.view",
     "budget.edit",
+    "budget.total",
     "team.edit",
     "model.view",
     "model.edit",
@@ -41,14 +42,21 @@ Permission = Literal[
     "stats.view",
 ]
 PERMISSIONS: tuple[str, ...] = get_args(Permission)
-# 팀을 골라서 줄 수 있는 권한. 나머지는 회사 전체가 함께 쓰는 설정이라 팀으로 나눌 수 없다
+# 맡은 조직에만 적용하는 권한. 나머지는 회사 전체가 함께 쓰는 설정이라 나눌 수 없다
 BY_TEAM = {
     "budget.view",
     "budget.edit",
+    "budget.total",  # 조직에 내려 주는 예산. 맡은 조직의 것은 위에서 정하고, 그 아래만 바꾼다
     "key.view",
     "key.edit",
     "record.view",
     "stats.view",
+}
+# 역할마다 할 수 있는 일. 전체 관리자(admin)는 모두 하고, 일반 사용자(employee)는
+# 콘솔에 들어올 수 없다. 여기 없는 권한은 전체 관리자만 쓴다
+ROLES: dict[str, tuple[Permission, ...]] = {
+    "budget_manager": ("budget.view", "budget.edit", "budget.total", "stats.view"),
+    "developer": ("key.view", "key.edit", "record.view", "model.view"),
 }
 ANYONE = ""  # 권한을 하나라도 받아 콘솔에 들어온 사람은 모두
 
@@ -62,8 +70,8 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams/{team_id}/usage"): "budget.view",
     ("GET", "/teams/{team_id}/usage/users"): "budget.view",
     ("GET", "/budget-alerts"): "budget.view",
-    ("PATCH", "/teams/{team_id}/limits"): "budget.edit",
-    ("PUT", "/teams/{team_id}/org-budget"): "budget.edit",
+    ("PATCH", "/teams/{team_id}/limits"): "budget.total",
+    ("PUT", "/teams/{team_id}/org-budget"): "budget.total",
     ("GET", "/services"): "budget.view",
     ("PUT", "/teams/{team_id}/services/{service_id}/limit"): "budget.edit",
     ("GET", "/employee-limits"): "budget.view",
@@ -79,6 +87,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("PUT", "/providers/{provider}/key"): "provider_key.edit",
     ("GET", "/keys"): "key.view",
     ("GET", "/teams/{team_id}/keys"): "key.view",
+    ("GET", "/key-owners"): "key.edit",
     ("POST", "/teams/{team_id}/keys"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/revoke"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/rotate"): "key.edit",
@@ -96,6 +105,7 @@ FILTERED = {
     "/budget-alerts",
     "/services",
     "/employee-limits",
+    "/key-owners",
     "/keys",
     "/requests",
     "/requests/{request_id}",
@@ -134,36 +144,30 @@ class Actor:
             return None
         needed = NEEDED.get((method, path))
         if (method, path) == ("GET", "/teams"):
-            # 팀 목록에는 예산이 있다. 팀별 권한을 받은 팀만 보여준다
-            found = [
-                teams
-                for name, teams in self.permissions.items()
-                if name in BY_TEAM or name == "team.edit"
-            ]
+            # 팀 목록에는 예산이 있다. 맡은 조직과 그 아래만 보여준다
+            found = [t for name, t in self.permissions.items() if name in BY_TEAM]
             return None if None in found else set().union(*found)
         if needed == ANYONE:
             return None
         return self.permissions.get(needed, set())
 
 
-# 계정 하나(별명 a)가 쓸 수 있는 권한. 직위 권한과 따로 받은 권한을 더한다.
-# [{"permission": "budget.view", "team_ids": [1, 2]}]
-PERMISSION_LIST = SQL(
+# 계정 하나(별명 a)의 역할. 역할을 받지 않은 직원은 employee다
+ROLE = SQL(
     """
-    (SELECT COALESCE(json_agg(p), '[]') FROM (
-        SELECT permission,
-               CASE WHEN bool_or(team_id IS NULL) THEN NULL
-                    ELSE array_agg(team_id ORDER BY team_id) END AS team_ids
-        FROM (
-            SELECT permission, team_id FROM console_permissions WHERE account_id = a.id
-            UNION ALL
-            SELECT permission, CASE WHEN is_company THEN NULL ELSE a.team_id END
-            FROM position_permissions
-            -- 팀이 없는 사람에게는 자기 팀 권한도 없다. NULL이 회사 전체로 읽히지 않게 뺀다
-            WHERE position_id = a.position_id AND (is_company OR a.team_id IS NOT NULL)
-        ) given
-        GROUP BY permission ORDER BY permission
-    ) p)
+    CASE WHEN a.role = 'admin' THEN a.role ELSE COALESCE(
+        (SELECT min(role) FROM console_roles WHERE account_id = a.id), 'employee') END
+    """
+)
+
+# 계정 하나(별명 a)의 역할이 닿는 조직. 조직도를 그때그때 따라가므로 새 팀이 생겨도 보인다.
+# team_ids는 맡은 조직과 그 아래 모두, below_ids는 그중 위에 맡은 조직이 있는 것
+SCOPE = SQL(
+    """
+    ARRAY(SELECT m.id FROM console_roles r, org_members(r.team_id) m
+          WHERE r.account_id = a.id) AS team_ids,
+    ARRAY(SELECT m.id FROM console_roles r, org_members(r.team_id) m
+          WHERE r.account_id = a.id AND m.id <> r.team_id) AS below_ids
     """
 )
 
@@ -196,36 +200,36 @@ def find_session(request: Request, app: App) -> Actor | None:
     token = request.cookies.get(COOKIES[app])
     if not token:
         return None
-    # 권한도 매번 읽는다. 전체 관리자가 권한을 거두면 다음 요청부터 막힌다
+    # 역할도 매번 읽는다. 전체 관리자가 역할을 거두면 다음 요청부터 막힌다
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             SQL(
                 """
-            SELECT a.id, a.employee_no, a.name, a.role, {},
-                   {} AS permissions,
+            SELECT a.id, a.employee_no, a.name, {} AS role, {}, {},
                    ceil(extract(epoch FROM s.expires_at - now()))::int AS expires_in
             FROM login_sessions s JOIN login_accounts a ON a.id = s.account_id
             WHERE s.token_hash = %s AND s.app = %s AND s.expires_at > now()
               AND {}
             """
-            ).format(PLACE, PERMISSION_LIST, CAN_LOG_IN),
+            ).format(ROLE, PLACE, SCOPE, CAN_LOG_IN),
             (token_hash(token), app),
         )
         row = cur.fetchone()
     if row is None:
         return None
     actor = make_actor(row)
-    # 권한을 모두 거둔 직원은 콘솔에서 나가게 한다
+    # 역할을 거둔 직원은 콘솔에서 나가게 한다
     return actor if app == "chat" or can_open_console(actor) else None
 
 
 def make_actor(row: dict) -> Actor:
-    permissions = dict.fromkeys(PERMISSIONS)
-    if row["role"] != "admin":
-        permissions = {
-            p["permission"]: p["team_ids"] and set(p["team_ids"])
-            for p in row["permissions"]
-        }
+    teams, below = set(row["team_ids"]), set(row["below_ids"])
+    permissions: dict[str, Teams] = {
+        name: (below if name == "budget.total" else teams) if name in BY_TEAM else None
+        for name in ROLES.get(row["role"], ())
+    }
+    if row["role"] == "admin":
+        permissions = dict.fromkeys(PERMISSIONS)
     return Actor(
         name=row["name"],
         employee_no=row["employee_no"],

@@ -1,12 +1,13 @@
 import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { type Account, type AdminAction, consoleApi, type Grant, type Permission, type Place, type Position, type PositionGrant, type Role, type Team } from './consoleApi'
+import { type Account, type AdminAction, consoleApi, type Place, type Position, type Team } from './consoleApi'
 import { dayLabel, exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
-import { inTree } from './orgTree'
+import { usePeopleFilter } from './peopleFilter'
+import { hasScope, roleName } from './roles'
 import { RosterDialog } from './RosterDialog'
 import { SecurityRecords } from './SecurityRecords'
 import { useSuspendPeriod } from './SuspendPeriod'
@@ -16,21 +17,6 @@ export const PERMISSION_PAGE = '조직/권한관리'
 export const ACTION_PAGE = '감사/작업 기록'
 /** 작업 기록의 보안 탭 */
 export const securityRecordsLink = pageLink(ACTION_PAGE, 'security')
-
-/** 나눠 줄 수 있는 권한. 서버(app/auth.py)와 같다. byTeam이면 팀을 골라서 줄 수 있다 */
-const PERMISSIONS: { id: Permission; label: string; byTeam?: true; view?: Permission }[] = [
-  { id: 'budget.view', label: '예산 조회', byTeam: true },
-  { id: 'budget.edit', label: '예산과 한도 변경', byTeam: true, view: 'budget.view' },
-  { id: 'key.view', label: 'Prism 키 조회', byTeam: true },
-  { id: 'key.edit', label: 'Prism 키 발급, 교체, 폐기', byTeam: true, view: 'key.view' },
-  { id: 'record.view', label: 'AI 사용 기록 조회', byTeam: true },
-  { id: 'stats.view', label: '통계 조회', byTeam: true },
-  { id: 'model.view', label: '모델과 별칭 조회' },
-  { id: 'model.edit', label: '모델과 별칭 변경', view: 'model.view' },
-  { id: 'provider_key.edit', label: '공급사 키 등록', view: 'model.view' },
-  { id: 'team.edit', label: '팀 등록' },
-]
-const ROLES: Record<Role, string> = { admin: '전체 관리자', employee: '직원' }
 
 const Failure = ({ error }: { error: string }) =>
   error && (
@@ -44,11 +30,8 @@ const loadAccounts = async () => {
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
 type Work = 'move' | 'password'
-const NO_TEAM = 'none'
-/** 띄어쓰기와 대소문자가 달라도 찾는다. 맥에서 붙여 넣은 한글은 자모가 나뉘어 있어 합친다 */
-const plain = (text: string) => text.normalize('NFC').replace(/\s/g, '').toLowerCase()
 
-/** 챗봇과 콘솔에 로그인하는 계정. 콘솔 권한은 권한관리에서 나눠 준다 */
+/** 챗봇과 콘솔에 로그인하는 계정. 콘솔 역할은 권한관리에서 정한다 */
 export function AccountPage({ myNo }: { myNo: string }) {
   const loaded = useLoad(loadAccounts)
   const { data } = loaded
@@ -56,22 +39,11 @@ export function AccountPage({ myNo }: { myNo: string }) {
   const [suspending, setSuspending] = useState<Account | null>(null)
   const [isNewOpen, setIsNewOpen] = useState(false)
   const [isRosterOpen, setIsRosterOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  /** 고른 조직의 번호. 비어 있으면 모두, NO_TEAM이면 팀이 없는 계정 */
-  const [teamId, setTeamId] = useState('')
+  const [isPositionsOpen, setIsPositionsOpen] = useState(false)
   const { isSending, error, send } = useSend()
   const accounts = data?.accounts ?? []
-  const tree = inTree(data?.teams ?? [])
-  // 본부를 고르면 아래 팀의 직원도 함께 보여준다
-  const inTeam = (id: string): Account[] => {
-    if (id === NO_TEAM) return accounts.filter((a) => a.team_id === null)
-    const node = tree.find(({ team }) => String(team.id) === id)
-    if (!node) return accounts
-    const ids = new Set([node.team, ...node.below].map((team) => team.id))
-    return accounts.filter((a) => a.team_id !== null && ids.has(a.team_id))
-  }
-  const word = plain(query)
-  const shown = inTeam(teamId).filter((a) => [a.name, a.employee_no, a.email ?? ''].some((value) => plain(value).includes(word)))
+  const people = usePeopleFilter(accounts, data?.teams ?? [], data?.positions ?? [])
+  const { shown } = people
   return (
     <section className="card">
       <div className="card-head">
@@ -79,6 +51,9 @@ export function AccountPage({ myNo }: { myNo: string }) {
           계정 <span className="muted">{data?.accounts.length}</span>
         </h2>
         <span className="account-buttons">
+          <button disabled={!data} onClick={() => setIsPositionsOpen(true)}>
+            직위 관리
+          </button>
           <button disabled={!data} onClick={() => setIsRosterOpen(true)}>
             <Upload size={16} aria-hidden /> 명단 올리기
           </button>
@@ -91,22 +66,12 @@ export function AccountPage({ myNo }: { myNo: string }) {
       <Failure error={error} />
       {accounts.length > 0 && (
         <div className="filters account-filters">
-          <input type="search" aria-label="직원 검색" placeholder="이름, 사번, 이메일 검색" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <select aria-label="팀 선택" value={teamId} onChange={(event) => setTeamId(event.target.value)}>
-            <option value="">모든 팀</option>
-            {tree.map(({ team, depth }) => (
-              <option key={team.id} value={team.id}>
-                {'\u3000'.repeat(depth)}
-                {team.name} ({inTeam(String(team.id)).length})
-              </option>
-            ))}
-            <option value={NO_TEAM}>팀 없음 ({inTeam(NO_TEAM).length})</option>
-          </select>
+          {people.filters()}
           <span className="small muted" role="status">
             {shown.length}명
           </span>
-          {(query || teamId) && (
-            <button className="link small" onClick={() => (setQuery(''), setTeamId(''))}>
+          {people.isFiltered && (
+            <button className="link small" onClick={people.clear}>
               조건 지우기
             </button>
           )}
@@ -120,6 +85,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
               <th>이름</th>
               <th>팀</th>
               <th>직위</th>
+              <th>콘솔 역할</th>
               <th>상태</th>
               <th aria-label="관리" />
             </tr>
@@ -136,7 +102,8 @@ export function AccountPage({ myNo }: { myNo: string }) {
                   </span>
                 </th>
                 <td data-label="팀">{account.team ?? '-'}</td>
-                <td data-label="직위">{account.role === 'admin' ? ROLES.admin : (account.position ?? '-')}</td>
+                <td data-label="직위">{account.position ?? '-'}</td>
+                <td data-label="콘솔 역할">{account.role === 'employee' ? '-' : roleName(account.role)}</td>
                 <td data-label="상태">
                   {account.is_active ? '사용 중' : <span className="muted">중지</span>}
                   {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
@@ -208,6 +175,14 @@ export function AccountPage({ myNo }: { myNo: string }) {
             setIsRosterOpen(false)
             loaded.retry()
           }}
+        />
+      )}
+      {isPositionsOpen && data && (
+        <PositionsDialog
+          positions={data.positions}
+          accounts={accounts}
+          onChange={loaded.retry}
+          onClose={() => setIsPositionsOpen(false)}
         />
       )}
       {isNewOpen && data && (
@@ -296,7 +271,7 @@ function AccountDialog({ work, account, teams, positions, isOwn, onClose }: { wo
   }
   const making = account.login_id ? '재설정' : '발급'
   const title = { move: `${name} 정보 변경`, password: account.login_id ? `${name} 비밀번호 재설정` : `${name} 비밀번호 발급` }[work]
-  const losesOwn = account.permissions.length > 0 && place.team_id !== account.team_id
+  const losesRole = hasScope(account.role) && place.team_id !== account.team_id
   return (
     <dialog ref={dialog} onClose={onClose} onKeyDown={(event) => (made || isSending) && event.key === 'Escape' && event.preventDefault()} aria-labelledby={made ? 'accounts-title' : 'account-title'}>
       {made ? (
@@ -317,7 +292,7 @@ function AccountDialog({ work, account, teams, positions, isOwn, onClose }: { wo
                   <PlaceSelect label="직위" items={positions} value={place.position_id} onChange={(position_id) => setPlace({ ...place, position_id })} />
                 </>
               )}
-              {losesOwn && <p className="notice warn">팀 변경 시 개인 추가 권한 {account.permissions.length}개 해제.</p>}
+              {losesRole && <p className="notice warn">팀 변경 시 콘솔 역할({roleName(account.role)}) 해제.</p>}
             </>
           )}
           <Failure error={error} />
@@ -349,270 +324,64 @@ const PlaceSelect = ({ label, items, value, onChange }: { label: string; items: 
   </label>
 )
 
-const loadPermissions = async () => {
-  const [accounts, teams, positions] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions()])
-  return { accounts: accounts.filter((account) => account.is_active), teams, positions }
-}
-
-const labelOf = (id: Permission) => PERMISSIONS.find((permission) => permission.id === id)?.label ?? id
-const teamNames = (ids: number[], teams: Team[]) => ids.map((id) => teams.find((team) => team.id === id)?.name ?? '새로 등록된 팀').join(', ')
-
-/** 직위에 권한을 붙이고, 직위만으로 모자란 직원에게는 따로 더 준다. 다음 요청부터 바로 적용된다 */
-export function PermissionPage({ myNo }: { myNo: string }) {
-  const loaded = useLoad(loadPermissions)
-  const { data } = loaded
-  const [open, setOpen] = useState<Account | null>(null)
-  if (!data) return <Waiting {...loaded} />
-  return (
-    <>
-      {loaded.error && <Waiting {...loaded} />}
-      <Positions positions={data.positions} onChange={loaded.retry} />
-      <section className="card">
-        <h2>개인 추가 권한</h2>
-        <ul className="rows">
-          {data.accounts.map((account) => (
-            <li key={account.id} className="row provider-row">
-              <span>
-                <b>{account.name}</b> <span className="small muted">{account.employee_no}</span>
-                <span className="small muted policy-note">
-                  {account.role === 'admin' ? '전체 관리자' : [account.team, account.position].filter(Boolean).join(' ') || '팀과 직위 없음'}
-                  {account.permissions.map(({ permission, team_ids }) => (
-                    <span key={permission} className="granted">
-                      + {labelOf(permission)} ({team_ids ? teamNames(team_ids, data.teams) : '회사 전체'})
-                    </span>
-                  ))}
-                </span>
-              </span>
-              <button disabled={account.employee_no === myNo} title={account.employee_no === myNo ? '본인 권한은 변경 불가' : undefined} aria-label={`${account.name} 권한 변경`} onClick={() => setOpen(account)}>
-                변경
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {open && (
-        <PermissionDialog
-          account={open}
-          teams={data.teams}
-          onClose={() => {
-            setOpen(null)
-            loaded.retry()
-          }}
-        />
-      )}
-    </>
-  )
-}
-
-function Positions({ positions, onChange }: { positions: Position[]; onChange: () => void }) {
-  const [open, setOpen] = useState<{ position?: Position } | null>(null)
-  const { isSending, error, send } = useSend()
-  return (
-    <section className="card permission-card">
-      <div className="card-head">
-        <h2>직위 권한</h2>
-        <button className="primary" onClick={() => setOpen({})}>
-          <Plus size={16} aria-hidden /> 직위 추가
-        </button>
-      </div>
-      <Failure error={error} />
-      {positions.length === 0 && <p className="muted home-empty">등록된 직위 없음.</p>}
-      <ul className="rows">
-        {positions.map((position) => (
-          <li key={position.id} className="row provider-row">
-            <span>
-              <b>{position.name}</b>
-              <span className="small muted policy-note">
-                {position.permissions.length === 0 && '콘솔 권한 없음'}
-                {position.permissions.map(({ permission, is_company }) => (
-                  <span key={permission} className="granted">
-                    {labelOf(permission)} ({is_company ? '회사 전체' : '소속 팀'})
-                  </span>
-                ))}
-              </span>
-            </span>
-            <span className="account-buttons">
-              <button aria-label={`${position.name} 권한 변경`} onClick={() => setOpen({ position })}>
-                변경
-              </button>
-              <button
-                disabled={isSending}
-                aria-label={`${position.name} 직위 삭제`}
-                onClick={() =>
-                  void send(async () => {
-                    await consoleApi.deletePosition(position.id)
-                    onChange()
-                  })
-                }
-              >
-                삭제
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {open && (
-        <PositionDialog
-          {...open}
-          onClose={() => {
-            setOpen(null)
-            onChange()
-          }}
-        />
-      )}
-    </section>
-  )
-}
-
-/** 직위를 추가하거나, position이 있으면 그 직위의 권한을 바꾼다 */
-function PositionDialog({ position, onClose }: { position?: Position; onClose: () => void }) {
+/** 직위는 정보일 뿐이고 콘솔 역할과 상관없다. 직원이 있는 직위는 지울 수 없다 */
+function PositionsDialog({ positions, accounts, onChange, onClose }: { positions: Position[]; accounts: Account[]; onChange: () => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState('')
-  const [picked, setPicked] = useState<Partial<Record<Permission, boolean>>>(() => Object.fromEntries((position?.permissions ?? []).map(({ permission, is_company }) => [permission, is_company])))
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  function save(event: FormEvent) {
+  function add(event: FormEvent) {
     event.preventDefault()
-    if (!position && !name.trim()) return setError('직위 이름 입력 필요')
-    const permissions = PERMISSIONS.flatMap(({ id }): PositionGrant[] => (picked[id] === undefined ? [] : [{ permission: id, is_company: picked[id] }]))
+    if (!name.trim()) return setError('직위 이름 입력 필요.')
     void send(async () => {
-      const id = position?.id ?? (await consoleApi.createPosition(name.trim())).id
-      await consoleApi.setPositionPermissions(id, permissions)
-      dialog.current?.close()
+      await consoleApi.createPosition(name.trim())
+      setName('')
+      onChange()
     })
   }
   return (
-    <dialog ref={dialog} className="permission-dialog" onClose={onClose} aria-labelledby="position-title">
-      <form onSubmit={save} onChange={() => setError('')}>
-        <h2 id="position-title">{position ? `${position.name} 콘솔 권한` : '직위 추가'}</h2>
-        {!position && (
-          <label>
-            직위 이름
-            <input autoFocus value={name} maxLength={100} placeholder="예: 본부장" onChange={(event) => setName(event.target.value)} />
-          </label>
-        )}
-        <fieldset className="permissions">
-          <legend className="muted">부여할 권한</legend>
-          {PERMISSIONS.map(({ id, label, byTeam, view }) => {
-            const value = picked[id]
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="positions-title">
+      <form onSubmit={add} onChange={() => setError('')}>
+        <h2 id="positions-title">직위 관리</h2>
+        <ul className="rows roster-rows">
+          {positions.map((position) => {
+            const count = accounts.filter((account) => account.position_id === position.id).length
             return (
-              <div key={id} className="position-permission">
-                <label className="check">
-                  <input type="checkbox" checked={value !== undefined} onChange={(event) => setPicked({ ...picked, [id]: event.target.checked ? !byTeam : undefined })} />
-                  <span>
-                    {label}
-                    {view && value !== undefined && <span className="small muted"> '{labelOf(view)}' 함께 부여</span>}
-                  </span>
-                </label>
-                {value !== undefined &&
-                  (byTeam ? (
-                    <select aria-label={`${label} 범위`} value={value ? 'company' : 'team'} onChange={(event) => setPicked({ ...picked, [id]: event.target.value === 'company' })}>
-                      <option value="team">소속 팀</option>
-                      <option value="company">회사 전체</option>
-                    </select>
-                  ) : (
-                    <span className="small muted">회사 전체</span>
-                  ))}
-              </div>
+              <li key={position.id} className="row provider-row">
+                <span>
+                  <b>{position.name}</b> <span className="small muted">{count}명</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={isSending || count > 0}
+                  title={count > 0 ? '직원이 있는 직위는 삭제 불가' : undefined}
+                  aria-label={`${position.name} 직위 삭제`}
+                  onClick={() =>
+                    void send(async () => {
+                      await consoleApi.deletePosition(position.id)
+                      onChange()
+                    })
+                  }
+                >
+                  삭제
+                </button>
+              </li>
             )
           })}
-        </fieldset>
-        <Failure error={error} />
-        <div className="actions">
-          <button type="button" onClick={() => dialog.current?.close()}>
-            취소
-          </button>
-          <button type="submit" className="primary" disabled={isSending}>
-            저장
-          </button>
-        </div>
-      </form>
-    </dialog>
-  )
-}
-
-/** 고른 권한과 적용할 팀. null이면 회사 전체 */
-type Picked = Partial<Record<Permission, number[] | null>>
-
-function PermissionDialog({ account, teams, onClose }: { account: Account; teams: Team[]; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [role, setRole] = useState(account.role)
-  const [picked, setPicked] = useState<Picked>(() => Object.fromEntries(account.permissions.map(({ permission, team_ids }) => [permission, team_ids])))
-  const { isSending, error, setError, send } = useSend()
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-
-  function set(id: Permission, value: number[] | null | undefined) {
-    const { [id]: _, ...rest } = picked
-    setPicked(value === undefined ? rest : { ...rest, [id]: value })
-  }
-  function save(event: FormEvent) {
-    event.preventDefault()
-    const permissions = PERMISSIONS.flatMap(({ id }): Grant[] => (picked[id] === undefined ? [] : [{ permission: id, team_ids: picked[id] }]))
-    const empty = permissions.find(({ team_ids }) => team_ids?.length === 0)
-    if (role === 'employee' && empty) return setError(`'${labelOf(empty.permission)}' 적용 팀 선택 필요`)
-    void send(async () => {
-      await consoleApi.changeAccount(account.id, role === 'admin' ? { role } : { role, permissions })
-      dialog.current?.close()
-    })
-  }
-  return (
-    <dialog ref={dialog} className="permission-dialog" onClose={onClose} aria-labelledby="permission-title">
-      <form onSubmit={save} onChange={() => setError('')}>
-        <h2 id="permission-title">{account.name} 개인 추가 권한</h2>
+        </ul>
         <label>
-          구분
-          <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-            <option value="employee">직원</option>
-            <option value="admin">전체 관리자</option>
-          </select>
+          새 직위
+          <input value={name} maxLength={100} placeholder="예: 파트장" onChange={(event) => setName(event.target.value)} />
         </label>
-        {role === 'admin' ? (
-          <p className="notice warn">콘솔 전체 권한 부여.</p>
-        ) : (
-          <fieldset className="permissions">
-            <legend className="muted">추가할 권한</legend>
-            {PERMISSIONS.map(({ id, label, byTeam, view }) => {
-              const value = picked[id]
-              return (
-                <div key={id}>
-                  <label className="check">
-                    <input type="checkbox" checked={value !== undefined} onChange={(event) => set(id, event.target.checked ? (byTeam ? [] : null) : undefined)} />
-                    <span>
-                      {label}
-                      {view && value !== undefined && <span className="small muted"> '{labelOf(view)}' 함께 부여</span>}
-                    </span>
-                  </label>
-                  {byTeam && value !== undefined && (
-                    <div className="permission-teams" role="group" aria-label={`${label} 권한 적용 팀`}>
-                      <label className="check">
-                        <input type="checkbox" checked={value === null} onChange={(event) => set(id, event.target.checked ? null : [])} />
-                        회사 전체
-                      </label>
-                      {value !== null &&
-                        teams.map((team) => (
-                          <label key={team.id} className="check">
-                            <input type="checkbox" checked={value.includes(team.id)} onChange={(event) => set(id, event.target.checked ? [...value, team.id] : value.filter((other) => other !== team.id))} />
-                            {team.name}
-                          </label>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </fieldset>
-        )}
         <Failure error={error} />
         <div className="actions">
           <button type="button" onClick={() => dialog.current?.close()}>
-            취소
+            닫기
           </button>
           <button type="submit" className="primary" disabled={isSending}>
-            저장
+            추가
           </button>
         </div>
       </form>

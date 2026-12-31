@@ -30,7 +30,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 ![직원 계정을 중심으로 직위, 권한, 로그인, 회사 로그인 테이블 11개의 관계를 그린 ERD](images/db-erd-login.png)
 
-글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요.
+글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요. 나중에 추가한 `console_roles`는 그림에 없습니다.
 
 | 테이블 | 저장하는 것 |
 |---|---|
@@ -43,8 +43,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `login_settings` | 켜 둔 로그인 방식과 회사 로그인 연결 정보. 줄은 하나만 있음 |
 | `company_logins` | 직원과 회사 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
-| `positions`, `position_permissions` | 직위와, 직위에 붙은 콘솔 권한 |
-| `console_permissions` | 직원 한 명에게 따로 준 콘솔 권한 |
+| `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
+| `console_roles` | 직원의 콘솔 역할(예산 관리자, 개발자)과 맡은 조직. `00031`에서 추가 |
+| `position_permissions`, `console_permissions` | 지금은 쓰지 않음. 배포 중에 이전 서버가 읽어서 남겨 두었고, 다음 배포에서 지움 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
 
 ## 그림만으로 알기 어려운 규칙
@@ -85,7 +86,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 **로그인과 권한**
 
-- 직원의 콘솔 권한은 `position_permissions`와 `console_permissions`를 합친 것입니다. 팀이 바뀌면 `console_permissions`는 DB가 지웁니다.
+- 전체 관리자는 `login_accounts.role`이 `admin`인 사람이고, 나머지 역할은 `console_roles`에 있습니다. 줄이 없으면 콘솔에 들어올 수 없습니다. 맡은 조직의 아래 조직은 저장하지 않고 조직도에서 그때그때 찾습니다. 직원의 팀이 바뀌면 `console_roles`는 DB가 지웁니다.
 - 비밀번호와 로그인 쿠키는 해시만 저장합니다. 비밀번호를 5번 틀리면 10분 동안 로그인할 수 없습니다.
 - `login_settings.is_password_on`은 직원의 비밀번호 로그인입니다. 처음에는 꺼져 있고, 켰다가 끄면 직원의 `login_passwords`를 지웁니다.
 - `login_accounts`에는 비밀번호나 회사 계정 번호가 없습니다. 로그인 방식을 바꿔도 직원과 권한은 그대로 씁니다.

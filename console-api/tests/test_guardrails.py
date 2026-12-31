@@ -124,7 +124,7 @@ def test_로그인하지_않으면_거부한다(method, path):
     assert TestClient(app).request(method, path, json={}).status_code == 401
 
 
-def test_콘솔_권한을_받은_직원도_쓸_수_없다():
+def test_콘솔_역할을_받은_직원도_쓸_수_없다():
     token = "guardrail-test"
     with connect() as conn:
         account = conn.execute(
@@ -133,7 +133,7 @@ def test_콘솔_권한을_받은_직원도_쓸_수_없다():
             (f"test-{uuid.uuid4()}",),
         ).fetchone()[0]
         conn.execute(
-            "INSERT INTO console_permissions VALUES (%s, 'model.view', NULL)",
+            "INSERT INTO console_roles SELECT %s, min(id), 'developer' FROM teams",
             (account,),
         )
         conn.execute(

@@ -31,19 +31,17 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
   return data as T
 }
 
-export type Role = 'admin' | 'employee'
+/** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
+export type Role = 'admin' | 'budget_manager' | 'developer' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
-export type Permission = 'budget.view' | 'budget.edit' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
-/** permissions는 권한마다 쓸 수 있는 팀 번호다. null이면 회사 전체 */
+export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
+/** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
 /** expires_in은 로그인이 끝날 때까지 남은 초 */
 export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
-export type Grant = { permission: Permission; team_ids: number[] | null }
-/** 직위에 붙은 권한. is_company가 거짓이면 그 직원의 팀에만 적용한다 */
-export type PositionGrant = { permission: Permission; is_company: boolean }
-export type Position = { id: number; name: string; permissions: PositionGrant[] }
+export type Position = { id: number; name: string }
 export type Place = { team_id: number | null; position_id: number | null }
-/** permissions에는 직위 권한 말고 이 사람에게 따로 준 것만 들어 있다 */
-export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; permissions: Grant[]; created_at: string }
+/** scope_ids는 역할을 맡은 조직. 그 아래 조직도 모두 맡지만 여기에는 없다 */
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; scope_ids: number[]; created_at: string }
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
@@ -184,6 +182,8 @@ export type Service = {
   requests: number
   created_at: string
 }
+/** 직원용 키를 받을 수 있는 직원 */
+export type KeyOwner = { id: number; employee_no: string; name: string; team_id: number }
 /** 직원의 한도와 이번 달 사용량. 질문한 직원의 팀이 비용을 내는 서비스와 직원용 키만 센다 */
 export type EmployeeUsage = {
   id: number
@@ -353,7 +353,9 @@ export const consoleApi = {
   unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
   createAccounts: (accounts: NewAccount[]) => call<(Account & { password: string | null })[]>('POST', '/accounts/batch', { accounts }),
-  changeAccount: (id: number, change: Partial<Place> & { email?: string | null; role?: Role; is_active?: boolean; suspended_through?: string | null; permissions?: Grant[] }) => call<Account>('PATCH', `/accounts/${id}`, change),
+  changeAccount: (id: number, change: Partial<Place> & { email?: string | null; is_active?: boolean; suspended_through?: string | null }) => call<Account>('PATCH', `/accounts/${id}`, change),
+  /** team_ids가 null이면 각자 자기가 속한 조직을 맡는다 */
+  setRoles: (body: { account_ids: number[]; role: Role; team_ids: number[] | null }) => call<Account[]>('PUT', '/accounts/roles', body),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
   importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),
   /** 전체 관리자만 할 수 있다 */
@@ -365,7 +367,6 @@ export const consoleApi = {
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
   positions: () => call<Position[]>('GET', '/positions'),
   createPosition: (name: string) => call<Position>('POST', '/positions', { name }),
-  setPositionPermissions: (id: number, permissions: PositionGrant[]) => call<Position>('PUT', `/positions/${id}/permissions`, { permissions }),
   deletePosition: (id: number) => call<void>('DELETE', `/positions/${id}`),
   guardrails: () => call<SavedGuardrail[]>('GET', '/guardrails'),
   createGuardrail: (name: string, items: GuardrailMember[]) => call<SavedGuardrail>('POST', '/guardrails', { name, items }),
@@ -402,6 +403,8 @@ export const consoleApi = {
   setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
   /** 전체 관리자만 할 수 있다 */
   setBilling: (service: Service, billedTo: Service['billed_to']) => call<Service>('PUT', `/services/${service.id}/billing`, { billed_to: billedTo }),
+  /** 직원용 키를 받을 수 있는 직원 */
+  keyOwners: () => call<KeyOwner[]>('GET', '/key-owners'),
   employeeLimits: () => call<EmployeeUsage[]>('GET', '/employee-limits'),
   /** limit이 null이면 팀의 기본 한도를 쓴다 */
   setEmployeeLimit: (employee: EmployeeUsage, limit: string | null) => call<EmployeeUsage>('PUT', `/teams/${employee.team_id}/employees/${employee.id}/limit`, { monthly_limit_usd: limit }),

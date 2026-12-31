@@ -77,17 +77,15 @@ def test_없는_직원은_등록하고_있는_직원은_바뀐_값만_고친다(
     assert after["1"]["team"] == team
 
 
-def test_팀을_옮기면_개인_추가_권한이_꺼진다고_알린다(mark):
+def test_팀을_옮기면_콘솔_역할이_꺼진다고_알린다(mark):
     assert statuses([row(mark, 1, team=f"{mark} 가")], "") == ["new"]
     account = saved(mark)["1"]
-    root.patch(
-        f"/accounts/{account['id']}",
-        json={"permissions": [{"permission": "team.edit"}]},
-    )
+    body = {"account_ids": [account["id"]], "role": "developer"}
+    assert root.put("/accounts/roles", json=body).is_success
     moved = [row(mark, 1, team=f"{mark} 나")]
-    assert "개인 추가 권한 해제" in send(moved, "/preview").json()[0]["message"]
+    assert "콘솔 역할 해제" in send(moved, "/preview").json()[0]["message"]
     send(moved)
-    assert saved(mark)["1"]["permissions"] == []
+    assert saved(mark)["1"]["role"] == "employee"
 
 
 def test_한_줄이라도_틀리면_아무것도_바꾸지_않는다(mark):

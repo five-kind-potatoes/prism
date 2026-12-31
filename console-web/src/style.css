@@ -856,19 +856,18 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .account-filters { justify-content: flex-start; margin: 12px 0 0; }
 .account-filters input { width: 260px; }
 .account-filters select { width: 240px; }
+.account-filters select.short { width: 140px; }
 @media (max-width: 760px) {
   .account-filters :is(input, select) { width: 100%; }
 }
 .account-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.granted { display: block; }
 .permission-dialog { width: min(520px, calc(100vw - 32px)); }
 .permissions { display: grid; gap: 12px; }
-.position-permission { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
-.position-permission select { flex: none; width: 120px; height: 36px; }
-.permission-card { margin-bottom: 16px; }
+.role-card { margin-bottom: 16px; }
+.role-table .check { align-items: center; }
+.role-teams { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; margin-left: 24px; padding: 12px; border-radius: 8px; background: var(--ground); }
 .permissions legend { margin-bottom: 8px; }
 .check { display: flex; align-items: flex-start; gap: 8px; }
-.permission-teams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--ground); }
 .roster-dialog { width: min(640px, calc(100vw - 32px)); }
 .roster-rows { max-height: 320px; margin: 0; overflow-y: auto; }
 .roster-dialog .actions > :only-child { grid-column: 1 / -1; }

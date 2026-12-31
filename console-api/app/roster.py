@@ -79,7 +79,7 @@ def plan(cur, roster: Roster) -> tuple[list[RowResult], list[dict]]:
     }
     cur.execute(
         "SELECT id, employee_no, name, email, team_id, position_id,"
-        " EXISTS (SELECT 1 FROM console_permissions WHERE account_id = a.id) AS has_own"
+        " EXISTS (SELECT 1 FROM console_roles WHERE account_id = a.id) AS has_role"
         " FROM login_accounts a"
     )
     accounts = {row["employee_no"]: row for row in cur}
@@ -140,8 +140,8 @@ def describe(before: dict, diff: dict, names: dict) -> str:
         if column in diff:
             old = names[table].get(before[column], "없음")
             parts.append(f"{label} {old} → {names[table][diff[column]]}")
-    if "team_id" in diff and before["has_own"]:
-        parts.append("개인 추가 권한 해제")
+    if "team_id" in diff and before["has_role"]:
+        parts.append("콘솔 역할 해제")
     return ", ".join(parts)
 
 
