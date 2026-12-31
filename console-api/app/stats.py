@@ -22,6 +22,7 @@ NOT_FAILED = [
     "rate_limited",
     "request_exceeds_rate_limit",
     "budget_exceeded",
+    "service_limit_exceeded",
     "cost_not_predictable",
     "unsupported_parameter",
     "client_disconnected",
@@ -45,7 +46,10 @@ class DaySum(Sum):
 
 class NamedSum(Sum):
     name: str | None  # 모델을 부르기 전에 끝났거나 직원 ID가 없으면 비어 있다
-    team: str | None = None  # 서비스와 직원에만 있다
+    team: str | None = None  # 서비스와 직원에만 있다. 돈을 낸 팀이다
+    # 직원에만 있다. 직원 명단에 없으면 비어 있다
+    employee: str | None = None
+    employee_team: str | None = None
 
 
 class Stats(BaseModel):
@@ -131,6 +135,15 @@ def get_stats(
         )
         for row in cur:
             found[GROUPS[row["kind"]]].append(row)
+        cur.execute(
+            """
+            SELECT a.employee_no, a.name AS employee, t.name AS employee_team
+            FROM login_accounts a LEFT JOIN teams t ON t.id = a.team_id
+            WHERE a.employee_no = ANY(%s)
+            """,
+            ([row["user_id"] for row in found["users"]],),
+        )
+        employees = {row.pop("employee_no"): row for row in cur}
     by_day = {row["day"]: row for row in found["days"]}
     every_day = [start + timedelta(days=i) for i in range(days)]
 
@@ -139,7 +152,9 @@ def get_stats(
         has_team = group in ("services", "users")
         return [
             NamedSum(
-                **row | {"name": row[column], "team": row["team"] if has_team else None}
+                **row
+                | {"name": row[column], "team": row["team"] if has_team else None}
+                | (employees.get(row["user_id"], {}) if group == "users" else {})
             )
             for row in found[group]
         ]

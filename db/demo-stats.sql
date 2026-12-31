@@ -8,7 +8,7 @@
 BEGIN;
 
 -- 실행하는 동안 예산 장부가 바뀌지 않게 한다
-LOCK TABLE budget_months, request_logs IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE service_budget_months, budget_months, request_logs IN SHARE ROW EXCLUSIVE MODE;
 
 -- 가상 기록은 id가 모두 00000000de30으로 끝난다
 DELETE FROM request_logs WHERE id::text LIKE '%-00000000de30';
@@ -131,6 +131,17 @@ UPDATE budget_months b SET spent_usd = 0
 WHERE NOT EXISTS (
     SELECT 1 FROM request_logs r
     WHERE r.team_id = b.team_id AND date_trunc('month', r.created_at AT TIME ZONE 'Asia/Seoul')::date = b.month
+);
+
+-- 서비스의 장부도 같은 방법으로 맞춘다
+INSERT INTO service_budget_months (service_id, month, spent_usd)
+SELECT k.service_id, date_trunc('month', r.created_at AT TIME ZONE 'Asia/Seoul')::date, COALESCE(sum(r.budget_usd), 0)
+FROM request_logs r JOIN api_keys k ON k.id = r.api_key_id WHERE k.service_id IS NOT NULL GROUP BY 1, 2
+ON CONFLICT (service_id, month) DO UPDATE SET spent_usd = EXCLUDED.spent_usd;
+UPDATE service_budget_months b SET spent_usd = 0
+WHERE NOT EXISTS (
+    SELECT 1 FROM request_logs r JOIN api_keys k ON k.id = r.api_key_id
+    WHERE k.service_id = b.service_id AND date_trunc('month', r.created_at AT TIME ZONE 'Asia/Seoul')::date = b.month
 );
 
 COMMIT;

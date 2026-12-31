@@ -178,7 +178,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		if name := spec.unpredictable(req.Fields); name != "" {
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "cost_not_predictable"
 			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "cost_not_predictable",
-				"최대 비용을 미리 계산할 수 없는 항목이 있어, 예산을 다 쓰면 차단하는 팀에서는 쓸 수 없습니다: "+name)
+				"최대 비용을 미리 계산할 수 없는 항목이 있어, 예산이나 한도를 넘으면 차단하는 서비스에서는 쓸 수 없습니다: "+name)
 			record()
 			return
 		}

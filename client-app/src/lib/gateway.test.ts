@@ -99,6 +99,11 @@ describe("mapGatewayError", () => {
     expect(info.status).toBe(402);
     expect(info.title).toContain("예산");
   });
+
+  it("서비스 한도 초과는 팀 예산 초과와 다르게 안내한다", () => {
+    const info = mapGatewayError(402, "service_limit_exceeded", "한도 초과");
+    expect(info.title).toContain("챗봇의 한도");
+  });
 });
 
 describe("pickAvailableAlias", () => {

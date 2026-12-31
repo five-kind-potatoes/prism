@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from 'react'
 import { consoleApi, type DaySum, type NamedSum, type Stats, type Sum } from './consoleApi'
-import { employeeName } from './demoEmployees'
 import { addDays, dayLabel, dollars, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
 import { tickStep } from './UsageCards'
@@ -266,8 +265,8 @@ function Breakdown({ stats, hasTeams }: { stats: Stats; hasTeams: boolean }) {
           {shown.map((s) => (
             <tr key={`${s.name}|${s.team}`}>
               <th scope="row">
-                {(group === '직원' ? employeeName(s.name) : s.name) ?? empty}
-                {s.team && <span className="small muted policy-note">{s.team}</span>}
+                {s.employee ?? s.name ?? empty}
+                {s.team && <span className="small muted policy-note">{group === '직원' ? `${s.employee ? (s.employee_team ?? '팀 없음') : '명단에 없음'} · ${s.team} 예산 사용` : s.team}</span>}
               </th>
               <td data-label="요청 수">{count(s.requests)}</td>
               <td data-label="실패율">{percent(s.failed, s.requests)}</td>
@@ -283,7 +282,7 @@ function Breakdown({ stats, hasTeams }: { stats: Stats; hasTeams: boolean }) {
           {all.length - shown.length}개 더 보기
         </button>
       )}
-      {group === '직원' && <p className="small muted usage-note">직원 ID는 서비스가 보낸 값이고, 본인인지 확인한 것은 아니에요.</p>}
+      {group === '직원' && <p className="small muted usage-note">직원 ID는 서비스가 보낸 값이고, 본인인지 확인한 것은 아니에요. 이름과 소속 팀은 사용자관리에 등록된 정보예요.</p>}
     </section>
   )
 }

@@ -140,7 +140,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	if entry.Caller.Limits.hasCap() {
 		if name := req.unpredictable(); name != "" {
-			entry.reject(w, http.StatusBadRequest, "cost_not_predictable", "최대 비용을 미리 계산할 수 없는 항목이 있어, 예산을 다 쓰면 차단하는 팀에서는 쓸 수 없습니다: "+name)
+			entry.reject(w, http.StatusBadRequest, "cost_not_predictable", "최대 비용을 미리 계산할 수 없는 항목이 있어, 예산이나 한도를 넘으면 차단하는 서비스에서는 쓸 수 없습니다: "+name)
 			record()
 			return
 		}

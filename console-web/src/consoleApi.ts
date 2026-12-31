@@ -90,6 +90,8 @@ export type RequestLog = {
   team: string
   service: string
   user_id: string | null
+  /** 직원 명단에 있는 이름. 명단에 없으면 null */
+  employee: string | null
   task_name: string | null
   prompt_version: string | null
   model_alias: string
@@ -141,6 +143,21 @@ export type TeamUsage = {
   used_percent: number | null
   requests: number
 }
+/** 서비스와 이번 달 사용량. 키를 발급하면 등록된다. 금액은 달러이고 글자로 온다 */
+export type Service = {
+  id: number
+  team_id: number
+  team: string
+  name: string
+  /** 비어 있으면 한도가 없고, 팀 예산만 확인한다 */
+  monthly_limit_usd: string | null
+  used_usd: string
+  cost_usd: string
+  /** 한도가 없거나 0이면 비어 있다 */
+  used_percent: number | null
+  requests: number
+  created_at: string
+}
 export type BudgetAlert = { team: string; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
@@ -157,7 +174,8 @@ export type Sum = {
   masked: number
 }
 export type DaySum = Sum & { day: string }
-export type NamedSum = Sum & { name: string | null; team: string | null }
+/** team은 돈을 낸 팀이다. employee와 employee_team은 직원별 합계에만 있고, 명단에 없는 직원이면 null이다 */
+export type NamedSum = Sum & { name: string | null; team: string | null; employee: string | null; employee_team: string | null }
 export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: NamedSum[]; models: NamedSum[]; users: NamedSum[] }
 
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
@@ -239,6 +257,9 @@ export const consoleApi = {
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
   usage: () => call<TeamUsage[]>('GET', '/usage'),
+  services: () => call<Service[]>('GET', '/services'),
+  /** null이면 한도를 없앤다 */
+  setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),

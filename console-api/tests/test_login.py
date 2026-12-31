@@ -396,6 +396,12 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
         assert {log["team"] for log in browser.get("/requests").json()} == {name}
         assert browser.get(f"/requests?team_id={other}").json() == []
         assert {a["team"] for a in browser.get("/budget-alerts").json()} == {name}
+        assert {s["team_id"] for s in browser.get("/services").json()} == {mine}
+        services = {s["team_id"]: s["id"] for s in root.get("/services").json()}
+        for team, status in ((mine, 200), (other, 403)):
+            path = f"/teams/{team}/services/{services[team]}/limit"
+            changed = browser.put(path, json={"monthly_limit_usd": 1})
+            assert changed.status_code == status
         today = datetime.now(ZoneInfo("Asia/Seoul")).date()
         stats = browser.get(f"/stats/usage?start={today}&end={today}").json()
         assert [team["name"] for team in stats["teams"]] == [name]
@@ -408,7 +414,7 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
         assert root.get(f"/requests/{hidden}").status_code == 200
     finally:
         with connect() as conn:
-            for table in ("budget_alerts", "request_logs", "api_keys"):
+            for table in ("budget_alerts", "request_logs", "api_keys", "services"):
                 conn.execute(
                     f"DELETE FROM {table} WHERE team_id = ANY(%s)", ([mine, other],)
                 )
