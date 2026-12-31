@@ -58,6 +58,8 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams"): ANYONE,  # 여러 화면에서 팀을 고를 때 쓴다
     ("GET", "/aliases"): ANYONE,
     ("POST", "/router/test"): "model.view",
+    ("GET", "/router/settings"): "model.view",
+    ("PUT", "/router/settings"): "model.edit",
     ("POST", "/teams"): "team.edit",
     ("GET", "/usage"): "budget.view",
     ("GET", "/teams/{team_id}/usage"): "budget.view",
@@ -75,6 +77,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/models"): "model.edit",
     ("PATCH", "/models/{provider}/{model:path}"): "model.edit",
     ("PUT", "/aliases/{alias}"): "model.edit",
+    ("DELETE", "/aliases/{alias}"): "model.edit",
     ("PUT", "/aliases/{alias}/fallbacks"): "model.edit",
     ("PUT", "/providers/{provider}/key"): "provider_key.edit",
     ("GET", "/keys"): "key.view",

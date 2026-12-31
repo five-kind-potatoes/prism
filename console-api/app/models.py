@@ -199,6 +199,34 @@ def set_alias(alias: AliasName, body: Target) -> Alias:
     return Alias(**row, provider=body.provider, model=body.model)
 
 
+@router.delete("/aliases/{alias}", status_code=204, summary="별칭 지우기")
+def delete_alias(alias: AliasName) -> None:
+    """대체 순서도 함께 지워진다. 요청 기록은 남는다.
+
+    팀 예산이나 Prism 키가 쓰고 있으면 지우지 않는다.
+    """
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT 1 FROM model_aliases WHERE alias = %s FOR UPDATE", (alias,))
+        if cur.fetchone() is None:
+            raise HTTPException(404, "등록되지 않은 별칭입니다")
+        cur.execute(
+            """
+            SELECT '팀 ' || name AS user_of FROM teams WHERE low_cost_alias = %(a)s
+            UNION ALL
+            SELECT 'Prism 키 ' || name FROM api_keys
+            WHERE %(a)s = ANY(allowed_aliases)
+              AND revoked_at IS NULL AND replaced_at IS NULL
+            """,
+            {"a": alias},
+        )
+        users = [row["user_of"] for row in cur]
+        if users:
+            raise HTTPException(
+                409, f"사용 중이라 지울 수 없습니다: {', '.join(users[:3])}"
+            )
+        cur.execute("DELETE FROM model_aliases WHERE alias = %s", (alias,))
+
+
 @router.get("/aliases/{alias}/fallbacks", summary="대체 순서 보기")
 def list_fallbacks(alias: AliasName) -> list[Fallbacks]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:

@@ -150,3 +150,12 @@ def test_없는_모델로는_옮길_수_없고_기존_연결이_유지된다(ali
 @pytest.mark.parametrize("name", ["한글", "a b", "a" * 101])
 def test_잘못된_별칭은_거부한다(name):
     assert client.put(f"/aliases/{name}", json=FAKE).status_code == 422
+
+
+def test_별칭을_지우면_목록과_DB에서_없어진다(alias):
+    assert client.put(f"/aliases/{alias}", json=FAKE).status_code == 200
+
+    assert client.delete(f"/aliases/{alias}").status_code == 204
+
+    assert find(alias) == []
+    assert client.delete(f"/aliases/{alias}").status_code == 404

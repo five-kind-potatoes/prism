@@ -1126,6 +1126,13 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 
 /* AI 모델관리: Auto Router */
 .router-page { display: grid; gap: 16px; }
+.router-switch { display: flex; align-items: center; gap: 6px; }
+.router-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 16px 0 0; padding: 0; border: 0; }
+.router-levels legend { margin-bottom: 8px; }
+.router-levels label { display: grid; gap: 4px; justify-items: start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.router-levels label:has(:checked) { border-color: var(--blue); }
+.router-levels:disabled label { cursor: default; opacity: .6; }
+.router-savings dd { font-size: var(--size-l); font-weight: var(--strong); }
 .router-tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 16px 0 12px; padding: 0; list-style: none; }
 .router-tiers li { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
 .router-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
