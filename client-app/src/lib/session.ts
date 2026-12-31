@@ -1,4 +1,4 @@
-import type { Employee, MineCall, MyBudgetRequest, MyUsage, OwnKeys } from "../types";
+import type { BudgetRequestCall, Employee, MyBudgetRequest, MyUsage } from "../types";
 
 // 로그인한 직원. 화면을 그리기 전에 한 번만 정하고, 페이지가 열려 있는 동안 바꾸지 않는다.
 // 이름과 사번은 화면에 보여 주고 대화를 나눠 저장하는 데만 쓴다. AI 요청의 직원 ID는 서버가 넣는다.
@@ -41,13 +41,13 @@ export function usageLabel(usage: MyUsage | null): string {
 }
 
 /** 실패하면 서버가 알려준 까닭을 담아 오류를 던진다 */
-async function callMine({ method, path, body }: MineCall): Promise<unknown> {
+async function callBudgetRequests({ method, id, body }: BudgetRequestCall): Promise<unknown> {
   let result: { ok: boolean; data: unknown };
   try {
     if (window.prismDesktop) {
-      result = await window.prismDesktop.mine({ method, path, body });
+      result = await window.prismDesktop.budgetRequests({ method, id, body });
     } else {
-      const res = await fetch(`/api/client/${path}`, {
+      const res = await fetch(`/api/client/budget-requests${id ? `/${id}` : ""}`, {
         method,
         headers: body && { "Content-Type": "application/json" },
         body: body && JSON.stringify(body),
@@ -64,33 +64,14 @@ async function callMine({ method, path, body }: MineCall): Promise<unknown> {
 }
 
 /** 내 한도 신청. 최근 것부터 */
-export const loadBudgetRequests = async () => (await callMine({ method: "GET", path: "budget-requests" })) as MyBudgetRequest[];
+export const loadBudgetRequests = async () => (await callBudgetRequests({ method: "GET" })) as MyBudgetRequest[];
 
 export async function sendBudgetRequest(amount_usd: string, reason: string): Promise<void> {
-  await callMine({ method: "POST", path: "budget-requests", body: { amount_usd, reason } });
+  await callBudgetRequests({ method: "POST", body: { amount_usd, reason } });
 }
 
 export async function cancelBudgetRequest(id: number): Promise<void> {
-  await callMine({ method: "DELETE", path: `budget-requests/${id}` });
-}
-
-/** 개발 도구에 넣는 내 키. 최근 것부터 */
-export const loadOwnKeys = async () => (await callMine({ method: "GET", path: "keys" })) as OwnKeys;
-
-/** 키 원문을 돌려준다. 다시 볼 수 없다 */
-export async function issueOwnKey(name: string, expires_in_days: number): Promise<string> {
-  const made = await callMine({ method: "POST", path: "keys", body: { name, expires_in_days } });
-  return (made as { key: string }).key;
-}
-
-/** 새 키의 원문을 돌려준다. 이전 키는 하루 뒤에 멈춘다 */
-export async function rotateOwnKey(id: number): Promise<string> {
-  const made = await callMine({ method: "POST", path: `keys/${id}/rotate`, body: { expires_in_days: 90 } });
-  return (made as { key: string }).key;
-}
-
-export async function revokeOwnKey(id: number): Promise<void> {
-  await callMine({ method: "DELETE", path: `keys/${id}` });
+  await callBudgetRequests({ method: "DELETE", id });
 }
 
 /** 남은 로그인 시간(초). isRefresh면 처음부터 다시 센다. 로그인이 끝났으면 0이다 */

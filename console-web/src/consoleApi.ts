@@ -136,8 +136,6 @@ export type RequestLog = {
 export type Team = {
   id: number
   name: string
-  /** 직원이 본인 키를 직접 발급할 수 있는지 */
-  allows_own_keys: boolean
   /** 위 조직. 비어 있으면 맨 위 조직이다 */
   parent_id: number | null
   /** 이 팀이 직접 내는 비용의 예산. 달러이고 글자로 온다 */
@@ -489,7 +487,5 @@ export const consoleApi = {
   issueKey: (teamId: number, body: { name: string; account_id?: number; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
   setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
-  /** 직원이 본인 키를 직접 발급할 수 있는 팀인지 정한다 */
-  setOwnKeys: (teamId: number, isOn: boolean) => call<Team>('PUT', `/teams/${teamId}/own-keys`, { is_on: isOn }),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
 }

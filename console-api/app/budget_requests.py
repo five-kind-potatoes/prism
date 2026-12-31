@@ -8,13 +8,19 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.auth import AllowedTeams, MyAccount, require_admin
+from app.auth import (
+    AllowedTeams,
+    App,
+    find_session,
+    refuse_other_site,
+    require_admin,
+)
 from app.db import connect
 from app.employee_limits import SELECT as EMPLOYEE_USAGE
 from app.teams import TeamId
@@ -93,6 +99,19 @@ SELECT = SQL(
         THEN COALESCE(a.team_id, r.team_id) ELSE r.team_id END
     """
 ).format(MY_COLUMNS)
+
+
+def my_account(app: App, request: Request, response: Response) -> int:
+    response.headers["Cache-Control"] = "no-store"
+    actor = find_session(request, app)
+    if actor is None:
+        raise HTTPException(401, "로그인이 필요합니다")
+    if request.method != "GET":
+        refuse_other_site(request)
+    return actor.account_id
+
+
+MyAccount = Annotated[int, Depends(my_account)]
 
 
 def lock_limit(cur, account_id: int) -> dict | None:

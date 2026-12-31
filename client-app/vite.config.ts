@@ -14,7 +14,7 @@ function prismDevPlugin() {
       server.middlewares.use((req, res, next) => {
         if (req.url === "/api/client/config" && req.method === "GET") {
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ modelAlias: prismModelAlias, gatewayUrl: gatewayTarget }));
+          res.end(JSON.stringify({ modelAlias: prismModelAlias }));
           return;
         }
         handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget })
@@ -40,7 +40,6 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
-    fs: { allow: [".", "../console-web/src"] }, // 도구 연결 명령어(toolSetup.ts)를 콘솔과 함께 쓴다
   },
   test: {
     environment: "node",

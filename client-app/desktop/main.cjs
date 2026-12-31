@@ -275,8 +275,8 @@ ipcMain.handle("prism:me", () => session.findEmployee(CONSOLE_API_URL, loginToke
 
 ipcMain.handle("prism:usage", () => session.findUsage(CONSOLE_API_URL, loginToken));
 
-ipcMain.handle("prism:mine", async (_event, { method, path: target, body }) => {
-  const res = await session.callMine(CONSOLE_API_URL, loginToken, { method, path: target, body });
+ipcMain.handle("prism:budgetRequests", async (_event, { method, id, body }) => {
+  const res = await session.budgetRequests(CONSOLE_API_URL, loginToken, { method, id, body });
   return { ok: res.ok, data: await res.json().catch(() => null) };
 });
 
@@ -286,7 +286,7 @@ ipcMain.handle("prism:refresh", async () => {
 });
 
 ipcMain.handle("prism:clientConfig", async () => {
-  return { modelAlias: PRISM_MODEL_ALIAS, gatewayUrl: GATEWAY_URL };
+  return { modelAlias: PRISM_MODEL_ALIAS };
 });
 
 ipcMain.handle("prism:clientAliases", () => fetchAliases(GATEWAY_URL, prismKeyFor("general")));

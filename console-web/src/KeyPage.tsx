@@ -5,7 +5,6 @@ import { daysSince, exactTime, shortNumber } from './format'
 import { IssueForm } from './KeyIssue'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
-import { OwnKeyTeams } from './OwnKeyTeams'
 import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
 export const KEY_PAGE = '보안/Prism 키 관리'
@@ -24,7 +23,7 @@ const OVERLAPS: [hours: number, label: string][] = [
 const day = (time: string) => exactTime(time).slice(0, 10)
 const minute = (time: string) => exactTime(time).slice(0, 16)
 
-type Open = { type: 'issue' | 'own' } | { type: 'rotate' | 'revoke'; key: TeamKey }
+type Open = { type: 'issue' } | { type: 'rotate' | 'revoke'; key: TeamKey }
 
 /** 만료되지 않는 키는 가장 나중으로 본다 */
 const endOf = ({ expires_at }: TeamKey) => (expires_at === null ? Number.MAX_SAFE_INTEGER : Date.parse(expires_at))
@@ -54,7 +53,6 @@ export function KeyPage() {
           <a className="button" href={SETUP_DOWNLOAD_URL} download={SETUP_FILENAME}>
             <Download size={16} aria-hidden /> 연결 프로그램 (.exe)
           </a>
-          {can('key.edit') && <button onClick={() => setOpen({ type: 'own' })}>직원 직접 발급</button>}
           {can('key.edit') && (
             <button className="primary" onClick={() => setOpen({ type: 'issue' })}>
               <Plus size={16} aria-hidden /> 키 발급
@@ -136,7 +134,6 @@ export function KeyPage() {
           })}
         </ul>
       </div>
-      {open?.type === 'own' && <OwnKeyTeams onClose={close} />}
       {open?.type === 'rotate' && <RotateDialog keyInfo={open.key} onClose={close} />}
       {open?.type === 'revoke' && <RevokeDialog keyInfo={open.key} hasOther={all.some((other) => isWorking(other) && other.id !== open.key.id && other.team_id === open.key.team_id && other.name === open.key.name)} onClose={close} />}
     </section>

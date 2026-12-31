@@ -16,7 +16,6 @@ from app import (
     login,
     models,
     org_import,
-    own_keys,
     providers,
     requests,
     roster,
@@ -41,8 +40,6 @@ app.include_router(teams.router)
 app.include_router(org_import.router)
 app.include_router(budget_import.router)
 app.include_router(teams.keys_router)
-app.include_router(own_keys.my_router)
-app.include_router(own_keys.router)
 app.include_router(limits.router)
 app.include_router(services.router)
 app.include_router(employee_limits.router)

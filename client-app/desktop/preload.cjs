@@ -22,8 +22,8 @@ contextBridge.exposeInMainWorld("prismDesktop", {
     return ipcRenderer.invoke("prism:usage");
   },
 
-  mine(args) {
-    return ipcRenderer.invoke("prism:mine", args);
+  budgetRequests(args) {
+    return ipcRenderer.invoke("prism:budgetRequests", args);
   },
 
   refresh() {

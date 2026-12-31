@@ -40,7 +40,7 @@ main() {
   git checkout -q --detach "$new"
   # 실패해도 1분마다 다시 만들지 않도록 먼저 적어 둔다
   echo "$new" > "$tried"
-  if [ -n "$old" ] && git diff --quiet "$old" "$new" -- client-app deploy/demo prism-setup console-web/src/toolSetup.ts .dockerignore; then
+  if [ -n "$old" ] && git diff --quiet "$old" "$new" -- client-app deploy/demo; then
     echo "$new" > "$running"
     echo "챗봇은 바뀌지 않음: ${new:0:7}"
     exit 0

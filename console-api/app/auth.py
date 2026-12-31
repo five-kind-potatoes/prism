@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Literal, get_args
 from urllib.parse import quote
 
-from fastapi import Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
@@ -156,7 +156,6 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/teams/{team_id}/keys/{key_id}/revoke"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/rotate"): "key.edit",
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
-    ("PUT", "/teams/{team_id}/own-keys"): "key.edit",
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
@@ -329,20 +328,6 @@ def refuse_other_site(request: Request) -> None:
     site = request.headers.get("Sec-Fetch-Site", "none")
     if site not in ("same-origin", "none"):
         raise HTTPException(403, "다른 사이트에서 보낸 요청은 받지 않습니다")
-
-
-def my_account(app: App, request: Request, response: Response) -> int:
-    """직원이 본인 것만 다루는 주소에 쓴다. 로그인한 직원의 번호를 돌려준다."""
-    response.headers["Cache-Control"] = "no-store"
-    actor = find_session(request, app)
-    if actor is None:
-        raise HTTPException(401, "로그인이 필요합니다")
-    if request.method != "GET":
-        refuse_other_site(request)
-    return actor.account_id
-
-
-MyAccount = Annotated[int, Depends(my_account)]
 
 
 async def read_body(request: Request) -> bytes:
