@@ -1061,6 +1061,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-items select { height: 36px; }
 .rail-items button.icon { justify-self: end; margin: 0 -12px 0 0; }
 .rail-split[hidden] { display: none; }
+@media (min-width: 761px) { .card-head:has(+ .rail-library) > .account-buttons { margin-block: -6px; } }
 .rail-library { table-layout: fixed; }
 .rail-library :is(th, td) { text-align: left; }
 .rail-library :is(th, td):nth-child(1) { width: 16%; } .rail-library :is(th, td):nth-child(3), .rail-library :is(th, td):nth-child(4) { width: 12%; }

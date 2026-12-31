@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2, Upload, X } from 'lucide-react'
 import { useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
-import { actsFor, AddItems, DeleteDialog, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryCard } from './GuardDialogs'
+import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, type Picked, PickItems, TryCard } from './GuardDialogs'
 import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -238,7 +238,7 @@ function Items({
   editing: number | null
   onDone: (message: string) => void
 }) {
-  const [open, setOpen] = useState<'add' | Item | null>(items.find((i) => i.id === editing) ?? null)
+  const [open, setOpen] = useState<'add' | 'file' | Item | null>(items.find((i) => i.id === editing) ?? null)
   const [asking, setAsking] = useState<Row | null>(null) // 지울지 묻고 있는 항목
   const usersOf = (id: number) => guards.filter((g) => g.items.some((i) => i.id === id)).map((g) => g.name)
   // 처음에는 서버가 준 순서(기본 제공 항목 먼저)로 보인다
@@ -251,15 +251,24 @@ function Items({
     setAsking(null)
     onDone(message)
   }
+  const add = async (list: Item[]) => {
+    await consoleApi.createItems(list.map(itemBody))
+    done(`${list.length === 1 ? list[0].name : `${list.length}개`} 추가 완료`)
+  }
   return (
     <section className="card">
       <div className="card-head">
         <h2>
           검사 대상 <span className="muted">{items.length}종</span>
         </h2>
-        <button onClick={() => setOpen('add')}>
-          <Plus size={16} aria-hidden /> 새 검사 대상
-        </button>
+        <div className="account-buttons">
+          <button onClick={() => setOpen('file')}>
+            <Upload size={16} aria-hidden /> 일괄등록
+          </button>
+          <button onClick={() => setOpen('add')}>
+            <Plus size={16} aria-hidden /> 추가
+          </button>
+        </div>
       </div>
       <table className="usage-table rail-library">
         <thead>
@@ -316,20 +325,16 @@ function Items({
           }}
         >
           {asking.users && <p>담은 가드레일: {asking.users}. 여기서도 빠지고 바로 검사 중단</p>}
-          <p>{asking.built ? '새 검사 대상의 "지운 기본 대상"에서 다시 추가 가능' : '되돌릴 수 없음'}</p>
+          <p>{asking.built ? '추가의 "지운 기본 대상"에서 다시 넣기 가능' : '되돌릴 수 없음'}</p>
         </DeleteDialog>
       )}
-      {open === 'add' && (
-        <AddItems
-          items={items}
-          onClose={() => setOpen(null)}
-          onAdd={async (list) => {
-            await consoleApi.createItems(list.map(itemBody))
-            done(`${list.length === 1 ? list[0].name : `${list.length}개`} 추가 완료`)
-          }}
-        />
+      {open === 'add' && <AddItems items={items} onClose={() => setOpen(null)} onAdd={add} />}
+      {open === 'file' && (
+        <Dialog title="검사 대상 일괄등록" onClose={() => setOpen(null)}>
+          <FileForm items={items} onClose={() => setOpen(null)} onAdd={add} />
+        </Dialog>
       )}
-      {open && open !== 'add' && (
+      {open && typeof open === 'object' && (
         <Dialog title={`${open.name} 고치기`} onClose={() => setOpen(null)}>
           <ItemForm
             item={open}

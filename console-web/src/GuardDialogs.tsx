@@ -522,7 +522,7 @@ function readItems(text: string, items: Item[]): FileRow[] {
 }
 
 /** 서식을 채운 파일로 여러 항목을 한 번에 넣는다. 틀린 줄은 이유를 보여주고 뺀다 */
-function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
+export function FileForm({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
   const [fileName, setFileName] = useState('')
   const [rows, setRows] = useState<FileRow[]>([])
   const { isSending, error, setError, send } = useSend()
@@ -652,25 +652,21 @@ function LostForm({ lost, onClose, onAdd }: { lost: Item[]; onClose: () => void;
 }
 
 export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
-  const [tab, setTab] = useState<'new' | 'file' | 'lost'>('new')
+  const [tab, setTab] = useState<'new' | 'lost'>('new')
   const lost = lostItems(items)
   return (
-    <Dialog title="새 검사 대상" onClose={onClose}>
-      <div className="tabs rail-tabs">
-        <button type="button" aria-pressed={tab === 'new'} onClick={() => setTab('new')}>
-          직접 만들기
-        </button>
-        <button type="button" aria-pressed={tab === 'file'} onClick={() => setTab('file')}>
-          CSV 올리기
-        </button>
-        {lost.length > 0 && (
+    <Dialog title="검사 대상 추가" onClose={onClose}>
+      {lost.length > 0 && (
+        <div className="tabs rail-tabs">
+          <button type="button" aria-pressed={tab === 'new'} onClick={() => setTab('new')}>
+            직접 만들기
+          </button>
           <button type="button" aria-pressed={tab === 'lost'} onClick={() => setTab('lost')}>
             지운 기본 대상 {lost.length}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {tab === 'new' && <ItemForm items={items} onClose={onClose} onSave={(i) => onAdd([i])} />}
-      {tab === 'file' && <FileForm items={items} onClose={onClose} onAdd={onAdd} />}
       {tab === 'lost' && <LostForm lost={lost} onClose={onClose} onAdd={onAdd} />}
     </Dialog>
   )
