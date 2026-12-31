@@ -81,11 +81,14 @@ def log_in(account, password, to="console", **headers):
 
 
 def assert_no_console(account, password):
-    """역할이 없으면 로그인은 되지만 개발 도구 연결 말고는 아무것도 못 쓴다."""
+    """역할이 없으면 로그인은 되지만 본인의 것 말고는 아무것도 못 쓴다."""
     browser, response = log_in(account, password)
     assert response.status_code == 200
-    assert browser.get("/auth/me?app=console").status_code == 403
-    assert browser.post("/auth/refresh?app=console").status_code == 401
+    assert browser.get("/auth/me?app=console").json()["permissions"] == {}
+    checked = browser.get("/auth/me?app=console&needs_role=true")
+    assert checked.status_code == 403
+    assert browser.post("/auth/refresh?app=console").status_code == 200
+    assert browser.get("/auth/me/usage?app=console").status_code == 200
     assert browser.get("/teams").status_code == 401
 
 
@@ -774,7 +777,12 @@ def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams)
     place = {"team_id": team}
     try:
         assert root.patch(f"/accounts/{account['id']}", json=place).status_code == 200
-        assert browser.get(path).json() == {"used_usd": "0", "limit_usd": None}
+        assert browser.get(path).json() == {
+            "used_usd": "0",
+            "limit_usd": None,
+            "used_percent": None,
+            "services": [],
+        }
         limit = f"/teams/{team}/employees/{account['id']}/limit"
         root.put(limit, json={"monthly_limit_usd": 5})
         assert float(browser.get(path).json()["limit_usd"]) == 5

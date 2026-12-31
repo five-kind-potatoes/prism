@@ -16,6 +16,8 @@ let loginToken;
 const activeStreams = new Map();
 const GATEWAY_URL = (process.env.GATEWAY_URL || "http://127.0.0.1:8002").replace(/\/+$/, "");
 const CONSOLE_API_URL = (process.env.CONSOLE_API_URL || "http://127.0.0.1:8001").replace(/\/+$/, "");
+// 직원이 브라우저로 여는 콘솔 주소. 한도 신청 링크에 쓴다
+const CONSOLE_URL = (process.env.CONSOLE_URL || "http://localhost:3001").replace(/\/+$/, "");
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 
 const IGNORED_DIRS = new Set([
@@ -275,18 +277,13 @@ ipcMain.handle("prism:me", () => session.findEmployee(CONSOLE_API_URL, loginToke
 
 ipcMain.handle("prism:usage", () => session.findUsage(CONSOLE_API_URL, loginToken));
 
-ipcMain.handle("prism:budgetRequests", async (_event, { method, id, body }) => {
-  const res = await session.budgetRequests(CONSOLE_API_URL, loginToken, { method, id, body });
-  return { ok: res.ok, data: await res.json().catch(() => null) };
-});
-
 ipcMain.handle("prism:refresh", async () => {
   const res = await session.refresh(CONSOLE_API_URL, loginToken);
   return res.ok ? res.json() : null;
 });
 
 ipcMain.handle("prism:clientConfig", async () => {
-  return { modelAlias: PRISM_MODEL_ALIAS };
+  return { modelAlias: PRISM_MODEL_ALIAS, consoleUrl: CONSOLE_URL };
 });
 
 ipcMain.handle("prism:clientAliases", () => fetchAliases(GATEWAY_URL, prismKeyFor("general")));

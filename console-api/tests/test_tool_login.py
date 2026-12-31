@@ -110,7 +110,7 @@ def test_역할이_없는_직원도_로그인하고_도구마다_토큰을_받�
 
 def test_역할이_없는_직원은_콘솔의_다른_것은_못_쓴다(person):
     _, browser = person
-    assert browser.get("/auth/me?app=console").status_code == 403
+    assert browser.get("/auth/me?app=console").json()["permissions"] == {}
     for path in ("/teams", "/aliases", "/keys", "/usage", "/accounts"):
         assert browser.get(path).status_code == 401, path
 
@@ -209,3 +209,60 @@ def test_로그인용_줄은_키_화면에서_보이지도_바뀌지도_않는�
     # 같은 이름의 키를 발급해도 부딪히지 않는다
     assert root.post(path, json={"name": "Claude Code"}).status_code == 201
     assert get_token(login_token).status_code == 201
+
+
+def test_내_PC만_보고_끊는다(person, team):
+    _, browser = person
+    login_token = log_in(browser)
+    token = secrets.token_urlsafe(32)
+    ((other,),) = execute(
+        "INSERT INTO login_accounts (employee_no, name, team_id)"
+        " VALUES (%s, '남', %s) RETURNING id",
+        f"test-{uuid.uuid4()}",
+        team[0],
+    )
+    execute(
+        "INSERT INTO login_sessions (token_hash, account_id, app, expires_at)"
+        " VALUES (%s, %s, 'console', now() + interval '1 hour')",
+        token_hash(token),
+        other,
+    )
+    stranger = TestClient(app, cookies={COOKIES["console"]: token})
+    path = "/auth/tools/logins"
+    assert program.get(path).status_code == 401
+    assert stranger.get(path).json() == []
+    [pc] = browser.get(path).json()
+    assert pc["device_name"] == "시험 PC"
+
+    assert stranger.delete(f"{path}/{pc['id']}").status_code == 204
+    assert get_token(login_token).status_code == 201  # 남의 PC는 끊지 못한다
+    cross = {"Sec-Fetch-Site": "cross-site"}
+    assert browser.delete(f"{path}/{pc['id']}", headers=cross).status_code == 403
+    assert browser.delete(f"{path}/{pc['id']}").status_code == 204
+    assert browser.get(path).json() == []
+    assert get_token(login_token).status_code == 401
+
+
+def test_역할이_없어도_콘솔에서_사용량을_보고_한도를_신청한다(person, team):
+    id_, browser = person
+    get_token(log_in(browser), "codex")
+    root.put(f"/teams/{team[0]}/employees/{id_}/limit", json={"monthly_limit_usd": 10})
+    execute(
+        "INSERT INTO request_logs (id, team_id, api_key_id, account_id, model_alias,"
+        " status_code, is_streaming, cost_usd, budget_usd, latency_ms)"
+        " SELECT gen_random_uuid(), team_id, id, account_id, 'a', 200, false, 2, 2, 1"
+        " FROM api_keys WHERE account_id = %s",
+        id_,
+    )
+    try:
+        usage = browser.get("/auth/me/usage?app=console").json()
+        assert (float(usage["used_usd"]), usage["used_percent"]) == (2, 20)
+        [service] = usage["services"]
+        assert (service["name"], float(service["used_usd"])) == ("Codex", 2)
+        path = "/auth/me/budget-requests?app=console"
+        body = {"amount_usd": "5", "reason": "시험"}
+        assert browser.post(path, json=body).status_code == 201
+        assert [row["status"] for row in browser.get(path).json()] == ["pending"]
+    finally:
+        execute("DELETE FROM budget_requests WHERE account_id = %s", id_)
+        execute("DELETE FROM request_logs WHERE account_id = %s", id_)
