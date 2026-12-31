@@ -66,9 +66,20 @@ async function findUsage(consoleUrl, token) {
   return res?.ok ? res.json() : null;
 }
 
-/** 본인의 한도 신청을 보고(GET), 내고(POST), 취소한다(DELETE). 누구의 것인지는 console-api가 로그인으로 정한다 */
-const budgetRequests = (consoleUrl, token, { method, id, body }) =>
-  callAuth(consoleUrl, `me/budget-requests${id ? `/${id}` : ""}?app=chat`, { token, method, body });
+/** 직원이 본인 것만 다루는 일: 한도 신청(budget-requests)과 개발 도구에 넣는 키(keys) */
+const MINE = [
+  ["GET", /^(budget-requests|keys)$/],
+  ["POST", /^(budget-requests|keys)$/],
+  ["POST", /^keys\/\d+\/rotate$/],
+  ["DELETE", /^(budget-requests|keys)\/\d+$/],
+];
+const isMine = (method, path) => MINE.some(([m, paths]) => m === method && paths.test(path));
+
+/** 본인의 것을 보거나 바꾼다. 누구의 것인지는 console-api가 로그인으로 정한다 */
+function callMine(consoleUrl, token, { method, path, body }) {
+  if (!isMine(method, path)) throw new Error("쓸 수 없는 주소입니다");
+  return callAuth(consoleUrl, `me/${path}?app=chat`, { token, method, body });
+}
 
 /** 요청 본문의 직원 ID를 로그인한 사람의 사번으로 바꾼다 */
 function withEmployee(body, employeeNo) {
@@ -95,7 +106,8 @@ module.exports = {
   logout,
   findEmployee,
   findUsage,
-  budgetRequests,
+  isMine,
+  callMine,
   companyLogin,
   loginMethods,
   refresh,

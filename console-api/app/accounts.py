@@ -9,7 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.auth import CAN_LOG_IN, PLACE, ROLE, ROLES, require_admin
+from app.auth import CAN_LOG_IN, COMPANY_ROLES, PLACE, ROLE, ROLES, require_admin
 from app.db import connect
 from app.passwords import hash_password, new_password
 from app.teams import Name
@@ -26,7 +26,15 @@ positions_router = APIRouter(
 )
 
 KOREA = ZoneInfo("Asia/Seoul")
-Role = Literal["admin", "org_manager", "budget_manager", "developer", "employee"]
+Role = Literal[
+    "admin",
+    "org_manager",
+    "budget_manager",
+    "developer",
+    "security_admin",
+    "auditor",
+    "employee",
+]
 EmployeeNo = Annotated[
     str,
     StringConstraints(
@@ -63,7 +71,7 @@ class RoleChange(BaseModel):
 
     @model_validator(mode="after")
     def check_teams(self) -> Self:
-        if self.team_ids and self.role not in ROLES:
+        if self.team_ids and self.role not in ROLES.keys() - COMPANY_ROLES:
             raise ValueError("조직을 고를 수 없는 역할입니다")
         return self
 
@@ -127,7 +135,7 @@ class Account(BaseModel):
     is_company_linked: bool  # 회사 계정으로 로그인한 적이 있다
     name: str
     role: Role
-    scope_ids: list[int]  # 역할을 맡은 조직. 그 아래 조직은 넣지 않는다
+    scope_ids: list[int]  # 맡은 조직. 그 아래 조직은 넣지 않고, 회사 전체면 비어 있다
     team_id: int | None
     team: str | None
     position_id: int | None
@@ -161,7 +169,8 @@ COLUMNS = SQL(
     """
     id, employee_no, email, name, team_id, position_id, hr_synced_at, left_at, created_at, {},
     {role} AS role,
-    ARRAY(SELECT r.team_id FROM console_roles r WHERE account_id = a.id
+    ARRAY(SELECT r.team_id FROM console_roles r
+          WHERE account_id = a.id AND r.team_id IS NOT NULL
           ORDER BY r.team_id) AS scope_ids,
     {can_log_in} AS is_active,
     CASE WHEN NOT {can_log_in} THEN suspended_through END AS suspended_through,
@@ -317,7 +326,13 @@ def set_roles(body: RoleChange, request: Request) -> list[Account]:
             raise HTTPException(404, "계정 없음.")
         keep_admin(cur, admins)
         cur.execute("DELETE FROM console_roles WHERE account_id = ANY(%s)", (ids,))
-        if body.role in ROLES:
+        if body.role in COMPANY_ROLES:
+            cur.execute(
+                "INSERT INTO console_roles (account_id, role)"
+                " SELECT unnest(%s::bigint[]), %s",
+                (ids, body.role),
+            )
+        elif body.role in ROLES:
             alone = [row["name"] for row in found if row["team_id"] is None]
             if body.team_ids is None and alone:
                 names = ", ".join(alone[:5]) + (" 등" if len(alone) > 5 else "")

@@ -2,6 +2,7 @@ import { Briefcase, Code2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatbotLauncher, ChatbotSplitPane } from "./components/ChatbotWidget";
 import { BudgetRequestModal } from "./components/BudgetRequestModal";
+import { OwnKeysModal } from "./components/OwnKeysModal";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
@@ -183,6 +184,8 @@ export function App({ employee }: { employee: Employee }) {
   const employeeId = employee.employee_no;
 
   const [usage, setUsage] = useState<MyUsage | null>(null);
+  const [gatewayUrl, setGatewayUrl] = useState("");
+  const [isKeysOpen, setIsKeysOpen] = useState(false);
   const [isBudgetRequestOpen, setIsBudgetRequestOpen] = useState(false);
   // 답변이 끝난 뒤에 비용이 정산되므로 조금 기다렸다 읽는다
   useEffect(() => {
@@ -276,6 +279,7 @@ export function App({ employee }: { employee: Employee }) {
     Promise.all([loadClientConfig(), loadClientAliases()]).then(([cfg, res]) => {
       if (cancelled) return;
       defaultAliasRef.current = cfg.modelAlias;
+      setGatewayUrl(cfg.gatewayUrl ?? "");
       setAliases(res.aliases);
       setAliasStatus(res.status);
       setModelAlias((prev) =>
@@ -1009,7 +1013,9 @@ export function App({ employee }: { employee: Employee }) {
           setPrefs((p) => ({ ...p, theme: p.theme === "dark" ? "light" : "dark" }))
         }
         onRequestBudget={() => setIsBudgetRequestOpen(true)}
+        onOpenKeys={() => setIsKeysOpen(true)}
       />
+      {isKeysOpen && <OwnKeysModal gatewayUrl={gatewayUrl} onClose={() => setIsKeysOpen(false)} />}
       {isBudgetRequestOpen && usage && (
         <BudgetRequestModal
           usage={usage}

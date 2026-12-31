@@ -156,6 +156,8 @@ export interface UserPreferences {
 
 export interface ClientRuntimeConfig {
   modelAlias: string;
+  /** 직원의 개발 도구가 접속할 Gateway 주소 */
+  gatewayUrl?: string;
 }
 
 export type AliasLoadStatus = "loading" | "ok" | "empty" | "unreachable";
@@ -222,10 +224,26 @@ export interface MyBudgetRequest {
   comment: string | null;
 }
 
-export interface BudgetRequestCall {
+/** 개발 도구에 넣는 내 키. 원문은 발급할 때 한 번만 온다 */
+export interface OwnKey {
+  id: number;
+  name: string;
+  key_prefix: string;
+  status: "사용 중" | "교체됨" | "만료됨";
+  expires_at: string | null;
+}
+
+export interface OwnKeys {
+  /** 직접 발급하고 교체할 수 있는 팀인지 */
+  can_issue: boolean;
+  keys: OwnKey[];
+}
+
+/** 본인 것만 다루는 요청. path는 server/session.cjs의 MINE에 있는 것만 된다 */
+export interface MineCall {
   method: "GET" | "POST" | "DELETE";
-  id?: number;
-  body?: { amount_usd: string; reason: string };
+  path: string;
+  body?: Record<string, string | number>;
 }
 
 export interface DesktopBridge {
@@ -233,7 +251,7 @@ export interface DesktopBridge {
   logout: () => Promise<void>;
   me: () => Promise<Employee | null>;
   usage: () => Promise<MyUsage | null>;
-  budgetRequests: (args: BudgetRequestCall) => Promise<{ ok: boolean; data: unknown }>;
+  mine: (args: MineCall) => Promise<{ ok: boolean; data: unknown }>;
   refresh: () => Promise<Employee | null>;
   platform: string;
   isDesktop: true;

@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from psycopg import errors
 from psycopg.rows import dict_row
-from psycopg.sql import SQL
+from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
@@ -54,6 +54,7 @@ class Team(BaseModel):
     budget_synced_at: datetime | None
     # 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다
     hr_synced_at: datetime | None
+    allows_own_keys: bool  # 직원이 본인 키를 직접 발급할 수 있는지
     code: str | None  # 인사 시스템의 조직 코드
     closed_at: datetime | None  # 조직도 파일에서 빠져 없어진 조직으로 처리한 시각
     created_at: datetime
@@ -106,7 +107,8 @@ class IssuedKey(Key):
 TEAM_COLUMNS = SQL(
     """
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
-    requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at, code, closed_at, created_at
+    requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at,
+    allows_own_keys, code, closed_at, created_at
     """
 )
 
@@ -168,6 +170,58 @@ def insert_key(
         ),
     )
     return IssuedKey(**cur.fetchone(), key=key)
+
+
+def replace_key(
+    cur, key_id: int, body: Rotation, team_id: int, account_id: int | None = None
+) -> IssuedKey:
+    """이전 키의 만료를 당기고 team_id의 새 키를 만든다.
+
+    account_id가 있으면 그 직원의 키만, 없으면 team_id의 키만 바꾼다.
+    """
+    owner, owner_id = ("account_id", account_id) if account_id else ("team_id", team_id)
+    where = SQL("id = %(id)s AND {} = %(owner)s").format(Identifier(owner))
+    # 동시에 두 번 교체하지 않도록, 이미 교체하거나 폐기한 키는 고르지 않는다
+    cur.execute(
+        SQL(
+            """
+            UPDATE api_keys
+            SET replaced_at = now(),
+                expires_at = LEAST(expires_at, now() + make_interval(hours => %(hours)s))
+            WHERE {} AND revoked_at IS NULL AND replaced_at IS NULL
+            RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute,
+                account_id
+            """
+        ).format(where),
+        {"hours": body.overlap_hours, "id": key_id, "owner": owner_id},
+    )
+    old = cur.fetchone()
+    if old is None:
+        cur.execute(
+            SQL("SELECT 1 FROM api_keys WHERE {}").format(where),
+            {"id": key_id, "owner": owner_id},
+        )
+        if cur.fetchone() is None:
+            raise HTTPException(404, "키를 찾을 수 없습니다")
+        raise HTTPException(409, "이미 교체하거나 폐기한 키입니다")
+    issued = insert_key(
+        cur,
+        team_id,
+        old["name"],
+        body.expires_in_days,
+        old["allowed_aliases"],
+        old["account_id"],
+    )
+    cur.execute(
+        SQL(
+            """
+            UPDATE api_keys SET requests_per_minute = %s, tokens_per_minute = %s
+            WHERE id = %s RETURNING {}
+            """
+        ).format(KEY_COLUMNS),
+        (old["requests_per_minute"], old["tokens_per_minute"], issued.id),
+    )
+    return IssuedKey(**cur.fetchone(), key=issued.key)
 
 
 def refuse_hr(cur, team_id: int, is_closed_ok: bool = False) -> None:
@@ -370,46 +424,7 @@ def rotate_key(
     이전 키는 overlap_hours 동안 함께 동작하다가 만료된다.
     """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        # 동시에 두 번 교체하지 않도록, 이미 교체하거나 폐기한 키는 고르지 않는다
-        cur.execute(
-            """
-            UPDATE api_keys
-            SET replaced_at = now(),
-                expires_at = LEAST(expires_at, now() + make_interval(hours => %s))
-            WHERE id = %s AND team_id = %s
-              AND revoked_at IS NULL AND replaced_at IS NULL
-            RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute,
-                account_id
-            """,
-            (body.overlap_hours, key_id, team_id),
-        )
-        old = cur.fetchone()
-        if old is None:
-            cur.execute(
-                "SELECT 1 FROM api_keys WHERE id = %s AND team_id = %s",
-                (key_id, team_id),
-            )
-            if cur.fetchone() is None:
-                raise HTTPException(404, "키를 찾을 수 없습니다")
-            raise HTTPException(409, "이미 교체하거나 폐기한 키입니다")
-        issued = insert_key(
-            cur,
-            team_id,
-            old["name"],
-            body.expires_in_days,
-            old["allowed_aliases"],
-            old["account_id"],
-        )
-        cur.execute(
-            SQL(
-                """
-                UPDATE api_keys SET requests_per_minute = %s, tokens_per_minute = %s
-                WHERE id = %s RETURNING {}
-                """
-            ).format(KEY_COLUMNS),
-            (old["requests_per_minute"], old["tokens_per_minute"], issued.id),
-        )
-        issued = IssuedKey(**cur.fetchone(), key=issued.key)
+        issued = replace_key(cur, key_id, body, team_id)
     response.headers["Cache-Control"] = "no-store"
     return issued
 

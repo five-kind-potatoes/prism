@@ -32,9 +32,9 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 }
 
 /** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
-export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'employee'
+export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'security_admin' | 'auditor' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
-export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
+export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'action.view'
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
 /** expires_in은 로그인이 끝날 때까지 남은 초 */
 export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
@@ -136,6 +136,8 @@ export type RequestLog = {
 export type Team = {
   id: number
   name: string
+  /** 직원이 본인 키를 직접 발급할 수 있는지 */
+  allows_own_keys: boolean
   /** 위 조직. 비어 있으면 맨 위 조직이다 */
   parent_id: number | null
   /** 이 팀이 직접 내는 비용의 예산. 달러이고 글자로 온다 */
@@ -361,6 +363,8 @@ export type SecurityOverview = {
   guardrails: { name: string; checks: number; log_only: number }[]
   /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
   off_checks: string[]
+  /** 최근 7일에 막거나 가린 요청 수 */
+  week: Record<Privacy, number>
 }
 export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
 /** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */
@@ -485,5 +489,7 @@ export const consoleApi = {
   issueKey: (teamId: number, body: { name: string; account_id?: number; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
   setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
+  /** 직원이 본인 키를 직접 발급할 수 있는 팀인지 정한다 */
+  setOwnKeys: (teamId: number, isOn: boolean) => call<Team>('PUT', `/teams/${teamId}/own-keys`, { is_on: isOn }),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
 }

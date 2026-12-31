@@ -14,6 +14,9 @@ const CONSOLE_TARGET = (process.env.CONSOLE_API_URL || "http://console-api:8000"
 const CHATBOT_ALIAS = process.env.PRISM_CHATBOT_ALIAS;
 // 범용 채팅은 화면에서 고른 별칭을, 보안·법무 챗봇은 chatbots.ts에 정한 고성능 별칭을 그대로 쓴다
 const KEEPS_OWN_ALIAS = new Set(["general", "sec-policy"]);
+// 직원의 개발 도구가 접속할 Gateway 주소. GATEWAY_URL은 Docker 안의 주소일 수 있어 따로 받는다
+const PRISM_GATEWAY_URL = process.env.PRISM_GATEWAY_URL || "http://localhost:8002";
+const SETUP_FILE = path.resolve(__dirname, "..", "setup", "prism-setup.exe");
 const PRISM_MODEL_ALIAS = process.env.PRISM_MODEL_ALIAS || "prism-fake";
 
 const MIME = {
@@ -46,13 +49,14 @@ const server = http.createServer(async (req, res) => {
     const url = req.url || "/";
     if (url === "/api/client/config" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify({ modelAlias: PRISM_MODEL_ALIAS }));
+      res.end(JSON.stringify({ modelAlias: PRISM_MODEL_ALIAS, gatewayUrl: PRISM_GATEWAY_URL }));
       return;
     }
 
     const isDone = await handleChatApi(req, res, {
       gatewayUrl: GATEWAY_TARGET,
       consoleUrl: CONSOLE_TARGET,
+      setupFile: SETUP_FILE,
       aliasFor: (service) => (KEEPS_OWN_ALIAS.has(service || "general") ? undefined : CHATBOT_ALIAS),
     });
     if (isDone) return;

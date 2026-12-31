@@ -37,7 +37,7 @@ beforeAll(async () => {
     if (req.url === "/auth/me/usage?app=chat" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { used_usd: "1.5", limit_usd: "10" });
     }
-    if (req.url.startsWith("/auth/me/budget-requests") && req.headers.cookie === "prism_chat_session=good") {
+    if (/^\/auth\/me\/(budget-requests|keys)/.test(req.url) && req.headers.cookie === "prism_chat_session=good") {
       let body = "";
       for await (const chunk of req) body += chunk;
       budgetCall = { url: req.url, method: req.method, body: body && JSON.parse(body) };
@@ -90,8 +90,29 @@ describe("챗봇 로그인", () => {
     expect((await send("DELETE", `${path}/7`)).status).toBe(200);
     expect(budgetCall.url).toBe("/auth/me/budget-requests/7?app=chat");
     expect((await send("DELETE")).status).toBe(405);
+    expect((await send("POST", `${path}/7/rotate`)).status).toBe(405);
     expect((await send("POST", path, { cookie }, "{")).status).toBe(422);
     expect((await send("POST", path, { cookie, "sec-fetch-site": "cross-site" }, body)).status).toBe(403);
+  });
+
+  it("개발 도구 키도 정해 둔 주소로만 넘긴다", async () => {
+    const path = `${base}/api/client/keys`;
+    const send = (method, url, body) => fetch(url, { method, headers: { cookie }, body });
+    expect((await send("GET", path)).status).toBe(200);
+    expect(budgetCall.url).toBe("/auth/me/keys?app=chat");
+    await send("POST", `${path}/7/rotate`, "{}");
+    expect(budgetCall).toEqual({ url: "/auth/me/keys/7/rotate?app=chat", method: "POST", body: {} });
+    await send("DELETE", `${path}/7`);
+    expect(budgetCall.url).toBe("/auth/me/keys/7?app=chat");
+    for (const [method, url] of [["GET", `${path}/7`], ["PUT", path], ["POST", `${path}/7/limits`], ["DELETE", `${path}/7%2F..%2F8`]]) {
+      expect((await send(method, url)).status).toBe(405);
+    }
+  });
+
+  it("연결 프로그램은 로그인해야 받는다", async () => {
+    const path = `${base}/api/client/setup`;
+    expect((await fetch(path)).status).toBe(401);
+    expect((await fetch(path, { headers: { cookie } })).status).toBe(404); // 시험 서버에는 파일이 없다
   });
 
   it("로그인하지 않으면 AI에 보내지 않는다", async () => {

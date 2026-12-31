@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Literal, get_args
 from urllib.parse import quote
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
@@ -41,6 +41,10 @@ Permission = Literal[
     "key.edit",
     "record.view",
     "stats.view",
+    "security.edit",  # 보안총괄을 보고 처리하기
+    "security_record.view",  # 보안 처리와 가드레일 변경 기록
+    "guardrail.edit",
+    "action.view",  # 콘솔에서 설정을 바꾼 기록
 ]
 PERMISSIONS: tuple[str, ...] = get_args(Permission)
 # 맡은 조직에만 적용하는 권한. 나머지는 회사 전체가 함께 쓰는 설정이라 나눌 수 없다
@@ -75,7 +79,23 @@ ROLES: dict[str, tuple[Permission, ...]] = {
         "stats.view",
     ),
     "developer": ("key.view", "key.edit", "record.view", "model.view"),
+    "security_admin": (
+        "security.edit",
+        "security_record.view",
+        "guardrail.edit",
+        "record.view",
+    ),
+    # 보기만 한다. 설정을 바꾸는 권한을 넣지 않는다
+    "auditor": (
+        "action.view",
+        "security_record.view",
+        "record.view",
+        "budget.view",
+        "stats.view",
+    ),
 }
+# 맡을 조직을 고르지 않고 회사 전체에 적용하는 역할. console_roles.team_id를 비워 둔다
+COMPANY_ROLES = {"security_admin", "auditor"}
 ANYONE = ""  # 권한을 하나라도 받아 콘솔에 들어온 사람은 모두
 
 # 주소마다 필요한 권한. 여기 없는 주소는 전체 관리자만 쓴다.
@@ -113,6 +133,22 @@ NEEDED: dict[tuple[str, str], str] = {
     ("DELETE", "/aliases/{alias}"): "model.edit",
     ("PUT", "/aliases/{alias}/fallbacks"): "model.edit",
     ("PUT", "/providers/{provider}/key"): "provider_key.edit",
+    ("GET", "/security"): "security.edit",
+    ("POST", "/security/reviews"): "security.edit",
+    ("POST", "/security/reviews/{review_id}/reopen"): "security.edit",
+    ("GET", "/security/reviews"): "security_record.view",
+    ("GET", "/guardrails/changes"): "security_record.view",
+    ("GET", "/guardrails"): "guardrail.edit",
+    ("POST", "/guardrails"): "guardrail.edit",
+    ("PUT", "/guardrails/{guardrail_id}"): "guardrail.edit",
+    ("DELETE", "/guardrails/{guardrail_id}"): "guardrail.edit",
+    ("POST", "/guardrails/try"): "guardrail.edit",
+    ("POST", "/guardrails/suggest"): "guardrail.edit",
+    ("GET", "/guardrails/items"): "guardrail.edit",
+    ("POST", "/guardrails/items"): "guardrail.edit",
+    ("DELETE", "/guardrails/items"): "guardrail.edit",
+    ("PUT", "/guardrails/items/{item_id}"): "guardrail.edit",
+    ("GET", "/admin-actions"): "action.view",
     ("GET", "/keys"): "key.view",
     ("GET", "/teams/{team_id}/keys"): "key.view",
     ("GET", "/key-owners"): "key.edit",
@@ -120,6 +156,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/teams/{team_id}/keys/{key_id}/revoke"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/rotate"): "key.edit",
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
+    ("PUT", "/teams/{team_id}/own-keys"): "key.edit",
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
@@ -261,7 +298,9 @@ def find_session(request: Request, app: App) -> Actor | None:
 
 
 def make_actor(row: dict) -> Actor:
-    teams, below = set(row["team_ids"]), set(row["below_ids"])
+    is_company = row["role"] in COMPANY_ROLES
+    teams = None if is_company else set(row["team_ids"])
+    below = None if is_company else set(row["below_ids"])
     permissions: dict[str, Teams] = {
         name: (below if name == "budget.total" else teams) if name in BY_TEAM else None
         for name in ROLES.get(row["role"], ())
@@ -290,6 +329,20 @@ def refuse_other_site(request: Request) -> None:
     site = request.headers.get("Sec-Fetch-Site", "none")
     if site not in ("same-origin", "none"):
         raise HTTPException(403, "다른 사이트에서 보낸 요청은 받지 않습니다")
+
+
+def my_account(app: App, request: Request, response: Response) -> int:
+    """직원이 본인 것만 다루는 주소에 쓴다. 로그인한 직원의 번호를 돌려준다."""
+    response.headers["Cache-Control"] = "no-store"
+    actor = find_session(request, app)
+    if actor is None:
+        raise HTTPException(401, "로그인이 필요합니다")
+    if request.method != "GET":
+        refuse_other_site(request)
+    return actor.account_id
+
+
+MyAccount = Annotated[int, Depends(my_account)]
 
 
 async def read_body(request: Request) -> bytes:

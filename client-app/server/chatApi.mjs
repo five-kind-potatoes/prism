@@ -1,12 +1,14 @@
 // 로그인 API와, 로그인한 사람의 요청만 gateway로 넘기는 일. 배포한 서버(index.mjs)와 개발 서버(vite.config.ts)가 함께 쓴다.
+import fs from "node:fs";
 import { Readable } from "node:stream";
 import { fetchAliases } from "./aliases.cjs";
 import { prismKeyFor, SERVICE_HEADER } from "./serviceKeys.cjs";
 import {
-  budgetRequests,
+  callMine,
   companyLogin,
   findEmployee,
   findUsage,
+  isMine,
   login,
   loginMethods,
   LOGIN_REQUIRED,
@@ -47,7 +49,7 @@ const isOtherSite = (req) =>
  * 로그인, 별칭 목록, AI 요청을 처리한다. 다른 주소면 false를 돌려준다.
  * 주소는 "/health/../v1"처럼 돌려 쓴 것까지 정리한 뒤에 비교한다.
  */
-export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor }) {
+export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor, setupFile }) {
   const { pathname, search } = new URL(req.url || "/", "http://localhost");
   if (pathname === "/health" || pathname.startsWith("/health/")) {
     await proxyToGateway(req, res, `${gatewayUrl}${pathname}${search}`);
@@ -60,10 +62,10 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
     await handleCompanyLogin(req, res, consoleUrl, step, search);
     return true;
   }
-  const name = pathname.match(/^\/api\/client\/(login|logout|refresh|me|usage|aliases|methods)$/)?.[1];
-  const budget = pathname.match(/^\/api\/client\/budget-requests(?:\/(\d+))?$/);
+  const name = pathname.match(/^\/api\/client\/(login|logout|refresh|me|usage|aliases|methods|setup)$/)?.[1];
+  const mine = pathname.match(/^\/api\/client\/((?:budget-requests|keys)(?:\/.*)?)$/)?.[1];
   const isGitHub = pathname.startsWith("/api/github/");
-  if (!isAi && !name && !budget && !isGitHub) return false;
+  if (!isAi && !name && !mine && !isGitHub) return false;
 
   // GitHub 로그인은 GitHub 사이트에서 돌아오므로 여기서 막지 않는다
   if (!isGitHub && isOtherSite(req)) {
@@ -97,15 +99,14 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
       sendJson(res, upstream.status, await upstream.json());
       return true;
     }
-    if (budget) {
+    if (mine) {
       const { method } = req;
-      const id = budget[1];
-      if (method !== (id ? "DELETE" : "POST") && (id || method !== "GET")) {
+      if (!isMine(method, mine)) {
         sendJson(res, 405, { detail: "쓸 수 없는 방법입니다" });
         return true;
       }
       const body = method === "POST" ? JSON.parse(await readBody(req, MAX_BODY_BYTES)) : undefined;
-      const upstream = await budgetRequests(consoleUrl, token, { method, id, body });
+      const upstream = await callMine(consoleUrl, token, { method, path: mine, body });
       sendJson(res, upstream.status === 204 ? 200 : upstream.status, await upstream.json().catch(() => ({})));
       return true;
     }
@@ -129,6 +130,10 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
   }
   if (name === "usage") {
     sendJson(res, 200, await findUsage(consoleUrl, token));
+    return true;
+  }
+  if (name === "setup") {
+    sendSetup(res, setupFile);
     return true;
   }
   if (name === "aliases") {
@@ -155,6 +160,22 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
     authorization: key && `Bearer ${key}`,
   });
   return true;
+}
+
+/** Windows용 연결 프로그램. 이미지를 만들 때 함께 넣으므로 개발 서버에는 없다 */
+function sendSetup(res, file) {
+  if (!file || !fs.existsSync(file)) {
+    sendJson(res, 404, { detail: "연결 프로그램이 없습니다" });
+    return;
+  }
+  res.writeHead(200, {
+    "Content-Type": "application/octet-stream",
+    "Content-Length": fs.statSync(file).size,
+    "Content-Disposition": 'attachment; filename="prism-setup.exe"',
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-cache",
+  });
+  fs.createReadStream(file).pipe(res);
 }
 
 async function handleCompanyLogin(req, res, consoleUrl, step, search) {

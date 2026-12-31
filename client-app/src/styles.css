@@ -4394,3 +4394,33 @@ button:disabled {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* 개발 도구 연결 */
+.own-keys { display: grid; gap: 8px; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.own-key-row { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.own-key-row > div:first-child:not(.own-key-buttons) { display: grid; flex: 1 1 200px; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.own-key-row > p { flex: 1 1 200px; }
+.own-key-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.own-key-buttons [aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
+.own-key-form { display: grid; grid-template-columns: 1fr 110px auto; align-items: end; gap: 8px; }
+.own-key-warning { margin: 0; font-size: 13px; font-weight: 600; }
+.own-key-copy { display: grid; justify-items: start; gap: 6px; }
+.own-key-copy pre {
+  width: 100%;
+  max-height: 140px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.profile-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+a.btn-secondary { text-decoration: none; }
+
+@media (max-width: 600px) {
+  .own-key-form { grid-template-columns: 1fr; }
+}

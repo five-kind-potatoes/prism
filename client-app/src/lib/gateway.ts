@@ -406,7 +406,7 @@ export async function loadClientConfig(): Promise<ClientRuntimeConfig> {
     const res = await fetch("/api/client/config");
     if (!res.ok) return { modelAlias: "" };
     const data = (await res.json()) as Partial<ClientRuntimeConfig>;
-    return { modelAlias: data.modelAlias || "" };
+    return { modelAlias: data.modelAlias || "", gatewayUrl: data.gatewayUrl };
   } catch {
     return { modelAlias: "" };
   }
