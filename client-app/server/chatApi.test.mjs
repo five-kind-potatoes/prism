@@ -37,7 +37,7 @@ beforeAll(async () => {
     if (req.url === "/auth/me/usage?app=chat" && req.headers.cookie === "prism_chat_session=good") {
       return reply(200, { used_usd: "1.5", limit_usd: "10" });
     }
-    if (/^\/auth\/me\/(budget-requests|security-exceptions)/.test(req.url) && req.headers.cookie === "prism_chat_session=good") {
+    if (req.url.startsWith("/auth/me/budget-requests") && req.headers.cookie === "prism_chat_session=good") {
       let body = "";
       for await (const chunk of req) body += chunk;
       budgetCall = { url: req.url, method: req.method, body: body && JSON.parse(body) };
@@ -92,16 +92,6 @@ describe("챗봇 로그인", () => {
     expect((await send("DELETE")).status).toBe(405);
     expect((await send("POST", path, { cookie }, "{")).status).toBe(422);
     expect((await send("POST", path, { cookie, "sec-fetch-site": "cross-site" }, body)).status).toBe(403);
-  });
-
-  it("보안 예외 신청도 한도 신청처럼 넘긴다", async () => {
-    const path = `${base}/api/client/security-exceptions`;
-    expect((await fetch(path)).status).toBe(401);
-    const body = { item_id: 3, days: 1, reason: "주소록 정리" };
-    expect((await fetch(path, { method: "POST", headers: { cookie }, body: JSON.stringify(body) })).status).toBe(409);
-    expect(budgetCall).toEqual({ url: "/auth/me/security-exceptions?app=chat", method: "POST", body });
-    expect((await fetch(`${path}/7`, { method: "DELETE", headers: { cookie } })).status).toBe(200);
-    expect(budgetCall.url).toBe("/auth/me/security-exceptions/7?app=chat");
   });
 
   it("로그인하지 않으면 AI에 보내지 않는다", async () => {

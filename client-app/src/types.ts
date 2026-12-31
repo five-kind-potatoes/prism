@@ -228,44 +228,12 @@ export interface BudgetRequestCall {
   body?: { amount_usd: string; reason: string };
 }
 
-/** 검사 대상 하나를 며칠만 풀어 달라고 낸 신청 */
-export interface MySecurityException {
-  id: number;
-  item: string;
-  days: number;
-  reason: string;
-  state: "pending" | "active" | "ended" | "rejected" | "canceled";
-  /** 허용하는 마지막 날. 승인했을 때만 있다 */
-  through: string | null;
-  /** 반려한 이유 */
-  comment: string | null;
-}
-
-export interface MySecurityExceptions {
-  /** 신청할 수 있는 검사 대상 */
-  items: { id: number; name: string }[];
-  requests: MySecurityException[];
-}
-
-export interface SecurityExceptionCall {
-  method: "GET" | "POST" | "DELETE";
-  id?: number;
-  body?: { item_id: number; days: number; reason: string };
-}
-
-/** console-api의 답. data는 읽지 못하면 null이다 */
-export interface ConsoleReply {
-  ok: boolean;
-  data: unknown;
-}
-
 export interface DesktopBridge {
   login: (body: { login_id: string; password: string }) => Promise<{ ok: boolean; detail?: unknown }>;
   logout: () => Promise<void>;
   me: () => Promise<Employee | null>;
   usage: () => Promise<MyUsage | null>;
   budgetRequests: (args: BudgetRequestCall) => Promise<{ ok: boolean; data: unknown }>;
-  securityExceptions: (args: SecurityExceptionCall) => Promise<ConsoleReply>;
   refresh: () => Promise<Employee | null>;
   platform: string;
   isDesktop: true;

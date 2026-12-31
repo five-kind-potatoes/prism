@@ -50,7 +50,6 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   onToggleTheme: () => void;
   onRequestBudget: () => void;
-  onRequestException: () => void;
 }
 
 export function Sidebar({
@@ -73,7 +72,6 @@ export function Sidebar({
   onToggleCollapse,
   onToggleTheme,
   onRequestBudget,
-  onRequestException,
 }: SidebarProps) {
   const usageText = usageLabel(usage);
   const [query, setQuery] = useState("");
@@ -361,17 +359,12 @@ export function Sidebar({
                 {[employee.team, employee.employee_no].filter(Boolean).join(" · ")}
               </div>
               {usageText && <div className="profile-sub" title={`이번 달 ${usageText}`}>{usageText}</div>}
-              <div className="profile-links">
-                {/* 한도가 없으면 신청할 것도 없다 */}
-                {usage?.limit_usd != null && (
-                  <button type="button" className="text-link-btn" onClick={onRequestBudget}>
-                    한도 신청
-                  </button>
-                )}
-                <button type="button" className="text-link-btn" onClick={onRequestException}>
-                  보안 예외 신청
+              {/* 한도가 없으면 신청할 것도 없다 */}
+              {usage?.limit_usd != null && (
+                <button type="button" className="text-link-btn" onClick={onRequestBudget}>
+                  한도 신청
                 </button>
-              </div>
+              )}
             </div>
           </div>
 

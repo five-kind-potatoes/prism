@@ -13,7 +13,6 @@ import {
   LOGIN_UNAVAILABLE,
   logout,
   refresh,
-  securityExceptions,
   sessionToken,
   withEmployee,
 } from "./session.cjs";
@@ -62,9 +61,9 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
     return true;
   }
   const name = pathname.match(/^\/api\/client\/(login|logout|refresh|me|usage|aliases|methods)$/)?.[1];
-  const mine = pathname.match(/^\/api\/client\/(budget-requests|security-exceptions)(?:\/(\d+))?$/);
+  const budget = pathname.match(/^\/api\/client\/budget-requests(?:\/(\d+))?$/);
   const isGitHub = pathname.startsWith("/api/github/");
-  if (!isAi && !name && !mine && !isGitHub) return false;
+  if (!isAi && !name && !budget && !isGitHub) return false;
 
   // GitHub 로그인은 GitHub 사이트에서 돌아오므로 여기서 막지 않는다
   if (!isGitHub && isOtherSite(req)) {
@@ -98,15 +97,15 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
       sendJson(res, upstream.status, await upstream.json());
       return true;
     }
-    if (mine) {
+    if (budget) {
       const { method } = req;
-      const [, kind, id] = mine;
+      const id = budget[1];
       if (method !== (id ? "DELETE" : "POST") && (id || method !== "GET")) {
         sendJson(res, 405, { detail: "쓸 수 없는 방법입니다" });
         return true;
       }
       const body = method === "POST" ? JSON.parse(await readBody(req, MAX_BODY_BYTES)) : undefined;
-      const upstream = await (kind === "budget-requests" ? budgetRequests : securityExceptions)(consoleUrl, token, { method, id, body });
+      const upstream = await budgetRequests(consoleUrl, token, { method, id, body });
       sendJson(res, upstream.status === 204 ? 200 : upstream.status, await upstream.json().catch(() => ({})));
       return true;
     }

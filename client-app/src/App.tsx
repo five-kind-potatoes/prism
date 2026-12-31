@@ -5,7 +5,6 @@ import { BudgetRequestModal } from "./components/BudgetRequestModal";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
 import { MessageItem } from "./components/MessageItem";
-import { SecurityExceptionModal } from "./components/SecurityExceptionModal";
 import { ProjectModal } from "./components/ProjectModal";
 import { LoginTimer } from "./components/LoginTimer";
 import { Sidebar } from "./components/Sidebar";
@@ -185,7 +184,6 @@ export function App({ employee }: { employee: Employee }) {
 
   const [usage, setUsage] = useState<MyUsage | null>(null);
   const [isBudgetRequestOpen, setIsBudgetRequestOpen] = useState(false);
-  const [isExceptionOpen, setIsExceptionOpen] = useState(false);
   // 답변이 끝난 뒤에 비용이 정산되므로 조금 기다렸다 읽는다
   useEffect(() => {
     if (streaming) return;
@@ -1011,9 +1009,7 @@ export function App({ employee }: { employee: Employee }) {
           setPrefs((p) => ({ ...p, theme: p.theme === "dark" ? "light" : "dark" }))
         }
         onRequestBudget={() => setIsBudgetRequestOpen(true)}
-        onRequestException={() => setIsExceptionOpen(true)}
       />
-      {isExceptionOpen && <SecurityExceptionModal onClose={() => setIsExceptionOpen(false)} />}
       {isBudgetRequestOpen && usage && (
         <BudgetRequestModal
           usage={usage}
@@ -1114,7 +1110,6 @@ export function App({ employee }: { employee: Employee }) {
                       message={msg}
                       canRetry={!streaming && idx === activeThread.messages.length - 1}
                       onRetry={handleRetryLast}
-                      onRequestException={() => setIsExceptionOpen(true)}
                     />
                   ))}
                 </div>

@@ -4394,38 +4394,3 @@ button:disabled {
   font-size: 12px;
   color: var(--text-muted);
 }
-
-/* 보안 예외 신청 */
-.exception-card {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-elevated);
-  font-size: 13px;
-}
-
-.exception-card p {
-  margin: 4px 0 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.exception-card button {
-  flex: none;
-}
-
-.exception-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.profile-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-}
