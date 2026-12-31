@@ -51,7 +51,7 @@ const ROUTE_REASONS: Record<string, string> = {
   record_only_smart: '라우터도 고성능으로 판단 (기록만)',
 }
 function routeReason(r: RequestLog): string {
-  if (r.route_reason === 'embedding_router') return r.model_alias === 'prism-fast' ? '쉬운 질문' : '어려운 질문'
+  if (r.route_reason === 'embedding_router' || r.route_reason === 'learned_router') return r.model_alias === 'prism-fast' ? '쉬운 질문' : '어려운 질문'
   return ROUTE_REASONS[r.route_reason ?? ''] ?? r.route_reason ?? '기록 없음'
 }
 
