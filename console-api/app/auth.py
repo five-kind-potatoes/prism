@@ -76,6 +76,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/providers"): "model.view",
     ("POST", "/models"): "model.edit",
     ("PATCH", "/models/{provider}/{model:path}"): "model.edit",
+    ("DELETE", "/models/{provider}/{model:path}"): "model.edit",
     ("PUT", "/aliases/{alias}"): "model.edit",
     ("DELETE", "/aliases/{alias}"): "model.edit",
     ("PUT", "/aliases/{alias}/fallbacks"): "model.edit",

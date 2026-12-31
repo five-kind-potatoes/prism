@@ -1145,3 +1145,5 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .router-share { height: 8px; margin-bottom: 8px; overflow: hidden; border-radius: 4px; background: var(--gray-fill); }
 .router-share span { display: block; height: 100%; background: var(--blue); }
 @media (max-width: 480px) { .router-columns { grid-template-columns: minmax(0, 1fr); } }
+.model-actions { white-space: nowrap; }
+.model-actions .icon { margin-left: 8px; vertical-align: middle; }
