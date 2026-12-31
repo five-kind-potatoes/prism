@@ -7,7 +7,7 @@ import { useLoad, Waiting } from './load'
 import { can } from './login'
 import { useToast } from './SecurityDialog'
 
-export const EXCEPTION_PAGE = '보안/보안 예외 현황'
+export const EXCEPTION_PAGE = '보안/보안 예외 관리'
 
 type Status = SecurityException['status']
 /** 시작일을 넣어 최대 며칠까지 신청할 수 있는지. 서버와 같아야 한다 */
