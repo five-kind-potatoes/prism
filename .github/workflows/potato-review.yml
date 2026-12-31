@@ -1,5 +1,7 @@
 # dev로 가는 PR을 Claude가 읽고, 심각한 문제가 있으면 해당 줄에 댓글을 단다
 # 문제가 없으면 읽었다는 댓글 하나만 남긴다. 이 검사가 실패해도 PR은 합칠 수 있다
+# DB 변경 파일(db/migrations)의 번호가 최신 dev와 겹치는지는 Claude가 아니라 코드로 검사한다.
+# dev에 새 DB 변경이 합쳐지면 열려 있는 PR의 번호를 모두 다시 본다
 #
 # 필요한 시크릿
 # - CLAUDE_CODE_OAUTH_TOKEN: 없으면 리뷰를 건너뛴다
@@ -10,6 +12,9 @@ on:
   pull_request:
     branches: [dev]   # dev에서 deploy로 가는 PR은 이미 본 코드라 다시 보지 않는다
     types: [opened, reopened, ready_for_review, synchronize]
+  push:
+    branches: [dev]
+    paths: ["db/migrations/**"]
 
 permissions:
   contents: read
@@ -28,7 +33,7 @@ jobs:
   review:
     name: 심각한 문제 찾기
     # 공개 저장소라서 포크에서 온 PR은 보지 않는다 (시크릿도 전달되지 않는다)
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -37,10 +42,18 @@ jobs:
         run: echo "::warning::CLAUDE_CODE_OAUTH_TOKEN 시크릿이 없어 리뷰를 건너뛴다"
 
       - name: 코드 받기
-        if: env.HAS_CLAUDE == 'true'
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: DB 변경 번호를 최신 dev와 비교하기
+        id: migrations
+        continue-on-error: true
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { findMigrationProblems } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
+            return await findMigrationProblems({ github, context });
 
       - name: 바뀐 내용과 전에 단 댓글 모으기
         if: env.HAS_CLAUDE == 'true'
@@ -71,7 +84,7 @@ jobs:
 
       - name: 감자 프로그래머 앱 토큰 받기
         id: app-token
-        if: steps.claude.outputs.structured_output != '' && env.HAS_APP == 'true'
+        if: env.HAS_APP == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
@@ -79,13 +92,65 @@ jobs:
           private-key: ${{ secrets.PROGRAMMER_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
+      - name: DB 변경 번호 결과를 댓글로 달기
+        if: steps.migrations.outputs.result != ''
+        continue-on-error: true
+        uses: actions/github-script@v9
+        env:
+          MIGRATIONS: ${{ steps.migrations.outputs.result }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const { postMigrationProblems } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
+            await postMigrationProblems({ github, context, core });
+
       - name: 결과를 댓글로 달기
         if: steps.claude.outputs.structured_output != ''
         uses: actions/github-script@v9
         env:
           OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          MIGRATIONS: ${{ steps.migrations.outputs.result }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             const { post } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
             await post({ github, context, core });
+
+  recheck:
+    name: 열린 PR의 DB 변경 번호 다시 보기
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: DB 변경 번호를 최신 dev와 비교하기
+        id: migrations
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { findMigrationProblems } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
+            return await findMigrationProblems({ github, context });
+
+      - name: 감자 프로그래머 앱 토큰 받기
+        id: app-token
+        if: env.HAS_APP == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.PROGRAMMER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PROGRAMMER_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: DB 변경 번호 결과를 댓글로 달기
+        uses: actions/github-script@v9
+        env:
+          MIGRATIONS: ${{ steps.migrations.outputs.result }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const { postMigrationProblems } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/potato-review.js`);
+            await postMigrationProblems({ github, context, core });
