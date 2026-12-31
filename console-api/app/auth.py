@@ -156,6 +156,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/teams/{team_id}/keys/{key_id}/revoke"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/rotate"): "key.edit",
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
+    ("PUT", "/teams/{team_id}/tool-login"): "key.edit",
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
@@ -285,8 +286,11 @@ def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
-def find_session(request: Request, app: App) -> Actor | None:
-    """로그인 쿠키의 주인을 찾는다. 만료됐거나 계정이 꺼졌으면 None이다."""
+def find_session(request: Request, app: App, needs_role: bool = True) -> Actor | None:
+    """로그인 쿠키의 주인을 찾는다. 만료됐거나 계정이 꺼졌으면 None이다.
+
+    콘솔은 역할이 없는 직원도 None이다. 그런 직원도 쓰는 주소만 needs_role을 끈다.
+    """
     token = request.cookies.get(COOKIES[app])
     if not token:
         return None
@@ -308,8 +312,9 @@ def find_session(request: Request, app: App) -> Actor | None:
     if row is None:
         return None
     actor = make_actor(row)
-    # 역할을 거둔 직원은 콘솔에서 나가게 한다
-    return actor if app == "chat" or can_open_console(actor) else None
+    if app == "console" and needs_role and not can_open_console(actor):
+        return None
+    return actor
 
 
 def make_actor(row: dict) -> Actor:

@@ -10,7 +10,6 @@ const REASONS: Record<string, string> = {
   off: '회사 로그인 사용 중지 상태.',
   unknown: '프리즘 미등록 직원. 전체 관리자에게 등록 요청 필요.',
   other_account: '다른 회사 계정과 연결된 직원. 전체 관리자에게 연결 해제 요청 필요.',
-  no_permission: '콘솔 역할 없음. 전체 관리자에게 역할 요청 필요.',
   cancelled: '회사 로그인 취소 또는 거절.',
   expired: '로그인 시간 초과 또는 다른 창에서 시작한 로그인. 재시도 필요.',
   no_value: '로그인 서버에서 사번·이메일 미전달 또는 미인증 이메일 전달. 회사 로그인 담당자 확인 필요.',
@@ -49,11 +48,12 @@ export const ifCan = <T,>(permission: Permission, load: () => Promise<T>, other:
 
 /** 로그인하지 않았으면 아무것도 읽지 않고 로그인 화면을 보여준다 */
 export function LoginGate({ children }: { children: (me: Me) => ReactNode }) {
-  const loaded = useLoad<{ me: Me | null }>(() =>
+  const loaded = useLoad<{ me: Me | null; noRole?: string }>(() =>
     consoleApi.me().then(
       (found) => ({ me: found }),
       (reason: unknown) => {
         if (reason instanceof ConsoleError && reason.status === 401) return { me: null }
+        if (reason instanceof ConsoleError && reason.status === 403) return { me: null, noRole: reason.message }
         throw reason
       },
     ),
@@ -72,12 +72,30 @@ export function LoginGate({ children }: { children: (me: Me) => ReactNode }) {
       </div>
     )
   }
+  if (loaded.data.noRole) return <NoRole message={loaded.data.noRole} />
   if (!loaded.data.me || isEnded) return <LoginPage isEnded={isEnded} />
   me = loaded.data.me
   return children(me)
 }
 
-function LoginPage({ isEnded }: { isEnded: boolean }) {
+/** 로그인은 했지만 콘솔에서 할 수 있는 일이 없는 직원 */
+function NoRole({ message }: { message: string }) {
+  return (
+    <main className="login-page">
+      <form className="card">
+        <div>
+          <span className="logo">Prism</span> <span className="tag">관리자 콘솔</span>
+        </div>
+        <p className="notice">{message}</p>
+        <button type="button" onClick={() => void logout()}>
+          다른 계정으로 로그인
+        </button>
+      </form>
+    </main>
+  )
+}
+
+export function LoginPage({ isEnded, tag = '관리자 콘솔' }: { isEnded: boolean; tag?: string }) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(isEnded ? '로그인 만료. 재로그인 필요.' : loginError ? (REASONS[loginError] ?? REASONS.failed) : '')
@@ -106,7 +124,7 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
     <main className="login-page">
       <form className="card" onSubmit={login}>
         <div>
-          <span className="logo">Prism</span> <span className="tag">관리자 콘솔</span>
+          <span className="logo">Prism</span> <span className="tag">{tag}</span>
         </div>
         {hasForm && isAdminOnly && <p className="muted">전체 관리자 전용</p>}
         {hasForm && (

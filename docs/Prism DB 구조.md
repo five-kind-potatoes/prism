@@ -45,6 +45,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `company_logins` | 직원과 회사 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
 | `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
+| `tool_login_codes`, `tool_logins`, `tool_tokens` | 개발 도구 로그인의 1회용 코드(2분), 연결한 PC(30일), 요청에 붙이는 토큰(1시간). `00042`에서 추가해 그림에는 없음 |
 | `console_roles` | 직원의 콘솔 역할(조직 관리자, 예산 관리자, 개발자, 보안 관리자, 감사자)과 맡은 조직. `00032`에서 추가 |
 | `position_permissions`, `console_permissions` | 지금은 쓰지 않음. 배포 중에 이전 서버가 읽어서 남겨 두었고, 다음 배포에서 지움 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
@@ -68,6 +69,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `services.billed_to`가 `owner_team`이면 운영하는 팀이, `user_team`이면 질문한 직원의 팀이 비용을 냅니다. 분당 한도는 항상 운영하는 팀의 것을 씁니다.
 - `api_keys.account_id`는 직원용 키의 주인입니다. 이 키는 팀마다 "직원용 키"라는 서비스 하나에 모입니다. 비용은 항상 주인의 팀이 냅니다.
 - `request_logs`에는 서비스 칸이 없습니다. `api_key_id`로 키를 찾고, 키의 `service_id`로 서비스를 찾습니다.
+- `api_keys.tool`이 있는 줄은 사람이 발급한 키가 아닙니다. 로그인으로 쓰는 Claude Code나 Codex의 한도와 사용 기록을 잇는 줄로, 직원·팀·도구마다 하나입니다. 원문이 없어 키로 쓸 수 없고 키 목록에도 보이지 않습니다.
+- `teams.allows_tool_login`이 `true`인 팀의 직원만 개발 도구를 로그인으로 씁니다. 토큰은 원문 대신 해시만 저장합니다.
 - `api_keys.service_id`는 배포하는 동안 이전 버전의 콘솔이 발급한 키에서만 비어 있을 수 있습니다.
 
 **모델**

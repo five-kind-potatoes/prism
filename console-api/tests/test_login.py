@@ -80,6 +80,15 @@ def log_in(account, password, to="console", **headers):
     return browser, browser.post("/auth/login", json=body, headers=headers)
 
 
+def assert_no_console(account, password):
+    """역할이 없으면 로그인은 되지만 개발 도구 연결 말고는 아무것도 못 쓴다."""
+    browser, response = log_in(account, password)
+    assert response.status_code == 200
+    assert browser.get("/auth/me?app=console").status_code == 403
+    assert browser.post("/auth/refresh?app=console").status_code == 401
+    assert browser.get("/teams").status_code == 401
+
+
 def test_비밀번호는_해시로만_저장한다():
     saved = hash_password("비밀번호")
     assert "비밀번호" not in saved
@@ -113,7 +122,7 @@ def test_관리자는_로그인하면_콘솔을_쓰고_로그아웃하면_못_�
 
 def test_직원은_챗봇에만_로그인한다(make):
     account, password = make()
-    assert log_in(account, password)[1].status_code == 403
+    assert_no_console(account, password)
     browser, response = log_in(account, password, "chat")
     assert response.status_code == 200
     assert browser.get("/auth/me?app=chat").json()["employee_no"]
@@ -219,7 +228,10 @@ def test_역할을_내리거나_계정을_끄면_바로_막는다(make, is_role)
         changed = root.patch(path, json={"is_active": False}).json()
         assert changed == account | {"is_active": False}
     assert browser.get("/teams").status_code == 401
-    assert log_in(account, password)[1].status_code in (401, 403)
+    if is_role:
+        assert_no_console(account, password)
+    else:
+        assert log_in(account, password)[1].status_code == 401
 
 
 @pytest.fixture
@@ -296,10 +308,10 @@ def test_예산_관리자는_맡은_조직과_그_아래만_다룬다(make, org)
     ]:
         assert browser.request(method, path).status_code == 403, path
 
-    # 역할을 거두면 콘솔에서 나가고 다시 들어올 수 없다
+    # 역할을 거두면 콘솔에서 나가고, 다시 로그인해도 쓸 수 없다
     assert give(account, "employee").json()[0]["scope_ids"] == []
     assert browser.get("/teams").status_code == 401
-    assert log_in(account, password)[1].status_code == 403
+    assert_no_console(account, password)
 
 
 def test_개발자는_맡은_조직의_키와_사용_기록과_모델을_본다(make, org):
@@ -433,7 +445,7 @@ def test_직위만으로는_콘솔에_들어올_수_없다(make, org):
     place = {"team_id": org[0], "position_id": positions["CEO"]}
     try:
         root.patch(f"/accounts/{account['id']}", json=place)
-        assert log_in(account, password)[1].status_code == 403
+        assert_no_console(account, password)
     finally:
         with connect() as conn:
             conn.execute(

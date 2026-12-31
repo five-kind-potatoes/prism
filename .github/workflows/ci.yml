@@ -58,6 +58,27 @@ jobs:
           docker compose -f deploy/compose.aws.yml config --quiet
           docker compose -f deploy/demo/compose.yml config --quiet
 
+  # 로그인을 Windows 방식으로 암호화하므로 Windows에서 검사한다
+  setup:
+    name: 연결 프로그램 검사 (Windows)
+    needs: quick
+    if: needs.quick.outputs.needs_servers == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+
+      - name: Go 준비하기
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: prism-setup/go.mod
+          cache: false
+
+      - name: 테스트하기
+        working-directory: prism-setup
+        run: go vet . && go test .
+
   # 건너뛰어도 GitHub는 통과로 본다
   servers:
     name: 서버 검사

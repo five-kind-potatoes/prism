@@ -25,6 +25,7 @@ from app import (
     services,
     stats,
     teams,
+    tool_login,
 )
 from app.auth import save_action_result
 from app.db import connect
@@ -42,6 +43,8 @@ app.include_router(teams.router)
 app.include_router(org_import.router)
 app.include_router(budget_import.router)
 app.include_router(teams.keys_router)
+app.include_router(tool_login.router)
+app.include_router(tool_login.team_router)
 app.include_router(limits.router)
 app.include_router(services.router)
 app.include_router(employee_limits.router)

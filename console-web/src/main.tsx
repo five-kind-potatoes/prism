@@ -16,6 +16,7 @@ import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
 import { can, LoginGate, logout } from './login'
+import { ConnectPage, connecting } from './ConnectPage'
 import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { FIRST_PAGE, MENU, pageLink } from './menu'
@@ -237,6 +238,6 @@ function App({ me }: { me: Me }) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LoginGate>{(me) => <App me={me} />}</LoginGate>
+    {connecting ? <ConnectPage request={connecting} /> : <LoginGate>{(me) => <App me={me} />}</LoginGate>}
   </StrictMode>,
 )

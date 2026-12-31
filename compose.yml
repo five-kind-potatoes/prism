@@ -252,7 +252,8 @@ services:
       context: .
       dockerfile: console-web/Dockerfile
       args:
-        PRISM_GATEWAY_URL: ${PRISM_GATEWAY_URL:-http://localhost:8002}
+        PRISM_GATEWAY_URL: ${PRISM_GATEWAY_URL:-http://localhost:8002}   # 연결 프로그램에 적어 두는 주소
+        PRISM_CONSOLE_URL: ${PRISM_CONSOLE_URL:-http://localhost:3001}
     ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. HTTPS를 붙이기 전에는 밖에 열지 않는다
     depends_on: [console-api, gateway]
 
