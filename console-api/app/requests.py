@@ -19,7 +19,7 @@ SELECT = """
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
-           r.personal_info, r.logged_info, r.first_token_ms, r.latency_ms, r.created_at
+           r.personal_info, r.logged_info, r.first_token_ms, r.latency_ms, r.created_at, r.run_id
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
     JOIN api_keys k ON k.id = r.api_key_id
@@ -54,6 +54,7 @@ class RequestLog(BaseModel):
     first_token_ms: int | None
     latency_ms: int
     created_at: datetime
+    run_id: str | None = None
 
 
 @router.get("", summary="최근 요청 목록")

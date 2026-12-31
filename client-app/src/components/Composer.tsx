@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Square,
+  Wrench,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -41,6 +42,9 @@ interface ComposerProps {
   githubConn: GitHubConnection | null;
   loadingFilePath: string | null;
   streaming: boolean;
+  mcpEnabled: boolean;
+  mcpToolCount: number;
+  onToggleMcp: () => void;
   onChange: (value: string) => void;
   onSelectAlias: (alias: string) => void;
   onRefreshAliases: () => void;
@@ -66,6 +70,9 @@ export function Composer({
   githubConn,
   loadingFilePath,
   streaming,
+  mcpEnabled,
+  mcpToolCount,
+  onToggleMcp,
   onChange,
   onSelectAlias,
   onRefreshAliases,
@@ -476,6 +483,20 @@ export function Composer({
                     ? ` (${references.length + projectRefCount})`
                     : ""}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                className={`tool-pill ${mcpEnabled ? "active" : ""}`}
+                onClick={onToggleMcp}
+                title={
+                  mcpEnabled
+                    ? `Prism MCP 도구 사용 켜짐 (허용 도구 ${mcpToolCount}개 · 클릭하여 끄기)`
+                    : "Prism MCP 도구 사용 꺼짐 (클릭하여 켜기)"
+                }
+              >
+                <Wrench size={13} />
+                <span>MCP 도구{mcpToolCount > 0 ? ` (${mcpToolCount})` : ""}</span>
               </button>
             </div>
 

@@ -89,8 +89,18 @@ export interface GatewayEventItem {
   kind: "info" | "warning" | "success" | "error";
 }
 
+export interface McpStepItem {
+  callId: string;
+  name: string;
+  status: "running" | "ok" | "blocked_permission" | "blocked_guardrail" | "upstream_error" | "timeout" | string;
+  isError?: boolean;
+  masked?: Record<string, number> | null;
+  preview?: string;
+}
+
 export interface MessageMeta {
   requestId?: string;
+  runId?: string;
   requestedAlias: string;
   actualModel?: string;
   task?: string;
@@ -103,6 +113,7 @@ export interface MessageMeta {
   restartedFromModel?: string;
   referenceCount?: number;
   referenceIds?: string[];
+  mcpSteps?: McpStepItem[];
   events: GatewayEventItem[];
   error?: PrismErrorInfo;
 }

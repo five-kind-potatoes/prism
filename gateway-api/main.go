@@ -66,6 +66,7 @@ func main() {
 	find := findCallerInDB(db)
 	store := &shared{rdb: cache}
 	limits, budget := newSharedLimits(store), newDBBudget(db)
+	rules := loadRulesInDB(db)
 	g := &gateway{
 		providers:       knownProviders(),
 		client:          newLLMClient(),
@@ -73,7 +74,7 @@ func main() {
 		listAliasInfos:  listAliasInfosInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
-		check:           checkWith(loadRulesInDB(db)),
+		check:           checkWith(rules),
 		pickAlias:       withSettings(newHTTPRouterFromEnv(), loadRouterSettingsInDB(db), defaultFastAlias, defaultSmartAlias),
 		limits:          limits,
 		budget:          budget,
@@ -85,6 +86,7 @@ func main() {
 		retryWaits:      retryWaits,
 	}
 	g.health = newHealth(store, g.probe)
+	mcpGW := newMCPGateway(listMCPServersInDB(db, box), rules, saveMCPLogInDB(db))
 	go limits.watch(ctx)
 	go budget.watch(ctx)
 	go g.health.watch(ctx)
@@ -96,6 +98,7 @@ func main() {
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
 	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
 	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
+	mux.HandleFunc("/mcp", requireKey(find, mcpGW.handle))
 
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

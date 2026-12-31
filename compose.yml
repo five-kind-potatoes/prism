@@ -139,6 +139,38 @@ services:
     build: ./fake-llm
     ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
 
+  # 에이전트·MCP 게이트웨이 시연과 시험용 가짜 사내 MCP 서버 (Streamable HTTP)
+  fake-mcp:
+    build: ./fake-mcp
+    ports: ["127.0.0.1:8005:8000"]   # http://localhost:8005/drafts 에서 에이전트가 저장한 초안을 본다
+
+  # 정적 Integration Token으로 실제 Notion MCP를 Streamable HTTP로 띄울 때 사용한다
+  # .env에 NOTION_TOKEN=ntn_... 을 넣고 docker compose --profile real-mcp up -d
+  notion-mcp:
+    profiles: [notion-mcp, real-mcp]
+    image: node:22-alpine
+    command: ["sh", "-c", "npx -y @notionhq/notion-mcp-server --transport http --host 0.0.0.0 --port 3000 --auth-token \"$$AUTH_TOKEN\""]
+    environment:
+      NOTION_TOKEN: ${NOTION_TOKEN:-}
+      AUTH_TOKEN: ${NOTION_MCP_AUTH_TOKEN:-prism-notion-local}
+    ports: ["127.0.0.1:8006:3000"]
+
+  # Slack Bot Token(xoxb-...)으로 실제 Slack MCP를 Streamable HTTP로 띄울 때 사용한다
+  # .env에 SLACK_BOT_TOKEN=xoxb-... 을 넣고 docker compose --profile real-mcp up -d
+  slack-mcp:
+    profiles: [slack-mcp, real-mcp]
+    image: ghcr.io/korotovsky/slack-mcp-server:latest
+    command: ["--transport", "http"]
+    environment:
+      SLACK_MCP_XOXB_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_MCP_XOXC_TOKEN: ${SLACK_XOXC_TOKEN:-}
+      SLACK_MCP_XOXD_TOKEN: ${SLACK_XOXD_TOKEN:-}
+      SLACK_MCP_HOST: "0.0.0.0"
+      SLACK_MCP_PORT: "8080"
+      SLACK_MCP_API_KEY: ${SLACK_MCP_AUTH_TOKEN:-prism-slack-local}
+      SLACK_MCP_ADD_MESSAGE_TOOL: "true"
+    ports: ["127.0.0.1:8007:8080"]
+
   # 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지. http://company.localhost:3002 에서 연다
   # 브라우저와 console-api가 같은 주소로 접속해야 해서, Docker 안에서도 같은 이름과 포트를 쓴다
   fake-company:

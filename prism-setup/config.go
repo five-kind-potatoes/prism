@@ -48,12 +48,13 @@ type ToolStatus struct {
 
 // ApplyOptions는 Claude Code와 Codex 설정에 반영할 값이다.
 type ApplyOptions struct {
-	GatewayURL  string `json:"gateway_url"`
-	APIKey      string `json:"api_key"`
-	ClaudeAlias string `json:"claude_alias"`
-	CodexAlias  string `json:"codex_alias"`
-	EnableClaude bool  `json:"enable_claude"`
-	EnableCodex  bool  `json:"enable_codex"`
+	GatewayURL   string `json:"gateway_url"`
+	APIKey       string `json:"api_key"`
+	ClaudeAlias  string `json:"claude_alias"`
+	CodexAlias   string `json:"codex_alias"`
+	EnableClaude bool   `json:"enable_claude"`
+	EnableCodex  bool   `json:"enable_codex"`
+	EnableMCP    bool   `json:"enable_mcp"`
 }
 
 // ApplyResult는 설정 적용 결과다.

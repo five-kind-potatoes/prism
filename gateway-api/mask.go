@@ -82,7 +82,7 @@ func maskRequest(req *chatRequest, g guards) (m *mask, err error) {
 			err = fmt.Errorf("번호 검사가 중단됨: %T", p)
 		}
 	}()
-	for _, label := range []string{req.Prism.Task, req.Prism.PromptVersion, req.Prism.User} {
+	for _, label := range []string{req.Prism.Task, req.Prism.PromptVersion, req.Prism.User, req.Prism.RunID} {
 		if len(findSensitive(label, "")) > 0 {
 			return newMask(g), errNumberInLabel
 		}

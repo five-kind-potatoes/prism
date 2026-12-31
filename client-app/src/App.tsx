@@ -1,6 +1,7 @@
-import { Briefcase, Code2, PanelLeft } from "lucide-react";
+import { Briefcase, Code2, Link2, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatbotLauncher, ChatbotSplitPane } from "./components/ChatbotWidget";
+import { McpAccountsModal } from "./components/McpAccountsModal";
 import { BudgetRequestModal } from "./components/BudgetRequestModal";
 import { Composer } from "./components/Composer";
 import { GitHubModal } from "./components/GitHubModal";
@@ -108,6 +109,9 @@ export function App({ employee }: { employee: Employee }) {
   });
 
   const [githubModalOpen, setGithubModalOpen] = useState(false);
+  const [mcpAccountsOpen, setMcpAccountsOpen] = useState(false);
+  const [mcpEnabled, setMcpEnabled] = useState(true);
+  const [mcpToolCount, setMcpToolCount] = useState(0);
   const [projectModalState, setProjectModalState] = useState<{
     open: boolean;
     project: Project | null;
@@ -209,6 +213,21 @@ export function App({ employee }: { employee: Employee }) {
     const t = window.setTimeout(() => setWorkspaceNotice(null), 4000);
     return () => window.clearTimeout(t);
   }, [workspaceNotice]);
+
+  const refreshMcpToolCount = useCallback(() => {
+    fetch("/api/client/agent/tools", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.tools)) {
+          setMcpToolCount(d.tools.length);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshMcpToolCount();
+  }, [refreshMcpToolCount]);
 
   const handleSplitPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -691,17 +710,135 @@ export function App({ employee }: { employee: Employee }) {
       };
 
       try {
-        await streamChatCompletion(
-          {
-            alias: requestAlias,
-            employeeId,
-            messages: outgoing,
-            references: mergedRefs,
-            service: "general",
-          },
-          callbacks,
-          controller.signal,
-        );
+        if (mcpEnabled) {
+          const resp = await fetch("/api/client/agent/run", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: requestAlias,
+              messages: outgoing,
+              references: mergedRefs.map((r) => ({ id: r.id, version: r.version, text: r.text })),
+            }),
+            signal: controller.signal,
+          });
+          if (!resp.ok || !resp.body) {
+            const errData = await resp.json().catch(() => null);
+            throw new GatewayError(
+              mapGatewayError(
+                resp.status,
+                errData?.error?.code || "agent_error",
+                errData?.error?.message || `MCP 에이전트 요청 실패 (HTTP ${resp.status})`,
+              ),
+            );
+          }
+
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let agentErr: { code?: string; message: string } | null = null;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const blocks = buffer.split("\n\n");
+            buffer = blocks.pop() || "";
+
+            for (const block of blocks) {
+              let eventName = "message";
+              const dataLines: string[] = [];
+              for (const line of block.split("\n")) {
+                if (line.startsWith("event:")) eventName = line.slice(6).trim();
+                else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+              }
+              if (dataLines.length === 0) continue;
+              let payload: Record<string, unknown>;
+              try {
+                payload = JSON.parse(dataLines.join("\n"));
+              } catch {
+                continue;
+              }
+
+              if (eventName === "start") {
+                patchAssistant((m) => ({
+                  ...m,
+                  meta: m.meta ? { ...m.meta, runId: String(payload.runId || "") } : undefined,
+                }));
+              } else if (eventName === "tools_loaded") {
+                setMcpToolCount(Number(payload.count || 0));
+              } else if (eventName === "tool_call") {
+                const callId = String(payload.callId || `${Date.now()}_${Math.random()}`);
+                const name = String(payload.name || "");
+                patchAssistant((m) => ({
+                  ...m,
+                  meta: m.meta
+                    ? {
+                        ...m.meta,
+                        mcpSteps: [...(m.meta.mcpSteps ?? []), { callId, name, status: "running" }],
+                      }
+                    : undefined,
+                }));
+                scrollToBottom();
+              } else if (eventName === "tool_result") {
+                const callId = String(payload.callId || "");
+                const status = String(payload.status || "ok");
+                const isError = Boolean(payload.isError);
+                const masked = (payload.masked as Record<string, number> | null) ?? null;
+                const preview = String(payload.preview || "");
+                patchAssistant((m) => ({
+                  ...m,
+                  meta: m.meta
+                    ? {
+                        ...m.meta,
+                        mcpSteps: (m.meta.mcpSteps ?? []).map((s) =>
+                          s.callId === callId ? { ...s, status, isError, masked, preview } : s,
+                        ),
+                      }
+                    : undefined,
+                }));
+                scrollToBottom();
+              } else if (eventName === "answer") {
+                const content = String(payload.content || "");
+                patchAssistant((m) => ({ ...m, content }));
+                scrollToBottom();
+              } else if (eventName === "error") {
+                agentErr = {
+                  code: String(payload.code || "agent_error"),
+                  message: String(payload.message || "요청 처리 중 오류가 발생했습니다."),
+                };
+              } else if (eventName === "done") {
+                const pt = Number(payload.promptTokens || 0);
+                const ct = Number(payload.completionTokens || 0);
+                patchAssistant((m) => ({
+                  ...m,
+                  meta: m.meta
+                    ? {
+                        ...m.meta,
+                        usage: pt + ct > 0 ? { prompt_tokens: pt, completion_tokens: ct, total_tokens: pt + ct } : m.meta.usage,
+                      }
+                    : undefined,
+                }));
+              }
+            }
+          }
+
+          if (agentErr) {
+            throw new GatewayError(mapGatewayError(400, agentErr.code || "agent_error", agentErr.message));
+          }
+        } else {
+          await streamChatCompletion(
+            {
+              alias: requestAlias,
+              employeeId,
+              messages: outgoing,
+              references: mergedRefs,
+              service: "general",
+            },
+            callbacks,
+            controller.signal,
+          );
+        }
 
         const totalMs = Math.round(performance.now() - startedAt);
         patchAssistant((m) => ({
@@ -754,7 +891,7 @@ export function App({ employee }: { employee: Employee }) {
         scrollToBottom();
       }
     },
-    [employeeId, workspacesByScope, githubByScope, updateThread, scrollToBottom],
+    [employeeId, workspacesByScope, githubByScope, mcpEnabled, updateThread, scrollToBottom],
   );
 
   const sendPrompt = useCallback(
@@ -1047,6 +1184,27 @@ export function App({ employee }: { employee: Employee }) {
           </div>
 
           <div className="topbar-right">
+            <button
+              type="button"
+              onClick={() => setMcpAccountsOpen(true)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "5px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--border, #d1d5db)",
+                background: "transparent",
+                color: "inherit",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+              title="내 개인 Notion · GitHub · Linear 계정을 OAuth 또는 개인 토큰으로 연결"
+            >
+              <Link2 size={14} />
+              <span>내 MCP 연결</span>
+            </button>
             <LoginTimer seconds={employee.expires_in} />
             <div className="topbar-persona-switch" role="tablist" aria-label="사용자 모드 전환">
               <button
@@ -1129,6 +1287,9 @@ export function App({ employee }: { employee: Employee }) {
               githubConn={githubConn}
               loadingFilePath={loadingFilePath}
               streaming={streaming}
+              mcpEnabled={mcpEnabled}
+              mcpToolCount={mcpToolCount}
+              onToggleMcp={() => setMcpEnabled((prev) => !prev)}
               onChange={setInput}
               onSelectAlias={(nextAlias) => {
                 setModelAlias(nextAlias);
@@ -1261,6 +1422,12 @@ export function App({ employee }: { employee: Employee }) {
           setWorkspaceNotice("GitHub 저장소 연결을 해제했습니다.");
         }}
         onClose={() => setGithubModalOpen(false)}
+      />
+
+      <McpAccountsModal
+        open={mcpAccountsOpen}
+        onClose={() => setMcpAccountsOpen(false)}
+        onChanged={refreshMcpToolCount}
       />
 
       {!chatbotSplitOpen && (

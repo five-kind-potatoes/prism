@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -58,6 +59,11 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 		return
+	}
+	if req.Prism.RunID == "" {
+		if headerRun := strings.TrimSpace(r.Header.Get("X-Prism-Run-Id")); headerRun != "" && validLabel(headerRun) && len(findSensitive(headerRun, "")) == 0 {
+			req.Prism.RunID = headerRun
+		}
 	}
 
 	// 2. 일반 별칭은 먼저 DB에서 확인한다. prism-auto는 개인정보 마스킹 뒤에 라우터가 실제 별칭을 고른다

@@ -123,6 +123,19 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
+    ("GET", "/mcp/presets"): "model.view",
+    ("GET", "/mcp/servers"): "model.view",
+    ("POST", "/mcp/servers"): "model.edit",
+    ("PATCH", "/mcp/servers/{server_id}"): "model.edit",
+    ("DELETE", "/mcp/servers/{server_id}"): "model.edit",
+    ("POST", "/mcp/servers/{server_id}/sync"): "model.edit",
+    ("GET", "/mcp/permissions"): "model.view",
+    ("POST", "/mcp/permissions"): "model.edit",
+    ("PUT", "/mcp/permissions/{perm_id}"): "model.edit",
+    ("DELETE", "/mcp/permissions/{perm_id}"): "model.edit",
+    ("GET", "/mcp/logs"): "record.view",
+    ("GET", "/mcp/runs"): "record.view",
+    ("GET", "/mcp/runs/{run_id}"): "record.view",
 }
 
 # 주소에 팀 번호가 없지만, AllowedTeams로 볼 수 있는 팀만 골라 보내는 주소.
@@ -139,6 +152,9 @@ FILTERED = {
     "/requests",
     "/requests/{request_id}",
     "/stats/usage",
+    "/mcp/logs",
+    "/mcp/runs",
+    "/mcp/runs/{run_id}",
 }
 
 # 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다

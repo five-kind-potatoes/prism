@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { handleAgentApi } from "./server/agentApi.mjs";
 import { handleChatApi } from "./server/chatApi.mjs";
 import { handleGitHubApi } from "./server/githubAuth.mjs";
 
@@ -17,7 +18,16 @@ function prismDevPlugin() {
           res.end(JSON.stringify({ modelAlias: prismModelAlias }));
           return;
         }
-        handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget })
+        handleAgentApi(req, res, {
+          gatewayUrl: gatewayTarget,
+          consoleUrl: consoleTarget,
+          defaultAlias: prismModelAlias,
+        })
+          .then((agentDone) =>
+            agentDone
+              ? true
+              : handleChatApi(req, res, { gatewayUrl: gatewayTarget, consoleUrl: consoleTarget }),
+          )
           .then(async (isDone) => {
             if (isDone) return;
             if (!req.url?.startsWith("/api/github/")) next();
