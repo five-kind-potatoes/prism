@@ -153,7 +153,7 @@ function TrialView({ items, result: { result, parts, message, confidential } }: 
   for (const { text, item } of parts) if (item !== null && items[item].act === 'mask') (masked[items[item].name] ??= new Set()).add(text)
   return (
     <>
-      <div className="row">
+      <div className="account-buttons">
         <h3>결과</h3>
         <span className={`status ${result === 'pass' ? 'request-approved' : LOOK[result]}`}>
           {{ block: '막음', mask: '가린 뒤 전송', pass: '그대로 전송' }[result]}
@@ -587,25 +587,51 @@ const pickedOf = (items: Item[], ids: number[], old: Picked[]): Picked[] => [
 
 /** 서식(guardItems.xlsx)은 찾는 규칙마다 시트가 하나씩이고, 시트 이름이 찾는 규칙이다. 여기 적은 것은 찾을 내용을 적는 칸의 이름이다 */
 const SHEET_BODY: Record<How, string> = { shape: '번호 예시', word: '단어', ai: '판단 기준', regex: '정규식' }
-/** 시트가 없는 CSV는 찾는 규칙도 칸으로 받는다 */
+/** 시트가 없는 CSV와 JSON은 찾는 규칙도 칸으로 받는다 */
 const CSV_HEAD = ['대상 이름', '찾는 규칙', '찾을 내용', '카테고리', '가드레일']
 /** 서버가 한 번에 받는 개수. 서식의 시트마다 이만큼 줄이 있다 */
 const MAX_ROWS = 100
 
-/** 받을 때마다 지금의 카테고리와 가드레일로 드롭다운을 채운다 */
-async function saveForm(guards: GuardName[]) {
-  const url = URL.createObjectURL(await fillXlsx(itemForm, { '@CATEGORY': CATEGORIES, '@GUARD': guards.map(({ name }) => name) }))
-  Object.assign(document.createElement('a'), { href: url, download: '검사_대상_서식.xlsx' }).click()
+function saveFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file)
+  Object.assign(document.createElement('a'), { href: url, download: name }).click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+/** 받을 때마다 지금의 카테고리와 가드레일로 드롭다운을 채운다 */
+const saveForm = async (guards: GuardName[]) =>
+  saveFile(await fillXlsx(itemForm, { '@CATEGORY': CATEGORIES, '@GUARD': guards.map(({ name }) => name) }), '검사_대상_서식.xlsx')
+/** 찾는 규칙마다 예시가 하나씩 있다. 엑셀 서식처럼 이름이 (예시)로 시작하는 것은 등록하지 않는다 */
+function saveJsonForm(guards: GuardName[]) {
+  const rows = [
+    { '대상 이름': '(예시) 고객번호', '찾는 규칙': HOWS.shape[0], '찾을 내용': ['CU-123456'], 카테고리: '회사 정보', '제외할 값': ['CU-000000'] },
+    { '대상 이름': '(예시) 금지어', '찾는 규칙': HOWS.word[0], '찾을 내용': ['한빛상사', '인수합병'], 카테고리: '회사 정보' },
+    { '대상 이름': '(예시) 출시 전 제품', '찾는 규칙': HOWS.ai[0], '찾을 내용': '출시 전 제품이나 프로젝트를 묻는 질문', 카테고리: '회사 정보' },
+    { '대상 이름': '(예시) 계약번호', '찾는 규칙': HOWS.regex[0], '찾을 내용': 'CT[0-9]{4}-[0-9]{4}', 카테고리: '회사 정보' },
+  ].map((row) => ({ ...row, 가드레일: guards[0]?.name ?? '' }))
+  saveFile(new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' }), '검사_대상_서식.json')
+}
+
+/** JSON 목록을 CSV처럼 첫 줄이 칸 이름인 표로 바꾼다. 여러 값은 배열로도 적을 수 있다 */
+function splitJson(text: string): string[][] {
+  let list: unknown
+  try {
+    list = JSON.parse(text)
+  } catch {
+    throw new Error('JSON 문법 오류')
+  }
+  if (!Array.isArray(list) || !list.every((row) => row && typeof row === 'object')) throw new Error('서식과 다른 파일')
+  const head = [...new Set(list.flatMap((row) => Object.keys(row)))]
+  return [head, ...list.map((row) => head.map((title) => [row[title] ?? ''].flat().join(';').trim()))]
 }
 
 type FileRow = { g: Item; bad: string }
 const howOf = (name: string) => HOW_KEYS.find((key) => HOWS[key][0] === name)
-/** 엑셀 파일은 ZIP이라 PK로 시작한다. 엑셀이 없으면 CSV도 받는다 */
+/** 엑셀 파일은 ZIP이라 PK로 시작한다. 엑셀이 없으면 CSV와 JSON도 받는다 */
 async function readItems(file: File, items: Item[], guards: GuardName[]): Promise<FileRow[]> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b
-  const sheets = isXlsx ? await readXlsx(bytes) : [{ name: '', rows: splitCsv(await readRosterFile(file)) }]
+  const split = /\.json$/i.test(file.name) ? splitJson : splitCsv
+  const sheets = isXlsx ? await readXlsx(bytes) : [{ name: '', rows: split(await readRosterFile(file)) }]
   const good = sheets.filter(({ name, rows: [head = []] }) => {
     const h = howOf(name)
     return (h ? ['대상 이름', SHEET_BODY[h], '카테고리', '가드레일'] : isXlsx ? [name] : CSV_HEAD).every((title) => head.includes(title))
@@ -692,17 +718,22 @@ export function FileForm({
         void read(e.dataTransfer.files[0])
       }}
     >
-      <button type="button" className="rail-link" onClick={() => void saveForm(guards).catch(() => setError('서식을 받지 못함. 다시 시도'))}>
-        <Download size={16} aria-hidden /> 엑셀 서식 다운로드
-      </button>
+      <div className="account-buttons">
+        <button type="button" className="rail-link" onClick={() => void saveForm(guards).catch(() => setError('서식을 받지 못함. 다시 시도'))}>
+          <Download size={16} aria-hidden /> 엑셀 서식 다운로드
+        </button>
+        <button type="button" className="rail-link" onClick={() => saveJsonForm(guards)}>
+          <Download size={16} aria-hidden /> JSON 서식 다운로드
+        </button>
+      </div>
       <label className={isOver ? 'file-drop dragging' : 'file-drop'}>
         <FileUp size={24} aria-hidden />
         <b>{fileName || '파일을 끌어다 놓거나 눌러서 선택'}</b>
-        <span className="small muted">{fileName ? '다른 파일로 바꾸기' : 'XLSX, CSV'}</span>
+        <span className="small muted">{fileName ? '다른 파일로 바꾸기' : 'XLSX, CSV, JSON'}</span>
         <input
           id="rail-file"
           type="file"
-          accept=".xlsx,.csv"
+          accept=".xlsx,.csv,.json"
           aria-label="파일 선택"
           onChange={(e) => {
             const file = e.target.files?.[0]
