@@ -384,7 +384,7 @@ export function GuardPage() {
                   <li key={g.id}>
                     <button className="rail-group" aria-pressed={g.id === guard?.id} onClick={() => select(g.id)}>
                       <span>
-                        <b>{g.name}</b> <span className="muted">항목 {g.items.length}</span>
+                        <b>{g.name}</b> <span className="muted">항목 {g.items.length}개</span>
                       </span>
                       <span>
                         {TEAMS}/{TEAMS}팀 적용 중
