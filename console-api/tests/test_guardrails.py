@@ -494,6 +494,8 @@ def test_콘솔용_키가_없으면_알린다(monkeypatch):
 def test_7일_건수에_직접_만든_항목과_기록만_한_것도_센다(new_item):
     word = new_item()
     name = word["name"]
+    team = client.post("/teams", json={"name": only("팀")}).json()["id"]
+    key = client.post(f"/teams/{team}/keys", json={"name": "챗봇"}).json()["id"]
     ids = [uuid.uuid4() for _ in range(3)]
     rows = [
         (ids[0], json.dumps({name: 2}), None, 1),
@@ -507,11 +509,10 @@ def test_7일_건수에_직접_만든_항목과_기록만_한_것도_센다(new_
                 INSERT INTO request_logs (id, team_id, api_key_id, model_alias,
                     is_streaming, status_code, latency_ms, personal_info, logged_info,
                     created_at)
-                SELECT %s, team_id, id, 'test', false, 200, 1, %s::jsonb, %s::jsonb,
-                    now() - make_interval(days => %s)
-                FROM api_keys ORDER BY id LIMIT 1
+                VALUES (%s, %s, %s, 'test', false, 200, 1, %s::jsonb, %s::jsonb,
+                    now() - make_interval(days => %s))
                 """,
-                (request_id, personal, logged, days),
+                (request_id, team, key, personal, logged, days),
             )
     try:
         assert stored_item(word)["week"] == 2
@@ -520,3 +521,6 @@ def test_7일_건수에_직접_만든_항목과_기록만_한_것도_센다(new_
     finally:
         with connect() as conn:
             conn.execute("DELETE FROM request_logs WHERE id = ANY(%s)", (ids,))
+            conn.execute("DELETE FROM api_keys WHERE id = %s", (key,))
+            conn.execute("DELETE FROM services WHERE team_id = %s", (team,))
+            conn.execute("DELETE FROM teams WHERE id = %s", (team,))
