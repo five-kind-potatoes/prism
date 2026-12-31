@@ -1,4 +1,4 @@
-import { Building2, ChevronRight, Download, Folder, Plus, Upload, Users } from 'lucide-react'
+import { Download, Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { consoleApi, type Team } from './consoleApi'
 import { ImportDialog } from './ImportDialog'
@@ -6,6 +6,7 @@ import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, ifCan, isAdmin } from './login'
 import { ORG_FORM, readOrgFile } from './orgFile'
+import { OrgName, useOrgTree } from './OrgName'
 import { inTree, type Place } from './orgTree'
 
 export const TEAM_PAGE = '조직/조직관리'
@@ -34,18 +35,7 @@ export function TeamPage() {
   const [isOpen, setIsOpen] = useState(false)
   const [isImportOpen, setIsImportOpen] = useState(false)
   const [editing, setEditing] = useState<Place | null>(null)
-  /** 접은 조직의 번호. 처음에는 모두 펴 둔다 */
-  const [closed, setClosed] = useState<ReadonlySet<number>>(new Set())
-  const tree = inTree(data ?? [])
-  // 모두 접어도 맨 위 조직의 바로 아래(본부)까지는 보이게 한다
-  const parents = tree.filter(({ below, depth }) => below.length > 0 && depth > 0).map(({ team }) => team.id)
-  const hidden = new Set(tree.filter(({ team }) => closed.has(team.id)).flatMap(({ below }) => below.map(({ id }) => id)))
-  const shown = tree.filter(({ team }) => !hidden.has(team.id))
-  function toggle(id: number) {
-    const next = new Set(closed)
-    if (!next.delete(id)) next.add(id)
-    setClosed(next)
-  }
+  const { tree, shown, closed, toggle, toggleAll } = useOrgTree(data ?? [])
   return (
     <section className="card">
       <div className="card-head">
@@ -71,11 +61,7 @@ export function TeamPage() {
             <tr className="small muted">
               <th>
                 조직
-                {parents.length > 0 && (
-                  <button className="link" onClick={() => setClosed(new Set(closed.size > 0 ? [] : parents))}>
-                    {closed.size > 0 ? '모두 펼치기' : '모두 접기'}
-                  </button>
-                )}
+                {toggleAll}
               </th>
               <th>직원</th>
               <th>운영하는 서비스</th>
@@ -87,32 +73,13 @@ export function TeamPage() {
             </tr>
           </thead>
           <tbody>
-            {shown.map(({ team, depth, below, rails }) => {
-              const isClosed = closed.has(team.id)
-              const Icon = depth === 0 && below.length > 0 ? Building2 : below.length > 0 ? Folder : Users
+            {shown.map((node) => {
+              const { team, below } = node
               const sum = (of: (t: Row) => number) => [team, ...below].reduce((total, t) => total + of(t), 0)
               return (
                 <tr key={team.id} className={below.length > 0 ? 'org-parent' : undefined}>
                   <th scope="row">
-                    <div className="org-name">
-                      {rails.slice(1).map((isOn, i) => (
-                        <i key={i} className={`org-rail ${isOn ? 'on' : ''} ${i === depth - 1 ? 'turn' : ''}`} aria-hidden />
-                      ))}
-                      {below.length > 0 ? (
-                        <button className="icon" aria-expanded={!isClosed} aria-label={`${team.name} 아래 조직 ${isClosed ? '펼치기' : '접기'}`} onClick={() => toggle(team.id)}>
-                          <ChevronRight size={16} aria-hidden />
-                        </button>
-                      ) : (
-                        <i className="org-leaf" aria-hidden />
-                      )}
-                      <Icon size={16} aria-hidden />
-                      <span>{team.name}</span>
-                      {below.length > 0 && (
-                        <span className="tag" title={`아래 조직 ${below.length}개`}>
-                          {below.length}
-                        </span>
-                      )}
-                    </div>
+                    <OrgName node={node} isClosed={closed.has(team.id)} onToggle={() => toggle(team.id)} />
                   </th>
                   <td data-label="직원">
                     <Count value={isAdmin() ? sum((t) => t.people) : null} unit="명" />
