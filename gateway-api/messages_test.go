@@ -53,7 +53,7 @@ func startNativeGateway(t *testing.T, llm http.HandlerFunc, callerFn func() call
 			return map[string]string{"fake": "real-openai-key", "fake-claude": "real-anthropic-key"}[provider], nil
 		},
 		findFallbacks: func(context.Context, string, string) ([]model, error) { return nil, nil },
-		check:         maskRequest,
+		check:         func(_ context.Context, req *chatRequest) (*mask, error) { return maskRequest(req, defaultGuards) },
 		limits:        noLimits{},
 		budget:        &memBudget{logs: logs},
 		save:          func(_ context.Context, e requestLog) error { logs <- e; return nil },

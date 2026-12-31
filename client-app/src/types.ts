@@ -114,6 +114,8 @@ export interface ChatMessage {
   createdAt: number;
   status: "streaming" | "done" | "stopped" | "error";
   excludedFromHistory?: boolean;
+  /** 이 질문에서 가린 뒤 보낸 것. 예: "전화번호 2건, 이메일 1건 가림" */
+  maskedNote?: string;
   attachedFiles?: Array<{ id: string; source: "local" | "github" | "upload" | "manual"; lines?: number }>;
   meta?: MessageMeta;
 }
@@ -175,6 +177,7 @@ export interface DesktopStreamCallbacks {
     contentType: string;
     requestId?: string;
     ignoredParams?: string;
+    masked?: string;
     retryAfter?: string;
   }) => void;
   onChunk: (text: string) => void;

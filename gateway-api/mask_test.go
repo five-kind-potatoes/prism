@@ -2,14 +2,21 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 )
+
+// checkFixed는 DB 없이 기본 가드레일로 검사한다.
+func checkFixed(_ context.Context, req *chatRequest) (*mask, error) {
+	return maskRequest(req, defaultGuards)
+}
 
 func maskBody(t *testing.T, body string) (chatRequest, *mask, error) {
 	t.Helper()
@@ -17,7 +24,7 @@ func maskBody(t *testing.T, body string) (chatRequest, *mask, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := maskRequest(&req)
+	m, err := maskRequest(&req, defaultGuards)
 	return req, m, err
 }
 
@@ -189,6 +196,24 @@ func TestMaskingBothProviders(t *testing.T) {
 	}
 }
 
+// 챗봇은 지난 대화를 함께 보내므로, 방금 보낸 메시지에서 가린 것만 알려야 한다
+func TestTellsWhatItMasked(t *testing.T) {
+	for last, want := range map[string]string{
+		"010-1111-2222와 010-3333-4444, a@example.com": "이메일=1&전화번호=2",
+		"아까 그 번호 010-9999-8888":                       "전화번호=1",
+		"고마워":                                         "",
+	} {
+		address, _ := startGateway(t, func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"choices":[{"message":{"content":"네"}}]}`)
+		}, time.Second)
+		resp := ask(t, t.Context(), address, `{"model":"prism-fake","messages":[{"role":"user","content":"010-9999-8888"},
+			{"role":"assistant","content":"네"},{"role":"user","content":"`+last+`"}]}`)
+		if got, _ := url.QueryUnescape(resp.Header.Get("X-Prism-Masked")); got != want {
+			t.Errorf("%q: 알린 것 = %q, 기대 = %q", last, got, want)
+		}
+	}
+}
+
 func TestStreamSendsHeldTextBeforeFinish(t *testing.T) {
 	url, _ := startGateway(t, func(w http.ResponseWriter, _ *http.Request) {
 		sendChunk(w, `{"choices":[{"index":0,"delta":{"content":"끝 [전화"},"finish_reason":null}]}`)
@@ -214,14 +239,14 @@ func TestChatNeverSendsWhatItMustNot(t *testing.T) {
 	}{
 		{"차단", blocked, 400, "personal_info_blocked", nil, nil, "emp-1"},
 		{"검사 고장", question, 503, "privacy_check_unavailable", func(g *gateway) {
-			g.check = func(*chatRequest) (*mask, error) { return nil, errors.New("고장") }
+			g.check = func(context.Context, *chatRequest) (*mask, error) { return nil, errors.New("고장") }
 		}, nil, ""},
 		{"허용되지 않은 모델", question, 403, "model_not_allowed", nil, []string{"claude"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := make(chan requestLog, 1)
-			g := &gateway{findModel: findTestModel, check: maskRequest, save: saveTo(logs)}
+			g := &gateway{findModel: findTestModel, check: checkFixed, save: saveTo(logs)}
 			if tt.change != nil {
 				tt.change(g)
 			}
@@ -239,10 +264,10 @@ func TestChatNeverSendsWhatItMustNot(t *testing.T) {
 
 func TestMaskRequestSurvivesPanic(t *testing.T) {
 	req := chatRequest{fields: map[string]json.RawMessage{"messages": json.RawMessage(`["닫히지 않음`)}}
-	if _, err := maskRequest(&req); err == nil {
+	if _, err := maskRequest(&req, defaultGuards); err == nil {
 		t.Error("읽을 수 없는 요청을 통과시켰다")
 	}
-	if m, err := maskRequest(nil); err == nil {
+	if m, err := maskRequest(nil, defaultGuards); err == nil {
 		t.Errorf("검사가 중단됐는데 통과시켰다: %v", m)
 	}
 }

@@ -72,7 +72,7 @@ func TestAutoRoutingEasyAndHard(t *testing.T) {
 		},
 		findFallbacks: func(_ context.Context, _, _ string) ([]model, error) { return nil, nil },
 		findKey:       func(_ context.Context, _ string) (string, error) { return "", nil },
-		check:         maskRequest,
+		check:         checkFixed,
 		pickAlias:     newHTTPRouter(routerSrv.URL, "prism-smart", 200*time.Millisecond, routerSrv.Client()),
 		limits:        noopLimiter{},
 		budget:        noopBudget{},
@@ -157,7 +157,7 @@ func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
 		},
 		findFallbacks: func(_ context.Context, _, _ string) ([]model, error) { return nil, nil },
 		findKey:       func(_ context.Context, _ string) (string, error) { return "", nil },
-		check:         maskRequest,
+		check:         checkFixed,
 		pickAlias:     newHTTPRouter(slowRouter.URL, "prism-smart", 30*time.Millisecond, slowRouter.Client()),
 		limits:        noopLimiter{},
 		budget:        noopBudget{},
@@ -197,3 +197,73 @@ func (noopBudget) reserve(context.Context, *requestLog, money, money) (*hold, er
 }
 func (noopBudget) extend(context.Context, *hold, money, money) error { return nil }
 func (noopBudget) settle(context.Context, *hold, money, *requestLog) {}
+
+func TestRecordOnlyAlwaysUsesSmart(t *testing.T) {
+	answer := `{"alias":"prism-fast","difficulty":"easy","p_fast":0.9,"reason":"embedding_router","learned_alias":"prism-smart","learned_score":-0.2}`
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	t.Setenv("ROUTER_URL", srv.URL)
+
+	pick := func(recordOnly string) routeDecision {
+		t.Setenv("ROUTER_RECORD_ONLY", recordOnly)
+		return newHTTPRouterFromEnv()(context.Background(), chatRequest{})
+	}
+
+	// 기록만: 학습한 라우터의 판단이 이유에 남고 항상 고성능으로 보낸다
+	d := pick("true")
+	if d.Alias != "prism-smart" || d.Reason != "record_only_smart" || d.Judged != "prism-fast" || d.LearnedScore != -0.2 {
+		t.Fatalf("기록만 할 때의 판단이 다름: %+v", d)
+	}
+	answer = strings.Replace(answer, `"learned_alias":"prism-smart"`, `"learned_alias":"prism-fast"`, 1)
+	if d := pick("true"); d.Alias != "prism-smart" || d.Reason != "record_only_fast" {
+		t.Fatalf("저비용으로 판단해도 고성능으로 보내야 함: %+v", d)
+	}
+
+	// 꺼져 있으면 지금처럼 라우터의 선택을 따른다
+	for _, off := range []string{"", "false"} {
+		if d := pick(off); d.Alias != "prism-fast" || d.Reason != "embedding_router" {
+			t.Fatalf("ROUTER_RECORD_ONLY=%q일 때 기존 동작이 바뀜: %+v", off, d)
+		}
+	}
+
+	// 라우터가 고장 나도 고성능으로 보내고 고장을 기록한다
+	status = http.StatusInternalServerError
+	if d := pick("true"); d.Alias != "prism-smart" || d.Reason != "router_fallback" {
+		t.Fatalf("고장 났을 때의 판단이 다름: %+v", d)
+	}
+}
+
+func TestUseLearnedFollowsLearnedJudgement(t *testing.T) {
+	reason, learned := "embedding_router", "prism-fast"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"alias": "prism-smart", "difficulty": "hard", "p_fast": 0.1, "reason": reason, "learned_alias": learned, "learned_score": 0.2})
+	}))
+	defer srv.Close()
+	t.Setenv("ROUTER_URL", srv.URL)
+	t.Setenv("ROUTER_USE_LEARNED", "true")
+	t.Setenv("ROUTER_RECORD_ONLY", "")
+	pick := func() routeDecision { return newHTTPRouterFromEnv()(context.Background(), chatRequest{}) }
+
+	if d := pick(); d.Alias != "prism-fast" || d.Reason != "learned_router" || d.Difficulty != "easy" {
+		t.Fatalf("학습한 라우터의 판단을 따라야 함: %+v", d)
+	}
+	for _, r := range []string{"tool_use", "complex_input", "empty_query"} {
+		reason = r
+		if d := pick(); d.Alias != "prism-smart" || d.Reason != r {
+			t.Fatalf("규칙으로 고성능에 보내는 요청은 그대로여야 함: %+v", d)
+		}
+	}
+	reason, learned = "embedding_router", ""
+	if d := pick(); d.Alias != "prism-smart" || d.Reason != "embedding_router" {
+		t.Fatalf("판단이 없으면 기존 선택을 따라야 함: %+v", d)
+	}
+	learned = "prism-fast"
+	t.Setenv("ROUTER_RECORD_ONLY", "true")
+	if d := pick(); d.Alias != "prism-smart" || d.Reason != "record_only_fast" {
+		t.Fatalf("기록만 설정이 우선해야 함: %+v", d)
+	}
+}

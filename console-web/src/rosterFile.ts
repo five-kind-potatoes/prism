@@ -23,8 +23,10 @@ export async function readRosterFile(file: File): Promise<string> {
   }
 }
 
-/** 따옴표로 묶은 칸 안에서는 쉼표와 줄바꿈도 글자다 */
-function split(text: string, comma: string): string[][] {
+/** 따옴표로 묶은 칸 안에서는 쉼표와 줄바꿈도 글자다. 엑셀의 '텍스트(탭으로 분리)' 파일은 칸 사이가 탭이다 */
+export function splitCsv(file: string): string[][] {
+  const text = file.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
+  const comma = text.split('\n', 1)[0].includes('\t') ? '\t' : ','
   const rows: string[][] = [[]]
   let cell = ''
   let isQuoted = false
@@ -47,9 +49,7 @@ function split(text: string, comma: string): string[][] {
 
 /** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
 export function parseRoster(text: string): RosterRow[] {
-  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
-  // 엑셀의 '텍스트(탭으로 분리)' 파일은 칸 사이가 탭이다
-  const [header, ...rows] = split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
+  const [header, ...rows] = splitCsv(text)
   const names = (header ?? []).map((name) => name.replace(/\s/g, '').toLowerCase())
   const at = (key: keyof RosterRow) => COLUMNS[key].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? -1
   if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번", "이름" 항목 필요.')

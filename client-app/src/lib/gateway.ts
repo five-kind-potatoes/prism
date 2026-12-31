@@ -25,6 +25,8 @@ export interface ChatStreamCallbacks {
   onMeta: (patch: {
     requestId?: string;
     ignoredParams?: string[];
+    /** 방금 보낸 질문에서 가린 것 */
+    maskedNote?: string;
   }) => void;
   onModel: (model: string) => void;
   onText: (delta: string) => void;
@@ -65,6 +67,12 @@ export function buildRequestMessages(messages: ChatMessage[]): OutgoingMessage[]
     }));
 }
 
+/** 게이트웨이가 알려 준 종류별 건수(X-Prism-Masked)를 안내 한 줄로 바꾼다 */
+export function maskedNoteOf(header: string | null | undefined): string | undefined {
+  const found = [...new URLSearchParams(header ?? "")].map(([kind, count]) => `${kind} ${count}건`);
+  return found.length > 0 ? `${found.join(", ")} 가림` : undefined;
+}
+
 export function mapGatewayError(
   status: number,
   code: string | undefined,
@@ -98,9 +106,8 @@ export function mapGatewayError(
         status,
         code: safeCode,
         message,
-        title: "민감 개인정보가 감지되어 전송이 차단되었습니다",
-        guidance:
-          "외부 LLM으로 전송되지 않았으며, 이후 대화가 계속 막히지 않도록 이 메시지는 대화 기록에서 자동으로 제외되었습니다. 해당 번호를 빼고 다시 질문해 주세요.",
+        title: "전송 차단",
+        guidance: "",
         excludeFromHistory: true,
       };
     case "budget_exceeded":
@@ -458,7 +465,8 @@ export async function streamChatCompletion(
         .map((s) => s.trim())
         .filter(Boolean)
     : undefined;
-  callbacks.onMeta({ requestId, ignoredParams });
+  const maskedNote = response.ok ? maskedNoteOf(response.headers.get("X-Prism-Masked")) : undefined;
+  callbacks.onMeta({ requestId, ignoredParams, maskedNote });
 
   if (!response.ok) {
     const text = await response.text();
@@ -580,7 +588,8 @@ function streamViaDesktop(
                 .map((s) => s.trim())
                 .filter(Boolean)
             : undefined;
-          callbacks.onMeta({ requestId: info.requestId, ignoredParams });
+          const maskedNote = info.ok ? maskedNoteOf(info.masked) : undefined;
+          callbacks.onMeta({ requestId: info.requestId, ignoredParams, maskedNote });
         },
         onChunk(chunk) {
           if (finished) return;

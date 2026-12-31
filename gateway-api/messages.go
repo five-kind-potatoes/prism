@@ -71,10 +71,10 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 토큰 수 계산 요청에도 민감정보가 포함될 수 있어 차단/마스킹을 동일하게 적용한다.
-	if _, err := maskFields(fields); err != nil {
+	if _, err := g.check(r.Context(), &chatRequest{fields: fields}); err != nil {
 		var blocked errBlocked
 		if errors.As(err, &blocked) {
-			writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.Error())
+			writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 			return
 		}
 		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "개인정보를 검사하지 못해 요청을 보내지 않았습니다. 잠시 후 다시 시도하세요")

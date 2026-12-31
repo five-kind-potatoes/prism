@@ -8,12 +8,14 @@ from app import (
     accounts,
     company_login,
     employee_limits,
+    guardrails,
     limits,
     login,
     models,
     providers,
     requests,
     roster,
+    security,
     services,
     stats,
     teams,
@@ -37,6 +39,8 @@ app.include_router(services.router)
 app.include_router(employee_limits.router)
 app.include_router(models.router)
 app.include_router(providers.router)
+app.include_router(guardrails.router)
+app.include_router(security.router)
 app.include_router(requests.router)
 app.include_router(stats.router)
 

@@ -72,7 +72,7 @@ func main() {
 		findModel:       findModelInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
-		check:           maskRequest,
+		check:           checkWith(loadRulesInDB(db)),
 		pickAlias:       newHTTPRouterFromEnv(),
 		limits:          limits,
 		budget:          budget,
@@ -91,6 +91,7 @@ func main() {
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
+	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, tryGuardrails))
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
 	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
 	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
