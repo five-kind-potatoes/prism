@@ -99,6 +99,17 @@ describe("mapGatewayError", () => {
     expect(info.status).toBe(402);
     expect(info.title).toContain("예산");
   });
+
+  it("서비스 한도 초과는 팀 예산 초과와 다르게 안내한다", () => {
+    const info = mapGatewayError(402, "service_limit_exceeded", "한도 초과");
+    expect(info.title).toContain("챗봇의 한도");
+  });
+
+  it("직원 한도 초과는 팀 예산이 아니라 개인 한도라고 안내한다", () => {
+    const info = mapGatewayError(402, "employee_limit_exceeded", "한도 초과");
+    expect(info.title).toContain("개인 한도");
+    expect(mapGatewayError(403, "employee_team_missing", "팀 없음").title).toContain("비용을 낼 팀");
+  });
 });
 
 describe("pickAvailableAlias", () => {

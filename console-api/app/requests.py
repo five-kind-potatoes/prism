@@ -15,7 +15,7 @@ router = APIRouter(
 )
 
 SELECT = """
-    SELECT r.id, t.name AS team, k.name AS service, r.user_id, r.task_name, r.prompt_version,
+    SELECT r.id, t.name AS team, COALESCE(s.name, k.name) AS service, r.user_id, a.name AS employee, r.task_name, r.prompt_version,
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
@@ -23,14 +23,17 @@ SELECT = """
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
     JOIN api_keys k ON k.id = r.api_key_id
+    LEFT JOIN services s ON s.id = k.service_id
+    LEFT JOIN login_accounts a ON a.employee_no = r.user_id
 """
 
 
 class RequestLog(BaseModel):
     id: UUID
-    team: str
+    team: str  # 돈을 낸 팀
     service: str
     user_id: str | None  # 서비스가 보낸 직원의 내부 ID
+    employee: str | None  # 직원 명단에 있는 이름. 명단에 없으면 비어 있다
     task_name: str | None
     prompt_version: str | None
     model_alias: str

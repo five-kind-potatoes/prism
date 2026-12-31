@@ -21,7 +21,7 @@ def team():
     team = client.post("/teams", json={"name": f"test-{uuid.uuid4()}"}).json()
     yield team
     with connect() as conn:
-        for table in ("budget_alerts", "request_logs", "api_keys"):
+        for table in ("budget_alerts", "request_logs", "api_keys", "services"):
             conn.execute(f"DELETE FROM {table} WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM teams WHERE id = %s", (team["id"],))
 
@@ -182,7 +182,7 @@ def test_직원별_사용량을_더하면_팀_사용량과_같다(team):
             assert sum(float(u[field]) for u in users) == float(total[field])
     finally:
         with connect() as conn:
-            for table in ("request_logs", "api_keys"):
+            for table in ("request_logs", "api_keys", "services"):
                 conn.execute(f"DELETE FROM {table} WHERE team_id = %s", (other["id"],))
             conn.execute("DELETE FROM teams WHERE id = %s", (other["id"],))
     assert client.get(f"/teams/{2**63 - 1}/usage/users").status_code == 404

@@ -693,6 +693,7 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
 .team-budget { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; padding-block: 12px; }
 .team-budget .meter { margin-top: 6px; }
 .budget-alerts { margin-top: 16px; }
+.employee-filters { margin-top: 12px; }
 @media (max-width: 760px) {
   .team-budget { grid-template-columns: minmax(0, 1fr) auto; }
   .team-budget > :nth-child(2) { grid-column: 1 / -1; order: 1; }
@@ -826,6 +827,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .permission-teams { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--ground); }
 .roster-dialog { width: min(640px, calc(100vw - 32px)); }
 .roster-rows { max-height: 320px; margin: 0; overflow-y: auto; }
+.roster-dialog .actions > :only-child { grid-column: 1 / -1; }
 /* 한 줄에 직원 한 명 */
 .accounts-dialog { width: min(1040px, calc(100vw - 32px)); }
 .account-rows { display: grid; gap: 8px; max-height: 50vh; margin: 0; padding: 2px; overflow-y: auto; list-style: none; }
@@ -840,8 +842,12 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .dialog-body { display: grid; gap: 16px; }
 .roster-form { display: grid; justify-items: start; gap: 4px; margin: 0; }
 .roster-form a { display: inline-flex; align-items: center; gap: 8px; }
-.roster-file { display: flex; align-items: center; gap: 8px; }
-.roster-file input { flex: 1; height: auto; padding: 0; border: 0; }
+.file-drop { position: relative; display: grid; justify-items: center; gap: 8px; padding: 32px 24px; border: 1px dashed var(--field); border-radius: 8px; text-align: center; overflow-wrap: anywhere; }
+.file-drop svg { color: var(--muted); }
+.file-drop:hover, .file-drop.dragging { background: var(--selected); }
+.file-drop.dragging { border-color: var(--blue); }
+.file-drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .action-table :is(th, td) { vertical-align: top; }
 .action-table td { white-space: nowrap; }
 .action-details { overflow-wrap: anywhere; }

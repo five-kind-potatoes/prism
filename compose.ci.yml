@@ -1,0 +1,16 @@
+# CI에서만 compose.yml에 겹쳐 쓴다. dev에 저장해 둔 빌드 결과(캐시)를 가져와 바뀐 부분만 다시 만든다
+# 캐시는 .github/workflows/ci-cache.yml이 저장한다. 캐시가 없어도 느릴 뿐 결과는 같다
+# 새 이미지를 추가하면 여기와 ci-cache.yml에 한 줄씩 적는다. 빠뜨리면 그 이미지는 CI마다 새로 만든다
+services:
+  migrate:      {image: prism-migrate,      build: {cache_from: ["type=gha,scope=migrate"]}}
+  gateway-api:  {image: prism-gateway-api,  build: {cache_from: ["type=gha,scope=gateway-api"]}}
+  console-api:  {image: prism-console-api,  build: {cache_from: ["type=gha,scope=console-api"]}}
+  console-test: {image: prism-console-test, build: {cache_from: ["type=gha,scope=console-test"]}}
+  router-api:   {image: prism-router-api,   build: {cache_from: ["type=gha,scope=router-api"]}}
+  router-test:  {image: prism-router-test,  build: {cache_from: ["type=gha,scope=router-api"]}}   # router-api와 앞 단계가 같다
+  fake-llm:     {image: prism-fake-llm,     build: {cache_from: ["type=gha,scope=fake-llm"]}}
+  fake-company: {image: prism-fake-company, build: {cache_from: ["type=gha,scope=fake-company"]}}
+  client-app:   {image: prism-client-app,   build: {cache_from: ["type=gha,scope=client-app"]}}
+  console-web:  {image: prism-console-web,  build: {cache_from: ["type=gha,scope=console-web"]}}
+  # Go 테스트의 컴파일 결과도 저장할 수 있게 Docker 볼륨 대신 폴더를 쓴다
+  gateway-test: {volumes: ["./.cache/go:/go/cache"]}

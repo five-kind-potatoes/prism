@@ -67,7 +67,7 @@ def team():
             )
     yield team
     with connect() as conn:
-        for table in ("request_logs", "api_keys"):
+        for table in ("request_logs", "api_keys", "services"):
             conn.execute(f"DELETE FROM {table} WHERE team_id = %s", (team["id"],))
         conn.execute("DELETE FROM teams WHERE id = %s", (team["id"],))
 
@@ -110,6 +110,30 @@ def test_팀_서비스_모델_직원별로_묶는다(team):
     assert names("services") == [("챗봇", team["name"], 2), ("검색", team["name"], 3)]
     assert names("models") == [("m1", None, 2), (None, None, 2), ("m2", None, 1)]
     assert names("users") == [("emp-1", team["name"], 2), (None, team["name"], 3)]
+
+
+def test_명단에_있는_직원은_이름과_소속_팀을_보낸다(team):
+    def users():
+        found = stats(team_id=team["id"]).json()["users"]
+        return [(s["employee"], s["employee_team"]) for s in found]
+
+    assert users() == [(None, None), (None, None)]
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO login_accounts (employee_no, name, team_id)"
+            " VALUES ('emp-1', '김직원', %s)",
+            (team["id"],),
+        )
+    try:
+        assert users() == [("김직원", team["name"]), (None, None)]
+        with connect() as conn:
+            conn.execute(
+                "UPDATE login_accounts SET team_id = NULL WHERE employee_no = 'emp-1'"
+            )
+        assert users() == [("김직원", None), (None, None)]
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM login_accounts WHERE employee_no = 'emp-1'")
 
 
 def test_요청이_없으면_모두_0이다():

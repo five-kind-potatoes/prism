@@ -396,6 +396,20 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
         assert {log["team"] for log in browser.get("/requests").json()} == {name}
         assert browser.get(f"/requests?team_id={other}").json() == []
         assert {a["team"] for a in browser.get("/budget-alerts").json()} == {name}
+        assert {s["team_id"] for s in browser.get("/services").json()} == {mine}
+        services = {s["team_id"]: s["id"] for s in root.get("/services").json()}
+        for team, status in ((mine, 200), (other, 403)):
+            path = f"/teams/{team}/services/{services[team]}/limit"
+            changed = browser.put(path, json={"monthly_limit_usd": 1})
+            assert changed.status_code == status
+            path = f"/teams/{team}/employee-limit"
+            changed = browser.put(path, json={"default_user_limit_usd": 1})
+            assert changed.status_code == status
+        # 비용을 다른 팀에 넘기는 일은 전체 관리자만 한다
+        path = f"/services/{services[mine]}/billing"
+        body = {"billed_to": "user_team"}
+        assert browser.put(path, json=body).status_code == 403
+        assert browser.get("/employee-limits").json() == []
         today = datetime.now(ZoneInfo("Asia/Seoul")).date()
         stats = browser.get(f"/stats/usage?start={today}&end={today}").json()
         assert [team["name"] for team in stats["teams"]] == [name]
@@ -408,7 +422,7 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
         assert root.get(f"/requests/{hidden}").status_code == 200
     finally:
         with connect() as conn:
-            for table in ("budget_alerts", "request_logs", "api_keys"):
+            for table in ("budget_alerts", "request_logs", "api_keys", "services"):
                 conn.execute(
                     f"DELETE FROM {table} WHERE team_id = ANY(%s)", ([mine, other],)
                 )
@@ -629,6 +643,24 @@ def test_관리자_토큰으로_한_일은_사람과_구분된다(make):
     assert (first["employee_no"], first["name"]) == (None, "관리자 토큰")
     assert first["details"]["employee_no"] == account["employee_no"]
     assert first["status_code"] == 201
+
+
+def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams):
+    account, password = make()
+    browser, _ = log_in(account, password, to="chat")
+    path = "/auth/me/usage?app=chat"
+    assert TestClient(app).get(path).status_code == 401
+    assert browser.get(path).json() is None  # 아직 팀이 없다
+    team = two_teams[0]["id"]
+    place = {"team_id": team}
+    try:
+        assert root.patch(f"/accounts/{account['id']}", json=place).status_code == 200
+        assert browser.get(path).json() == {"used_usd": "0", "limit_usd": None}
+        limit = f"/teams/{team}/employees/{account['id']}/limit"
+        root.put(limit, json={"monthly_limit_usd": 5})
+        assert float(browser.get(path).json()["limit_usd"]) == 5
+    finally:
+        root.patch(f"/accounts/{account['id']}", json={"team_id": None})
 
 
 @pytest.mark.parametrize("path", ["/accounts", "/positions", "/admin-actions"])

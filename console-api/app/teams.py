@@ -10,7 +10,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.auth import AllowedTeams, require_admin
+from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
 from app.db import connect
 
 # 이 파일의 모든 주소는 관리자만 쓸 수 있다
@@ -29,6 +29,9 @@ TeamId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 KeyId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 ExpiresInDays = Annotated[int, Field(ge=1, le=3650)]
 
+# 직원용 키는 팀마다 이 서비스 하나로 모은다. 그래야 통계와 한도가 직원 수만큼 늘지 않는다
+EMPLOYEE_SERVICE = "직원용 키"
+
 
 class NewTeam(BaseModel):
     name: Name
@@ -38,6 +41,8 @@ class Team(BaseModel):
     id: int
     name: str
     monthly_budget_usd: Decimal
+    # 한도를 따로 정하지 않은 팀원의 한 달 한도. 비어 있으면 한도가 없다
+    default_user_limit_usd: Decimal | None
     on_limit: str  # 예산을 넘을 때: block, downgrade, notify
     low_cost_alias: str | None
     requests_per_minute: int
@@ -46,7 +51,9 @@ class Team(BaseModel):
 
 
 class NewKey(BaseModel):
-    name: Name  # 키를 쓸 서비스 이름
+    name: Name  # 키를 쓸 서비스 이름. 직원용 키면 키를 알아볼 이름
+    # 직원 한 명이 쓰는 키(Claude Code 등)면 그 직원. 비용과 한도를 이 직원으로 센다
+    account_id: Annotated[int, Field(ge=1, le=2**63 - 1)] | None = None
     expires_in_days: ExpiresInDays = 90
     # 쓸 수 있는 별칭. 적지 않으면 모든 별칭을 쓸 수 있다
     allowed_aliases: Annotated[list[str], Field(min_length=1)] | None = None
@@ -60,6 +67,7 @@ class Rotation(BaseModel):
 class Key(BaseModel):
     id: int
     name: str
+    employee: str | None  # 직원용 키의 주인. 서비스의 키면 비어 있다
     key_prefix: str
     status: str  # 사용 중, 교체됨(만료 전까지 동작), 만료됨, 폐기됨
     allowed_aliases: list[str] | None
@@ -82,7 +90,7 @@ class IssuedKey(Key):
 
 TEAM_COLUMNS = SQL(
     """
-    id, name, monthly_budget_usd, on_limit, low_cost_alias,
+    id, name, monthly_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
     requests_per_minute, tokens_per_minute, created_at
     """
 )
@@ -91,6 +99,7 @@ KEY_COLUMNS = SQL(
     """
     id, name, key_prefix, allowed_aliases, requests_per_minute, tokens_per_minute,
     expires_at, created_at,
+    (SELECT a.name FROM login_accounts a WHERE a.id = account_id) AS employee,
     CASE WHEN revoked_at IS NOT NULL THEN '폐기됨'
          WHEN expires_at <= now() THEN '만료됨'
          WHEN replaced_at IS NOT NULL THEN '교체됨'
@@ -99,25 +108,48 @@ KEY_COLUMNS = SQL(
 )
 
 
-def insert_key(cur, team_id: int, name: str, days: int, aliases: list[str] | None):
-    """새 키를 만들어 해시만 저장하고, 원문은 돌려주기만 한다."""
+def insert_key(
+    cur,
+    team_id: int,
+    name: str,
+    days: int,
+    aliases: list[str] | None,
+    account_id: int | None,
+):
+    """새 키를 만들어 해시만 저장하고, 원문은 돌려주기만 한다.
+
+    이 팀에 같은 이름의 서비스가 있으면 그 서비스에 연결하고, 없으면 등록한다.
+    """
     key = "prism-" + secrets.token_urlsafe(32)
+    # DO NOTHING은 이미 있는 줄을 돌려주지 않으므로, 값을 바꾸지 않는 UPDATE로 id를 받는다
+    cur.execute(
+        """
+        INSERT INTO services (team_id, name) VALUES (%s, %s)
+        ON CONFLICT (team_id, name) DO UPDATE SET name = EXCLUDED.name
+        RETURNING id
+        """,
+        (team_id, EMPLOYEE_SERVICE if account_id else name),
+    )
+    service_id = cur.fetchone()["id"]
     cur.execute(
         SQL(
             """
             INSERT INTO api_keys
-                (team_id, name, key_prefix, key_hash, expires_at, allowed_aliases)
-            VALUES (%s, %s, %s, %s, now() + make_interval(days => %s), %s)
+                (team_id, service_id, name, key_prefix, key_hash, expires_at,
+                 allowed_aliases, account_id)
+            VALUES (%s, %s, %s, %s, %s, now() + make_interval(days => %s), %s, %s)
             RETURNING {}
             """
         ).format(KEY_COLUMNS),
         (
             team_id,
+            service_id,
             name,
             key[:12],
             hashlib.sha256(key.encode()).digest(),
             days,
             aliases,
+            account_id,
         ),
     )
     return IssuedKey(**cur.fetchone(), key=key)
@@ -169,7 +201,24 @@ def issue_key(team_id: TeamId, body: NewKey, response: Response) -> IssuedKey:
                     raise HTTPException(
                         422, f"등록되지 않은 별칭입니다: {', '.join(unknown)}"
                     )
-            issued = insert_key(cur, team_id, body.name, body.expires_in_days, aliases)
+            if body.account_id:
+                cur.execute(
+                    SQL(
+                        "SELECT 1 FROM login_accounts"
+                        " WHERE id = %s AND team_id = %s AND {}"
+                    ).format(CAN_LOG_IN),
+                    (body.account_id, team_id),
+                )
+                if cur.fetchone() is None:
+                    raise HTTPException(422, "이 팀에서 직원을 찾을 수 없습니다")
+            issued = insert_key(
+                cur,
+                team_id,
+                body.name,
+                body.expires_in_days,
+                aliases,
+                body.account_id,
+            )
     except errors.ForeignKeyViolation as error:
         raise HTTPException(404, "팀을 찾을 수 없습니다") from error
     except errors.UniqueViolation as error:
@@ -220,7 +269,8 @@ def rotate_key(
                 expires_at = LEAST(expires_at, now() + make_interval(hours => %s))
             WHERE id = %s AND team_id = %s
               AND revoked_at IS NULL AND replaced_at IS NULL
-            RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute
+            RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute,
+                account_id
             """,
             (body.overlap_hours, key_id, team_id),
         )
@@ -234,7 +284,12 @@ def rotate_key(
                 raise HTTPException(404, "키를 찾을 수 없습니다")
             raise HTTPException(409, "이미 교체하거나 폐기한 키입니다")
         issued = insert_key(
-            cur, team_id, old["name"], body.expires_in_days, old["allowed_aliases"]
+            cur,
+            team_id,
+            old["name"],
+            body.expires_in_days,
+            old["allowed_aliases"],
+            old["account_id"],
         )
         cur.execute(
             SQL(

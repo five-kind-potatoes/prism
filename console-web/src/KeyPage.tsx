@@ -54,7 +54,7 @@ export function KeyPage() {
           </button>
         )}
       </div>
-      <p className="muted">서비스가 Prism을 호출할 때 쓰는 키예요. 키마다 팀, 만료일, 사용할 수 있는 모델 별칭이 정해져요.</p>
+      <p className="muted">서비스나 직원의 개발 도구가 Prism을 호출할 때 쓰는 키예요. 키마다 팀, 만료일, 사용할 수 있는 모델 별칭이 정해져요.</p>
       <div className="filters key-filters">
         <div className="tabs" role="group" aria-label="거르기">
           {Object.entries(VIEWS).map(([name, isIn]) => (
@@ -88,7 +88,10 @@ export function KeyPage() {
               <li key={key.id}>
                 <span>
                   <b>{key.name}</b>
-                  <span className="small muted policy-note">{key.team}</span>
+                  <span className="small muted policy-note">
+                    {key.team}
+                    {key.employee && ` · ${key.employee}의 키`}
+                  </span>
                 </span>
                 <span className="small muted request-id">{key.key_prefix}…</span>
                 <span className="small muted">

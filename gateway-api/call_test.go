@@ -320,5 +320,10 @@ func TestRejectsUnpredictableCostWhenBudgetHasCap(t *testing.T) {
 			t.Errorf("%s: 응답 = %d %s", onLimit, w.Code, w.Body)
 		}
 		nextLog(t, logs)
+		c.Limits.Service = dollars(1) // 알림만 받는 팀이어도 서비스에 한도가 있으면 지켜야 한다
+		if w := chatDirectly(g, c, image); w.Code != 400 {
+			t.Errorf("%s, 서비스 한도 있음: 응답 = %d %s", onLimit, w.Code, w.Body)
+		}
+		nextLog(t, logs)
 	}
 }

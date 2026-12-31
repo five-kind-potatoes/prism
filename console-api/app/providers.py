@@ -13,7 +13,7 @@ router = APIRouter(
     prefix="/providers", dependencies=[Depends(require_admin)], tags=["공급사 키"]
 )
 
-ProviderName = Literal["openai", "anthropic"]
+ProviderName = Literal["openai", "anthropic", "gemini"]
 
 
 class NewProviderKey(BaseModel):

@@ -16,12 +16,16 @@ import (
 
 // caller는 요청을 보낸 팀과 서비스다.
 type caller struct {
-	KeyID   int64
-	TeamID  int64
-	Team    string
-	Service string
-	Aliases []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
-	Limits  limits
+	KeyID     int64
+	OwnerID   int64 // 서비스를 운영하는 팀. 분당 한도를 이 팀으로 센다
+	TeamID    int64 // 돈을 내는 팀. 처음에는 운영하는 팀이고, findPayer가 직원의 팀으로 바꾼다
+	Team      string
+	ServiceID int64 // 배포하는 동안 이전 버전의 콘솔이 발급한 키는 서비스가 없어 0이다
+	Service   string
+	BilledTo  string
+	AccountID int64    // 금액을 한도에 셀 직원. 처음에는 직원용 키의 주인이고, 서비스의 키면 0이다
+	Aliases   []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
+	Limits    limits
 }
 
 func (c caller) canUse(alias string) bool {
@@ -44,15 +48,18 @@ func findCallerInDB(db *pgxpool.Pool) findCaller {
 		var revoked, expired bool
 		l := &c.Limits
 		err := db.QueryRow(ctx, `
-			SELECT api_keys.id, teams.id, teams.name, api_keys.name, api_keys.allowed_aliases,
+			SELECT api_keys.id, teams.id, teams.name, COALESCE(services.id, 0), api_keys.name, api_keys.allowed_aliases,
 			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false),
 			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
-			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute
+			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute,
+			       (services.monthly_limit_usd * 100000000)::bigint, COALESCE(services.billed_to, ''), COALESCE(api_keys.account_id, 0)
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
+			LEFT JOIN services ON services.id = api_keys.service_id
 			WHERE api_keys.key_hash = $1`, keyHash,
-		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.Service, &c.Aliases, &revoked, &expired,
-			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM)
+		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
+			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID)
+		c.OwnerID = c.TeamID
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return caller{}, errKeyNotFound
@@ -162,7 +169,7 @@ func anthropicErrorType(status int, kind, code string) string {
 		return "not_found_error"
 	case status == http.StatusRequestEntityTooLarge:
 		return "request_too_large"
-	case status == http.StatusTooManyRequests || kind == "rate_limit_error" || code == "budget_exceeded":
+	case status == http.StatusTooManyRequests || kind == "rate_limit_error" || code == "budget_exceeded" || code == "service_limit_exceeded" || code == "employee_limit_exceeded":
 		return "rate_limit_error"
 	case status >= 400 && status < 500:
 		return "invalid_request_error"

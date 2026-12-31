@@ -22,8 +22,11 @@ export function ModelPage() {
   )
 }
 
+type KeyedProvider = 'openai' | 'anthropic' | 'gemini'
+const KEYED_PROVIDERS: readonly KeyedProvider[] = ['openai', 'anthropic', 'gemini']
+
 function ProviderKeys({ loaded }: { loaded: Loading<ProviderKey[]> }) {
-  const [open, setOpen] = useState<{ provider: 'openai' | 'anthropic'; isNew: boolean } | null>(null)
+  const [open, setOpen] = useState<{ provider: KeyedProvider; isNew: boolean } | null>(null)
   const { data } = loaded
   return (
     <section className="card">
@@ -32,7 +35,7 @@ function ProviderKeys({ loaded }: { loaded: Loading<ProviderKey[]> }) {
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
         <ul className="rows">
-          {(['openai', 'anthropic'] as const).map((provider) => {
+          {KEYED_PROVIDERS.map((provider) => {
             const key = data.find((k) => k.provider === provider)
             return (
               <li key={provider} className="row provider-row">
@@ -63,7 +66,7 @@ function ProviderKeys({ loaded }: { loaded: Loading<ProviderKey[]> }) {
   )
 }
 
-function ProviderKeyDialog({ provider, isNew, onClose }: { provider: 'openai' | 'anthropic'; isNew: boolean; onClose: () => void }) {
+function ProviderKeyDialog({ provider, isNew, onClose }: { provider: KeyedProvider; isNew: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [key, setKey] = useState('')
   const { isSending, error, setError, send } = useSend()

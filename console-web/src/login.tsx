@@ -41,6 +41,9 @@ export function can(permission: Permission, teamId?: number): boolean {
   return teams === null || (teams !== undefined && (teamId === undefined || teams.includes(teamId)))
 }
 
+/** 전체 관리자만 할 수 있는 일에 쓴다 */
+export const isAdmin = () => me?.role === 'admin'
+
 /** 화면이 권한에 따라 다르게 읽을 때 쓴다. 권한이 없으면 서버를 부르지 않는다 */
 export const ifCan = <T,>(permission: Permission, load: () => Promise<T>, other: T): Promise<T> => (can(permission) ? load() : Promise.resolve(other))
 
