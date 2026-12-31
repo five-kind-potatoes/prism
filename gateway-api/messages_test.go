@@ -208,30 +208,34 @@ func TestMessagesSecurityAndValidation(t *testing.T) {
 		w.WriteHeader(200)
 	}, nil)
 
-	// 1. prism-auto가 아닌 고정 별칭 지정은 /v1/messages에서 400 거부(Auto Router 강제)
+	// 1. 기존 고정 별칭(prism-smart 등)으로 들어와도 400으로 끊지 않고 prism-auto로 무중단 라우팅한다
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
 		"model":"prism-smart","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
 	}`))
 	req1.Header.Set("x-api-key", "prism-key")
 	resp1, _ := http.DefaultClient.Do(req1)
-	b1, _ := io.ReadAll(resp1.Body)
 	resp1.Body.Close()
-	if resp1.StatusCode != 400 || !strings.Contains(string(b1), `"type":"error"`) || !strings.Contains(string(b1), "prism-auto") {
-		t.Errorf("비-auto 별칭 응답 = %d %s", resp1.StatusCode, b1)
+	if resp1.Header.Get("X-Prism-Routed-Alias") != "prism-smart" {
+		t.Errorf("기존 고정 별칭이 Auto Router로 라우팅되지 않음: status=%d header=%q", resp1.StatusCode, resp1.Header.Get("X-Prism-Routed-Alias"))
+	}
+	e1 := nextLog(t, logs)
+	if e1.Requested != "prism-auto" {
+		t.Errorf("기존 고정 별칭 요청이 prism-auto로 기록되지 않음: %+v", e1)
 	}
 
-	// 2. count_tokens에서도 비-auto 별칭은 400 거부
+	// 2. count_tokens도 기존 고정 별칭을 400으로 막지 않고 prism-auto로 라우팅한다
 	req2, _ := http.NewRequest("POST", baseURL+"/v1/messages/count_tokens", strings.NewReader(`{
 		"model":"prism-smart","messages":[{"role":"user","content":"안녕"}]
 	}`))
 	req2.Header.Set("x-api-key", "prism-key")
 	resp2, _ := http.DefaultClient.Do(req2)
 	resp2.Body.Close()
-	if resp2.StatusCode != 400 {
-		t.Errorf("count_tokens 비-auto 응답 = %d", resp2.StatusCode)
+	if resp2.StatusCode == 400 {
+		t.Errorf("count_tokens가 기존 고정 별칭을 400으로 차단함: %d", resp2.StatusCode)
 	}
 
 	// 3. 실제 API 키가 담긴 요청은 공급사 호출 전 차단(400) + 로그 기록
+	calledUpstream = false
 	req3, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
 		"model":"prism-auto","max_tokens":100,"messages":[{"role":"user","content":"AWS 키 AKIAIOSFODNN7EXAMPLE 확인해줘"}]
 	}`))

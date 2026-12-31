@@ -144,16 +144,20 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 		}
 	})
 
-	// 1. prism-auto가 아닌 고정 별칭 지정은 /v1/responses에서 400 거부(Auto Router 강제)
+	// 1. 기존 고정 별칭(prism-codex 등)으로 들어와도 400으로 끊지 않고 prism-auto로 무중단 라우팅한다
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
 		"model":"prism-codex","input":"안녕"
 	}`))
 	req1.Header.Set("Authorization", "Bearer prism-key")
 	resp1, _ := http.DefaultClient.Do(req1)
 	resp1.Body.Close()
-	if resp1.StatusCode != 400 {
-		t.Errorf("비-auto 별칭 응답 = %d", resp1.StatusCode)
+	if resp1.StatusCode == 400 || resp1.Header.Get("X-Prism-Routed-Alias") != "prism-codex" {
+		t.Errorf("기존 고정 별칭 무중단 라우팅 실패: status=%d header=%q", resp1.StatusCode, resp1.Header.Get("X-Prism-Routed-Alias"))
 	}
+	if e1 := nextLog(t, logs); e1.Requested != "prism-auto" {
+		t.Errorf("기존 고정 별칭 요청이 prism-auto로 기록되지 않음: %+v", e1)
+	}
+	calledModels = nil
 
 	// 2. 예산 차단 팀에서 web_search_preview 같은 과금 예측 불가 툴은 거부
 	req2, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{

@@ -47,11 +47,8 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "model에 모델 이름을 적어야 합니다")
 		return
 	}
-	alias = stripClaudeContextSuffix(alias)
-	if alias != autoAlias {
-		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "Claude Code·Codex에서는 Auto Router(prism-auto)만 사용할 수 있습니다")
-		return
-	}
+	// 기존 고정 별칭을 쓰는 사용자도 배포 직후 끊기지 않도록 prism-auto로 자동 라우팅한다.
+	_ = stripClaudeContextSuffix(alias)
 	caller := callerFrom(r.Context())
 	if !caller.canUse(autoAlias) {
 		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)

@@ -134,16 +134,14 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 		return
 	}
-	if req.Alias != autoAlias {
-		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "Claude Code·Codex에서는 Auto Router(prism-auto)만 사용할 수 있습니다")
-		return
-	}
-
+	// Claude Code·Codex는 Auto Router(prism-auto)로 일원화한다.
+	// 이미 고정 별칭(prism-smart, prism-fast 등)을 설정해 둔 기존 사용자가 배포 직후 400으로 끊기지 않도록
+	// 어떤 별칭이 들어오더라도 거부하지 않고 prism-auto로 자동 라우팅한다.
 	entry := requestLog{
 		ID:        id,
 		Caller:    callerFrom(r.Context()),
 		Prism:     prismInfo{Task: req.Task},
-		Alias:     req.Alias,
+		Alias:     autoAlias,
 		Requested: autoAlias,
 		Stream:    req.Stream,
 	}
