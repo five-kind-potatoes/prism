@@ -16,7 +16,7 @@ CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 FROM python:3.12-slim AS exporter
 WORKDIR /export
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
-    torch transformers tokenizers onnx
+    torch transformers tokenizers onnx onnxruntime
 COPY scripts/export_onnx.py ./export_onnx.py
 ARG ROUTER_MODEL_ID=dragonkue/multilingual-e5-small-ko-v2
 RUN python export_onnx.py --model-id "${ROUTER_MODEL_ID}" --output-dir /model
