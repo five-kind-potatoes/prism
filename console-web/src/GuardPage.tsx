@@ -104,7 +104,7 @@ function Detail({
             <TextSearch size={16} aria-hidden /> 문장 시험
           </button>
           <button onClick={() => setOpen('pick')}>
-            <ListChecks size={16} aria-hidden /> 대상 고르기
+            <ListChecks size={16} aria-hidden /> 검사 대상 선택
           </button>
         </span>
       </div>

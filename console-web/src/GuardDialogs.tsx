@@ -665,7 +665,7 @@ export function PickItems({
 }) {
   const [picked, setPicked] = useState(old.map(({ id }) => id))
   return (
-    <Dialog title={`${name || '이름 없음'} 대상 고르기`} onClose={onClose}>
+    <Dialog title={`${name || '이름 없음'} 검사 대상 선택`} onClose={onClose}>
       <div className="rail-form">
         <PickList items={items} picked={picked} onPick={setPicked} />
         <div className="security-actions">
