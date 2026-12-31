@@ -833,7 +833,15 @@ def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
                     two_teams[0]["id"],
                 ),
                 **dict.fromkeys(
-                    ("request_id", "review_id", "guardrail_id", "item_id"), 1
+                    (
+                        "request_id",
+                        "review_id",
+                        "guardrail_id",
+                        "item_id",
+                        "server_id",
+                        "perm_id",
+                    ),
+                    1,
                 ),
                 alias="a",
                 provider="p",
