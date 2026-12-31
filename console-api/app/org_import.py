@@ -1,5 +1,6 @@
 """조직도를 한 번에 올린다. 이름으로 찾아, 없으면 등록하고 있으면 위 조직만 고친다.
 
+올린 조직의 이름과 위 조직은 인사 시스템에서 받은 것으로 보고, 콘솔에서 바꾸지 못하게 한다.
 파일에 없는 조직은 건드리지 않는다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
 """
 
@@ -53,10 +54,12 @@ def is_loop(name: str, parents: dict[str, str | None]) -> bool:
 
 def plan(cur, chart: OrgChart) -> list[OrgResult]:
     cur.execute(
-        "SELECT t.name, p.name AS parent FROM teams t"
+        "SELECT t.name, p.name AS parent, t.hr_synced_at FROM teams t"
         " LEFT JOIN teams p ON p.id = t.parent_id"
     )
-    before = {row["name"]: row["parent"] for row in cur}
+    found = cur.fetchall()
+    before = {row["name"]: row["parent"] for row in found}
+    synced = {row["name"] for row in found if row["hr_synced_at"]}
     counts = Counter(row.name for row in chart.rows)
     # 파일대로 바꾼 뒤의 조직도. 위 조직이 파일의 아래쪽에 있어도 된다
     after = before | {row.name: row.parent or None for row in chart.rows}
@@ -86,6 +89,9 @@ def plan(cur, chart: OrgChart) -> list[OrgResult]:
             message = f"위 조직 {before[row.name] or '없음'} → {parent or '없음'}"
         else:
             status = "same"
+        if status in ("changed", "same") and row.name not in synced:
+            status = "changed"  # 처음 받으면 값이 같아도 잠긴다
+            message = ", ".join(filter(None, [message, "이제 파일로만 변경"]))
         results.append(OrgResult(name=row.name, status=status, message=message))
     return results
 
@@ -120,5 +126,9 @@ def import_chart(body: OrgChart) -> list[OrgResult]:
                 for row in body.rows
                 if status[row.name] != "same"
             ],
+        )
+        cur.execute(
+            "UPDATE teams SET hr_synced_at = now() WHERE name = ANY(%s)",
+            (list(status),),
         )
         return results

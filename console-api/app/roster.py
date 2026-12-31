@@ -1,6 +1,7 @@
 """직원 명단을 한 번에 올린다. 사번으로 찾아, 없으면 등록하고 있으면 바뀐 값만 고친다.
 
 명단에 없는 직원은 건드리지 않는다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
+올린 직원의 이메일, 팀, 직위는 인사 시스템에서 받은 것으로 보고, 콘솔에서 바꾸지 못하게 한다.
 비밀번호는 만들지 않는다. SSO가 없는 회사는 사용자관리에서 직원마다 만든다.
 """
 
@@ -78,7 +79,7 @@ def plan(cur, roster: Roster) -> tuple[list[RowResult], list[dict]]:
         for table, found in ids.items()
     }
     cur.execute(
-        "SELECT id, employee_no, name, email, team_id, position_id,"
+        "SELECT id, employee_no, name, email, team_id, position_id, hr_synced_at,"
         " EXISTS (SELECT 1 FROM console_roles WHERE account_id = a.id) AS has_role"
         " FROM login_accounts a"
     )
@@ -116,6 +117,9 @@ def plan(cur, roster: Roster) -> tuple[list[RowResult], list[dict]]:
             diff = {k: v for k, v in after.items() if v is not None and v != before[k]}
             status = "changed" if diff else "same"
             message = describe(before, diff, names)
+            if before["hr_synced_at"] is None:  # 처음 받으면 값이 같아도 잠긴다
+                status = "changed"
+                message = ", ".join(filter(None, [message, "이제 파일로만 변경"]))
             if diff:
                 changes.append({"id": before["id"], "diff": diff})
         results.append(
@@ -186,5 +190,9 @@ def import_roster(body: Roster) -> list[RowResult]:
             " VALUES (%(employee_no)s, %(name)s, %(email)s, %(team_id)s,"
             " %(position_id)s)",
             [change for change in changes if not change["id"]],
+        )
+        cur.execute(
+            "UPDATE login_accounts SET hr_synced_at = now() WHERE employee_no = ANY(%s)",
+            ([result.employee_no for result in results],),
         )
         return results

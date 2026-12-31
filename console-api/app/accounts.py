@@ -134,6 +134,8 @@ class Account(BaseModel):
     position: str | None
     is_active: bool  # 지금 로그인할 수 있는지. 기간이 지난 사용 중지는 true다
     suspended_through: date | None  # 사용 중지의 마지막 날. 비어 있으면 풀 때까지
+    # 직원 명단 파일로 받은 시각. 있으면 이메일, 팀, 직위를 바꿀 수 없다
+    hr_synced_at: datetime | None
     created_at: datetime
 
 
@@ -156,7 +158,7 @@ class AdminAction(BaseModel):
 
 COLUMNS = SQL(
     """
-    id, employee_no, email, name, team_id, position_id, created_at, {},
+    id, employee_no, email, name, team_id, position_id, hr_synced_at, created_at, {},
     {role} AS role,
     ARRAY(SELECT r.team_id FROM console_roles r WHERE account_id = a.id
           ORDER BY r.team_id) AS scope_ids,
@@ -346,6 +348,17 @@ def set_roles(body: RoleChange, request: Request) -> list[Account]:
         return [Account(**row) for row in cur]
 
 
+def refuse_hr(cur, account_id: int) -> None:
+    """인사 시스템에서 받은 정보는 전체 관리자도 바꿀 수 없다. 사용 중지는 할 수 있다."""
+    cur.execute("SELECT hr_synced_at FROM login_accounts WHERE id = %s", (account_id,))
+    row = cur.fetchone()
+    if row and row["hr_synced_at"]:
+        raise HTTPException(
+            409,
+            "인사 시스템에서 받은 직원 정보는 변경 불가. 직원 명단 다시 올리기 필요.",
+        )
+
+
 @router.patch("/{account_id}", summary="계정의 팀, 직위, 사용 여부 변경")
 def change_account(
     account_id: AccountId, body: AccountChange, request: Request
@@ -360,6 +373,8 @@ def change_account(
         moved = body.model_dump(
             include={"team_id", "position_id", "email"}, exclude_unset=True
         )
+        if moved:
+            refuse_hr(cur, account_id)
         try:
             for column, value in moved.items():
                 cur.execute(

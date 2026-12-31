@@ -110,3 +110,29 @@ def test_한_줄이라도_틀리면_아무것도_바꾸지_않는다(mark):
 
 def test_전체_관리자만_올린다(mark):
     assert TestClient(app).post("/accounts/import", json={}).status_code == 401
+
+
+def test_명단으로_받은_직원은_파일로만_바꾸고_중지는_할_수_있다(mark):
+    new = row(mark, 1) | {"team_id": None}
+    made = root.post("/accounts", json=new).json()
+    url = f"/accounts/{made['id']}"
+    assert made["hr_synced_at"] is None
+    assert root.patch(url, json={"email": f"a@{mark}.kr"}).is_success
+
+    # 손으로 등록한 계정도 명단에 있으면, 값이 같아도 그때부터 잠긴다
+    [result] = send([row(mark, 1)], "/preview").json()
+    assert (result["status"], result["message"]) == ("changed", "이제 파일로만 변경")
+    assert statuses([row(mark, 1)], "") == ["changed"]
+    assert statuses([row(mark, 1)]) == ["same"]
+    for change in ({"team_id": None}, {"position_id": None}, {"email": None}):
+        assert root.patch(url, json=change).status_code == 409, change
+    assert root.patch(url, json={"email": None, "is_active": False}).status_code == 409
+    locked = saved(mark)["1"]
+    assert locked["hr_synced_at"] and locked["is_active"]
+    assert locked["email"] == f"a@{mark}.kr"
+
+    assert root.patch(url, json={"is_active": False}).is_success
+    assert root.patch(url, json={"is_active": True}).is_success
+    assert root.post(f"{url}/reset-password").is_success
+    assert statuses([row(mark, 1, team=f"{mark} 가")], "") == ["changed"]
+    assert saved(mark)["1"]["team"] == f"{mark} 가"

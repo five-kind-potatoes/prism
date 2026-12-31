@@ -96,3 +96,27 @@ def test_줄_수와_권한을_확인한다(mark):
     many = [(str(i), "") for i in range(MAX_ROWS + 1)]
     assert send(mark, many, "/preview").status_code == 422
     assert TestClient(app).post("/teams/import", json={}).status_code == 401
+
+
+def test_파일로_받은_조직은_파일로만_바꾼다(mark):
+    made = root.post("/teams", json={"name": f"{mark}회사"}).json()
+    other = root.post("/teams", json={"name": f"{mark}직접 등록"}).json()
+    [result] = send(mark, [("회사", "")], "/preview").json()
+    assert (result["status"], result["message"]) == ("changed", "이제 파일로만 변경")
+    assert statuses(mark, [("회사", "")], "") == ["changed"]
+    assert statuses(mark, [("회사", "")]) == ["same"]
+
+    url = f"/teams/{made['id']}"
+    assert root.patch(url, json={"name": f"{mark}새 이름"}).status_code == 409
+    assert root.put(f"{url}/parent", json={"parent_id": other["id"]}).status_code == 409
+    assert root.delete(url).status_code == 409
+    assert saved(mark) == {"회사": None, "직접 등록": None}
+
+    # 파일에 없는 조직은 계속 바꿀 수 있고, 받은 조직의 아래에도 둘 수 있다
+    url = f"/teams/{other['id']}"
+    assert root.put(f"{url}/parent", json={"parent_id": made["id"]}).is_success
+    assert root.patch(url, json={"name": f"{mark}새 이름"}).is_success
+    assert root.delete(url).status_code == 204
+    # 예산과 한도는 인사 정보가 아니라 바꿀 수 있다
+    limits = {"monthly_budget_usd": "10"}
+    assert root.patch(f"/teams/{made['id']}/limits", json=limits).is_success

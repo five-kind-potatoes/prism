@@ -41,7 +41,7 @@ export type Me = { employee_no: string; name: string; role: Role; team: string |
 export type Position = { id: number; name: string }
 export type Place = { team_id: number | null; position_id: number | null }
 /** scope_ids는 역할을 맡은 조직. 그 아래 조직도 모두 맡지만 여기에는 없다 */
-export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; scope_ids: number[]; created_at: string }
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; scope_ids: number[]; /** 직원 명단 파일로 받은 시각. 있으면 이메일, 팀, 직위를 바꿀 수 없다 */ hr_synced_at: string | null; created_at: string }
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
@@ -149,6 +149,8 @@ export type Team = {
   tokens_per_minute: number
   /** 재무 시스템에서 정한 예산을 파일로 받은 시각. 있으면 금액을 바꿀 수 없다 */
   budget_synced_at: string | null
+  /** 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다 */
+  hr_synced_at: string | null
   created_at: string
 }
 

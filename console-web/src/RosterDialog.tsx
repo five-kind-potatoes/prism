@@ -20,7 +20,7 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
       note={(results, isDone) => isDone && hasPasswords && results.some(({ status }) => status === 'new') && <p className="notice warn">신규 직원 비밀번호 미발급.</p>}
       onClose={onClose}
     >
-      <p className="muted">필수 항목: 사번, 이름</p>
+      <p className="muted">필수 항목: 사번, 이름. 올린 직원의 이메일, 팀, 직위는 파일로만 변경 가능.</p>
       <p className="roster-form">
         <a href={ROSTER_FORM} download="직원명단_서식.csv">
           <Download size={16} aria-hidden /> CSV 서식 다운로드

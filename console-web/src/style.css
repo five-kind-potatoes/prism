@@ -723,8 +723,9 @@ button.budget-pick::after { content: ''; position: absolute; inset: 0; } /* 줄 
 .budget-shares { display: grid; gap: 6px; margin: 12px 0 0; padding: 12px; border-radius: 8px; background: var(--ground); }
 .budget-shares dd { margin: 0; }
 .budget-detail .budget-about { margin: 0 0 8px; }
+.hr-lock { white-space: nowrap; }
 .budget-suggest { padding: 12px; border-radius: 8px; background: var(--ground); }
-.budget-lock { display: flex; align-items: center; gap: 6px; }
+.budget-lock, .hr-lock { display: flex; align-items: center; gap: 6px; }
 .budget-used { font-size: var(--size-l); }
 .budget-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding-block: 8px; }
 .budget-item-amount { text-align: right; }

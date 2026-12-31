@@ -1,6 +1,7 @@
 import { Download, Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { consoleApi, type Team } from './consoleApi'
+import { HrLock } from './HrLock'
 import { ImportDialog } from './ImportDialog'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -89,9 +90,13 @@ export function TeamPage() {
                   </td>
                   {isAdmin() && (
                     <td>
-                      <button aria-label={`${team.name} 변경`} onClick={() => setEditing(team)}>
-                        변경
-                      </button>
+                      {team.hr_synced_at ? (
+                        <HrLock at={team.hr_synced_at} />
+                      ) : (
+                        <button aria-label={`${team.name} 변경`} onClick={() => setEditing(team)}>
+                          변경
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
@@ -151,7 +156,7 @@ function OrgImportDialog({ teams, onClose }: { teams: Place[]; onClose: () => vo
       }}
       onClose={onClose}
     >
-      <p className="muted">필수 항목: 조직명, 위 조직. 맨 위 조직은 위 조직을 비워 둬요. 이미 있는 조직은 위 조직만 바뀌어요.</p>
+      <p className="muted">필수 항목: 조직명, 위 조직. 맨 위 조직은 위 조직을 비워 둬요. 이미 있는 조직은 위 조직만 바뀌어요. 올린 조직은 파일로만 바꿀 수 있어요.</p>
       <p className="roster-form">
         <a href={ORG_FORM} download="조직도_서식.csv">
           <Download size={16} aria-hidden /> CSV 서식 다운로드

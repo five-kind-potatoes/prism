@@ -52,6 +52,8 @@ class Team(BaseModel):
     tokens_per_minute: int
     # 재무 시스템에서 정한 예산을 파일로 받은 시각. 있으면 금액을 바꿀 수 없다
     budget_synced_at: datetime | None
+    # 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다
+    hr_synced_at: datetime | None
     created_at: datetime
 
 
@@ -102,7 +104,7 @@ class IssuedKey(Key):
 TEAM_COLUMNS = SQL(
     """
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
-    requests_per_minute, tokens_per_minute, budget_synced_at, created_at
+    requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at, created_at
     """
 )
 
@@ -166,6 +168,19 @@ def insert_key(
     return IssuedKey(**cur.fetchone(), key=key)
 
 
+def refuse_hr(cur, team_id: int) -> None:
+    """인사 시스템에서 받은 조직은 전체 관리자도 바꿀 수 없다. 올리는 도중이면 기다린다."""
+    cur.execute("SELECT hr_synced_at FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+    row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "팀을 찾을 수 없습니다")
+    if row["hr_synced_at"]:
+        raise HTTPException(
+            409,
+            "인사 시스템에서 받은 조직은 바꿀 수 없습니다. 조직도를 다시 올려 주세요",
+        )
+
+
 @router.post("", status_code=201, tags=["팀"], summary="팀 등록")
 def create_team(body: NewTeam) -> Team:
     try:
@@ -202,18 +217,16 @@ def rename_team(team_id: TeamId, body: NewTeam) -> Team:
     """키, 예산, 사용 기록은 팀 번호로 이어져 있어 그대로다. 전체 관리자만 할 수 있다."""
     try:
         with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+            refuse_hr(cur, team_id)
             cur.execute(
                 SQL("UPDATE teams SET name = %s WHERE id = %s RETURNING {}").format(
                     TEAM_COLUMNS
                 ),
                 (body.name, team_id),
             )
-            row = cur.fetchone()
+            return Team(**cur.fetchone())
     except errors.UniqueViolation as error:
         raise HTTPException(409, "같은 이름의 팀이 이미 있습니다") from error
-    if row is None:
-        raise HTTPException(404, "팀을 찾을 수 없습니다")
-    return Team(**row)
 
 
 @router.delete("/{team_id}", status_code=204, tags=["팀"], summary="팀 지우기")
@@ -223,9 +236,7 @@ def delete_team(team_id: TeamId) -> None:
     키와 사용 기록이 있는 팀을 지우면 지난 비용을 누가 냈는지 알 수 없게 된다.
     """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT 1 FROM teams WHERE id = %s FOR UPDATE", (team_id,))
-        if cur.fetchone() is None:
-            raise HTTPException(404, "팀을 찾을 수 없습니다")
+        refuse_hr(cur, team_id)
         cur.execute(
             """
             SELECT EXISTS (SELECT 1 FROM teams WHERE parent_id = %(id)s) AS "아래 조직",
@@ -256,6 +267,7 @@ def set_parent(team_id: TeamId, body: Parent) -> Team:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         # 두 사람이 동시에 서로의 아래로 옮겨 물고 도는 일이 없게 한 명씩 바꾼다
         cur.execute("LOCK TABLE teams IN SHARE ROW EXCLUSIVE MODE")
+        refuse_hr(cur, team_id)
         cur.execute(
             "SELECT count(*) AS found, %(parent)s IN (SELECT id FROM org_members(%(id)s))"
             " AS is_below FROM teams WHERE id IN (%(id)s, %(parent)s)",

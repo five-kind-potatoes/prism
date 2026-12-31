@@ -2,6 +2,7 @@ import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Place, type Position, type Team } from './consoleApi'
 import { dayLabel, exactTime } from './format'
+import { HrLock } from './HrLock'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
@@ -110,9 +111,13 @@ export function AccountPage({ myNo }: { myNo: string }) {
                 </td>
                 <td>
                   <span className="account-buttons">
-                    <button aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
-                      정보 변경
-                    </button>
+                    {account.hr_synced_at ? (
+                      <HrLock at={account.hr_synced_at} />
+                    ) : (
+                      <button aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
+                        정보 변경
+                      </button>
+                    )}
                     {account.is_company_linked && (
                       <button
                         disabled={isSending}
