@@ -130,7 +130,8 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
 }
 
 function TrialView({ items, result: { result, parts, message } }: Trial) {
-  const masked = [...new Set(parts.flatMap(({ item }) => (item !== null && items[item].act === 'mask' ? [items[item].name] : [])))]
+  const masked: Record<string, number> = {}
+  for (const { item } of parts) if (item !== null && items[item].act === 'mask') masked[items[item].name] = (masked[items[item].name] ?? 0) + 1
   return (
     <>
       <div className="row">
@@ -176,7 +177,13 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
         <>
           {/* 챗봇에는 뜨지 않는 내용이라 제목을 직원 안내와 다르게 둔다 */}
           <h3>LLM 전송</h3>
-          <blockquote>{result === 'mask' ? `${masked.join(', ')} 가린 뒤 LLM에 전송` : '가린 값 없이 그대로 LLM에 전송'}</blockquote>
+          <blockquote>
+            {result === 'mask'
+              ? `${Object.entries(masked)
+                  .map(([name, count]) => `${name} ${count}건`)
+                  .join(', ')} 가린 뒤 LLM에 전송`
+              : '가린 값 없이 그대로 LLM에 전송'}
+          </blockquote>
         </>
       )}
     </>
