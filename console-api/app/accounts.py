@@ -134,6 +134,7 @@ class Account(BaseModel):
     position: str | None
     is_active: bool  # 지금 로그인할 수 있는지. 기간이 지난 사용 중지는 true다
     suspended_through: date | None  # 사용 중지의 마지막 날. 비어 있으면 풀 때까지
+    left_at: datetime | None  # 직원 명단에서 빠져 퇴사 처리한 시각
     # 직원 명단 파일로 받은 시각. 있으면 이메일, 팀, 직위를 바꿀 수 없다
     hr_synced_at: datetime | None
     created_at: datetime
@@ -158,7 +159,7 @@ class AdminAction(BaseModel):
 
 COLUMNS = SQL(
     """
-    id, employee_no, email, name, team_id, position_id, hr_synced_at, created_at, {},
+    id, employee_no, email, name, team_id, position_id, hr_synced_at, left_at, created_at, {},
     {role} AS role,
     ARRAY(SELECT r.team_id FROM console_roles r WHERE account_id = a.id
           ORDER BY r.team_id) AS scope_ids,
@@ -393,7 +394,10 @@ def change_account(
                 UPDATE login_accounts
                 SET is_active = COALESCE(%(is_active)s, is_active),
                     suspended_through = CASE WHEN %(is_active)s::boolean IS NULL
-                        THEN suspended_through ELSE %(through)s::date END
+                        THEN suspended_through ELSE %(through)s::date END,
+                    -- 다시 켜거나 기간을 정해 중지하면 퇴사한 사람이 아니다
+                    left_at = CASE WHEN %(is_active)s OR %(through)s::date IS NOT NULL
+                        THEN NULL ELSE left_at END
                 WHERE id = %(id)s RETURNING {} AS is_active
                 """
             ).format(CAN_LOG_IN),

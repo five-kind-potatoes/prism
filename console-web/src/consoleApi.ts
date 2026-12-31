@@ -41,17 +41,18 @@ export type Me = { employee_no: string; name: string; role: Role; team: string |
 export type Position = { id: number; name: string }
 export type Place = { team_id: number | null; position_id: number | null }
 /** scope_ids는 역할을 맡은 조직. 그 아래 조직도 모두 맡지만 여기에는 없다 */
-export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; scope_ids: number[]; /** 직원 명단 파일로 받은 시각. 있으면 이메일, 팀, 직위를 바꿀 수 없다 */ hr_synced_at: string | null; created_at: string }
+export type Account = Place & { id: number; employee_no: string; login_id: string | null; email: string | null; is_company_linked: boolean; name: string; role: Role; team: string | null; position: string | null; is_active: boolean; /** 사용 중지의 마지막 날. 비어 있으면 풀 때까지 */ suspended_through: string | null; scope_ids: number[]; /** 직원 명단에서 빠져 퇴사 처리한 시각 */ left_at: string | null; /** 직원 명단 파일로 받은 시각. 있으면 이메일, 팀, 직위를 바꿀 수 없다 */ hr_synced_at: string | null; created_at: string }
 /** 직원 명단의 한 줄. 이메일, 팀, 직위는 비워 두면 지금 값을 그대로 둔다 */
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
-export type RosterRow = { employee_no: string; name: string; email: string; team: string; position: string }
+export type RosterRow = { employee_no: string; name: string; email: string; team_code: string; team: string; position: string }
 /** 파일을 올리면 한 줄이 어떻게 되는지 */
-export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error'; message: string }
+export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)일 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
 export type RosterResult = ImportResult & { employee_no: string }
-/** parent가 비어 있으면 맨 위 조직이다 */
 /** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
-export type BudgetRow = { name: string; budget: string }
-export type OrgRow = { name: string; parent: string }
+export type BudgetRow = { code: string; name: string; budget: string }
+/** parent는 위 조직의 코드다. 비어 있으면 맨 위 조직이다 */
+export type OrgRow = { code: string; name: string; parent: string }
+export type OrgResult = ImportResult & { code: string }
 /** 회사 로그인에서 직원을 찾는 값 */
 export type MatchBy = 'email' | 'employee_no'
 export type LoginSettings = {
@@ -151,6 +152,10 @@ export type Team = {
   budget_synced_at: string | null
   /** 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다 */
   hr_synced_at: string | null
+  /** 인사 시스템의 조직 코드. 콘솔에서 등록한 조직이면 null */
+  code: string | null
+  /** 조직도 파일에서 빠져 없어진 조직으로 처리한 시각 */
+  closed_at: string | null
   created_at: string
 }
 
@@ -370,15 +375,15 @@ export const consoleApi = {
   /** team_ids가 null이면 각자 자기가 속한 조직을 맡는다 */
   setRoles: (body: { account_ids: number[]; role: Role; team_ids: number[] | null }) => call<Account[]>('PUT', '/accounts/roles', body),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
-  importRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import', { rows }),
+  importRoster: (rows: RosterRow[], gone: number[]) => call<RosterResult[]>('POST', '/accounts/import', { rows, gone }),
   /** 전체 관리자만 할 수 있다 */
   renameTeam: (teamId: number, name: string) => call<Team>('PATCH', `/teams/${teamId}`, { name }),
   /** 아래 조직, 직원, 키, 사용 기록이 있으면 서버가 거절한다 */
   deleteTeam: (teamId: number) => call<void>('DELETE', `/teams/${teamId}`),
   previewBudgets: (rows: BudgetRow[]) => call<ImportResult[]>('POST', '/budgets/import/preview', { rows }),
   importBudgets: (rows: BudgetRow[]) => call<ImportResult[]>('POST', '/budgets/import', { rows }),
-  previewOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import/preview', { rows }),
-  importOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import', { rows }),
+  previewOrgChart: (rows: OrgRow[]) => call<OrgResult[]>('POST', '/teams/import/preview', { rows }),
+  importOrgChart: (rows: OrgRow[], gone: number[]) => call<OrgResult[]>('POST', '/teams/import', { rows, gone }),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),
   positions: () => call<Position[]>('GET', '/positions'),
   createPosition: (name: string) => call<Position>('POST', '/positions', { name }),

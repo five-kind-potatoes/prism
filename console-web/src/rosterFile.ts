@@ -6,12 +6,13 @@ const COLUMNS: Record<keyof RosterRow, string[]> = {
   employee_no: ['사번', '사원번호', '직원번호'],
   name: ['이름', '성명', '직원명', '사원명'],
   email: ['회사이메일', '이메일', '메일', 'email', 'e-mail'],
+  team_code: ['조직코드', '조직번호', '부서코드', '부서번호', '팀코드'],
   team: ['팀', '팀명', '부서', '부서명', '소속'],
   position: ['직위', '직급', '직책'],
 }
 
 /** 칸 이름만 있는 빈 서식. 예시 직원을 넣으면 그대로 등록될 수 있어 넣지 않는다. 맨 앞의 BOM이 있어야 엑셀에서 한글이 깨지지 않는다 */
-export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF사번,이름,회사 이메일,팀,직위\r\n')}`
+export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF사번,이름,회사 이메일,조직 코드,팀,직위\r\n')}`
 
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 옛 한글 방식(CP949)일 때가 많다 */
 export async function readRosterFile(file: File): Promise<string> {
@@ -63,5 +64,5 @@ export async function readRoster(file: File): Promise<RosterRow[]> {
   if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번", "이름" 항목 필요.')
   if (rows.length === 0) throw new Error('등록할 직원 없음.')
   const cell = (row: string[], key: keyof RosterRow) => row[at(key)] ?? ''
-  return rows.map((row) => ({ employee_no: cell(row, 'employee_no'), name: cell(row, 'name'), email: cell(row, 'email'), team: cell(row, 'team'), position: cell(row, 'position') }))
+  return rows.map((row) => ({ employee_no: cell(row, 'employee_no'), name: cell(row, 'name'), email: cell(row, 'email'), team_code: cell(row, 'team_code'), team: cell(row, 'team'), position: cell(row, 'position') }))
 }

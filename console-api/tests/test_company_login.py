@@ -435,7 +435,8 @@ def test_https가_아닌_주소는_받지_않는다(company, monkeypatch):
 def test_전체_관리자만_로그인_설정을_다룬다(company):
     set_password_on(True)
     account = make()
-    team = root.get("/teams").json()[0]["id"]
+    name = f"test-{uuid.uuid4()}"
+    team = root.post("/teams", json={"name": name}).json()["id"]
     body = {"account_ids": [account["id"]], "role": "developer", "team_ids": [team]}
     assert root.put("/accounts/roles", json=body).is_success
     browser = TestClient(app)
@@ -443,3 +444,4 @@ def test_전체_관리자만_로그인_설정을_다룬다(company):
     assert browser.post("/auth/login", json=body | {"app": "console"}).is_success
     assert browser.get("/login-settings").status_code == 403
     assert browser.post("/login-settings/test").status_code == 403
+    assert root.delete(f"/teams/{team}").is_success

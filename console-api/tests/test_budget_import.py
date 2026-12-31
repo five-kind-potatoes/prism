@@ -134,6 +134,30 @@ def test_아래_조직만_올려도_본부의_직속_예산을_다시_계산한�
     assert saved(ids)["팀"] == (None, 150)
 
 
+def test_조직_코드로_먼저_찾는다(org):
+    mark, ids = org
+    with connect() as conn:
+        conn.execute("UPDATE teams SET code = %s WHERE id = %s", (mark, ids["팀"]))
+    rows = [{"code": mark, "name": "옛날 이름", "budget": "7"}]
+    [result] = root.post("/budgets/import", json={"rows": rows}).json()
+    assert (result["name"], result["status"]) == (f"{mark}팀", "changed")
+    assert saved(ids)["팀"] == (None, 7)
+    rows = [{"code": "없는코드", "name": f"{mark}팀", "budget": "7"}]
+    [result] = root.post("/budgets/import/preview", json={"rows": rows}).json()
+    assert result["status"] == "error"
+
+
+def test_없어진_조직의_예산은_본부의_직속_예산으로_돌아온다(org):
+    mark, ids = org
+    send(mark, [("본부", "400"), ("팀", "60")])
+    with connect() as conn:
+        conn.execute("UPDATE teams SET closed_at = now() WHERE id = %s", (ids["팀"],))
+    result = send(mark, [("본부", "400")]).json()
+    assert result[1]["message"] == "없어진 조직, $60 → $0"
+    assert saved(ids)["본부"] == (400, 400)
+    assert saved(ids)["팀"] == (None, 0)
+
+
 def log_in(mark, teams, role):
     """역할을 준 직원으로 로그인한 브라우저"""
     token = uuid.uuid4().hex
@@ -165,9 +189,9 @@ def log_in(mark, teams, role):
 )
 def test_회사_전체를_맡은_예산_관리자만_올린다(org, role, is_whole, status):
     mark, ids = org
+    # 맨 위 조직이 둘이면, 하나만 맡아서는 회사 전체가 아니다
+    ids["다른 회사"] = root.post("/teams", json={"name": f"{mark}다른"}).json()["id"]
     tops = [t["id"] for t in root.get("/teams").json() if t["parent_id"] is None]
     client = log_in(mark, tops if is_whole else [ids["회사"], ids["본부"]], role)
-    if not is_whole and tops == [ids["회사"]]:
-        pytest.skip("맨 위 조직이 시험용 하나뿐이다")
     for path in ("/preview", ""):
         assert send(mark, [("팀", "1")], path, client).status_code == status

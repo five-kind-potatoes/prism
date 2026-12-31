@@ -68,6 +68,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
     <section className="card budget-detail" aria-labelledby="budget-org">
       {line.length > 0 && <p className="small muted">{line.join(' › ')}</p>}
       <h2 id="budget-org">{org.name}</h2>
+      {team.closed_at && <p className="notice warn small">인사 시스템의 조직도에서 없어진 조직이에요. 예산 파일을 다시 올리면 이 예산은 0이 돼요.</p>}
       {synced && (
         <p className="small muted budget-lock">
           <Lock size={14} aria-hidden /> 재무 시스템에서 받은 예산 · {dayLabel(synced)}

@@ -56,6 +56,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - 한 팀에서 지금 쓰는 키끼리는 이름이 겹칠 수 없습니다. 폐기하거나 교체한 키는 예외라서, 교체하는 동안 새 키와 옛 키가 같은 이름을 씁니다.
 - `api_keys.allowed_aliases`가 비어 있으면 모든 별칭을 쓸 수 있습니다. 배열이라서 `model_aliases`와 외래 키로 연결되지 않습니다.
 - `teams.parent_id`는 위 조직입니다. 본부와 회사도 `teams`의 한 줄입니다. `org_line(번호)`는 그 조직부터 맨 위까지, `org_members(번호)`는 그 조직과 아래 모두를 돌려주는 DB 함수입니다.
+- `teams.code`는 인사 시스템의 조직 코드입니다. `hr_synced_at`이 있는 조직과 직원은 파일로만 바꿉니다. 파일에서 빠지면 지우지 않고 `teams.closed_at`(없어진 조직)과 `login_accounts.left_at`(퇴사)에 시각을 적습니다.
 - `teams.monthly_budget_usd`는 그 팀이 직접 내는 비용만, `teams.org_budget_usd`는 아래 조직까지 합친 비용을 막습니다. 뒤의 것이 비어 있으면 확인하지 않습니다.
 - `teams.on_limit`은 예산을 넘었을 때의 동작입니다. `block`은 차단, `downgrade`는 80%부터 `low_cost_alias`로 전환하고 100%에서 차단, `notify`는 알림만입니다. `downgrade`면 `low_cost_alias`가 꼭 있어야 합니다.
 

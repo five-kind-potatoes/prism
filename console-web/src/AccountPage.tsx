@@ -106,7 +106,8 @@ export function AccountPage({ myNo }: { myNo: string }) {
                 <td data-label="직위">{account.position ?? '-'}</td>
                 <td data-label="콘솔 역할">{account.role === 'employee' ? '-' : roleName(account.role)}</td>
                 <td data-label="상태">
-                  {account.is_active ? '사용 중' : <span className="muted">중지</span>}
+                  {account.is_active ? '사용 중' : <span className="muted">{account.left_at ? '퇴사' : '중지'}</span>}
+                  {account.left_at && <span className="small muted policy-note">{dayLabel(account.left_at)} 처리</span>}
                   {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
                 </td>
                 <td>
@@ -138,7 +139,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
                         비밀번호 {account.login_id ? '재설정' : '발급'}
                       </button>
                     )}
-                    {!account.is_active && (
+                    {!account.is_active && !account.left_at && (
                       <button disabled={isSending} aria-label={`${account.name} 계정 중지 기간 변경`} onClick={() => setSuspending(account)}>
                         기간 변경
                       </button>

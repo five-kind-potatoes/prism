@@ -1,7 +1,8 @@
 """조직별 월 예산을 한 번에 올린다. 재무 시스템(SAP 등)에서 정한 금액을 옮길 때 쓴다.
 
-이름으로 찾아 금액을 바꾸고, 콘솔에서 손으로 바꾸지 못하게 잠근다. 다시 올리면 바뀐다.
-파일에 없는 조직과 금액이 빈 줄은 그대로 둔다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
+조직 코드로 찾아 금액을 바꾸고(코드 칸이 없으면 이름으로 찾는다), 콘솔에서 손으로 바꾸지 못하게 잠근다. 다시 올리면 바뀐다.
+파일에 없는 조직과 금액이 빈 줄은 그대로 둔다. 없어진 조직의 예산만 0으로 돌려
+본부의 직속 예산이 맞게 한다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
 """
 
 import re
@@ -30,7 +31,8 @@ BUDGET = TypeAdapter(Budget)
 
 
 class BudgetRow(BaseModel):
-    name: Cell
+    code: Cell = ""  # 조직 코드. 있으면 조직명은 보지 않는다
+    name: Cell = ""
     budget: Cell = ""  # 달러. "$1,200"처럼 적어도 된다
 
 
@@ -72,6 +74,7 @@ class Org:
     total: Decimal | None  # org_budget_usd
     is_org: bool  # 화면과 같게, 아래 조직이 있거나 조직 전체 예산을 정한 곳
     is_synced: bool
+    is_closed: bool  # 조직도에서 없어진 조직
 
     @property
     def amount(self) -> Decimal | None:
@@ -84,11 +87,28 @@ def read_orgs(cur) -> dict[str, Org]:
         SELECT name, id, parent_id, monthly_budget_usd AS own, org_budget_usd AS total,
                org_budget_usd IS NOT NULL OR EXISTS (
                    SELECT 1 FROM teams c WHERE c.parent_id = t.id) AS is_org,
-               budget_synced_at IS NOT NULL AS is_synced
+               budget_synced_at IS NOT NULL AS is_synced,
+               closed_at IS NOT NULL AS is_closed
         FROM teams t
         """
     )
     return {row.pop("name"): Org(**row) for row in cur}
+
+
+def find_names(cur, body: Budgets) -> Budgets:
+    """조직 코드를 적은 줄은 지금 등록된 이름으로 바꾼다."""
+    cur.execute("SELECT code, name FROM teams WHERE code IS NOT NULL")
+    names = {row["code"]: row["name"] for row in cur}
+    return Budgets(
+        rows=[
+            row.model_copy(
+                update={"name": names.get(row.code, f"{row.name} ({row.code})".strip())}
+            )
+            if row.code
+            else row
+            for row in body.rows
+        ]
+    )
 
 
 def given(org: Org, children: dict[int | None, list[Org]]) -> Decimal:
@@ -113,11 +133,11 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
     for row in body.rows:
         org = after.get(row.name)
         if not row.name:
-            errors[row.name] = "조직명 입력 필요"
+            errors[row.name] = "조직 코드나 조직명 입력 필요"
         elif counts[row.name] > 1:
-            errors[row.name] = "파일 내 조직명 중복"
+            errors[row.name] = "파일 내 조직 중복"
         elif org is None:
-            errors[row.name] = "등록되지 않은 조직"
+            errors[row.name] = "등록되지 않은 조직. 조직도 먼저 올리기"
         elif not row.budget:
             continue
         elif (amount := read_amount(row.budget)) is None:
@@ -137,6 +157,16 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
     listed = {row.name for row in body.rows}
     # 고친 예산이 없는 본부는 건드리지 않는다. 한 번 어긋난 본부 때문에 다른 본부까지 막히지 않게 한다
     touched = {name for row in body.rows if row.budget and (name := row.name) in after}
+    closed = [
+        name
+        for name, org in after.items()
+        if org.is_closed and name not in listed and not children.get(org.id)
+        if org.is_synced and org.amount
+    ]
+    for name in closed:
+        org = after[name]
+        org.own, org.total = Decimal(0), None if org.total is None else Decimal(0)
+    touched |= set(closed)
     for name in list(touched):
         above = after[name].parent_id
         while above and names[above] not in touched:
@@ -167,6 +197,9 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
         else:
             result = ("changed", describe(before[row.name], after[row.name], children))
         results.append(BudgetResult(name=row.name, status=result[0], message=result[1]))
+    for name in closed:
+        message = f"없어진 조직, {show(before[name].amount)} → $0"
+        results.append(BudgetResult(name=name, status="changed", message=message))
     return results, [after[name] for name in touched if before[name] != after[name]]
 
 
@@ -194,7 +227,7 @@ def describe(before: Org, after: Org, children: dict) -> str:
 def preview_budgets(body: Budgets) -> list[BudgetResult]:
     """아무것도 바꾸지 않고, 올리면 어떻게 되는지 줄마다 알려 준다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        return plan(cur, body)[0]
+        return plan(cur, find_names(cur, body))[0]
 
 
 @router.post("", summary="예산 올리기")
@@ -203,6 +236,7 @@ def import_budgets(body: Budgets) -> list[BudgetResult]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         # 미리 본 뒤에 다른 사람이 바꿨을 수 있어, 잠그고 다시 확인한다
         cur.execute("LOCK TABLE teams IN SHARE ROW EXCLUSIVE MODE")
+        body = find_names(cur, body)
         results, changes = plan(cur, body)
         if wrong := sum(result.status == "error" for result in results):
             raise HTTPException(409, f"오류 {wrong}건으로 반영 취소.")

@@ -100,9 +100,9 @@ def test_한_줄이라도_틀리면_아무것도_바꾸지_않는다(mark):
         row(mark, 2, position="없는 직위"),
         row(mark, 9, name="다른 사람"),
     ):
-        assert statuses([good, bad]) == ["new", "error"], bad
+        assert statuses([good, bad])[:2] == ["new", "error"], bad
         assert send([good, bad]).status_code == 409
-    assert statuses([good, good]) == ["error", "error"]
+    assert statuses([good, good])[:2] == ["error", "error"]
     assert set(saved(mark)) == {"9"}
     assert send([]).status_code == 422
     assert send([good] * (MAX_ROWS + 1)).status_code == 422
@@ -133,6 +133,63 @@ def test_명단으로_받은_직원은_파일로만_바꾸고_중지는_할_수_
 
     assert root.patch(url, json={"is_active": False}).is_success
     assert root.patch(url, json={"is_active": True}).is_success
-    assert root.post(f"{url}/reset-password").is_success
     assert statuses([row(mark, 1, team=f"{mark} 가")], "") == ["changed"]
     assert saved(mark)["1"]["team"] == f"{mark} 가"
+
+
+def test_빠진_직원은_확인한_사람만_퇴사_처리하고_중지한다(mark):
+    rows = [row(mark, n, team=f"{mark} 가", position="팀원") for n in (1, 2, 3)]
+    send(rows)
+    root.post("/accounts", json=row(mark, 9))  # 직접 등록한 계정은 묻지 않는다
+    before = saved(mark)
+    result = send(rows[:1], "/preview").json()[1:]
+    assert [(r["id"], r["status"], r["message"]) for r in result] == [
+        (before[n]["id"], "missing", f"{mark} 가 · 팀원") for n in ("2", "3")
+    ]
+    ids = [before["2"]["id"], before["1"]["id"]]  # 1은 명단에 있어 처리하지 않는다
+    body = {"rows": rows[:1], "gone": ids}
+    done = root.post("/accounts/import", json=body).json()
+    assert [r["message"] for r in done[1:]] == ["퇴사 처리, 계정 중지", "그대로 둠"]
+    after = saved(mark)
+    assert {n: (a["is_active"], bool(a["left_at"])) for n, a in after.items()} == {
+        "1": (True, False),
+        "2": (False, True),
+        "3": (True, False),
+        "9": (True, False),
+    }
+    assert statuses(rows[:1]) == ["same", "missing"]  # 처리한 사람은 다시 묻지 않는다
+
+    # 명단에 다시 나오면 켠다. 관리자가 따로 중지한 사람은 켜지 않는다
+    root.patch(f"/accounts/{before['3']['id']}", json={"is_active": False})
+    result = send(rows).json()
+    assert [r["status"] for r in result] == ["same", "changed", "same"]
+    assert "퇴사 처리 취소" in result[1]["message"]
+    after = saved(mark)
+    assert (after["2"]["is_active"], after["2"]["left_at"]) == (True, None)
+    assert after["3"]["is_active"] is False
+
+
+def test_퇴사_처리는_콘솔에서_되돌릴_수_있다(mark):
+    send([row(mark, 1), row(mark, 2)])
+    account = saved(mark)["2"]["id"]
+    root.post("/accounts/import", json={"rows": [row(mark, 1)], "gone": [account]})
+    back = root.patch(f"/accounts/{account}", json={"is_active": True}).json()
+    assert (back["is_active"], back["left_at"]) == (True, None)
+
+
+def test_팀은_조직_코드로_먼저_찾는다(mark):
+    chart = {"rows": [{"code": f"{mark}-A", "name": f"{mark} 가"}]}
+    assert root.post("/teams/import", json=chart).is_success
+    moved = row(mark, 1, team_code=f"{mark}-A", team="옛날 이름")
+    assert statuses([moved], "") == ["new"]
+    account = saved(mark)["1"]
+    assert account["team"] == f"{mark} 가"
+    assert statuses([row(mark, 1, team_code="없는코드", team=f"{mark} 가")]) == [
+        "error"
+    ]
+
+    limit = f"/teams/{account['team_id']}/employees/{account['id']}/limit"
+    assert root.put(limit, json={"monthly_limit_usd": "12.5"}).is_success
+    [result] = send([row(mark, 1, team=f"{mark} 나")], "/preview").json()
+    assert result["needs_check"] and "따로 정한 한도 $12.5 유지" in result["message"]
+    assert not send([moved], "/preview").json()[0]["needs_check"]

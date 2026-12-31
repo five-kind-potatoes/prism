@@ -10,17 +10,26 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
       title="직원 명단 올리기"
       doneTitle="명단 등록 완료"
       unit="명"
-      action="등록"
+      action="반영"
       accept=".xlsx,.csv,.tsv,.txt"
       fileKind="엑셀(.xlsx) 또는 CSV"
       read={readRoster}
       preview={consoleApi.previewRoster}
       upload={consoleApi.importRoster}
       sub={(result) => result.employee_no || '사번 없음'}
-      note={(results, isDone) => isDone && hasPasswords && results.some(({ status }) => status === 'new') && <p className="notice warn">신규 직원 비밀번호 미발급.</p>}
+      gone={{ ask: (count) => `명단에 없는 ${count}명을 퇴사 처리하고 계정 중지`, note: '사용 기록은 남고, 계정은 지우지 않아요. 직접 등록한 계정은 묻지 않아요.' }}
+      note={(results, isDone) => {
+        const moved = results.filter((result) => result.needs_check).length
+        return (
+          <>
+            {isDone && hasPasswords && results.some(({ status }) => status === 'new') && <p className="notice warn">신규 직원 비밀번호 미발급.</p>}
+            {moved > 0 && <p className="notice warn">따로 정한 한도가 있는 직원 {moved}명 이동. 새 팀에 맞는 금액인지 예산 배분에서 확인 필요.</p>}
+          </>
+        )
+      }}
       onClose={onClose}
     >
-      <p className="muted">필수 항목: 사번, 이름. 올린 직원의 이메일, 팀, 직위는 파일로만 변경 가능.</p>
+      <p className="muted">필수 항목: 사번, 이름. 팀은 조직 코드로 찾고, 없으면 팀 이름으로 찾음. 올린 직원의 이메일, 팀, 직위는 파일로만 변경 가능.</p>
       <p className="roster-form">
         <a href={ROSTER_FORM} download="직원명단_서식.csv">
           <Download size={16} aria-hidden /> CSV 서식 다운로드

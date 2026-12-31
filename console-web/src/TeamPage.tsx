@@ -35,7 +35,7 @@ export function TeamPage() {
   const { data } = loaded
   const [isOpen, setIsOpen] = useState(false)
   const [isImportOpen, setIsImportOpen] = useState(false)
-  const [editing, setEditing] = useState<Place | null>(null)
+  const [editing, setEditing] = useState<Team | null>(null)
   const { tree, shown, closed, toggle, toggleAll } = useOrgTree(data ?? [])
   return (
     <section className="card">
@@ -80,7 +80,12 @@ export function TeamPage() {
               return (
                 <tr key={team.id} className={below.length > 0 ? 'org-parent' : undefined}>
                   <th scope="row">
-                    <OrgName node={node} isClosed={closed.has(team.id)} onToggle={() => toggle(team.id)} />
+                    <OrgName node={node} isClosed={closed.has(team.id)} onToggle={() => toggle(team.id)}>
+                      <span>
+                        {team.name} {team.code && <span className="small muted org-code">{team.code}</span>}
+                        {team.closed_at && <span className="tag">없어진 조직</span>}
+                      </span>
+                    </OrgName>
                   </th>
                   <td data-label="직원">
                     <Count value={isAdmin() ? sum((t) => t.people) : null} unit="명" />
@@ -90,7 +95,11 @@ export function TeamPage() {
                   </td>
                   {isAdmin() && (
                     <td>
-                      {team.hr_synced_at ? (
+                      {team.closed_at ? (
+                        <button aria-label={`${team.name} 지우기`} onClick={() => setEditing(team)}>
+                          지우기
+                        </button>
+                      ) : team.hr_synced_at ? (
                         <HrLock at={team.hr_synced_at} />
                       ) : (
                         <button aria-label={`${team.name} 변경`} onClick={() => setEditing(team)}>
@@ -137,7 +146,7 @@ export function TeamPage() {
 }
 
 /** 엑셀 조직도로 조직을 한 번에 등록하고 잇는다 */
-function OrgImportDialog({ teams, onClose }: { teams: Place[]; onClose: () => void }) {
+function OrgImportDialog({ teams, onClose }: { teams: Team[]; onClose: () => void }) {
   const [before] = useState(teams) // 올린 뒤에도 올리기 전의 목록과 비교한다
   return (
     <ImportDialog
@@ -150,13 +159,20 @@ function OrgImportDialog({ teams, onClose }: { teams: Place[]; onClose: () => vo
       read={readOrgFile}
       preview={consoleApi.previewOrgChart}
       upload={consoleApi.importOrgChart}
+      sub={(result) => result.code}
+      gone={{ ask: (count) => `파일에 없는 ${count}개를 없어진 조직으로 표시`, note: '예산과 사용 기록은 남아요. 직원과 Prism 키도 그대로라서 옮길 것이 있는지 확인해 주세요.' }}
       note={(results) => {
-        const others = before.filter((team) => !results.some(({ name }) => name === team.name))
-        return others.length > 0 && <p className="small muted">파일에 없어 그대로 두는 조직: {others.map(({ name }) => name).join(', ')}</p>
+        const others = before.filter((team) => !team.hr_synced_at && !results.some(({ name }) => name === team.name))
+        return (
+          <>
+            {results.some((result) => result.needs_check) && <p className="notice warn">조직이 새로 생기거나 옮겨지거나 없어져요. 본부 예산은 자동으로 바뀌지 않으니 예산 파일도 다시 올려 주세요.</p>}
+            {others.length > 0 && <p className="small muted">직접 등록해서 그대로 두는 조직: {others.map(({ name }) => name).join(', ')}</p>}
+          </>
+        )
       }}
       onClose={onClose}
     >
-      <p className="muted">필수 항목: 조직명, 위 조직. 맨 위 조직은 위 조직을 비워 둬요. 이미 있는 조직은 위 조직만 바뀌어요. 올린 조직은 파일로만 바꿀 수 있어요.</p>
+      <p className="muted">필수 항목: 조직 코드, 조직명, 위 조직 코드. 맨 위 조직은 위 조직 코드를 비워 둬요. 코드가 같으면 이름과 위 조직이 바뀌어요. 올린 조직은 파일로만 바꿀 수 있어요.</p>
       <p className="roster-form">
         <a href={ORG_FORM} download="조직도_서식.csv">
           <Download size={16} aria-hidden /> CSV 서식 다운로드
@@ -168,11 +184,11 @@ function OrgImportDialog({ teams, onClose }: { teams: Place[]; onClose: () => vo
 }
 
 /** 이름과 위 조직을 바꾸거나 지운다. 전체 관리자만 연다 */
-function EditDialog({ team, teams, onClose }: { team: Place; teams: Place[]; onClose: () => void }) {
+function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(team.name)
   const [parent, setParent] = useState(team.parent_id ?? 0)
-  const [isDeleting, setIsDeleting] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(team.closed_at !== null) // 없어진 조직은 지울 수만 있다
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()

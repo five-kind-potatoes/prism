@@ -724,6 +724,8 @@ button.budget-pick::after { content: ''; position: absolute; inset: 0; } /* 줄 
 .budget-shares dd { margin: 0; }
 .budget-detail .budget-about { margin: 0 0 8px; }
 .hr-lock { white-space: nowrap; }
+.notice.import-gone { display: grid; gap: 8px; }
+.org-code { margin-right: 6px; }
 .budget-suggest { padding: 12px; border-radius: 8px; background: var(--ground); }
 .budget-lock, .hr-lock { display: flex; align-items: center; gap: 6px; }
 .budget-used { font-size: var(--size-l); }

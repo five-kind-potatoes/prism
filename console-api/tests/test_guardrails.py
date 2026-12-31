@@ -132,9 +132,11 @@ def test_콘솔_역할을_받은_직원도_쓸_수_없다():
             " RETURNING id",
             (f"test-{uuid.uuid4()}",),
         ).fetchone()[0]
+        team = conn.execute(
+            "INSERT INTO teams (name) VALUES (%s) RETURNING id", (only("팀"),)
+        ).fetchone()[0]
         conn.execute(
-            "INSERT INTO console_roles SELECT %s, min(id), 'developer' FROM teams",
-            (account,),
+            "INSERT INTO console_roles VALUES (%s, %s, 'developer')", (account, team)
         )
         conn.execute(
             "INSERT INTO login_sessions"
@@ -149,6 +151,7 @@ def test_콘솔_역할을_받은_직원도_쓸_수_없다():
     finally:
         with connect() as conn:
             conn.execute("DELETE FROM login_accounts WHERE id = %s", (account,))
+            conn.execute("DELETE FROM teams WHERE id = %s", (team,))
 
 
 def test_항목_하나를_여러_가드레일에_담는다(new, new_item):
