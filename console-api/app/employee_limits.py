@@ -69,6 +69,29 @@ class DefaultLimit(BaseModel):
     default_user_limit_usd: Budget | None  # null을 보내면 기본 한도를 없앤다
 
 
+class KeyOwner(BaseModel):
+    id: int
+    employee_no: str
+    name: str
+    team_id: int
+
+
+@router.get("/key-owners", summary="직원용 키를 받을 수 있는 직원")
+def list_key_owners(teams: AllowedTeams) -> list[KeyOwner]:
+    """키를 발급하는 사람은 예산을 볼 수 없어, 한도와 사용량 없이 이름만 보낸다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SQL(
+                "SELECT id, employee_no, name, team_id FROM login_accounts"
+                " WHERE team_id IS NOT NULL AND {}"
+                " AND (%(teams)s::bigint[] IS NULL OR team_id = ANY(%(teams)s))"
+                " ORDER BY name, employee_no"
+            ).format(CAN_LOG_IN),
+            {"teams": teams},
+        )
+        return [KeyOwner(**row) for row in cur]
+
+
 @router.get("/employee-limits", summary="직원별 한도와 이번 달 사용량")
 def list_employee_limits(teams: AllowedTeams) -> list[EmployeeUsage]:
     """팀이 있고 사용 중인 직원만 보낸다."""

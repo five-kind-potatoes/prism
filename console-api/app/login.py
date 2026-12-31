@@ -11,8 +11,9 @@ from pydantic import BaseModel, Field, SecretStr
 from app.auth import (
     CAN_LOG_IN,
     COOKIES,
-    PERMISSION_LIST,
     PLACE,
+    ROLE,
+    SCOPE,
     Actor,
     App,
     Teams,
@@ -53,7 +54,7 @@ class Me(BaseModel):
     team: str | None
     position: str | None
     expires_in: int  # 로그인이 끝날 때까지 남은 초. 화면이 남은 시간을 보여준다
-    permissions: dict[str, Teams]  # 권한마다 적용되는 팀 번호. null이면 회사 전체
+    permissions: dict[str, Teams]  # 권한마다 적용되는 조직 번호. null이면 회사 전체
 
 
 class MyUsage(BaseModel):
@@ -153,7 +154,7 @@ def start_session(
         cur.execute(
             SQL(
                 """
-                SELECT id, employee_no, name, role, {}, {} AS permissions,
+                SELECT id, employee_no, name, {} AS role, {}, {},
                        %(seconds)s AS expires_in
                 FROM login_accounts a
                 WHERE id = %(id)s AND {}
@@ -162,7 +163,7 @@ def start_session(
                       WHERE account_id = a.id AND password_hash = %(hash)s))
                 FOR SHARE OF a
                 """
-            ).format(PLACE, PERMISSION_LIST, CAN_LOG_IN),
+            ).format(ROLE, PLACE, SCOPE, CAN_LOG_IN),
             {
                 "id": account_id,
                 "hash": password_hash,
@@ -174,7 +175,7 @@ def start_session(
             raise WRONG
         actor = make_actor(row)
         if app == "console" and not can_open_console(actor):
-            raise HTTPException(403, "콘솔 권한 없음. 전체 관리자에게 권한 요청 필요.")
+            raise HTTPException(403, "콘솔 역할 없음. 전체 관리자에게 역할 요청 필요.")
         cur.execute("DELETE FROM login_sessions WHERE expires_at < now()")
         cur.execute(
             "INSERT INTO login_sessions (token_hash, account_id, app, expires_at)"

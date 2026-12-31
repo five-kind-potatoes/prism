@@ -199,20 +199,27 @@ def test_만료된_로그인은_통하지_않는다(make):
     assert browser.get("/teams").status_code == 401
 
 
-@pytest.mark.parametrize("change", [{"role": "employee"}, {"is_active": False}])
-def test_권한을_내리거나_계정을_끄면_바로_막는다(make, change):
+def give(account, role, *team_ids):
+    """역할을 준다. 조직을 적지 않으면 자기가 속한 조직을 맡는다."""
+    body = {"account_ids": [account["id"]], "role": role}
+    if team_ids:
+        body["team_ids"] = list(team_ids)
+    return root.put("/accounts/roles", json=body)
+
+
+@pytest.mark.parametrize("is_role", [True, False])
+def test_역할을_내리거나_계정을_끄면_바로_막는다(make, is_role):
     account, password = make("admin")
     browser, _ = log_in(account, password)
-    response = root.patch(f"/accounts/{account['id']}", json=change)
-    assert response.json() == account | change
+    if is_role:
+        changed = give(account, "employee").json()
+        assert changed == [account | {"role": "employee"}]
+    else:
+        path = f"/accounts/{account['id']}"
+        changed = root.patch(path, json={"is_active": False}).json()
+        assert changed == account | {"is_active": False}
     assert browser.get("/teams").status_code == 401
     assert log_in(account, password)[1].status_code in (401, 403)
-
-
-def grant(account, *permissions):
-    """(권한, 팀 번호 목록 또는 None)을 받아 직원에게 준다."""
-    body = [{"permission": p, "team_ids": teams} for p, teams in permissions]
-    return root.patch(f"/accounts/{account['id']}", json={"permissions": body})
 
 
 @pytest.fixture
@@ -223,109 +230,189 @@ def two_teams():
         conn.execute("DELETE FROM teams WHERE name = ANY(%s)", (names,))
 
 
-def test_직원은_받은_권한만큼만_콘솔을_쓴다(make, two_teams):
-    account, password = make()
-    mine, other = (team["id"] for team in two_teams)
-    given = grant(account, ("budget.edit", [mine]))
-    assert given.status_code == 200, given.text
-    # 바꾸기를 주면 같은 팀의 보기도 함께 준다
-    assert given.json()["permissions"] == [
-        {"permission": "budget.edit", "team_ids": [mine]},
-        {"permission": "budget.view", "team_ids": [mine]},
-    ]
-    browser, response = log_in(account, password)
-    assert response.json()["permissions"] == {
-        "budget.edit": [mine],
-        "budget.view": [mine],
-    }
+@pytest.fixture
+def org():
+    """본부 아래 팀, 팀 아래 파트가 있고 옆에 다른 본부가 있다."""
+    mark = uuid.uuid4()
+    ids = []
+    with connect() as conn:
+        for name, parent in (("본부", None), ("팀", 0), ("파트", 1), ("옆", None)):
+            ids.append(
+                conn.execute(
+                    "INSERT INTO teams (name, parent_id) VALUES (%s, %s) RETURNING id",
+                    (f"{name}-{mark}", None if parent is None else ids[parent]),
+                ).fetchone()[0]
+            )
+    yield ids
+    with connect() as conn:
+        for team in reversed(ids):
+            conn.execute(
+                "UPDATE login_accounts SET team_id = NULL WHERE team_id = %s", (team,)
+            )
+            conn.execute("DELETE FROM teams WHERE id = %s", (team,))
 
-    assert [team["id"] for team in browser.get("/teams").json()] == [mine]
-    assert [usage["team_id"] for usage in browser.get("/usage").json()] == [mine]
-    limits = {"monthly_budget_usd": "10"}
-    changed = browser.patch(f"/teams/{mine}/limits", json=limits)
-    assert changed.status_code == 200, changed.text
+
+def test_예산_관리자는_맡은_조직과_그_아래만_다룬다(make, org):
+    account, password = make()
+    top, team, part, other = org
+    given = give(account, "budget_manager", team)
+    assert given.status_code == 200, given.text
+    assert given.json()[0]["role"] == "budget_manager"
+    assert given.json()[0]["scope_ids"] == [team]
+    browser, response = log_in(account, password)
+    assert response.json()["role"] == "budget_manager"
+    assert {k: sorted(v) for k, v in response.json()["permissions"].items()} == {
+        "budget.view": [team, part],
+        "budget.edit": [team, part],
+        "budget.total": [part],
+        "stats.view": [team, part],
+    }
+    for path in ("/teams", "/usage"):
+        key = "id" if path == "/teams" else "team_id"
+        assert {row[key] for row in browser.get(path).json()} == {team, part}
+
+    # 맡은 조직에 내려온 예산은 위에서만 바꾸고, 그 안에서 나누는 것은 직접 한다
+    for number, status in ((top, 403), (team, 403), (part, 200), (other, 403)):
+        path = f"/teams/{number}"
+        limits = {"monthly_budget_usd": "10"}
+        assert browser.patch(f"{path}/limits", json=limits).status_code == status
+        total = {"org_budget_usd": "10"}
+        assert browser.put(f"{path}/org-budget", json=total).status_code == status
+    for number, status in ((top, 403), (team, 200), (part, 200), (other, 403)):
+        body = {"default_user_limit_usd": 1}
+        changed = browser.put(f"/teams/{number}/employee-limit", json=body)
+        assert changed.status_code == status
+
     for method, path in [
-        ("PATCH", f"/teams/{other}/limits"),
-        ("GET", f"/teams/{other}/usage"),
-        ("GET", f"/teams/{mine}/keys"),
+        ("GET", f"/teams/{top}/usage"),
+        ("GET", f"/teams/{team}/keys"),
         ("GET", "/keys"),
         ("GET", "/requests"),
-        ("GET", "/stats/usage?start=2026-01-01&end=2026-01-02"),
         ("GET", "/models"),
         ("GET", "/accounts"),
+        ("PUT", "/accounts/roles"),
         ("GET", "/admin-actions"),
-        ("PATCH", f"/accounts/{account['id']}"),
+        ("POST", "/teams"),
     ]:
-        body = limits if method != "GET" else None
-        assert browser.request(method, path, json=body).status_code == 403, path
+        assert browser.request(method, path).status_code == 403, path
 
-    name = str(uuid.uuid4())
-    assert browser.post("/teams", json={"name": name}).status_code == 403
-
-    # 권한을 모두 거두면 콘솔에서 나가고 다시 들어올 수 없다
-    assert grant(account).json()["permissions"] == []
+    # 역할을 거두면 콘솔에서 나가고 다시 들어올 수 없다
+    assert give(account, "employee").json()[0]["scope_ids"] == []
     assert browser.get("/teams").status_code == 401
     assert log_in(account, password)[1].status_code == 403
 
 
+def test_개발자는_맡은_조직의_키와_사용_기록과_모델을_본다(make, org):
+    account, password = make()
+    top, _, part, other = org
+    give(account, "developer", top)
+    browser, _ = log_in(account, password)
+    for number, status in ((top, 201), (part, 201), (other, 403)):
+        body = {"name": "시험", "expires_in_days": 30}
+        made = browser.post(f"/teams/{number}/keys", json=body)
+        assert made.status_code == status
+    try:
+        assert {key["team_id"] for key in browser.get("/keys").json()} == {top, part}
+        assert browser.get("/requests").json() == []
+        # 직원용 키를 발급할 때 고를 직원. 맡은 조직 사람만 이름으로 나온다
+        people = [make()[0] for _ in range(2)]
+        for person, team in zip(people, (part, other)):
+            root.patch(f"/accounts/{person['id']}", json={"team_id": team})
+        assert browser.get("/key-owners").json() == [
+            {k: people[0][k] for k in ("id", "employee_no", "name")} | {"team_id": part}
+        ]
+        assert browser.get("/models").status_code == 200
+        assert browser.post("/models", json={}).status_code == 403
+        assert browser.get("/usage").status_code == 403
+        assert browser.get("/stats/usage").status_code == 403
+        limits = {"monthly_budget_usd": "10"}
+        changed = browser.patch(f"/teams/{part}/limits", json=limits)
+        assert changed.status_code == 403
+    finally:
+        with connect() as conn:
+            for table in ("api_keys", "services"):
+                conn.execute(f"DELETE FROM {table} WHERE team_id = ANY(%s)", (org,))
+
+
+def test_맡은_조직_아래에_새_팀이_생기면_바로_보인다(make, org):
+    account, password = make()
+    top, team, part, other = org
+    give(account, "budget_manager", top, part)
+    browser, response = log_in(account, password)
+    # 위와 아래를 함께 맡아도 아래 조직의 예산은 바꿀 수 있다
+    assert sorted(response.json()["permissions"]["budget.total"]) == [team, part]
+    with connect() as conn:
+        conn.execute("UPDATE teams SET parent_id = %s WHERE id = %s", (part, other))
+    seen = {usage["team_id"] for usage in browser.get("/usage").json()}
+    assert seen == {top, team, part, other}
+
+
+def test_여러_사람에게_각자_속한_조직의_역할을_준다(make, org):
+    people = [make()[0] for _ in range(3)]
+    for account, team in zip(people, org):
+        root.patch(f"/accounts/{account['id']}", json={"team_id": team})
+    ids = [account["id"] for account in people]
+    body = {"account_ids": ids, "role": "budget_manager"}
+    changed = root.put("/accounts/roles", json=body).json()
+    assert {a["id"]: a["scope_ids"] for a in changed} == {
+        number: [team] for number, team in zip(ids, org)
+    }
+    # 한 명이라도 속한 조직이 없으면 아무도 바꾸지 않는다
+    lonely, _ = make()
+    body = {"account_ids": [*ids, lonely["id"]], "role": "developer"}
+    refused = root.put("/accounts/roles", json=body)
+    assert refused.status_code == 422 and lonely["name"] in refused.json()["detail"]
+    after = {a["id"]: a["role"] for a in root.get("/accounts").json()}
+    assert {after[number] for number in ids} == {"budget_manager"}
+
+
 @pytest.fixture
-def leader():
+def position():
     """시험용 직위"""
-    position = root.post("/positions", json={"name": f"시험 {uuid.uuid4()}"}).json()
-    yield position
+    made = root.post("/positions", json={"name": f"시험 {uuid.uuid4()}"}).json()
+    yield made
     with connect() as conn:
         conn.execute(
             "UPDATE login_accounts SET position_id = NULL WHERE position_id = %s",
-            (position["id"],),
+            (made["id"],),
         )
-        conn.execute("DELETE FROM positions WHERE id = %s", (position["id"],))
+        conn.execute("DELETE FROM positions WHERE id = %s", (made["id"],))
 
 
-def give(position, *permissions):
-    """(권한, 회사 전체인지)를 받아 직위에 붙인다."""
-    body = [{"permission": p, "is_company": is_all} for p, is_all in permissions]
-    path = f"/positions/{position['id']}/permissions"
-    return root.put(path, json={"permissions": body})
+def test_직위만으로는_콘솔에_들어올_수_없다(make, org):
+    account, password = make()
+    positions = {p["name"]: p["id"] for p in root.get("/positions").json()}
+    assert list(positions)[:5] == ["CEO", "본부장", "실장", "팀장", "팀원"]
+    # 예전에 직위에 붙여 둔 권한이 DB에 남아 있어도 쓰지 않는다
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO position_permissions VALUES (%s, 'budget.view', true)"
+            " ON CONFLICT DO NOTHING",
+            (positions["CEO"],),
+        )
+    place = {"team_id": org[0], "position_id": positions["CEO"]}
+    try:
+        root.patch(f"/accounts/{account['id']}", json=place)
+        assert log_in(account, password)[1].status_code == 403
+    finally:
+        with connect() as conn:
+            conn.execute(
+                "DELETE FROM position_permissions WHERE position_id = %s",
+                (positions["CEO"],),
+            )
 
 
-def test_직위_권한은_팀과_직위를_따라_바뀐다(two_teams, leader, make):
+def test_역할은_팀을_옮기면_꺼지고_돌아와도_살아나지_않는다(make, org, position):
     account, password = make()
     path = f"/accounts/{account['id']}"
-    first, second = (team["id"] for team in two_teams)
-    given = give(leader, ("budget.edit", False))
-    assert [p["permission"] for p in given.json()["permissions"]] == [
-        "budget.edit",
-        "budget.view",
-    ]
-    # 팀이 없으면 자기 팀 권한도 없다. 회사 전체로 넓어지면 안 된다
-    root.patch(path, json={"position_id": leader["id"]})
-    assert log_in(account, password)[1].status_code == 403
-
+    first, second = org[0], org[3]
     root.patch(path, json={"team_id": first})
-    browser, response = log_in(account, password)
-    assert response.json()["team"] == two_teams[0]["name"]
-    assert response.json()["position"] == leader["name"]
-    assert [usage["team_id"] for usage in browser.get("/usage").json()] == [first]
-
-    root.patch(path, json={"team_id": second})
-    assert [usage["team_id"] for usage in browser.get("/usage").json()] == [second]
-
-    root.patch(path, json={"position_id": None})
-    assert browser.get("/usage").status_code == 401
-
-
-def test_따로_준_권한은_팀을_옮기면_꺼지고_돌아와도_살아나지_않는다(
-    two_teams, leader, make
-):
-    account, password = make()
-    path = f"/accounts/{account['id']}"
-    first, second = (team["id"] for team in two_teams)
-    root.patch(path, json={"team_id": first})
-    grant(account, ("record.view", None))
+    give(account, "developer")
     # 직위만 바뀌거나 같은 팀을 다시 저장하면 그대로 둔다
-    same = root.patch(path, json={"team_id": first, "position_id": leader["id"]})
-    assert len(same.json()["permissions"]) == 1
-    browser, _ = log_in(account, password)
+    place = {"team_id": first, "position_id": position["id"]}
+    assert root.patch(path, json=place).json()["role"] == "developer"
+    browser, response = log_in(account, password)
+    assert response.json()["position"] == position["name"]
     assert browser.get("/requests").status_code == 200
     # 콘솔을 거치지 않고 옮겨도 꺼진다
     with connect() as conn:
@@ -337,39 +424,26 @@ def test_따로_준_권한은_팀을_옮기면_꺼지고_돌아와도_살아나�
     assert browser.get("/requests").status_code == 401
 
 
-def test_직위와_따로_준_권한을_더해서_쓴다(two_teams, leader, make):
-    account, password = make()
-    first, second = (team["id"] for team in two_teams)
-    give(leader, ("budget.view", False))
-    place = {"team_id": first, "position_id": leader["id"]}
-    root.patch(f"/accounts/{account['id']}", json=place)
-    grant(account, ("budget.view", [second]))
-    browser, _ = log_in(account, password)
-    ids = [usage["team_id"] for usage in browser.get("/usage").json()]
-    assert ids == [first, second]
-
-
-def test_쓰고_있는_직위와_팀은_지울_수_없다(two_teams, leader, make):
+def test_쓰고_있는_직위와_팀은_지울_수_없다(two_teams, position, make):
     account, _ = make()
-    place = {"team_id": two_teams[0]["id"], "position_id": leader["id"]}
+    place = {"team_id": two_teams[0]["id"], "position_id": position["id"]}
     root.patch(f"/accounts/{account['id']}", json=place)
-    path = f"/positions/{leader['id']}"
+    path = f"/positions/{position['id']}"
     assert root.delete(path).status_code == 409
     with connect() as conn, pytest.raises(ForeignKeyViolation):
         conn.execute("DELETE FROM teams WHERE id = %s", (two_teams[0]["id"],))
     root.patch(f"/accounts/{account['id']}", json={"position_id": None})
     assert root.delete(path).status_code == 204
-    assert give(leader).status_code == 404
-    assert give(leader, ("model.edit", False)).status_code == 422
     nowhere = {"team_id": 2**62}
     changed = root.patch(f"/accounts/{account['id']}", json=nowhere)
     assert changed.status_code == 422
 
 
-def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
-    account, password = make()
+def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
+    (account, password), (developer, secret) = make(), make()
     mine, other = (team["id"] for team in two_teams)
-    grant(account, *((p, [mine]) for p in BY_TEAM))
+    give(account, "budget_manager", mine)
+    give(developer, "developer", mine)
     for team in (mine, other):
         body = {"name": "시험", "expires_in_days": 30}
         assert root.post(f"/teams/{team}/keys", json=body).status_code == 201
@@ -391,10 +465,11 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
             )
     try:
         browser, _ = log_in(account, password)
+        coder, _ = log_in(developer, secret)
         name = two_teams[0]["name"]
-        assert {key["team_id"] for key in browser.get("/keys").json()} == {mine}
-        assert {log["team"] for log in browser.get("/requests").json()} == {name}
-        assert browser.get(f"/requests?team_id={other}").json() == []
+        assert {key["team_id"] for key in coder.get("/keys").json()} == {mine}
+        assert {log["team"] for log in coder.get("/requests").json()} == {name}
+        assert coder.get(f"/requests?team_id={other}").json() == []
         assert {a["team"] for a in browser.get("/budget-alerts").json()} == {name}
         assert {s["team_id"] for s in browser.get("/services").json()} == {mine}
         services = {s["team_id"]: s["id"] for s in root.get("/services").json()}
@@ -418,7 +493,7 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
             hidden = conn.execute(
                 "SELECT id FROM request_logs WHERE team_id = %s", (other,)
             ).fetchone()[0]
-        assert browser.get(f"/requests/{hidden}").status_code == 404
+        assert coder.get(f"/requests/{hidden}").status_code == 404
         assert root.get(f"/requests/{hidden}").status_code == 200
     finally:
         with connect() as conn:
@@ -428,35 +503,24 @@ def test_팀별_목록에는_권한이_있는_팀만_나온다(make, two_teams):
                 )
 
 
-def test_회사_전체_권한은_모든_팀에_통한다(make, two_teams):
-    account, password = make()
-    grant(account, ("key.view", None), ("model.edit", None))
-    browser, _ = log_in(account, password)
-    ids = {team["id"] for team in browser.get("/teams").json()}
-    assert {team["id"] for team in two_teams} <= ids
-    assert browser.get("/models").status_code == 200
-    path = f"/teams/{two_teams[0]['id']}/keys"
-    assert browser.get(path).status_code == 200
-    assert browser.post(path, json={"name": "a"}).status_code == 403
-
-
-def test_줄_수_없는_권한은_거부한다(make, two_teams):
+def test_줄_수_없는_역할은_거부한다(make, two_teams):
     account, _ = make()
     team = two_teams[0]["id"]
-    assert grant(account, ("model.edit", [team])).status_code == 422
-    assert grant(account, ("budget.view", [])).status_code == 422
-    assert grant(account, ("budget.view", [2**62])).status_code == 422
-    assert grant(account, ("accounts.edit", None)).status_code == 422
-    admin, _ = make("admin")
-    assert grant(admin, ("budget.view", None)).status_code == 422
-
-
-def test_전체_관리자로_올렸다_내리면_예전_권한이_남지_않는다(make):
-    account, _ = make()
-    grant(account, ("stats.view", None))
+    for role in ("admin", "employee", "owner"):
+        assert give(account, role, team).status_code == 422
+    assert give(account, "developer", 2**62).status_code == 422
+    assert give({"id": 2**62}, "developer", team).status_code == 404
     path = f"/accounts/{account['id']}"
-    root.patch(path, json={"role": "admin"})
-    assert root.patch(path, json={"role": "employee"}).json()["permissions"] == []
+    assert root.patch(path, json={"role": "admin"}).status_code == 422
+    assert root.patch(path, json={}).json() == account
+
+
+def test_전체_관리자로_올렸다_내리면_예전_역할이_남지_않는다(make, two_teams):
+    account, _ = make()
+    give(account, "developer", two_teams[0]["id"])
+    assert give(account, "admin").json()[0]["scope_ids"] == []
+    after = give(account, "employee").json()[0]
+    assert (after["role"], after["scope_ids"]) == ("employee", [])
 
 
 def test_마지막_전체_관리자는_내릴_수_없다(make):
@@ -469,7 +533,7 @@ def test_마지막_전체_관리자는_내릴_수_없다(make):
         ).fetchall()
     try:
         path = f"/accounts/{account['id']}"
-        assert root.patch(path, json={"role": "employee"}).status_code == 409
+        assert give(account, "employee").status_code == 409
         assert root.patch(path, json={"is_active": False}).status_code == 409
     finally:
         with connect() as conn:
@@ -588,9 +652,11 @@ def test_자기_계정은_이메일만_바꿀_수_있다(make):
     browser, _ = log_in(account, password)
     path = f"/accounts/{account['id']}"
     email = f"{account['employee_no']}@example.com"
-    for refused in ({"is_active": False}, {"role": "employee"}, {"team_id": None}):
+    for refused in ({"is_active": False}, {"team_id": None}):
         assert browser.patch(path, json=refused).status_code == 409
         assert browser.patch(path, json=refused | {"email": email}).status_code == 409
+    body = {"account_ids": [account["id"]], "role": "employee"}
+    assert browser.put("/accounts/roles", json=body).status_code == 409
     changed = browser.patch(path, json={"email": email})
     assert changed.json() == account | {"email": email}
 

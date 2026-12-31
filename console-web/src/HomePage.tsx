@@ -1,5 +1,6 @@
 import { AiStatusCard } from './AiStatus'
-import { BUDGET_PAGE, byPercent, percentOf } from './BudgetPage'
+import { byPercent, percentOf } from './budgetMath'
+import { BUDGET_PAGE } from './BudgetPage'
 import { consoleApi, type TeamUsage } from './consoleApi'
 import { dollars } from './format'
 import { GatewayNumbers } from './GatewayNumbers'

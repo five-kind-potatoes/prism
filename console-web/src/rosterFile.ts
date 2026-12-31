@@ -1,16 +1,18 @@
 import type { RosterRow } from './consoleApi'
+import { readXlsx } from './xlsxFile'
 
 /** 회사마다 다르게 부르는 칸 이름. 앞에 있는 이름을 먼저 찾는다 */
 const COLUMNS: Record<keyof RosterRow, string[]> = {
   employee_no: ['사번', '사원번호', '직원번호'],
   name: ['이름', '성명', '직원명', '사원명'],
   email: ['회사이메일', '이메일', '메일', 'email', 'e-mail'],
+  team_code: ['조직코드', '조직번호', '부서코드', '부서번호', '팀코드'],
   team: ['팀', '팀명', '부서', '부서명', '소속'],
   position: ['직위', '직급', '직책'],
 }
 
 /** 칸 이름만 있는 빈 서식. 예시 직원을 넣으면 그대로 등록될 수 있어 넣지 않는다. 맨 앞의 BOM이 있어야 엑셀에서 한글이 깨지지 않는다 */
-export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF사번,이름,회사 이메일,팀,직위\r\n')}`
+export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF사번,이름,회사 이메일,조직 코드,팀,직위\r\n')}`
 
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 옛 한글 방식(CP949)일 때가 많다 */
 export async function readRosterFile(file: File): Promise<string> {
@@ -47,13 +49,20 @@ export function splitCsv(file: string): string[][] {
   return rows.filter((row) => row.some((value) => value !== ''))
 }
 
+/** 엑셀이나 CSV 파일을 표로 읽는다. 엑셀은 첫 번째 시트만 읽는다. 엑셀 파일은 ZIP이라 PK로 시작한다 */
+export async function readTable(file: File): Promise<string[][]> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return (await readXlsx(bytes))[0]?.rows ?? []
+  return splitCsv(await readRosterFile(file))
+}
+
 /** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
-export function parseRoster(text: string): RosterRow[] {
-  const [header, ...rows] = splitCsv(text)
+export async function readRoster(file: File): Promise<RosterRow[]> {
+  const [header, ...rows] = await readTable(file)
   const names = (header ?? []).map((name) => name.replace(/\s/g, '').toLowerCase())
   const at = (key: keyof RosterRow) => COLUMNS[key].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? -1
   if (at('employee_no') < 0 || at('name') < 0) throw new Error('첫 줄에 "사번", "이름" 항목 필요.')
   if (rows.length === 0) throw new Error('등록할 직원 없음.')
   const cell = (row: string[], key: keyof RosterRow) => row[at(key)] ?? ''
-  return rows.map((row) => ({ employee_no: cell(row, 'employee_no'), name: cell(row, 'name'), email: cell(row, 'email'), team: cell(row, 'team'), position: cell(row, 'position') }))
+  return rows.map((row) => ({ employee_no: cell(row, 'employee_no'), name: cell(row, 'name'), email: cell(row, 'email'), team_code: cell(row, 'team_code'), team: cell(row, 'team'), position: cell(row, 'position') }))
 }

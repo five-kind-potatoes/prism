@@ -31,14 +31,7 @@ ON CONFLICT DO NOTHING;
 -- 연습할 때는 회사 로그인(SSO) 없이도 직원으로 들어가 보게 직원 비밀번호를 켠다. 처음 한 번만 한다
 UPDATE login_settings SET is_password_on = true WHERE NOT EXISTS (SELECT 1 FROM login_accounts);
 
--- 전체 관리자 emp-001은 콘솔을 모두 쓰고, 팀장은 자기 팀의 예산과 통계만 본다. 직원은 필요하면 더 넣는다
-INSERT INTO position_permissions (position_id, permission, is_company)
-SELECT positions.id, permission, false
-FROM positions CROSS JOIN (VALUES ('budget.view'), ('stats.view')) AS given (permission)
-WHERE positions.name = '팀장'
-  AND NOT EXISTS (SELECT 1 FROM login_accounts)   -- 처음 한 번만. 콘솔에서 바꾼 권한을 되돌리지 않는다
-ON CONFLICT DO NOTHING;
-
+-- 전체 관리자 emp-001은 콘솔을 모두 쓴다. 직원은 필요하면 더 넣는다
 INSERT INTO login_accounts (employee_no, name, role, team_id, position_id)
 SELECT employee_no, people.name, role, teams.id, positions.id
 FROM (VALUES
@@ -55,6 +48,12 @@ FROM (VALUES
 ) AS people (employee_no, name, role, team, position)
 LEFT JOIN teams ON teams.name = people.team
 LEFT JOIN positions ON positions.name = people.position
+ON CONFLICT DO NOTHING;
+
+-- 김지훈은 자기 팀의 예산 관리자. 처음 한 번만 준다. 콘솔에서 바꾼 역할을 되돌리지 않는다
+INSERT INTO console_roles (account_id, team_id, role)
+SELECT id, team_id, 'budget_manager' FROM login_accounts
+WHERE employee_no = 'emp-014' AND team_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM login_passwords)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO login_passwords (login_id, account_id, password_hash)

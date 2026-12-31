@@ -1,10 +1,10 @@
 import { Check, ChevronLeft, Copy } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { addDays, shortNumber, today } from './format'
-import { type Alias, consoleApi, ConsoleError, type EmployeeUsage, type KeyLimits, type Team } from './consoleApi'
+import { type Alias, consoleApi, ConsoleError, type KeyLimits, type KeyOwner, type Team } from './consoleApi'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { can, ifCan } from './login'
+import { can } from './login'
 import { buildResetCommand, buildSetupCommand, defaultGatewayUrl, defaultOs, type OsKind, type ToolKind } from './toolSetup'
 
 const DAYS = [30, 90, 180, 365]
@@ -17,7 +17,7 @@ const toNumber = (text: string) => Number(text.replace(/\D/g, '').slice(0, 9))
 /** 키 발급 화면. teamName은 목록에서 고른 팀이고, 고르지 않았으면 비어 있다 */
 export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () => void }) {
   const loaded = useLoad(async () => {
-    const [teams, aliases, employees] = await Promise.all([consoleApi.teams(), consoleApi.aliases(), ifCan('budget.view', consoleApi.employeeLimits, [])])
+    const [teams, aliases, employees] = await Promise.all([consoleApi.teams(), consoleApi.aliases(), consoleApi.keyOwners()])
     return { teams: teams.filter(({ id }) => can('key.edit', id)), aliases, employees }
   })
   const teams = loaded.data?.teams ?? []
@@ -38,7 +38,7 @@ export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () =
   )
 }
 
-function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Team[]; all: Alias[]; employees: EmployeeUsage[]; firstTeam: Team; sending: ReturnType<typeof useSend>; onBack: () => void }) {
+function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Team[]; all: Alias[]; employees: KeyOwner[]; firstTeam: Team; sending: ReturnType<typeof useSend>; onBack: () => void }) {
   const [team, setTeam] = useState(firstTeam)
   const [isService, setIsService] = useState(true)
   const [service, setService] = useState('')
@@ -108,7 +108,6 @@ function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Te
                       </option>
                     ))}
                   </select>
-                  {!can('budget.view', team.id) && <span className="small muted">직원을 고르려면 이 팀의 예산을 볼 권한이 필요해요.</span>}
                 </label>
               )}
             </div>

@@ -52,13 +52,14 @@ func findCallerInDB(db *pgxpool.Pool) findCaller {
 			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false),
 			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
 			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute,
-			       (services.monthly_limit_usd * 100000000)::bigint, COALESCE(services.billed_to, ''), COALESCE(api_keys.account_id, 0)
+			       (services.monthly_limit_usd * 100000000)::bigint, COALESCE(services.billed_to, ''), COALESCE(api_keys.account_id, 0),
+			       EXISTS (SELECT 1 FROM org_line(teams.id) o JOIN teams up ON up.id = o.id WHERE up.org_budget_usd IS NOT NULL)
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
 			LEFT JOIN services ON services.id = api_keys.service_id
 			WHERE api_keys.key_hash = $1`, keyHash,
 		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
-			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID)
+			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg)
 		c.OwnerID = c.TeamID
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -169,7 +170,7 @@ func anthropicErrorType(status int, kind, code string) string {
 		return "not_found_error"
 	case status == http.StatusRequestEntityTooLarge:
 		return "request_too_large"
-	case status == http.StatusTooManyRequests || kind == "rate_limit_error" || code == "budget_exceeded" || code == "service_limit_exceeded" || code == "employee_limit_exceeded":
+	case status == http.StatusTooManyRequests || kind == "rate_limit_error" || code == "budget_exceeded" || code == "service_limit_exceeded" || code == "employee_limit_exceeded" || code == "org_budget_exceeded":
 		return "rate_limit_error"
 	case status >= 400 && status < 500:
 		return "invalid_request_error"

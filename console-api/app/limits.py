@@ -41,6 +41,32 @@ USAGE = SQL(
     """
 ).format(MONTH_START)
 
+# 조직마다 아래 조직의 사용량을 더한다. 게이트웨이도 같은 org_members로 예산을 확인한다
+ORG_USAGE = SQL(
+    """
+    WITH used AS ({}), org AS (
+        SELECT u.team_id, count(*) - 1 AS below, sum(b.used_usd) AS org_used_usd
+        FROM used u CROSS JOIN LATERAL org_members(u.team_id) m
+        JOIN used b ON b.team_id = m.id
+        GROUP BY u.team_id
+    )
+    SELECT used.*, org.below, org.org_used_usd, t.org_budget_usd,
+           round(org.org_used_usd * 100 / NULLIF(t.org_budget_usd, 0), 1)
+               AS org_used_percent,
+           tight.left_usd AS org_left_usd, tight.id AS org_left_by_id,
+           tight.name AS org_left_by
+    FROM used JOIN org USING (team_id) JOIN teams t ON t.id = used.team_id
+    LEFT JOIN LATERAL (
+        SELECT o.id, o.name, o.org_budget_usd - up.org_used_usd AS left_usd
+        FROM org_line(used.team_id) line
+        JOIN teams o ON o.id = line.id JOIN org up ON up.team_id = line.id
+        WHERE o.org_budget_usd IS NOT NULL
+        ORDER BY left_usd, line.depth LIMIT 1
+    ) tight ON true
+    ORDER BY used.team_id
+    """
+).format(USAGE)
+
 
 class KeyLimits(BaseModel):
     """바꿀 항목만 보낸다."""
@@ -58,6 +84,12 @@ class TeamLimits(KeyLimits):
     low_cost_alias: str | None = None
 
 
+class OrgBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    org_budget_usd: Budget | None  # null을 보내면 확인하지 않는다
+
+
 class Usage(BaseModel):
     month: str
     monthly_budget_usd: Decimal
@@ -70,6 +102,16 @@ class Usage(BaseModel):
 class TeamUsage(Usage):
     team_id: int
     team: str
+    # 아래 조직까지 합친 값. 아래 조직이 없으면 이 팀의 값과 같다
+    below: int  # 아래 조직의 수
+    org_budget_usd: Decimal | None
+    org_used_usd: Decimal
+    org_used_percent: float | None  # 예산이 없거나 0이면 비어 있다
+    # 자신부터 맨 위 조직까지, 조직 전체 예산이 가장 적게 남은 곳. 정한 곳이 없으면 비어 있다.
+    # 위 조직을 볼 수 없는 팀장도 무엇 때문에 막히는지 알 수 있게 이름을 함께 보낸다
+    org_left_usd: Decimal | None  # 이미 넘었으면 0보다 작다
+    org_left_by_id: int | None
+    org_left_by: str | None
 
 
 class UserUsage(BaseModel):
@@ -98,12 +140,26 @@ def set_clause(body: BaseModel) -> tuple[SQL, dict]:
     return SQL(", ").join(parts), values
 
 
+def refuse_synced(cur, team_id: int) -> None:
+    """재무 시스템에서 받은 예산은 전체 관리자도 바꿀 수 없다. 올리는 도중이면 기다린다."""
+    cur.execute(
+        "SELECT budget_synced_at FROM teams WHERE id = %s FOR UPDATE", (team_id,)
+    )
+    row = cur.fetchone()
+    if row and row["budget_synced_at"]:
+        raise HTTPException(
+            409, "재무 시스템에서 받은 예산은 바꿀 수 없습니다. 파일을 다시 올려 주세요"
+        )
+
+
 @router.patch("/teams/{team_id}/limits", summary="팀 한도 바꾸기")
 def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
     """보낸 항목만 바꾼다. 다음 요청부터 바로 적용된다."""
     changes, values = set_clause(body)
     try:
         with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+            if body.monthly_budget_usd is not None:
+                refuse_synced(cur, team_id)
             cur.execute(
                 SQL("UPDATE teams SET {} WHERE id = %(id)s RETURNING {}").format(
                     changes, TEAM_COLUMNS
@@ -117,6 +173,23 @@ def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
         raise HTTPException(
             422, "downgrade를 쓰려면 low_cost_alias도 정해야 합니다"
         ) from error
+    if row is None:
+        raise HTTPException(404, "팀을 찾을 수 없습니다")
+    return Team(**row)
+
+
+@router.put("/teams/{team_id}/org-budget", summary="조직 전체 예산 정하기")
+def set_org_budget(team_id: TeamId, body: OrgBudget) -> Team:
+    """이 팀과 아래 조직이 함께 쓰는 예산. 넘으면 아래 팀의 요청도 모두 거부한다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        refuse_synced(cur, team_id)
+        cur.execute(
+            SQL(
+                "UPDATE teams SET org_budget_usd = %s WHERE id = %s RETURNING {}"
+            ).format(TEAM_COLUMNS),
+            (body.org_budget_usd, team_id),
+        )
+        row = cur.fetchone()
     if row is None:
         raise HTTPException(404, "팀을 찾을 수 없습니다")
     return Team(**row)
@@ -144,7 +217,7 @@ def set_key_limits(team_id: TeamId, key_id: KeyId, body: KeyLimits) -> Key:
 def list_usage(teams: AllowedTeams) -> list[TeamUsage]:
     """팀마다 따로 부르지 않고 한 번에 본다. 콘솔의 예산 화면과 홈이 쓴다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(USAGE, {"team_id": None})
+        cur.execute(ORG_USAGE, {"team_id": None})
         rows = cur.fetchall()
     return [
         TeamUsage(**row) for row in rows if teams is None or row["team_id"] in teams

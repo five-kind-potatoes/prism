@@ -134,6 +134,14 @@ export function mapGatewayError(
         title: "이번 달 개인 한도를 모두 사용했습니다",
         guidance: "팀 예산이 아니라 본인에게 정해진 한도입니다. 콘솔 관리자에게 한도 증액을 요청하세요.",
       };
+    case "org_budget_exceeded":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "이번 달 회사나 본부의 예산을 모두 사용했습니다",
+        guidance: "팀 예산이 남아 있어도 위 조직의 예산이 끝나면 막힙니다. 콘솔 관리자에게 예산 증액을 요청하세요.",
+      };
     case "employee_required":
     case "employee_not_found":
     case "employee_inactive":
