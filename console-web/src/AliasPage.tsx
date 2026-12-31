@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Pencil, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Alias, consoleApi, type Fallbacks, type Model, needsKey, type Target } from './consoleApi'
 import { useSend } from './KeyPage'
@@ -29,6 +29,7 @@ async function load() {
 export function AliasPage() {
   const loaded = useLoad(load)
   const [open, setOpen] = useState<{ row?: Row } | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
   const { data } = loaded
   return (
     <section className="card">
@@ -69,11 +70,25 @@ export function AliasPage() {
                       <Pencil size={16} aria-hidden />
                     </button>
                   )}
+                  {can('model.edit') && !ROUTER_ALIASES.includes(row.alias) && (
+                    <button className="icon" aria-label={`${row.alias} 삭제`} title="별칭 삭제" onClick={() => setRemoving(row.alias)}>
+                      <Trash2 size={16} aria-hidden />
+                    </button>
+                  )}
                 </span>
               </li>
             ))}
           </ul>
         </div>
+      )}
+      {removing && (
+        <DeleteAlias
+          alias={removing}
+          onClose={() => {
+            setRemoving(null)
+            loaded.retry()
+          }}
+        />
       )}
       {data && open && (
         <AliasDialog
@@ -87,6 +102,45 @@ export function AliasPage() {
         />
       )}
     </section>
+  )
+}
+
+/** prism-auto가 보내는 곳이라 지울 수 없다 */
+const ROUTER_ALIASES = ['prism-fast', 'prism-smart']
+
+function DeleteAlias({ alias, onClose }: { alias: string; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { isSending, error, send } = useSend()
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  function remove(event: FormEvent) {
+    event.preventDefault()
+    void send(async () => {
+      await consoleApi.deleteAlias(alias)
+      onClose()
+    })
+  }
+  return (
+    <dialog ref={dialog} onClose={onClose}>
+      <form onSubmit={remove}>
+        <h2>{alias} 별칭을 삭제할까요?</h2>
+        <p className="muted">DB에서 지워지고 되돌릴 수 없어요. 이 이름으로 요청하는 서비스는 바로 실패해요.</p>
+          {error && (
+          <p role="alert" className="notice danger">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" onClick={() => dialog.current?.close()}>
+            취소
+          </button>
+          <button className="primary" disabled={isSending}>
+            삭제
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 

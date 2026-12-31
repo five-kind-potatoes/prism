@@ -44,7 +44,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `company_logins` | 직원과 회사 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
 | `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
-| `console_roles` | 직원의 콘솔 역할(예산 관리자, 개발자)과 맡은 조직. `00031`에서 추가 |
+| `console_roles` | 직원의 콘솔 역할(예산 관리자, 개발자)과 맡은 조직. `00032`에서 추가 |
 | `position_permissions`, `console_permissions` | 지금은 쓰지 않음. 배포 중에 이전 서버가 읽어서 남겨 두었고, 다음 배포에서 지움 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
 
