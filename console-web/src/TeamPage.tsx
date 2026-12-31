@@ -1,12 +1,10 @@
 import { Building2, ChevronRight, Download, Folder, Plus, Upload, Users } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { BUDGET_PAGE } from './BudgetPage'
 import { consoleApi, type Team } from './consoleApi'
 import { ImportDialog } from './ImportDialog'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, ifCan, isAdmin } from './login'
-import { pageLink } from './menu'
 import { ORG_FORM, readOrgFile } from './orgFile'
 import { inTree, type Place } from './orgTree'
 
@@ -65,9 +63,6 @@ export function TeamPage() {
           </button>
         </span>
       </div>
-      <p className="muted">
-        팀마다 예산과 Prism 키를 따로 정해요. 본부도 팀으로 등록하고, 팀의 위 조직으로 골라요. 본부의 숫자는 아래 조직을 모두 합친 값이에요. 예산은 <a href={pageLink(BUDGET_PAGE)}>예산 배분</a>에서 바꿔요.
-      </p>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data?.length === 0 && <p className="muted home-empty">등록된 팀이 없어요.</p>}
       {tree.length > 0 && (
