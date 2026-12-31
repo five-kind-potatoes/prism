@@ -50,6 +50,8 @@ class Team(BaseModel):
     low_cost_alias: str | None
     requests_per_minute: int
     tokens_per_minute: int
+    # 재무 시스템에서 정한 예산을 파일로 받은 시각. 있으면 금액을 바꿀 수 없다
+    budget_synced_at: datetime | None
     created_at: datetime
 
 
@@ -100,7 +102,7 @@ class IssuedKey(Key):
 TEAM_COLUMNS = SQL(
     """
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
-    requests_per_minute, tokens_per_minute, created_at
+    requests_per_minute, tokens_per_minute, budget_synced_at, created_at
     """
 )
 

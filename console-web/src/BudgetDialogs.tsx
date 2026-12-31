@@ -111,18 +111,19 @@ export function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team;
   const [alias, setAlias] = useState(team.low_cost_alias ?? '')
   const [requests, setRequests] = useState(String(team.requests_per_minute))
   const [tokens, setTokens] = useState(String(team.tokens_per_minute))
+  const isLocked = team.budget_synced_at !== null
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
   function save(event: FormEvent) {
     event.preventDefault()
-    if (!BUDGET_PATTERN.test(budget) || Number(budget) > 1_000_000) return setError('월 예산은 0부터 1,000,000 사이의 달러로 입력해 주세요')
+    if (!isLocked && (!BUDGET_PATTERN.test(budget) || Number(budget) > 1_000_000)) return setError('월 예산은 0부터 1,000,000 사이의 달러로 입력해 주세요')
     if (onLimit === 'downgrade' && !alias) return setError('전환할 저비용 모델 별칭을 골라 주세요')
     if (![requests, tokens].every((n) => /^[1-9]\d{0,9}$/.test(n) && Number(n) < 2 ** 31)) return setError('분당 한도는 1 이상의 정수로 입력해 주세요')
     void send(async () => {
       await consoleApi.setTeamLimits(team.id, {
-        monthly_budget_usd: budget,
+        ...(!isLocked && { monthly_budget_usd: budget }),
         on_limit: onLimit,
         ...(onLimit === 'downgrade' && { low_cost_alias: alias }),
         requests_per_minute: Number(requests),
@@ -134,11 +135,13 @@ export function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team;
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="limit-title">
       <form onSubmit={save} onChange={() => setError('')}>
-        <h2 id="limit-title">{team.name} 예산과 한도</h2>
-        <label>
-          월 예산 (달러)
-          <input autoFocus inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value.trim())} />
-        </label>
+        <h2 id="limit-title">{team.name} {isLocked ? '설정' : '예산과 한도'}</h2>
+        {!isLocked && (
+          <label>
+            월 예산 (달러)
+            <input autoFocus inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value.trim())} />
+          </label>
+        )}
         <label>
           예산을 다 쓰면
           <select value={onLimit} onChange={(event) => setOnLimit(event.target.value as Team['on_limit'])}>
@@ -173,7 +176,7 @@ export function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team;
             <input inputMode="numeric" value={tokens} onChange={(event) => setTokens(event.target.value.trim())} />
           </label>
         </div>
-        <AboveNote above={above} />
+        {!isLocked && <AboveNote above={above} />}
         <p className="small muted">분당 한도는 팀의 모든 서비스가 함께 써요. 저장하면 다음 요청부터 바로 적용돼요.</p>
         {error && (
           <p role="alert" className="notice danger">

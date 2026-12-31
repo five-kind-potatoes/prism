@@ -1,19 +1,20 @@
 """조직별 월 예산을 한 번에 올린다. 재무 시스템(SAP 등)에서 정한 금액을 옮길 때 쓴다.
 
-이름으로 찾아 금액만 바꾼다. 파일에 없는 조직과 금액이 빈 줄은 그대로 둔다.
-한 줄이라도 틀리면 아무것도 바꾸지 않는다.
+이름으로 찾아 금액을 바꾸고, 콘솔에서 손으로 바꾸지 못하게 잠근다. 다시 올리면 바뀐다.
+파일에 없는 조직과 금액이 빈 줄은 그대로 둔다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
 """
 
 import re
 from collections import Counter
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 
-from app.auth import AllowedTeams, require_admin
+from app.auth import require_admin
 from app.db import connect
 from app.limits import Budget
 
@@ -61,88 +62,158 @@ def show(amount: Decimal | None) -> str:
     return f"${text}"
 
 
-def plan(
-    cur, body: Budgets, editable: list[int] | None, visible: set[int] | None
-) -> tuple[list[BudgetResult], dict[str, list[tuple[Decimal, int]]]]:
-    """줄마다 어떻게 되는지와, 칸마다 바꿀 (금액, 조직). editable이 None이면 모두 바꾼다."""
-    # 화면과 같게, 아래 조직이 있거나 조직 전체 예산을 정한 곳은 조직 전체 예산을 바꾼다
+@dataclass
+class Org:
+    """조직 하나의 예산. 올리기 전과 올린 뒤에 하나씩 쓴다."""
+
+    id: int
+    parent_id: int | None
+    own: Decimal  # monthly_budget_usd. 아래 조직이 있으면 직속 예산이다
+    total: Decimal | None  # org_budget_usd
+    is_org: bool  # 화면과 같게, 아래 조직이 있거나 조직 전체 예산을 정한 곳
+    is_synced: bool
+
+    @property
+    def amount(self) -> Decimal | None:
+        return self.total if self.is_org else self.own
+
+
+def read_orgs(cur) -> dict[str, Org]:
     cur.execute(
         """
-        SELECT id, name, monthly_budget_usd, org_budget_usd,
+        SELECT name, id, parent_id, monthly_budget_usd AS own, org_budget_usd AS total,
                org_budget_usd IS NOT NULL OR EXISTS (
-                   SELECT 1 FROM teams c WHERE c.parent_id = t.id) AS is_org
+                   SELECT 1 FROM teams c WHERE c.parent_id = t.id) AS is_org,
+               budget_synced_at IS NOT NULL AS is_synced
         FROM teams t
         """
     )
-    # 맡지 않은 조직은 있는지 없는지도 알려 주지 않는다
-    teams = {row["name"]: row for row in cur if visible is None or row["id"] in visible}
+    return {row.pop("name"): Org(**row) for row in cur}
+
+
+def given(org: Org, children: dict[int | None, list[Org]]) -> Decimal:
+    """바로 아래 조직에 준 예산의 합계. 예산을 정하지 않은 조직은 그 아래를 더한다."""
+    return sum(
+        (
+            child.own + given(child, children)
+            if child.is_org and child.total is None
+            else child.amount
+            for child in children.get(org.id, [])
+        ),
+        Decimal(0),
+    )
+
+
+def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
+    """줄마다 어떻게 되는지와, 새 값으로 저장할 조직"""
+    before = read_orgs(cur)
+    after = {name: replace(org) for name, org in before.items()}
     counts = Counter(row.name for row in body.rows)
-    results = []
-    changes: dict[str, list[tuple[Decimal, int]]] = {
-        "org_budget_usd": [],
-        "monthly_budget_usd": [],
-    }
+    errors: dict[str, str] = {}
     for row in body.rows:
-        team = teams.get(row.name)
-        status, message = "error", ""
+        org = after.get(row.name)
         if not row.name:
-            message = "조직명 입력 필요"
+            errors[row.name] = "조직명 입력 필요"
         elif counts[row.name] > 1:
-            message = "파일 내 조직명 중복"
-        elif team is None:
-            message = "등록되지 않은 조직" + (
-                "" if visible is None else " 또는 맡지 않은 조직"
-            )
+            errors[row.name] = "파일 내 조직명 중복"
+        elif org is None:
+            errors[row.name] = "등록되지 않은 조직"
         elif not row.budget:
-            status = "same"
+            continue
         elif (amount := read_amount(row.budget)) is None:
-            message = f"금액 확인 필요: {row.budget}. 0~1,000,000달러의 숫자"
+            errors[row.name] = f"금액 확인 필요: {row.budget}. 0~1,000,000달러의 숫자"
         else:
-            column = "org_budget_usd" if team["is_org"] else "monthly_budget_usd"
-            before = team[column]
-            label = "조직 전체 예산" if team["is_org"] else "팀 예산"
-            if amount == before:
-                status = "same"
-            elif editable is not None and team["id"] not in editable:
-                message = f"위 조직에서 정하는 예산. 지금 {show(before)}"
+            org.is_synced = True
+            if org.is_org:
+                org.total = amount
             else:
-                status = "changed"
-                message = f"{label} {show(before)} → {show(amount)}"
-                changes[column].append((amount, team["id"]))
-        results.append(BudgetResult(name=row.name, status=status, message=message))
-    return results, changes
+                org.own = amount
+
+    # 받은 조직 전체 예산에서 아래 조직에 준 것을 뺀 나머지가 직속 예산이다
+    children: dict[int | None, list[Org]] = {}
+    for org in after.values():
+        children.setdefault(org.parent_id, []).append(org)
+    names = {org.id: name for name, org in after.items()}
+    listed = {row.name for row in body.rows}
+    # 고친 예산이 없는 본부는 건드리지 않는다. 한 번 어긋난 본부 때문에 다른 본부까지 막히지 않게 한다
+    touched = {name for row in body.rows if row.budget and (name := row.name) in after}
+    for name in list(touched):
+        above = after[name].parent_id
+        while above and names[above] not in touched:
+            touched.add(names[above])
+            above = after[names[above]].parent_id
+    for name in touched:
+        org = after[name]
+        if not (org.is_org and org.is_synced and org.total is not None):
+            continue
+        org.own = org.total - given(org, children)
+        if org.own < 0:
+            message = (
+                f"{name} 예산 {show(org.total)}보다"
+                f" 아래 조직의 합계가 {show(-org.own)} 많음"
+            )
+            # 본부가 파일에 없으면, 고친 아래 조직의 줄에 적는다
+            wrong = [name] if name in listed else find_below(org, children, names)
+            for each in wrong:
+                if each in listed:
+                    errors.setdefault(each, message)
+
+    results = []
+    for row in body.rows:
+        if row.name in errors:
+            result = ("error", errors[row.name])
+        elif not row.budget or before[row.name] == after[row.name]:
+            result = ("same", "")
+        else:
+            result = ("changed", describe(before[row.name], after[row.name], children))
+        results.append(BudgetResult(name=row.name, status=result[0], message=result[1]))
+    return results, [after[name] for name in touched if before[name] != after[name]]
 
 
-def visible_teams(request: Request) -> set[int] | None:
-    return request.state.actor.permissions.get("budget.view", set())
+def find_below(org: Org, children: dict, names: dict[int, str]) -> list[str]:
+    below = []
+    for child in children.get(org.id, []):
+        below += [names[child.id], *find_below(child, children, names)]
+    return below
+
+
+def describe(before: Org, after: Org, children: dict) -> str:
+    label = "조직 전체 예산" if after.is_org else "팀 예산"
+    if before.amount == after.amount:
+        parts = [f"{label} {show(after.amount)} 그대로"]
+    else:
+        parts = [f"{label} {show(before.amount)} → {show(after.amount)}"]
+    if after.is_org and after.id in children:
+        parts.append(f"직속 {show(after.own)}")
+    if not before.is_synced:
+        parts.append("이제 파일로만 변경")
+    return ", ".join(parts)
 
 
 @router.post("/preview", summary="예산 미리 보기")
-def preview_budgets(
-    body: Budgets, request: Request, teams: AllowedTeams
-) -> list[BudgetResult]:
+def preview_budgets(body: Budgets) -> list[BudgetResult]:
     """아무것도 바꾸지 않고, 올리면 어떻게 되는지 줄마다 알려 준다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        return plan(cur, body, teams, visible_teams(request))[0]
+        return plan(cur, body)[0]
 
 
 @router.post("", summary="예산 올리기")
-def import_budgets(
-    body: Budgets, request: Request, teams: AllowedTeams
-) -> list[BudgetResult]:
+def import_budgets(body: Budgets) -> list[BudgetResult]:
     """다음 요청부터 바로 적용된다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         # 미리 본 뒤에 다른 사람이 바꿨을 수 있어, 잠그고 다시 확인한다
         cur.execute("LOCK TABLE teams IN SHARE ROW EXCLUSIVE MODE")
-        results, changes = plan(cur, body, teams, visible_teams(request))
+        results, changes = plan(cur, body)
         if wrong := sum(result.status == "error" for result in results):
             raise HTTPException(409, f"오류 {wrong}건으로 반영 취소.")
         cur.executemany(
-            "UPDATE teams SET org_budget_usd = %s WHERE id = %s",
-            changes["org_budget_usd"],
+            "UPDATE teams SET monthly_budget_usd = %s, org_budget_usd = %s"
+            " WHERE id = %s",
+            [(org.own, org.total, org.id) for org in changes],
         )
-        cur.executemany(
-            "UPDATE teams SET monthly_budget_usd = %s WHERE id = %s",
-            changes["monthly_budget_usd"],
+        # 금액이 그대로여도 이번에 받은 것이다
+        cur.execute(
+            "UPDATE teams SET budget_synced_at = now() WHERE name = ANY(%s)",
+            ([row.name for row in body.rows if row.budget],),
         )
         return results

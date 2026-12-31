@@ -140,12 +140,26 @@ def set_clause(body: BaseModel) -> tuple[SQL, dict]:
     return SQL(", ").join(parts), values
 
 
+def refuse_synced(cur, team_id: int) -> None:
+    """재무 시스템에서 받은 예산은 전체 관리자도 바꿀 수 없다. 올리는 도중이면 기다린다."""
+    cur.execute(
+        "SELECT budget_synced_at FROM teams WHERE id = %s FOR UPDATE", (team_id,)
+    )
+    row = cur.fetchone()
+    if row and row["budget_synced_at"]:
+        raise HTTPException(
+            409, "재무 시스템에서 받은 예산은 바꿀 수 없습니다. 파일을 다시 올려 주세요"
+        )
+
+
 @router.patch("/teams/{team_id}/limits", summary="팀 한도 바꾸기")
 def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
     """보낸 항목만 바꾼다. 다음 요청부터 바로 적용된다."""
     changes, values = set_clause(body)
     try:
         with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+            if body.monthly_budget_usd is not None:
+                refuse_synced(cur, team_id)
             cur.execute(
                 SQL("UPDATE teams SET {} WHERE id = %(id)s RETURNING {}").format(
                     changes, TEAM_COLUMNS
@@ -168,6 +182,7 @@ def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
 def set_org_budget(team_id: TeamId, body: OrgBudget) -> Team:
     """이 팀과 아래 조직이 함께 쓰는 예산. 넘으면 아래 팀의 요청도 모두 거부한다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        refuse_synced(cur, team_id)
         cur.execute(
             SQL(
                 "UPDATE teams SET org_budget_usd = %s WHERE id = %s RETURNING {}"

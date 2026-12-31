@@ -34,7 +34,7 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 /** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
 export type Role = 'admin' | 'budget_manager' | 'developer' | 'employee'
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
-export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
+export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
 /** expires_in은 로그인이 끝날 때까지 남은 초 */
 export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
@@ -140,10 +140,12 @@ export type Team = {
   low_cost_alias: string | null
   requests_per_minute: number
   tokens_per_minute: number
+  /** 재무 시스템에서 정한 예산을 파일로 받은 시각. 있으면 금액을 바꿀 수 없다 */
+  budget_synced_at: string | null
   created_at: string
 }
 
-export type TeamLimits = Pick<Team, 'monthly_budget_usd' | 'on_limit' | 'requests_per_minute' | 'tokens_per_minute'> & { low_cost_alias?: string }
+export type TeamLimits = Pick<Team, 'on_limit' | 'requests_per_minute' | 'tokens_per_minute'> & { monthly_budget_usd?: string; low_cost_alias?: string }
 /** 이번 달 사용량. 금액은 달러이고 글자로 온다 */
 export type TeamUsage = {
   team_id: number

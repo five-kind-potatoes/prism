@@ -32,6 +32,7 @@ Permission = Literal[
     "budget.view",
     "budget.edit",
     "budget.total",
+    "budget.sync",
     "team.edit",
     "model.view",
     "model.edit",
@@ -55,7 +56,13 @@ BY_TEAM = {
 # 역할마다 할 수 있는 일. 전체 관리자(admin)는 모두 하고, 일반 사용자(employee)는
 # 콘솔에 들어올 수 없다. 여기 없는 권한은 전체 관리자만 쓴다
 ROLES: dict[str, tuple[Permission, ...]] = {
-    "budget_manager": ("budget.view", "budget.edit", "budget.total", "stats.view"),
+    "budget_manager": (
+        "budget.view",
+        "budget.edit",
+        "budget.total",
+        "budget.sync",  # 재무 시스템의 예산 올리기. 회사 전체를 맡은 사람만 받는다
+        "stats.view",
+    ),
     "developer": ("key.view", "key.edit", "record.view", "model.view"),
 }
 ANYONE = ""  # 권한을 하나라도 받아 콘솔에 들어온 사람은 모두
@@ -72,8 +79,8 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/budget-alerts"): "budget.view",
     ("PATCH", "/teams/{team_id}/limits"): "budget.total",
     ("PUT", "/teams/{team_id}/org-budget"): "budget.total",
-    ("POST", "/budgets/import"): "budget.total",
-    ("POST", "/budgets/import/preview"): "budget.total",
+    ("POST", "/budgets/import"): "budget.sync",
+    ("POST", "/budgets/import/preview"): "budget.sync",
     ("GET", "/services"): "budget.view",
     ("PUT", "/teams/{team_id}/services/{service_id}/limit"): "budget.edit",
     ("GET", "/employee-limits"): "budget.view",
@@ -113,9 +120,6 @@ FILTERED = {
     "/requests/{request_id}",
     "/stats/usage",
 }
-
-# 여러 조직을 한 번에 바꾸는 주소. 줄마다 AllowedTeams에 있는 조직인지 직접 확인한다
-CHECKS_ROWS = {"/budgets/import", "/budgets/import/preview"}
 
 # 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다
 NOT_RECORDED = {("POST", "/guardrails/try"), ("POST", "/budgets/import/preview")}
@@ -172,7 +176,12 @@ SCOPE = SQL(
     ARRAY(SELECT m.id FROM console_roles r, org_members(r.team_id) m
           WHERE r.account_id = a.id) AS team_ids,
     ARRAY(SELECT m.id FROM console_roles r, org_members(r.team_id) m
-          WHERE r.account_id = a.id AND m.id <> r.team_id) AS below_ids
+          WHERE r.account_id = a.id AND m.id <> r.team_id) AS below_ids,
+    -- 맨 위 조직을 모두 맡으면 회사 전체를 맡은 것이다
+    NOT EXISTS (
+        SELECT 1 FROM teams t WHERE t.parent_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM console_roles r
+            WHERE r.account_id = a.id AND r.team_id = t.id)) AS is_whole
     """
 )
 
@@ -232,6 +241,7 @@ def make_actor(row: dict) -> Actor:
     permissions: dict[str, Teams] = {
         name: (below if name == "budget.total" else teams) if name in BY_TEAM else None
         for name in ROLES.get(row["role"], ())
+        if name != "budget.sync" or row["is_whole"]
     }
     if row["role"] == "admin":
         permissions = dict.fromkeys(PERMISSIONS)
@@ -293,7 +303,6 @@ def require_admin(
             # 권한이 팀과 상관없는 사람에게 팀 목록은 빈 목록으로 보낸다
             is_list = request.method == "GET" and path in FILTERED
             is_allowed = is_list and (bool(teams) or path == "/teams")
-            is_allowed = is_allowed or (path in CHECKS_ROWS and bool(teams))
         else:
             is_allowed = team_id in {str(team) for team in teams}
         if not is_allowed:

@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import ForeignKeyViolation
 
-from app.auth import BY_TEAM, CHECKS_ROWS, COOKIES, FILTERED, NEEDED, PERMISSIONS
+from app.auth import BY_TEAM, COOKIES, FILTERED, NEEDED, PERMISSIONS
 from app.db import connect
 from app.login import MAX_FAILURES, SESSION_HOURS
 from app.main import app
@@ -605,7 +605,7 @@ def test_권한표의_주소는_모두_실제로_있다():
     # 팀별 권한이 필요한 주소는 팀 번호가 있거나 목록을 팀으로 거른다
     for (_, path), needed in NEEDED.items():
         if needed in BY_TEAM:
-            assert "{team_id}" in path or path in FILTERED | CHECKS_ROWS, path
+            assert "{team_id}" in path or path in FILTERED, path
 
 
 def test_비밀번호를_재설정하면_이전_로그인과_비밀번호를_못_쓴다(make):

@@ -90,7 +90,7 @@ export function BudgetPage() {
                 <h2>
                   조직별 예산 <span className="muted">{data.month && monthLabel(data.month)}</span>
                 </h2>
-                {orgs.some(({ id }) => can('budget.total', id)) && (
+                {can('budget.sync') && (
                   <button onClick={() => setDialog(<BudgetImportDialog onClose={close} />)}>
                     <Upload size={16} aria-hidden /> 예산 올리기
                   </button>

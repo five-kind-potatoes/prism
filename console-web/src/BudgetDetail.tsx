@@ -1,8 +1,9 @@
+import { Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { LimitForm, ON_LIMIT, ServiceLimitDialog, TeamLimitDialog } from './BudgetDialogs'
 import { EMPLOYEE_SERVICE, handedOut, isShared, type Left, leftText, type Limited, limitLeft, limitOf, limitPercent, type Org, percentOf, tighter } from './budgetMath'
 import { type Alias, consoleApi, type EmployeeUsage } from './consoleApi'
-import { dollars } from './format'
+import { dollars, dayLabel } from './format'
 import { can } from './login'
 import { Meter, Status, stepOf } from './Meter'
 import { Rows } from './Rows'
@@ -16,6 +17,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
   for (let up = orgs.find(({ id }) => id === org.parent_id); up && line.length < 20; up = orgs.find(({ id }) => id === up!.parent_id)) line.unshift(up.name)
   const [canTotal, canEdit] = [can('budget.total', org.id), can('budget.edit', org.id)]
   const given = handedOut(org, orgs)
+  const synced = team.budget_synced_at
   const direct = org.hasOwn ? Number(u.monthly_budget_usd) : 0
   const over = u.org_budget_usd === null ? 0 : given - Number(u.org_budget_usd)
   const blocked = people.filter((e) => (tighter(limitLeft(e), ownLeft)?.usd ?? 1) <= 0).length
@@ -65,15 +67,20 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
     <section className="card budget-detail" aria-labelledby="budget-org">
       {line.length > 0 && <p className="small muted">{line.join(' › ')}</p>}
       <h2 id="budget-org">{org.name}</h2>
+      {synced && (
+        <p className="small muted budget-lock">
+          <Lock size={14} aria-hidden /> 재무 시스템에서 받은 예산 · {dayLabel(synced)}
+        </p>
+      )}
       {org.isOrg && (
         <section>
-          <Head title="조직 전체 예산" label={`${org.name} 조직 전체 예산 변경`} onEdit={canTotal ? editOrg : undefined} />
+          <Head title="조직 전체 예산" label={`${org.name} 조직 전체 예산 변경`} onEdit={canTotal && !synced ? editOrg : undefined} />
           <Amount label={`${org.name} 조직 전체 예산 사용률`} used={u.org_used_usd} budget={u.org_budget_usd} percent={u.org_budget_usd === null ? null : (u.org_used_percent ?? 100)} left={above} isOwnLeft={u.org_left_by_id === org.id} />
           {u.below > 0 && (
             <dl className="budget-shares small">
               <Share name={`아래 조직 ${u.below}개에 준 예산`} usd={given - direct} />
               {org.hasOwn && <Share name="직속 예산" usd={direct} />}
-              {u.org_budget_usd !== null && over <= 0 && <Share name="아직 안 나눠 준 예산" usd={Math.max(0, -over)} />}
+              {u.org_budget_usd !== null && over <= 0 && !(synced && over === 0) && <Share name="아직 안 나눠 준 예산" usd={Math.max(0, -over)} />}
             </dl>
           )}
           {over > 0 && (
@@ -85,8 +92,8 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
       )}
       {org.hasOwn && (
         <section>
-          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} 예산 변경`} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
-          {u.below > 0 && <p className="small muted budget-about">아래 팀이 아니라 {org.name}에 바로 속한 직원과 서비스가 써요.</p>}
+          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} ${synced ? '설정' : '예산'} 변경`} action={synced ? '설정 변경' : '변경'} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
+          {u.below > 0 && <p className="small muted budget-about">아래 팀이 아니라 {org.name}에 바로 속한 직원과 서비스가 써요.{synced && ' 조직 전체 예산에서 아래 조직의 예산을 뺀 나머지예요.'}</p>}
           <Amount label={`${org.name} 예산 사용률`} used={u.used_usd} budget={u.monthly_budget_usd} percent={percentOf(u)} left={ownLeft} isOwnLeft={ownLeft !== above} />
           <p className="row small budget-given">
             <span className="muted">예산을 다 쓰면</span>
@@ -97,7 +104,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
           </p>
         </section>
       )}
-      {!canTotal && <p className="small muted">이 조직의 예산은 위 조직의 예산 관리자나 전체 관리자가 정해요.</p>}
+      {!canTotal && !synced && <p className="small muted">이 조직의 예산은 위 조직의 예산 관리자나 전체 관리자가 정해요.</p>}
       {services.length > 0 && (
         <section>
           <h3>

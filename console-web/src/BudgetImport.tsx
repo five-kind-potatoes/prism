@@ -35,12 +35,12 @@ export const BudgetImportDialog = ({ onClose }: { onClose: () => void }) => (
     upload={consoleApi.importBudgets}
     onClose={onClose}
   >
-    <p className="muted">SAP 같은 재무 시스템에서 정한 조직별 월 예산을 한 번에 옮겨요. 파일에 없거나 금액이 빈 조직은 그대로 둬요.</p>
+    <p className="muted">SAP 같은 재무 시스템에서 정한 조직별 월 예산을 한 번에 옮겨요. 올린 예산은 콘솔에서 바꿀 수 없고, 파일을 다시 올려야 바뀌어요.</p>
     <p className="roster-form">
       <a href={FORM} download="조직예산_서식.csv">
         <Download size={16} aria-hidden /> CSV 서식 다운로드
       </a>
-      <span className="small muted">필수 항목: 조직명, 월 예산(달러). 엑셀은 첫 번째 시트만 읽어요.</span>
+      <span className="small muted">필수 항목: 조직명, 월 예산(달러). 파일에 없거나 금액이 빈 조직은 그대로 둬요. 엑셀은 첫 번째 시트만 읽어요.</span>
     </p>
   </ImportDialog>
 )

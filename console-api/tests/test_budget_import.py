@@ -63,12 +63,18 @@ def test_본부는_조직_전체_예산을_팀은_팀_예산을_바꾼다(org):
     file = [("회사", "$2,000"), ("본부", "400"), ("팀", "99.5")]
     preview = send(mark, file, "/preview")
     assert statuses(preview) == ["changed"] * 3
-    assert preview.json()[0]["message"] == "조직 전체 예산 안 정함 → $2,000"
+    assert preview.json()[0]["message"] == (
+        "조직 전체 예산 안 정함 → $2,000, 직속 $1,600, 이제 파일로만 변경"
+    )
     assert "→ $99.5" in preview.json()[2]["message"]
     assert saved(ids) == before  # 미리 보기는 아무것도 바꾸지 않는다
     assert statuses(send(mark, file)) == ["changed"] * 3
-    own = before["회사"][1]  # 회사와 본부의 직속 예산은 그대로다
-    assert saved(ids) == {"회사": (2000, own), "본부": (400, own), "팀": (None, 99.5)}
+    # 직속 예산은 받은 예산에서 아래 조직에 준 것을 뺀 나머지다
+    assert saved(ids) == {
+        "회사": (2000, 1600),
+        "본부": (400, 300.5),
+        "팀": (None, 99.5),
+    }
     # 다시 올리거나 금액을 비우면 그대로 둔다
     assert statuses(send(mark, file)) == ["same"] * 3
     assert statuses(send(mark, [("회사", "")])) == ["same"]
@@ -93,7 +99,42 @@ def test_없는_조직과_두_번_적은_조직은_거부한다(org):
     assert statuses(send(mark, file, "/preview")) == ["error"] * 3
 
 
-def log_in(mark, team, role):
+def test_받은_예산은_전체_관리자도_손으로_바꿀_수_없다(org):
+    mark, ids = org
+    limits, total = f"/teams/{ids['팀']}/limits", f"/teams/{ids['본부']}/org-budget"
+    assert root.patch(limits, json={"monthly_budget_usd": "60"}).is_success
+    assert root.put(total, json={"org_budget_usd": 400}).is_success
+    # 금액이 그대로여도 올리면 잠긴다
+    file = [("본부", "400"), ("팀", "60")]
+    assert statuses(send(mark, file)) == ["changed"] * 2
+    assert statuses(send(mark, file)) == ["same"] * 2
+    assert root.patch(limits, json={"monthly_budget_usd": "70"}).status_code == 409
+    assert root.put(total, json={"org_budget_usd": None}).status_code == 409
+    direct = f"/teams/{ids['본부']}/limits"
+    assert root.patch(direct, json={"monthly_budget_usd": "1"}).status_code == 409
+    assert saved(ids)["본부"] == (400, 340)
+    # 금액이 아닌 설정과, 파일에 없던 조직의 예산은 바꿀 수 있다
+    changed = root.patch(limits, json={"on_limit": "notify"}).json()
+    assert changed["on_limit"] == "notify" and changed["budget_synced_at"]
+    free = f"/teams/{ids['회사']}/org-budget"
+    assert root.put(free, json={"org_budget_usd": 900}).is_success
+
+
+def test_아래_조직만_올려도_본부의_직속_예산을_다시_계산한다(org):
+    mark, ids = org
+    send(mark, [("본부", "400"), ("팀", "60")])
+    assert statuses(send(mark, [("팀", "150")])) == ["changed"]
+    assert saved(ids)["본부"] == (400, 250)
+    # 본부가 받은 금액보다 아래에 많이 주면 거부한다
+    for file in ([("팀", "401")], [("팀", "401"), ("본부", "400")]):
+        response = send(mark, file, "/preview").json()
+        assert "error" in [result["status"] for result in response]
+        assert "합계가 $1 많음" in str(response)
+        assert send(mark, file).status_code == 409
+    assert saved(ids)["팀"] == (None, 150)
+
+
+def log_in(mark, teams, role):
     """역할을 준 직원으로 로그인한 브라우저"""
     token = uuid.uuid4().hex
     with connect() as conn:
@@ -102,9 +143,10 @@ def log_in(mark, team, role):
             " RETURNING id",
             (mark,),
         ).fetchone()[0]
-        conn.execute(
-            "INSERT INTO console_roles VALUES (%s, %s, %s)", (account, team, role)
-        )
+        for team in teams:
+            conn.execute(
+                "INSERT INTO console_roles VALUES (%s, %s, %s)", (account, team, role)
+            )
         conn.execute(
             "INSERT INTO login_sessions"
             " VALUES (%s, %s, 'console', now() + interval '1 hour')",
@@ -113,27 +155,19 @@ def log_in(mark, team, role):
     return TestClient(app, cookies={COOKIES["console"]: token})
 
 
-def test_예산_관리자는_맡은_조직의_아래만_올린다(org):
-    mark, ids = org
-    root.put(f"/teams/{ids['본부']}/org-budget", json={"org_budget_usd": 400})
-    client = log_in(mark, ids["본부"], "budget_manager")
-    # 맡은 조직의 예산은 그대로면 함께 적혀 있어도 된다
-    file = [("본부", "400"), ("팀", "70")]
-    assert statuses(send(mark, file, client=client)) == ["same", "changed"]
-    assert saved(ids)["팀"][1] == 70
-    for name in ("본부", "회사"):
-        assert statuses(send(mark, [(name, "900")], "/preview", client)) == ["error"]
-        assert send(mark, [(name, "900")], client=client).status_code == 409
-    # 볼 수 없는 조직은 없는 조직과 똑같이 답한다
-    hidden = send(mark, [("회사", "1"), ("없음", "1")], "/preview", client).json()
-    assert hidden[0]["message"] == hidden[1]["message"]
-
-
 @pytest.mark.parametrize(
-    ("team", "role"), [("팀", "budget_manager"), ("회사", "developer")]
+    ("role", "is_whole", "status"),
+    [
+        ("budget_manager", True, 200),
+        ("budget_manager", False, 403),  # 본부장이 파일로 잠금을 피해 가지 못하게 한다
+        ("developer", True, 403),
+    ],
 )
-def test_바꿀_조직이_없거나_예산_관리자가_아니면_막는다(org, team, role):
+def test_회사_전체를_맡은_예산_관리자만_올린다(org, role, is_whole, status):
     mark, ids = org
-    client = log_in(mark, ids[team], role)
-    for path in ("", "/preview"):
-        assert send(mark, [("팀", "1")], path, client).status_code == 403
+    tops = [t["id"] for t in root.get("/teams").json() if t["parent_id"] is None]
+    client = log_in(mark, tops if is_whole else [ids["회사"], ids["본부"]], role)
+    if not is_whole and tops == [ids["회사"]]:
+        pytest.skip("맨 위 조직이 시험용 하나뿐이다")
+    for path in ("/preview", ""):
+        assert send(mark, [("팀", "1")], path, client).status_code == status
