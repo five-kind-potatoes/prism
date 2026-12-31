@@ -10,7 +10,7 @@ import { can } from './login'
 import { Meter, stepOf } from './Meter'
 import { pageLink } from './menu'
 import { ModelShare } from './ModelShare'
-import { MY_PAGE } from './MyPage'
+import { RECEIVED_LINK } from './MyExceptionPage'
 import { IssuesCard } from './RecentRequests'
 import { Rows } from './Rows'
 import { loadMonth, USAGE_PAGE } from './UsagePage'
@@ -53,7 +53,7 @@ function ReceivedNotice() {
   if (waiting === 0) return null
   return (
     <p className="notice info">
-      <a href={pageLink(MY_PAGE)}>받은 결재 {waiting}건</a>
+      <a href={RECEIVED_LINK}>받은 결재 {waiting}건</a>
     </p>
   )
 }

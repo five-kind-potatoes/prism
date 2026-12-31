@@ -3,21 +3,19 @@ import { PathProgress } from './approvalPath'
 import { consoleApi, type ReceivedException } from './consoleApi'
 import { today } from './format'
 import { useSend } from './KeyPage'
-import { useLoad, Waiting } from './load'
+import { type Loading, Waiting } from './load'
 import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
 
-/** 내 페이지의 받은 결재. 결재경로에 들어간 직원이면 콘솔 역할이 없어도 여기서 처리한다. 받은 것이 없으면 보이지 않는다 */
-export function ReceivedCard() {
-  const loaded = useLoad(consoleApi.receivedExceptions)
+/** 받은 결재. 결재경로에 들어간 직원이면 콘솔 역할이 없어도 여기서 처리한다 */
+export function ReceivedCard({ loaded }: { loaded: Loading<ReceivedException[]> }) {
   const [decision, setDecision] = useState<{ request: ReceivedException; isApproval: boolean } | null>(null)
   const { data } = loaded
-  if (data?.length === 0) return null
   const waiting = data?.filter((r) => r.is_my_turn) ?? []
   const done = data?.filter((r) => !r.is_my_turn) ?? []
   return (
-    <section className="card" id="received">
+    <section className="card">
       <div className="card-head">
-        <h2>받은 결재 {waiting.length > 0 && <span className="count">{waiting.length}</span>}</h2>
+        <h2>받은 결재</h2>
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && waiting.length === 0 && <p className="muted">처리할 결재 없음</p>}

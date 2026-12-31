@@ -220,7 +220,7 @@ def give_cookie(app: App, token: str, response: Response) -> None:
 
 @router.post("/login", summary="로그인")
 def login(body: Login, request: Request, response: Response) -> Me:
-    """성공하면 쿠키를 준다. 콘솔 역할이 없는 직원은 내 페이지와 개발 도구 연결만 쓴다."""
+    """성공하면 쿠키를 준다. 콘솔 역할이 없는 직원은 내 페이지, 보안 예외 신청, 개발 도구 연결만 쓴다."""
     refuse_other_site(request)
     login_id = body.login_id.strip().lower()
     if "\x00" in login_id:

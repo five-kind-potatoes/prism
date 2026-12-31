@@ -1258,7 +1258,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .my-request > div { flex: 1; min-width: 0; }
 .my-request > div > * + * { margin-top: 4px; }
 .my-request :is(.steps, .actions, blockquote, .notice) { margin-top: 12px; }
-.my-request blockquote { margin-inline: 0; }
+.my-request blockquote { margin-inline: 0; padding: 0; background: none; }
 .my-request .actions { grid-template-columns: repeat(2, 120px); justify-content: end; }
 .received-done { display: grid; gap: 12px; margin-top: 12px; }
 

@@ -7,7 +7,7 @@ import { useLoad, Waiting } from './load'
 import { can } from './login'
 import { useToast } from './SecurityDialog'
 
-export const EXCEPTION_PAGE = '보안/보안 예외 신청'
+export const EXCEPTION_PAGE = '보안/보안 예외 현황'
 
 type Status = SecurityException['status']
 /** 시작일을 넣어 최대 며칠까지 신청할 수 있는지. 서버와 같아야 한다 */
@@ -51,7 +51,7 @@ export function PeriodFields({ period, limit, onChange }: { period: Period; limi
   )
 }
 
-/** 직원들이 낸 보안 예외 신청을 모두 본다. 결재는 신청한 직원이 정한 사람이 내 페이지에서 하고, 여기서는 적용 중인 예외를 일찍 끝낼 수 있다 */
+/** 직원들이 낸 보안 예외 신청을 모두 본다. 결재는 신청한 직원이 정한 사람이 '보안 예외 신청' 화면에서 하고, 여기서는 적용 중인 예외를 일찍 끝낼 수 있다 */
 export function SecurityExceptionPage() {
   const [status, setStatus] = useState<Status>('pending')
   const loaded = useLoad(() => consoleApi.securityExceptions(status), status)

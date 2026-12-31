@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, FileLock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -12,6 +12,7 @@ import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
+import { MY_EXCEPTION_PAGE, MyExceptionPage } from './MyExceptionPage'
 import { MY_PAGE, MyPage } from './MyPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
@@ -43,7 +44,8 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
-  [MY_PAGE]: ({ me }) => <MyPage myName={me.name} />,
+  [MY_PAGE]: () => <MyPage />,
+  [MY_EXCEPTION_PAGE]: ({ me, section }) => <MyExceptionPage myName={me.name} isReceived={section === 'received'} />,
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
@@ -81,13 +83,14 @@ const NEEDED: Record<string, Permission> = {
   [EXCEPTION_PAGE]: 'security_record.view',
   [ACTION_PAGE]: 'security_record.view',
 }
-/** 콘솔 역할이 없는 직원. 내 페이지만 쓴다 */
+/** 콘솔 역할이 없는 직원. 내 페이지와 보안 예외 신청만 쓴다 */
 const isEmployee = (me: Me) => Object.keys(me.permissions).length === 0
-const canOpen = (page: string, me: Me) => me.role === 'admin' || page === MY_PAGE || (page === HOME_PAGE && !isEmployee(me)) || (page in NEEDED && can(NEEDED[page]))
+const canOpen = (page: string, me: Me) => me.role === 'admin' || page === MY_PAGE || page === MY_EXCEPTION_PAGE || (page === HOME_PAGE && !isEmployee(me)) || (page in NEEDED && can(NEEDED[page]))
 
 const ICONS: Record<string, LucideIcon> = {
   홈: House,
   '내 페이지': UserRound,
+  '보안 예외 신청': FileLock,
   예산: Wallet,
   조직: Building2,
   'AI 모델관리': Cpu,
@@ -110,7 +113,7 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|received)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }

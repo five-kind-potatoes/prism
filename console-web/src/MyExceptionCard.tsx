@@ -19,18 +19,17 @@ function stateOf(r: MySecurityException): string {
   return r.state === 'rejected' ? '반려' : '종료'
 }
 
-/** 내 페이지의 보안 예외 신청. 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고, 직접 정한 결재자에게 신청한다 */
+/** 내 신청. 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고, 직접 정한 결재자에게 신청한다 */
 export function MyExceptionCard({ myName }: { myName: string }) {
   const loaded = useLoad(consoleApi.mySecurityExceptions)
   const [isAsking, setIsAsking] = useState(false)
   const { data } = loaded
-  // 기다리거나 적용 중인 것은 모두, 끝난 것은 마지막 하나만 보여 준다
-  const last = data?.requests.find((r) => !isOpen(r) && r.state !== 'canceled')
-  const shown = [...(data?.requests.filter(isOpen) ?? []), ...(last ? [last] : [])]
+  const open = data?.requests.filter(isOpen) ?? []
+  const ended = data?.requests.filter((r) => !isOpen(r) && r.state !== 'canceled') ?? []
   return (
     <section className="card">
       <div className="card-head">
-        <h2>보안 예외</h2>
+        <h2>내 신청</h2>
         {data && data.items.length > 0 && (
           <button className="primary" onClick={() => setIsAsking(true)}>
             보안 예외 신청
@@ -38,10 +37,20 @@ export function MyExceptionCard({ myName }: { myName: string }) {
         )}
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data && shown.length === 0 && <p className="muted">신청 없음</p>}
-      {shown.map((r) => (
+      {data && open.length === 0 && <p className="muted">진행 중인 신청 없음</p>}
+      {open.map((r) => (
         <Request key={r.id} request={r} myName={myName} onChange={loaded.retry} />
       ))}
+      {ended.length > 0 && (
+        <details>
+          <summary>끝난 신청 {ended.length}건</summary>
+          <div className="received-done">
+            {ended.map((r) => (
+              <Request key={r.id} request={r} myName={myName} onChange={loaded.retry} />
+            ))}
+          </div>
+        </details>
+      )}
       {isAsking && data && (
         <AskDialog
           data={data}
