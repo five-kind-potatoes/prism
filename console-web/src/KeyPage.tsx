@@ -1,10 +1,11 @@
-import { Check, Copy, Plus } from 'lucide-react'
+import { Check, Copy, Download, Plus } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { consoleApi, type TeamKey } from './consoleApi'
 import { daysSince, exactTime, shortNumber } from './format'
 import { IssueForm } from './KeyIssue'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
+import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
 export const KEY_PAGE = '보안/Prism 키 관리'
 
@@ -48,11 +49,16 @@ export function KeyPage() {
     <section className="card">
       <div className="card-head">
         <h2>Prism 키</h2>
-        {can('key.edit') && (
-          <button className="primary" onClick={() => setOpen({ type: 'issue' })}>
-            <Plus size={16} aria-hidden /> 키 발급
-          </button>
-        )}
+        <div className="key-head-actions">
+          <a className="button" href={SETUP_DOWNLOAD_URL} download={SETUP_FILENAME}>
+            <Download size={16} aria-hidden /> 연결 프로그램 (.exe)
+          </a>
+          {can('key.edit') && (
+            <button className="primary" onClick={() => setOpen({ type: 'issue' })}>
+              <Plus size={16} aria-hidden /> 키 발급
+            </button>
+          )}
+        </div>
       </div>
       <p className="muted">서비스나 직원의 개발 도구가 Prism을 호출할 때 쓰는 키예요. 키마다 팀, 만료일, 사용할 수 있는 모델 별칭이 정해져요.</p>
       <div className="filters key-filters">
@@ -237,7 +243,17 @@ function RotateDialog({ keyInfo: key, onClose }: { keyInfo: TeamKey; onClose: ()
   return (
     <dialog ref={dialog} onClose={onClose} onKeyDown={(event) => (secret || isSending) && event.key === 'Escape' && event.preventDefault()} aria-labelledby="key-title">
       {secret ? (
-        <Secret secret={secret} onClose={close} />
+        <Secret secret={secret} onClose={close}>
+          <div className="issued-setup-card">
+            <div>
+              <h3>Windows 연결 프로그램</h3>
+              <p className="small muted">Claude Code·Codex CLI에서 이 키로 바로 교체하려면 실행해서 새 키를 붙여넣으세요.</p>
+            </div>
+            <a className="button" href={SETUP_DOWNLOAD_URL} download={SETUP_FILENAME}>
+              <Download size={16} aria-hidden /> prism-setup.exe
+            </a>
+          </div>
+        </Secret>
       ) : (
         <form
           onSubmit={(event) => {

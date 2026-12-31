@@ -152,7 +152,8 @@ header .tag { margin-left: 4px; }
 .card { padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .card > section + section { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.card-head > button { margin-block: -6px; } /* 버튼이 있어도 제목 줄 높이는 같다 */
+.card-head > button, .card-head > .key-head-actions { margin-block: -6px; } /* 버튼이 있어도 제목 줄 높이는 같다 */
+.key-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .summary { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1px; margin-bottom: 16px; padding: 0; overflow: hidden; background: var(--line); } /* 칸 사이 1px로 바탕색이 보여 선이 된다 */
 .summary > div { display: grid; align-content: start; gap: 4px; padding: 16px 24px; background: var(--surface); }
 .summary dt { color: var(--muted); font-size: var(--size-s); }
@@ -310,7 +311,7 @@ section > .actions { grid-template-columns: repeat(2, 120px); justify-content: e
 .organization { display: grid; gap: 4px; }
 .organization svg { margin-left: 4px; vertical-align: -3px; color: var(--muted); }
 .more { width: 100%; margin-top: 8px; }
-.card a:not(.rows a, .notice a, .request-list a) { color: var(--blue-dark); }
+.card a:not(.rows a, .notice a, .request-list a, a.button) { color: var(--blue-dark); }
 .events h2:focus { outline: none; } /* 확인을 누른 뒤 초점을 옮길 때만 쓴다 */
 .events .notice { margin-top: 12px; }
 
@@ -381,11 +382,11 @@ b { font-weight: var(--strong); }
 .panel { position: fixed; inset: 60px 32px auto auto; width: 400px; max-height: calc(100vh - 80px); margin: 0; padding: 24px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 16px 48px #10182833; color: inherit; }
 
 /* 버튼, 알림, 입력 창 */
-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
-button:hover { background: var(--ground); }
+button, a.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; text-decoration: none; white-space: nowrap; cursor: pointer; }
+button:hover, a.button:hover { background: var(--ground); }
 button:disabled { opacity: 0.5; cursor: default; }
-button.primary { border-color: var(--button); background: var(--button); color: var(--on-button); font-weight: var(--strong); }
-button.primary:hover { background: var(--button-hover); }
+button.primary, a.button.primary { border-color: var(--button); background: var(--button); color: var(--on-button); font-weight: var(--strong); }
+button.primary:hover, a.button.primary:hover { background: var(--button-hover); }
 button.reject { border-color: #b42318; background: #b42318; color: #fff; }
 button.reject:hover { background: #912018; }
 button.link { gap: 0; height: auto; padding: 0; border: 0; background: none; font-weight: inherit; }
@@ -464,7 +465,7 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
   nav a, summary, button, input, select, button.link { min-height: 44px; }
   button.icon { width: 44px; }
   .card-head { align-items: center; }
-  .card-head > button { margin-block: 0; }
+  .card-head > button, .card-head > .key-head-actions { margin-block: 0; }
   .card-head > a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
   .security-link a { min-height: 44px; }
   dialog input, dialog select, dialog textarea { font-size: var(--size-l); } /* 아이폰이 입력할 때 화면을 확대하지 않게 한다 */
@@ -802,7 +803,12 @@ dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .issue-summary dl { display: grid; gap: 8px; }
 .issue-summary dd { text-align: right; }
 .issue-summary h3 { padding-top: 12px; border-top: 1px solid var(--line); }
+.issue-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.issue-top .back-link { margin-bottom: 0; }
 dialog.issued { width: min(680px, calc(100vw - 32px)); }
+.issued-setup-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--ground); }
+.issued-setup-card > div { flex: 1 1 280px; display: grid; gap: 4px; }
+.issued-setup-card h3 { margin: 0; }
 .issued pre { margin: 8px 0 12px; padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--ground); font-family: Consolas, Menlo, 'Malgun Gothic', monospace; white-space: pre-wrap; word-break: break-all; }
 .issued-tools-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .issued-tools-head h3 { margin: 0; }
