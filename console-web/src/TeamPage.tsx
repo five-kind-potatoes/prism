@@ -1,7 +1,7 @@
 import { Building2, ChevronRight, Download, Folder, Plus, Upload, Users } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { BUDGET_PAGE } from './BudgetPage'
-import { consoleApi, type Permission, type Team } from './consoleApi'
+import { consoleApi, type Team } from './consoleApi'
 import { ImportDialog } from './ImportDialog'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -13,16 +13,21 @@ import { inTree, type Place } from './orgTree'
 export const TEAM_PAGE = '조직/조직관리'
 
 const load = async () => {
-  const [teams, usage, keys] = await Promise.all([consoleApi.teams(), ifCan('budget.view', consoleApi.usage, []), ifCan('key.view', consoleApi.keys, [])])
+  // 직원 목록은 전체 관리자만 읽을 수 있다
+  const [teams, accounts, keys] = await Promise.all([consoleApi.teams(), isAdmin() ? consoleApi.accounts() : [], ifCan('key.view', consoleApi.keys, [])])
   return teams.map((team) => ({
     ...team,
-    requests: usage.find((u) => u.team_id === team.id)?.requests ?? 0,
+    // 퇴사하거나 사용을 중지한 직원은 세지 않는다
+    people: accounts.filter((a) => a.team_id === team.id && a.is_active).length,
     // 지금 쓸 수 있는 키가 있는 서비스만 센다. 직원용 키는 서비스가 아니라 뺀다
     services: new Set(keys.filter((key) => key.team_id === team.id && key.employee === null && (key.status === '사용 중' || key.status === '교체됨')).map((key) => key.name)).size,
   }))
 }
 
-type Row = Team & { requests: number; services: number }
+type Row = Team & { people: number; services: number }
+
+/** 0은 흐리게 적어 사람이나 서비스가 있는 조직이 눈에 띄게 한다. 볼 권한이 없으면 null이다 */
+const Count = ({ value, unit }: { value: number | null; unit: string }) => (value ? `${value.toLocaleString('ko-KR')}${unit}` : <span className="org-none">{value === null ? '-' : `0${unit}`}</span>)
 
 /** 조직도와 팀 등록. 예산과 키는 팀마다 따로 정한다 */
 export function TeamPage() {
@@ -77,8 +82,8 @@ export function TeamPage() {
                   </button>
                 )}
               </th>
+              <th>직원</th>
               <th>운영하는 서비스</th>
-              <th>이번 달 요청</th>
               {isAdmin() && (
                 <th>
                   <span className="hidden-text">변경</span>
@@ -90,9 +95,7 @@ export function TeamPage() {
             {shown.map(({ team, depth, below, rails }) => {
               const isClosed = closed.has(team.id)
               const Icon = depth === 0 && below.length > 0 ? Building2 : below.length > 0 ? Folder : Users
-              const sum = (permission: Permission, of: (t: Row) => number) => (can(permission, team.id) ? [team, ...below].reduce((total, t) => total + of(t), 0).toLocaleString('ko-KR') : null)
-              const services = sum('key.view', (t) => t.services)
-              const requests = sum('budget.view', (t) => t.requests)
+              const sum = (of: (t: Row) => number) => [team, ...below].reduce((total, t) => total + of(t), 0)
               return (
                 <tr key={team.id} className={below.length > 0 ? 'org-parent' : undefined}>
                   <th scope="row">
@@ -109,11 +112,19 @@ export function TeamPage() {
                       )}
                       <Icon size={16} aria-hidden />
                       <span>{team.name}</span>
-                      {below.length > 0 && <span className="tag">{below.length}</span>}
+                      {below.length > 0 && (
+                        <span className="tag" title={`아래 조직 ${below.length}개`}>
+                          {below.length}
+                        </span>
+                      )}
                     </div>
                   </th>
-                  <td data-label="운영하는 서비스">{services === null ? '-' : `${services}개`}</td>
-                  <td data-label="이번 달 요청">{requests === null ? '-' : `${requests}건`}</td>
+                  <td data-label="직원">
+                    <Count value={isAdmin() ? sum((t) => t.people) : null} unit="명" />
+                  </td>
+                  <td data-label="운영하는 서비스">
+                    <Count value={can('key.view', team.id) ? sum((t) => t.services) : null} unit="개" />
+                  </td>
                   {isAdmin() && (
                     <td>
                       <button aria-label={`${team.name} 변경`} onClick={() => setEditing(team)}>

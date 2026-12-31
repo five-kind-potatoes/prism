@@ -844,6 +844,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .org-rail.on::before, .org-rail.turn::before { border-left: 1px solid var(--edge); }
 .org-rail.turn:not(.on)::before { bottom: 50%; }
 .org-rail.turn::after { content: ''; position: absolute; top: 50%; left: 14px; width: 14px; border-top: 1px solid var(--edge); }
+.org-none { color: var(--muted); font-weight: 400; }
 .org-delete { justify-self: start; }
 @media (max-width: 760px) {
   .org-table tbody tr { grid-template-columns: 1fr 1fr auto; padding-block: 0 8px; }
