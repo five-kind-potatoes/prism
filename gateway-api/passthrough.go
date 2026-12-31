@@ -201,6 +201,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 
+	origAlias := req.Alias
 	routeReq := chatRequest{Alias: req.Alias, fields: req.Fields}
 	if spec.bridge != nil {
 		if converted, convErr := spec.bridge.toChatRequest(req, model{}); convErr == nil {
@@ -230,6 +231,32 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
 	first, err := g.findModel(findCtx, req.Alias)
 	cancelFind()
+	// 기존 고정 별칭을 prism-auto로 자동 라우팅했는데 라우팅 대상 모델이 미설정(예: 공급사 키 미등록)이면
+	// 요청한 원래 별칭이 바로 사용 가능할 때 그 별칭으로 폴백한다.
+	if routed && origAlias != autoAlias && entry.Caller.canUse(origAlias) {
+		unusable := err != nil
+		if !unusable {
+			if _, _, connFail := g.connect(r.Context(), first); connFail != nil {
+				unusable = true
+			}
+		}
+		if unusable {
+			origCtx, cancelOrig := context.WithTimeout(r.Context(), 3*time.Second)
+			origModel, origErr := g.findModel(origCtx, origAlias)
+			cancelOrig()
+			if origErr == nil {
+				if _, _, origConnFail := g.connect(r.Context(), origModel); origConnFail == nil {
+					first, err = origModel, nil
+					req.Alias = origAlias
+					entry.Alias, entry.Requested, entry.RouteReason = origAlias, "", ""
+					w.Header().Del("X-Prism-Routed-Alias")
+					w.Header().Del("X-Prism-Route-Difficulty")
+					w.Header().Del("X-Prism-Route-Reason")
+					w.Header().Del("X-Prism-Route-Score")
+				}
+			}
+		}
+	}
 	if errors.Is(err, errModelNotFound) {
 		entry.Status, entry.ErrorCode = http.StatusNotFound, "model_not_found"
 		spec.writeErr(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+req.Alias)

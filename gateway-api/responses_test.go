@@ -248,3 +248,43 @@ func TestResponsesReasoningUsesAnswerLimitAndResetsTimer(t *testing.T) {
 		t.Errorf("Codex 추론 로그 불일치: %+v", e)
 	}
 }
+
+func TestResponsesFallbackToRequestedAliasWhenRoutedModelUnconfigured(t *testing.T) {
+	// CI처럼 prism-fast/prism-smart의 공급사 키가 없는 환경에서 prism-fake를 호출할 때
+	// 미설정 모델 때문에 503이 나지 않고 원래 요청한 prism-fake로 폴백해 서비스 한도(402)까지 정상 동작해야 한다.
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("서비스 한도 초과 요청이 공급사까지 전달됐다")
+	}, nil, func(g *gateway) {
+		g.budget = &overService{}
+		g.providers["openai"] = provider{BaseURL: "https://api.openai.com/v1", NeedsKey: true, Adapter: defaultOpenAIAdapter}
+		g.providers["fake-keyless"] = provider{BaseURL: g.providers["fake"].BaseURL, NeedsKey: false, Adapter: defaultOpenAIAdapter}
+		g.findModel = func(_ context.Context, alias string) (model, error) {
+			switch alias {
+			case "prism-smart", "prism-fast":
+				return model{Provider: "openai", Name: "gpt-6-luna", Price: price{Input: 1, Output: 2}}, nil
+			case "prism-fake":
+				return model{Provider: "fake-keyless", Name: "fake-model", Price: price{Input: 1, Output: 2}}, nil
+			default:
+				return model{}, errModelNotFound
+			}
+		}
+		g.findKey = func(context.Context, string) (string, error) { return "", errNoProviderKey }
+	})
+
+	req, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
+		"model":"prism-fake","input":"안녕하세요"
+	}`))
+	req.Header.Set("Authorization", "Bearer prism-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(string(body), "service_limit_exceeded") {
+		t.Fatalf("미설정 라우터 폴백 + 서비스 한도 응답 = %d %s", resp.StatusCode, body)
+	}
+	if e := nextLog(t, logs); e.ErrorCode != "service_limit_exceeded" || e.Alias != "prism-fake" {
+		t.Errorf("로그 불일치: %+v", e)
+	}
+}
