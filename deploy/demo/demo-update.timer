@@ -1,0 +1,10 @@
+# 1분마다 demo-update.service를 실행한다. 켜기: sudo systemctl enable --now demo-update.timer
+[Unit]
+Description=Check for a new demo chatbot version every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
