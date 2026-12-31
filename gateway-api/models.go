@@ -159,18 +159,57 @@ func showAliasesWithProviders(list listAliases, listInfos listAliasInfos) http.H
 		}
 
 		if listInfos != nil && (wantProvider == "anthropic" || wantProvider == "openai") {
-			// Claude Code·Codex는 Auto Router(prism-auto)로만 연결하도록 강제한다.
-			data := []object{}
+			// prism-auto를 쓸 수 있는 키는 Auto Router(prism-auto)로 일원화한다.
 			if caller.canUse(autoAlias) {
-				data = append(data, object{
-					"id":           autoAlias,
+				writeJSON(w, http.StatusOK, object{
+					"object": "list",
+					"data": []object{{
+						"id":           autoAlias,
+						"type":         "model",
+						"object":       "model",
+						"display_name": autoAlias,
+						"created":      0,
+						"created_at":   "2026-01-01T00:00:00Z",
+						"owned_by":     "prism",
+					}},
+					"has_more": false,
+				})
+				return
+			}
+			// 관리자가 prism-auto 없이 특정 별칭만 허용한 제한 키는 허용된 별칭을 그대로 보여준다.
+			infos, err := listInfos(ctx)
+			if err != nil {
+				log.Printf("별칭 목록 확인 실패: %v", err)
+				writeProtocolError(w, r, http.StatusServiceUnavailable, "server_error", "models_unavailable", "지금은 모델 목록을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+				return
+			}
+			prefer := isOpenAIProvider
+			if wantProvider == "anthropic" {
+				prefer = isAnthropicProvider
+			}
+			var nativeData, bridgedData []object
+			for _, info := range infos {
+				if info.Alias == autoAlias || !caller.canUse(info.Alias) {
+					continue
+				}
+				item := object{
+					"id":           info.Alias,
 					"type":         "model",
 					"object":       "model",
-					"display_name": autoAlias,
+					"display_name": info.Alias,
 					"created":      0,
 					"created_at":   "2026-01-01T00:00:00Z",
 					"owned_by":     "prism",
-				})
+				}
+				if prefer(info.Provider) {
+					nativeData = append(nativeData, item)
+				} else {
+					bridgedData = append(bridgedData, item)
+				}
+			}
+			data := append(nativeData, bridgedData...)
+			if data == nil {
+				data = []object{}
 			}
 			writeJSON(w, http.StatusOK, object{"object": "list", "data": data, "has_more": false})
 			return

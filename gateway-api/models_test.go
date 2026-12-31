@@ -95,4 +95,30 @@ func TestShowAliases(t *testing.T) {
 			t.Fatalf("Claude 탐색 응답 = %d %s", w.Code, w.Body.String())
 		}
 	})
+
+	t.Run("prism-auto가 없는 제한 키는 허용된 별칭을 반환", func(t *testing.T) {
+		find := func(context.Context, []byte) (caller, error) {
+			return caller{Aliases: []string{"prism-claude-sonnet"}}, nil
+		}
+		infos := func(context.Context) ([]aliasInfo, error) {
+			return []aliasInfo{
+				{Alias: "prism-local", Provider: "local"},
+				{Alias: "prism-claude-sonnet", Provider: "anthropic"},
+			}, nil
+		}
+		r := httptest.NewRequest("GET", "/v1/models?provider=anthropic", nil)
+		r.Header.Set("Authorization", "Bearer key")
+		w := httptest.NewRecorder()
+		requireKey(find, showAliasesWithProviders(nil, infos))(w, r)
+
+		var body struct {
+			Data []struct{ ID string } `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || len(body.Data) != 1 || body.Data[0].ID != "prism-claude-sonnet" {
+			t.Fatalf("제한 키 탐색 응답 = %d %s", w.Code, w.Body.String())
+		}
+	})
 }

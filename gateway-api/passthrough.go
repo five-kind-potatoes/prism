@@ -112,6 +112,32 @@ func detectToolTask(r *http.Request, fallback string) string {
 	}
 }
 
+// resolveNativeAlias는 코딩 도구 요청의 실제 대상 별칭을 결정한다.
+// 키가 prism-auto를 허용하면 Auto Router로 라우팅하되, 선택된 별칭이 키 허용 목록에 없을 때는 허용된 후보로 폴백한다.
+// 키에 prism-auto 없이 특정 별칭만 허용돼 있으면 요청한 별칭을 그대로 사용한다.
+func (g *gateway) resolveNativeAlias(ctx context.Context, c caller, requested string, routeReq chatRequest) (alias string, routed bool, decision routeDecision) {
+	if !c.canUse(autoAlias) {
+		return requested, false, routeDecision{}
+	}
+	decision = g.chooseAlias(ctx, routeReq)
+	if c.canUse(decision.Alias) {
+		return decision.Alias, true, decision
+	}
+	for _, cand := range []string{requested, defaultSmartAlias, defaultFastAlias} {
+		if cand != "" && cand != autoAlias && c.canUse(cand) {
+			decision.Alias = cand
+			return cand, true, decision
+		}
+	}
+	for _, cand := range c.Aliases {
+		if cand != "" && cand != autoAlias {
+			decision.Alias = cand
+			return cand, true, decision
+		}
+	}
+	return decision.Alias, true, decision
+}
+
 // passthrough는 네이티브 API 요청에 Prism의 인증·별칭·보안·한도·예산·기록 정책을 적용하고 공급사로 전달한다.
 func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativeSpec) {
 	start := time.Now()
@@ -134,16 +160,14 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 		return
 	}
-	// Claude Code·Codex는 Auto Router(prism-auto)로 일원화한다.
-	// 이미 고정 별칭(prism-smart, prism-fast 등)을 설정해 둔 기존 사용자가 배포 직후 400으로 끊기지 않도록
-	// 어떤 별칭이 들어오더라도 거부하지 않고 prism-auto로 자동 라우팅한다.
+	// 키에 prism-auto가 허용돼 있으면 Auto Router로 일원화하고(기존 고정 별칭도 무중단 라우팅),
+	// 관리자가 prism-auto 없이 특정 별칭만 허용한 제한 키는 요청한 별칭을 그대로 검증해 403 중단을 막는다.
 	entry := requestLog{
-		ID:        id,
-		Caller:    callerFrom(r.Context()),
-		Prism:     prismInfo{Task: req.Task},
-		Alias:     autoAlias,
-		Requested: autoAlias,
-		Stream:    req.Stream,
+		ID:     id,
+		Caller: callerFrom(r.Context()),
+		Prism:  prismInfo{Task: req.Task},
+		Alias:  req.Alias,
+		Stream: req.Stream,
 	}
 	record := func() {
 		entry.LatencyMS = time.Since(start).Milliseconds()
@@ -177,28 +201,24 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 
-	if !entry.Caller.canUse(autoAlias) {
-		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
-		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
-		record()
-		return
-	}
-
-	// 마스킹이 끝난 요청을 Auto Router에 넘겨 실제 별칭(prism-fast / prism-smart)을 고른다.
 	routeReq := chatRequest{Alias: req.Alias, fields: req.Fields}
 	if spec.bridge != nil {
 		if converted, convErr := spec.bridge.toChatRequest(req, model{}); convErr == nil {
 			routeReq = converted
 		}
 	}
-	decision := g.chooseAlias(r.Context(), routeReq)
-	writeRouteHeaders(w, decision)
-	if decision.HasScore {
-		log.Printf("코딩 도구 라우터 판단: id=%s task=%s sent=%s current=%s current_score=%.4f learned=%q learned_score=%.4f",
-			id, req.Task, decision.Alias, decision.Judged, decision.Score, decision.LearnedAlias, decision.LearnedScore)
+	resolvedAlias, routed, decision := g.resolveNativeAlias(r.Context(), entry.Caller, req.Alias, routeReq)
+	if routed {
+		writeRouteHeaders(w, decision)
+		if decision.HasScore {
+			log.Printf("코딩 도구 라우터 판단: id=%s task=%s sent=%s current=%s current_score=%.4f learned=%q learned_score=%.4f",
+				id, req.Task, decision.Alias, decision.Judged, decision.Score, decision.LearnedAlias, decision.LearnedScore)
+		}
+		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, resolvedAlias, decision.Reason
+	} else {
+		entry.Alias = resolvedAlias
 	}
-	req.Alias = decision.Alias
-	entry.Alias, entry.RouteReason = decision.Alias, decision.Reason
+	req.Alias = resolvedAlias
 
 	if !entry.Caller.canUse(req.Alias) {
 		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"

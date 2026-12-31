@@ -490,3 +490,79 @@ func TestMessagesFallbackAfterPingOverloadedError(t *testing.T) {
 		t.Errorf("폴백 로그 불일치: %+v", e)
 	}
 }
+
+func TestRestrictedKeyAllowedAliasesWithoutPrismAuto(t *testing.T) {
+	// 1. prism-auto 없이 prism-claude만 허용된 제한 키는 403으로 막히지 않고 prism-claude로 정상 동작해야 한다
+	var gotModels []string
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		m, _ := body["model"].(string)
+		gotModels = append(gotModels, m)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/count_tokens") {
+			io.WriteString(w, `{"input_tokens":12}`)
+			return
+		}
+		io.WriteString(w, `{"id":"msg_r","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"허용 별칭 응답"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}, func() caller {
+		return caller{KeyID: 1, TeamID: 2, Aliases: []string{"prism-claude"}}
+	})
+
+	req1, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
+		"model":"prism-claude","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req1.Header.Set("x-api-key", "prism-key")
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, _ := io.ReadAll(resp1.Body)
+	resp1.Body.Close()
+	if resp1.StatusCode != 200 || !strings.Contains(string(b1), "허용 별칭 응답") {
+		t.Fatalf("제한 키(/v1/messages)가 403 등으로 실패함: %d %s", resp1.StatusCode, b1)
+	}
+	if e := nextLog(t, logs); e.Alias != "prism-claude" || e.Requested != "" {
+		t.Errorf("제한 키 로그 불일치: %+v", e)
+	}
+
+	// count_tokens도 동일하게 통과해야 한다
+	req2, _ := http.NewRequest("POST", baseURL+"/v1/messages/count_tokens", strings.NewReader(`{
+		"model":"prism-claude","messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req2.Header.Set("x-api-key", "prism-key")
+	resp2, _ := http.DefaultClient.Do(req2)
+	resp2.Body.Close()
+	if resp2.StatusCode != 200 {
+		t.Fatalf("제한 키(count_tokens) 응답 = %d", resp2.StatusCode)
+	}
+
+	// 2. prism-auto + prism-fast만 허용된 키에서 라우터가 prism-smart를 고르면 허용된 prism-fast로 폴백해야 한다
+	baseURL2, logs2 := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"chatcmpl-f","model":"gpt-5.4","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"폴백 통과"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+	}, func() caller {
+		return caller{KeyID: 2, TeamID: 2, Aliases: []string{"prism-auto", "prism-fast"}}
+	}, func(g *gateway) {
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-smart", Difficulty: "hard", Reason: "tool_use"}
+		}
+	})
+
+	req3, _ := http.NewRequest("POST", baseURL2+"/v1/messages", strings.NewReader(`{
+		"model":"prism-auto","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req3.Header.Set("x-api-key", "prism-key")
+	resp3, err := http.DefaultClient.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b3, _ := io.ReadAll(resp3.Body)
+	resp3.Body.Close()
+	if resp3.StatusCode != 200 || resp3.Header.Get("X-Prism-Routed-Alias") != "prism-fast" {
+		t.Fatalf("허용 별칭 폴백 실패: status=%d header=%q body=%s", resp3.StatusCode, resp3.Header.Get("X-Prism-Routed-Alias"), b3)
+	}
+	if e := nextLog(t, logs2); e.Alias != "prism-fast" || e.Requested != "prism-auto" {
+		t.Errorf("폴백 로그 불일치: %+v", e)
+	}
+}

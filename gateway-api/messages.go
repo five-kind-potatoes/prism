@@ -47,13 +47,8 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "model에 모델 이름을 적어야 합니다")
 		return
 	}
-	// 기존 고정 별칭을 쓰는 사용자도 배포 직후 끊기지 않도록 prism-auto로 자동 라우팅한다.
-	_ = stripClaudeContextSuffix(alias)
+	alias = stripClaudeContextSuffix(alias)
 	caller := callerFrom(r.Context())
-	if !caller.canUse(autoAlias) {
-		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
-		return
-	}
 	// 토큰 수 계산 요청에도 민감정보가 포함될 수 있어 차단/마스킹을 동일하게 적용한다.
 	if _, err := g.check(r.Context(), &chatRequest{fields: fields}); err != nil {
 		var blocked errBlocked
@@ -65,11 +60,11 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	routeReq := chatRequest{Alias: autoAlias, fields: fields}
-	if converted, convErr := anthropicToChatRequest(nativeRequest{Alias: autoAlias, Fields: fields}, model{}); convErr == nil {
+	routeReq := chatRequest{Alias: alias, fields: fields}
+	if converted, convErr := anthropicToChatRequest(nativeRequest{Alias: alias, Fields: fields}, model{}); convErr == nil {
 		routeReq = converted
 	}
-	routedAlias := g.chooseAlias(r.Context(), routeReq).Alias
+	routedAlias, _, _ := g.resolveNativeAlias(r.Context(), caller, alias, routeReq)
 	if !caller.canUse(routedAlias) {
 		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+routedAlias)
 		return
