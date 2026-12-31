@@ -233,7 +233,7 @@ export function RequestsPage({ id, section }: { id?: string; section?: string })
 /** 보안총괄의 막음과 가림. 누르면 AI 사용 기록이 이 종류만 고른 채로 열린다 */
 export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '가림' }
 const PRIVACY_KIND: Record<Privacy, Kind> = { blocked: '개인정보 차단', masked: '개인정보 마스킹' }
-export const privacyStart = () => addDays(today(), -6)
+const privacyStart = () => addDays(today(), -6)
 
 /** 최근 100건에 최근 7일의 막은(가린) 요청을 더한다. 요청이 많은 날에도 보안총괄에서 센 요청이 빠지지 않는다 */
 async function withPrivacy(privacy: Privacy): Promise<RequestLog[]> {

@@ -71,6 +71,9 @@ const NEEDED: Record<string, Permission> = {
   [ALIAS_PAGE]: 'model.view',
   [ROUTER_PAGE]: 'model.view',
   [KEY_PAGE]: 'key.view',
+  [SECURITY_PAGE]: 'security.edit',
+  [GUARDRAIL_PAGE]: 'guardrail.edit',
+  [ACTION_PAGE]: 'security_record.view',
 }
 const canOpen = (page: string, me: Me) => me.role === 'admin' || page === HOME_PAGE || (page in NEEDED && can(NEEDED[page]))
 

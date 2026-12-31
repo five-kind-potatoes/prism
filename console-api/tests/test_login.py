@@ -773,3 +773,70 @@ def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams)
 @pytest.mark.parametrize("path", ["/accounts", "/positions", "/admin-actions"])
 def test_로그인하지_않으면_계정과_기록을_볼_수_없다(path):
     assert TestClient(app).get(path).status_code == 401
+
+
+def test_보안_관리자는_회사_전체의_보안을_맡는다(make, two_teams):
+    account, password = make()
+    # 소속 팀이 없어도 받을 수 있고, 맡을 조직은 고를 수 없다
+    assert give(account, "security_admin", two_teams[0]["id"]).status_code == 422
+    [given] = give(account, "security_admin").json()
+    assert (given["role"], given["scope_ids"]) == ("security_admin", [])
+    browser, response = log_in(account, password)
+    assert response.json()["permissions"] == {
+        "security.edit": None,
+        "security_record.view": None,
+        "guardrail.edit": None,
+        "record.view": None,
+    }
+    for path in (
+        "/security",
+        "/security/reviews",
+        "/guardrails",
+        "/guardrails/items",
+        "/guardrails/changes",
+        "/requests",
+    ):
+        assert browser.get(path).status_code == 200, path
+    # 권한은 통과하고, 없는 가드레일이라 거부된다
+    assert browser.delete(f"/guardrails/{2**62}?reason=x").status_code == 404
+    for path in ("/admin-actions", "/stats/usage", "/usage", "/keys", "/accounts"):
+        assert browser.get(path).status_code == 403, path
+
+
+def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
+    account, password = make()
+    assert give(account, "auditor").status_code == 200
+    browser, _ = log_in(account, password)
+    for path in (
+        "/admin-actions",
+        "/security/reviews",
+        "/guardrails/changes",
+        "/requests",
+        "/usage",
+        "/services",
+        "/employee-limits",
+        "/budget-requests",
+        "/budget-alerts",
+        "/stats/usage?start=2026-01-01&end=2026-01-02",
+    ):
+        assert browser.get(path).status_code == 200, path
+    ids = {team["id"] for team in browser.get("/teams").json()}
+    assert {team["id"] for team in two_teams} <= ids
+    for path in ("/security", "/guardrails", "/keys", "/accounts"):
+        assert browser.get(path).status_code == 403, path
+    # 바꾸는 주소는 하나도 쓸 수 없다
+    for method, path in NEEDED:
+        if method != "GET":
+            url = path.replace(":path", "").format(
+                **dict.fromkeys(
+                    ("team_id", "key_id", "account_id", "service_id"),
+                    two_teams[0]["id"],
+                ),
+                **dict.fromkeys(
+                    ("request_id", "review_id", "guardrail_id", "item_id"), 1
+                ),
+                alias="a",
+                provider="p",
+                model="m",
+            )
+            assert browser.request(method, url).status_code == 403, (method, path)
