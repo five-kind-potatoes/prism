@@ -38,10 +38,11 @@ jobs:
           files: |
             compose.yml
             compose.ci.yml
-          targets: migrate,gateway-api,console-api,console-test,router-api,fake-llm,fake-company,client-app,console-web
+          targets: migrate,gateway-api,console-api,console-test,router-api,pii-test,fake-llm,fake-company,client-app,console-web
           set: |
             migrate.cache-to=type=gha,scope=migrate,mode=min
             router-api.cache-to=type=gha,scope=router-api,mode=min
+            pii-test.cache-to=type=gha,scope=pii-test,mode=max
             gateway-api.cache-to=type=gha,scope=gateway-api,mode=max
             console-api.cache-to=type=gha,scope=console-api,mode=max
             console-test.cache-to=type=gha,scope=console-test,mode=max

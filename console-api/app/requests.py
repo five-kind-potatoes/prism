@@ -19,7 +19,7 @@ SELECT = """
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
-           r.personal_info, r.logged_info, r.first_token_ms, r.latency_ms, r.created_at
+           r.personal_info, r.logged_info, r.confidential_score, r.first_token_ms, r.latency_ms, r.created_at
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
     JOIN api_keys k ON k.id = r.api_key_id
@@ -51,6 +51,7 @@ class RequestLog(BaseModel):
     attempts: int | None  # LLM을 호출한 횟수
     personal_info: dict[str, int] | None  # 막거나 가린 값의 종류와 개수
     logged_info: dict[str, int] | None  # 그대로 보내고 기록만 한 값의 종류와 개수
+    confidential_score: float | None  # 회사 기밀인 정도(0~1). 검사 전이면 빈다
     first_token_ms: int | None
     latency_ms: int
     created_at: datetime
