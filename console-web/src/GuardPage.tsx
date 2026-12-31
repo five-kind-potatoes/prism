@@ -139,7 +139,6 @@ function Detail({
             {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
             <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
               <b>{p.name}</b>
-              <span className="muted">{p.teams.join(', ')}</span>
               <ChevronRight size={16} aria-hidden />
             </a>
           </li>
