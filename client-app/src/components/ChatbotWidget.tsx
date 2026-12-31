@@ -570,9 +570,6 @@ export function ChatbotSplitPane({
                       >
                         {msg.content}
                       </div>
-                      {msg.excludedFromHistory && (
-                        <span className="chatbot-excluded-note">보안 차단으로 기록 제외됨</span>
-                      )}
                       {msg.maskedNote && <span className="masked-note">{msg.maskedNote}</span>}
                     </div>
                   );

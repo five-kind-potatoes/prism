@@ -1619,11 +1619,6 @@ button:disabled {
   text-decoration-color: rgba(220, 38, 38, 0.45);
 }
 
-.excluded-note {
-  font-size: 11px;
-  color: var(--danger);
-}
-
 .masked-note {
   font-size: 13px;
   color: var(--text-secondary);
@@ -4047,11 +4042,6 @@ button:disabled {
 .chatbot-bubble.user.excluded {
   opacity: 0.65;
   text-decoration: line-through;
-}
-
-.chatbot-excluded-note {
-  font-size: 10.5px;
-  color: var(--danger);
 }
 
 .chatbot-bubble.typing {
