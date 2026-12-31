@@ -20,7 +20,6 @@ from app.auth import require_admin
 from app.db import connect
 from app.gateway import AI_ALIAS, ask_gateway
 
-# 권한 목록(NEEDED)에 없어서 전체 관리자만 쓴다
 router = APIRouter(
     prefix="/guardrails", dependencies=[Depends(require_admin)], tags=["가드레일"]
 )
