@@ -383,16 +383,18 @@ export function GuardPage() {
                 return (
                   <li key={g.id}>
                     <button className="rail-group" aria-pressed={g.id === guard?.id} onClick={() => select(g.id)}>
-                      <b>{g.name}</b>
+                      <span className="rail-name">
+                        <b>{g.name}</b>
+                        <span className="small muted">
+                          {TEAMS}/{TEAMS}팀 적용 중
+                        </span>
+                      </span>
                       <span className="muted">
                         {membersOf(g.items, items)
                           .slice(0, 3)
                           .map((i) => i.name)
                           .join(', ') || '항목 없음'}
                         {g.items.length > 3 && ` 외 ${g.items.length - 3}`}
-                      </span>
-                      <span className="small muted">
-                        {TEAMS}/{TEAMS}팀 적용 중
                       </span>
                     </button>
                   </li>
