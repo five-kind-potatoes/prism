@@ -21,6 +21,7 @@ type limits struct {
 	Budget           money
 	Service          *money // 서비스의 한 달 한도. 없으면 nil
 	Employee         *money // 직원의 한 달 한도. 없으면 nil
+	HasOrg           bool   // 이 팀이나 위 조직 가운데 조직 전체 예산을 정한 곳이 있는지
 	OnLimit          string
 	LowCostAlias     string
 	TeamRPM, TeamTPM int64 // 분당 요청 수와 토큰 수

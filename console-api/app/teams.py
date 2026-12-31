@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
 from app.db import connect
@@ -40,7 +40,10 @@ class NewTeam(BaseModel):
 class Team(BaseModel):
     id: int
     name: str
-    monthly_budget_usd: Decimal
+    parent_id: int | None  # 위 조직. 비어 있으면 맨 위 조직이다
+    monthly_budget_usd: Decimal  # 이 팀이 직접 내는 비용의 예산
+    # 아래 조직까지 합친 예산. 비어 있으면 확인하지 않는다
+    org_budget_usd: Decimal | None
     # 한도를 따로 정하지 않은 팀원의 한 달 한도. 비어 있으면 한도가 없다
     default_user_limit_usd: Decimal | None
     on_limit: str  # 예산을 넘을 때: block, downgrade, notify
@@ -48,6 +51,12 @@ class Team(BaseModel):
     requests_per_minute: int
     tokens_per_minute: int
     created_at: datetime
+
+
+class Parent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    parent_id: Annotated[int, Field(ge=1, le=2**63 - 1)] | None  # null이면 맨 위로
 
 
 class NewKey(BaseModel):
@@ -90,7 +99,7 @@ class IssuedKey(Key):
 
 TEAM_COLUMNS = SQL(
     """
-    id, name, monthly_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
+    id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
     requests_per_minute, tokens_per_minute, created_at
     """
 )
@@ -184,6 +193,36 @@ def list_teams(teams: AllowedTeams) -> list[Team]:
             {"teams": teams},
         )
         return [Team(**row) for row in cur]
+
+
+@router.put("/{team_id}/parent", tags=["팀"], summary="위 조직 정하기")
+def set_parent(team_id: TeamId, body: Parent) -> Team:
+    """다음 요청부터 바로 적용된다. 이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨진다.
+
+    회사나 본부의 예산에서 빠져나갈 수 있어 전체 관리자만 할 수 있다.
+    """
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        # 두 사람이 동시에 서로의 아래로 옮겨 물고 도는 일이 없게 한 명씩 바꾼다
+        cur.execute("LOCK TABLE teams IN SHARE ROW EXCLUSIVE MODE")
+        cur.execute(
+            "SELECT count(*) AS found, %(parent)s IN (SELECT id FROM org_members(%(id)s))"
+            " AS is_below FROM teams WHERE id IN (%(id)s, %(parent)s)",
+            {"id": team_id, "parent": body.parent_id},
+        )
+        row = cur.fetchone()
+        if row["is_below"]:
+            raise HTTPException(
+                422, "자신이나 아래 조직은 위 조직으로 고를 수 없습니다"
+            )
+        if row["found"] < (1 if body.parent_id is None else 2):
+            raise HTTPException(404, "팀을 찾을 수 없습니다")
+        cur.execute(
+            SQL("UPDATE teams SET parent_id = %s WHERE id = %s RETURNING {}").format(
+                TEAM_COLUMNS
+            ),
+            (body.parent_id, team_id),
+        )
+        return Team(**cur.fetchone())
 
 
 @router.post("/{team_id}/keys", status_code=201, tags=["Prism 키"], summary="키 발급")

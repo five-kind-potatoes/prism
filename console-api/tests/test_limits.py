@@ -126,7 +126,8 @@ def test_사용량은_이번_달만_더한다(team):
     assert (usage["used_percent"], usage["requests"]) == (10, 2)
     # 모든 팀을 한 번에 봐도 같은 값이다
     listed = {u["team_id"]: u for u in client.get("/usage").json()}
-    assert listed[team["id"]] == usage | {"team_id": team["id"], "team": team["name"]}
+    same = usage | {"team_id": team["id"], "team": team["name"]}
+    assert listed[team["id"]].items() >= same.items()
     assert client.get(f"/teams/{2**63 - 1}/usage").status_code == 404
 
 

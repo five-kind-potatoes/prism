@@ -29,7 +29,8 @@ const load = async () => {
   return { rows, services: byLimit(services), employees: byLimit(employees), aliases, alerts }
 }
 
-type Limited = Service | EmployeeUsage
+type Limited = Service | EmployeeUsage | OrgSum
+type OrgSum = { name: string; limit_usd: string | null; used_usd: string; used_percent: number | null }
 /** 실제로 적용되는 한도. 직원은 따로 정하지 않았으면 팀의 기본 한도다 */
 const limitOf = (item: Limited) => ('limit_usd' in item ? item.limit_usd : item.monthly_limit_usd)
 /** 한도가 0이면 비율이 없다. 다 쓴 것으로 본다. 한도가 없으면 null이다 */
@@ -51,10 +52,13 @@ export function BudgetPage() {
   const [team, setTeam] = useState<Team | null>(null)
   const [service, setService] = useState<Service | null>(null)
   const [employee, setEmployee] = useState<EmployeeUsage | null>(null)
+  const [org, setOrg] = useState<TeamUsage | null>(null)
   const [defaultsOf, setDefaultsOf] = useState<Team | null>(null)
   const [employeeTeam, setEmployeeTeam] = useState('')
   if (!data) return <Waiting {...loaded} />
   const { rows, services, employees, alerts } = data
+  // 아래 조직이 있거나 조직 전체 예산을 정한 곳만 합계를 보여준다. 팀만 있는 회사에는 나오지 않는다
+  const orgs = rows.map(({ usage }) => usage).filter((u) => u.below > 0 || u.org_budget_usd !== null).sort((a, b) => b.below - a.below)
   const shownTeam = rows.find(({ team: t }) => String(t.id) === employeeTeam)?.team
   const shownEmployees = employees.filter((e) => !shownTeam || e.team_id === shownTeam.id)
   const sum = (of: (u: TeamUsage) => string) => rows.reduce((total, { usage }) => total + Number(of(usage)), 0)
@@ -115,6 +119,26 @@ export function BudgetPage() {
           })}
         </ul>
       </section>
+      {orgs.length > 0 && (
+        <section className="card budget-alerts">
+          <h2>
+            조직 전체 예산 <span className="muted">{monthLabel(orgs[0].month)}</span>
+          </h2>
+          <p className="muted">아래 조직이 쓴 금액까지 모두 합쳐요. 예산을 넘으면 팀 예산이 남아 있어도 아래 팀의 요청을 모두 거절해요.</p>
+          <ul className="rows">
+            {orgs.map((u) => (
+              <LimitRow
+                key={u.team_id}
+                item={{ name: u.team, limit_usd: u.org_budget_usd, used_usd: u.org_used_usd, used_percent: u.org_used_percent }}
+                note={`아래 조직 ${u.below}개`}
+                label={`${u.team} 조직 전체`}
+                kind="예산"
+                onEdit={can('budget.edit', u.team_id) ? () => setOrg(u) : undefined}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="card budget-alerts">
         <h2>
           서비스별 한도 <span className="muted">{rows[0] && monthLabel(rows[0].usage.month)}</span>
@@ -222,6 +246,21 @@ export function BudgetPage() {
           }}
         />
       )}
+      {org && (
+        <LimitForm
+          title={`${org.team} 조직 전체 예산`}
+          what="월 예산"
+          first={org.org_budget_usd}
+          empty="예산 없음"
+          hint={`비워 두면 팀마다 정한 예산만 확인해요. 아래 조직까지 이번 달에 이미 ${dollars(org.org_used_usd)}를 썼어요.`}
+          note="저장하면 다음 요청부터 바로 적용돼요. 예산을 다 쓰면 다음 달까지 아래 팀의 요청을 모두 거절해요."
+          onSave={(budget) => consoleApi.setOrgBudget(org.team_id, budget)}
+          onClose={() => {
+            setOrg(null)
+            loaded.retry()
+          }}
+        />
+      )}
       {defaultsOf && (
         <LimitForm
           title={`${defaultsOf.name} 팀원 기본 한도`}
@@ -240,8 +279,8 @@ export function BudgetPage() {
   )
 }
 
-/** 한도와 이번 달 사용액 한 줄. 서비스와 직원이 함께 쓴다 */
-function LimitRow({ item, note, label, onEdit }: { item: Limited; note: string; label: string; onEdit?: () => void }) {
+/** 한도와 이번 달 사용액 한 줄. 조직, 서비스, 직원이 함께 쓴다 */
+function LimitRow({ item, note, label, kind = '한도', onEdit }: { item: Limited; note: string; label: string; kind?: '한도' | '예산'; onEdit?: () => void }) {
   const limit = limitOf(item)
   const used = limitPercent(item)
   const step = stepOf(used ?? 0)
@@ -256,12 +295,12 @@ function LimitRow({ item, note, label, onEdit }: { item: Limited; note: string; 
           <span>
             {dollars(item.used_usd)} {limit !== null && <span className="muted">/ {dollars(limit)}</span>}
           </span>
-          <span className={step ? `step-text-${step}` : 'muted'}>{used === null ? '한도 없음' : item.used_percent === null ? '한도 $0' : `${used}%`}</span>
+          <span className={step ? `step-text-${step}` : 'muted'}>{used === null ? `${kind} 없음` : item.used_percent === null ? `${kind} $0` : `${used}%`}</span>
         </span>
-        <Meter percent={used} step={step} label={`${label} 한도 사용률`} />
+        <Meter percent={used} step={step} label={`${label} ${kind} 사용률`} />
       </span>
       {onEdit && (
-        <button aria-label={`${label} 한도 변경`} onClick={onEdit}>
+        <button aria-label={`${label} ${kind} 변경`} onClick={onEdit}>
           변경
         </button>
       )}
@@ -304,7 +343,7 @@ function ServiceLimitDialog({ service, onClose }: { service: Service; onClose: (
 }
 
 /** 월 한도 하나를 정하는 창. 비워 두면 null을 보낸다 */
-function LimitForm({ title, first, empty, hint, note, onSave, onClose, children }: { title: string; first: string | null; empty: string; hint: string; note: string; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
+function LimitForm({ title, what = '월 한도', first, empty, hint, note, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [limit, setLimit] = useState(first === null ? '' : String(Number(first)))
   const { isSending, error, setError, send } = useSend()
@@ -313,7 +352,7 @@ function LimitForm({ title, first, empty, hint, note, onSave, onClose, children 
   }, [])
   function save(event: FormEvent) {
     event.preventDefault()
-    if (limit && (!BUDGET_PATTERN.test(limit) || Number(limit) > 1_000_000)) return setError('월 한도는 0부터 1,000,000 사이의 달러로 입력해 주세요')
+    if (limit && (!BUDGET_PATTERN.test(limit) || Number(limit) > 1_000_000)) return setError('0부터 1,000,000 사이의 달러로 입력해 주세요')
     void send(async () => {
       await onSave(limit || null)
       dialog.current?.close()
@@ -324,7 +363,7 @@ function LimitForm({ title, first, empty, hint, note, onSave, onClose, children 
       <form onSubmit={save} onChange={() => setError('')}>
         <h2 id="amount-title">{title}</h2>
         <label>
-          월 한도 (달러)
+          {what} (달러)
           <input autoFocus inputMode="decimal" value={limit} placeholder={empty} onChange={(event) => setLimit(event.target.value.trim())} />
           <span className="small muted">{hint}</span>
         </label>

@@ -41,6 +41,23 @@ USAGE = SQL(
     """
 ).format(MONTH_START)
 
+# 조직마다 아래 조직의 사용량을 더한다. 게이트웨이도 같은 org_members로 예산을 확인한다
+ORG_USAGE = SQL(
+    """
+    WITH used AS ({}), org AS (
+        SELECT u.team_id, count(*) - 1 AS below, sum(b.used_usd) AS org_used_usd
+        FROM used u CROSS JOIN LATERAL org_members(u.team_id) m
+        JOIN used b ON b.team_id = m.id
+        GROUP BY u.team_id
+    )
+    SELECT used.*, org.below, org.org_used_usd, t.org_budget_usd,
+           round(org.org_used_usd * 100 / NULLIF(t.org_budget_usd, 0), 1)
+               AS org_used_percent
+    FROM used JOIN org USING (team_id) JOIN teams t ON t.id = used.team_id
+    ORDER BY used.team_id
+    """
+).format(USAGE)
+
 
 class KeyLimits(BaseModel):
     """바꿀 항목만 보낸다."""
@@ -58,6 +75,12 @@ class TeamLimits(KeyLimits):
     low_cost_alias: str | None = None
 
 
+class OrgBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    org_budget_usd: Budget | None  # null을 보내면 확인하지 않는다
+
+
 class Usage(BaseModel):
     month: str
     monthly_budget_usd: Decimal
@@ -70,6 +93,11 @@ class Usage(BaseModel):
 class TeamUsage(Usage):
     team_id: int
     team: str
+    # 아래 조직까지 합친 값. 아래 조직이 없으면 이 팀의 값과 같다
+    below: int  # 아래 조직의 수
+    org_budget_usd: Decimal | None
+    org_used_usd: Decimal
+    org_used_percent: float | None  # 예산이 없거나 0이면 비어 있다
 
 
 class UserUsage(BaseModel):
@@ -122,6 +150,22 @@ def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
     return Team(**row)
 
 
+@router.put("/teams/{team_id}/org-budget", summary="조직 전체 예산 정하기")
+def set_org_budget(team_id: TeamId, body: OrgBudget) -> Team:
+    """이 팀과 아래 조직이 함께 쓰는 예산. 넘으면 아래 팀의 요청도 모두 거부한다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SQL(
+                "UPDATE teams SET org_budget_usd = %s WHERE id = %s RETURNING {}"
+            ).format(TEAM_COLUMNS),
+            (body.org_budget_usd, team_id),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "팀을 찾을 수 없습니다")
+    return Team(**row)
+
+
 @router.patch("/teams/{team_id}/keys/{key_id}/limits", summary="키 한도 바꾸기")
 def set_key_limits(team_id: TeamId, key_id: KeyId, body: KeyLimits) -> Key:
     """보낸 항목만 바꾼다. 다음 요청부터 바로 적용된다."""
@@ -144,7 +188,7 @@ def set_key_limits(team_id: TeamId, key_id: KeyId, body: KeyLimits) -> Key:
 def list_usage(teams: AllowedTeams) -> list[TeamUsage]:
     """팀마다 따로 부르지 않고 한 번에 본다. 콘솔의 예산 화면과 홈이 쓴다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(USAGE, {"team_id": None})
+        cur.execute(ORG_USAGE, {"team_id": None})
         rows = cur.fetchall()
     return [
         TeamUsage(**row) for row in rows if teams is None or row["team_id"] in teams

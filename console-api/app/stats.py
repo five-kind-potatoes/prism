@@ -24,6 +24,7 @@ NOT_FAILED = [
     "budget_exceeded",
     "service_limit_exceeded",
     "employee_limit_exceeded",
+    "org_budget_exceeded",
     "employee_required",
     "employee_not_found",
     "employee_inactive",

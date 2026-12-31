@@ -263,6 +263,9 @@ func limitFailure(err error) *failure {
 	case errors.Is(err, errOverBudget):
 		return &failure{status: http.StatusPaymentRequired, kind: "invalid_request_error", code: "budget_exceeded",
 			message: "이 팀의 이번 달 예산을 다 썼습니다. 관리자에게 예산을 늘려 달라고 요청하세요"}
+	case errors.Is(err, errOverOrg):
+		return &failure{status: http.StatusPaymentRequired, kind: "invalid_request_error", code: "org_budget_exceeded",
+			message: "이 팀이 속한 위 조직의 이번 달 예산을 다 썼습니다. 관리자에게 예산을 늘려 달라고 요청하세요"}
 	case errors.Is(err, errOverEmployee):
 		return &failure{status: http.StatusPaymentRequired, kind: "invalid_request_error", code: "employee_limit_exceeded",
 			message: "이번 달 개인 한도를 다 썼습니다. 관리자에게 한도를 늘려 달라고 요청하세요"}

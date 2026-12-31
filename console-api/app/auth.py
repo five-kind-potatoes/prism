@@ -63,6 +63,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams/{team_id}/usage/users"): "budget.view",
     ("GET", "/budget-alerts"): "budget.view",
     ("PATCH", "/teams/{team_id}/limits"): "budget.edit",
+    ("PUT", "/teams/{team_id}/org-budget"): "budget.edit",
     ("GET", "/services"): "budget.view",
     ("PUT", "/teams/{team_id}/services/{service_id}/limit"): "budget.edit",
     ("GET", "/employee-limits"): "budget.view",

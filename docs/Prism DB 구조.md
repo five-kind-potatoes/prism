@@ -52,6 +52,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `api_keys.key_hash`에는 키의 SHA-256 해시만 있습니다. 키 원문은 저장하지 않습니다.
 - 한 팀에서 지금 쓰는 키끼리는 이름이 겹칠 수 없습니다. 폐기하거나 교체한 키는 예외라서, 교체하는 동안 새 키와 옛 키가 같은 이름을 씁니다.
 - `api_keys.allowed_aliases`가 비어 있으면 모든 별칭을 쓸 수 있습니다. 배열이라서 `model_aliases`와 외래 키로 연결되지 않습니다.
+- `teams.parent_id`는 위 조직입니다. 본부와 회사도 `teams`의 한 줄입니다. `org_line(번호)`는 그 조직부터 맨 위까지, `org_members(번호)`는 그 조직과 아래 모두를 돌려주는 DB 함수입니다.
+- `teams.monthly_budget_usd`는 그 팀이 직접 내는 비용만, `teams.org_budget_usd`는 아래 조직까지 합친 비용을 막습니다. 뒤의 것이 비어 있으면 확인하지 않습니다.
 - `teams.on_limit`은 예산을 넘었을 때의 동작입니다. `block`은 차단, `downgrade`는 80%부터 `low_cost_alias`로 전환하고 100%에서 차단, `notify`는 알림만입니다. `downgrade`면 `low_cost_alias`가 꼭 있어야 합니다.
 
 **서비스**
@@ -76,7 +78,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `budget_holds`의 한 줄은 답변 중인 요청 하나입니다. `id`는 요청 ID와 같고, 답변이 끝나면 지워지면서 `request_logs`에 기록됩니다.
 - `budget_months.held_usd`는 그 팀과 달의 `budget_holds`를 더한 값과 같습니다. 두 값은 항상 함께 바뀝니다. `service_budget_months.held_usd`도 서비스마다, `account_budget_months.held_usd`도 직원마다 똑같이 셉니다.
 - 직원 한도는 `login_accounts.monthly_limit_usd`이고, 비어 있으면 `teams.default_user_limit_usd`를 씁니다. 둘 다 비어 있으면 한도가 없습니다. 조금이라도 남아 있으면 요청을 시작하므로 마지막 요청은 한도를 조금 넘을 수 있습니다.
-- 장부의 줄은 항상 직원, 서비스, 팀 순서로 잠급니다. 순서가 섞이면 요청끼리 서로 기다리다 멈춥니다.
+- 장부의 줄은 항상 직원, 서비스, 팀 순서로 잠그고, 위 조직은 그 뒤에 아래에서 위로 잠급니다. 위 조직은 장부가 따로 없어 아래 팀들의 `budget_months`를 더해 확인합니다. 순서가 섞이면 요청끼리 서로 기다리다 멈춥니다.
 - 서버가 꺼져 6분 넘게 남은 예약은 최대 비용을 쓴 요청(`error_code`가 `server_stopped`)으로 기록합니다.
 
 **로그인과 권한**

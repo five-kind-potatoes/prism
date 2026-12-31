@@ -120,8 +120,12 @@ export type RequestLog = {
 export type Team = {
   id: number
   name: string
-  /** 달러. 글자로 온다 */
+  /** 위 조직. 비어 있으면 맨 위 조직이다 */
+  parent_id: number | null
+  /** 이 팀이 직접 내는 비용의 예산. 달러이고 글자로 온다 */
   monthly_budget_usd: string
+  /** 아래 조직까지 합친 예산. 비어 있으면 확인하지 않는다 */
+  org_budget_usd: string | null
   /** 한도를 따로 정하지 않은 팀원의 한 달 한도. 비어 있으면 한도가 없다 */
   default_user_limit_usd: string | null
   on_limit: 'block' | 'downgrade' | 'notify'
@@ -144,6 +148,12 @@ export type TeamUsage = {
   /** 예산이 0이면 비어 있다 */
   used_percent: number | null
   requests: number
+  /** 아래 조직의 수. org_로 시작하는 값은 아래 조직까지 합친 것이다 */
+  below: number
+  org_budget_usd: string | null
+  org_used_usd: string
+  /** 조직 전체 예산이 없거나 0이면 비어 있다 */
+  org_used_percent: number | null
 }
 /** 서비스와 이번 달 사용량. 키를 발급하면 등록된다. 금액은 달러이고 글자로 온다 */
 export type Service = {
@@ -277,6 +287,9 @@ export const consoleApi = {
 
   teams: () => call<Team[]>('GET', '/teams'),
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
+  /** 전체 관리자만 할 수 있다 */
+  setParent: (teamId: number, parentId: number | null) => call<Team>('PUT', `/teams/${teamId}/parent`, { parent_id: parentId }),
+  setOrgBudget: (teamId: number, budget: string | null) => call<Team>('PUT', `/teams/${teamId}/org-budget`, { org_budget_usd: budget }),
   setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
   usage: () => call<TeamUsage[]>('GET', '/usage'),
   services: () => call<Service[]>('GET', '/services'),
