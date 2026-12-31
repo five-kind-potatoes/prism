@@ -18,6 +18,8 @@ const membersOf = (picked: Picked[], items: Item[]): Member[] =>
     const item = items.find((i) => i.id === id)
     return item ? [{ ...item, act }] : []
   })
+const nameAll = (list: Item[]) => (list.length === 1 ? list[0].name : `검사 대상 ${list.length}종`)
+const toggle = (ids: number[], id: number, isOn: boolean) => (isOn ? [...ids, id] : ids.filter((other) => other !== id))
 // 정책 화면이 생기기 전에는 모든 팀에 적용한다
 const TEAMS = POLICIES.reduce((sum, { teams }) => sum + teams.length, 0)
 
@@ -143,7 +145,7 @@ function Detail({
                 type="checkbox"
                 aria-label={`${i.name} 선택`}
                 checked={checked.includes(i.id)}
-                onChange={(e) => setChecked(e.target.checked ? [...checked, i.id] : checked.filter((id) => id !== i.id))}
+                onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))}
               />
               <button className="rail-name" title={`${i.name} 고치기`} onClick={() => onItem(i.id)}>
                 {i.name}
@@ -230,7 +232,7 @@ function Detail({
         </ul>
         {open === 'drop' && (
           <DeleteDialog
-            name={dropped.length === 1 ? dropped[0].name : `검사 대상 ${dropped.length}종`}
+            name={nameAll(dropped)}
             verb="빼기"
             onClose={() => setOpen(null)}
             onDelete={(reason) => onSave({ ...draft, name: draft.name.trim(), items: rest }, reason)}
@@ -305,15 +307,18 @@ const COLUMNS: { name: string; value: (i: Row) => string | number }[] = [
 /** 검사 항목을 만들고 고치는 곳. 고치면 담은 가드레일 모두에 바로 적용된다 */
 function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDone: (message: string) => void }) {
   const [open, setOpen] = useState<'add' | 'file' | Item | null>(null)
-  const [asking, setAsking] = useState<Row | null>(null) // 지울지 묻고 있는 항목
+  const [checked, setChecked] = useState<number[]>([]) // 한꺼번에 지울 항목
+  const [isAsking, setIsAsking] = useState(false)
   // 처음에는 서버가 준 순서(기본 제공 항목 먼저)로 보인다
   const [sort, setSort] = useState<{ column: number; isDown: boolean }>({ column: -1, isDown: false })
   const rows: Row[] = items.map((i) => ({ ...i, users: usersOf(guards, i.id).join(', ') }))
+  const dropped = rows.filter((i) => checked.includes(i.id))
   const value = COLUMNS[sort.column]?.value
   if (value) rows.sort((a, b) => String(value(a)).localeCompare(String(value(b)), 'ko', { numeric: true }) * (sort.isDown ? -1 : 1))
+  const holders = guards.filter((g) => g.items.some((i) => checked.includes(i.id))).map((g) => g.name)
   const done = (message: string) => {
     setOpen(null)
-    setAsking(null)
+    setIsAsking(false)
     onDone(message)
   }
   const add = async (list: Item[]) => {
@@ -322,17 +327,25 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
   }
   return (
     <section className="card">
-      <div className="card-head">
+      <div className={dropped.length > 0 ? 'card-head rail-stick' : 'card-head'}>
         <h2>
           검사 대상 <span className="muted">{items.length}종</span>
         </h2>
         <div className="account-buttons">
-          <button onClick={() => setOpen('file')}>
-            <Upload size={16} aria-hidden /> 일괄등록
-          </button>
-          <button onClick={() => setOpen('add')}>
-            <Plus size={16} aria-hidden /> 추가
-          </button>
+          {dropped.length > 0 ? (
+            <button className="danger" onClick={() => setIsAsking(true)}>
+              <Trash2 size={16} aria-hidden /> {dropped.length}종 삭제
+            </button>
+          ) : (
+            <>
+              <button onClick={() => setOpen('file')}>
+                <Upload size={16} aria-hidden /> 일괄등록
+              </button>
+              <button onClick={() => setOpen('add')}>
+                <Plus size={16} aria-hidden /> 추가
+              </button>
+            </>
+          )}
         </div>
       </div>
       <table className="usage-table rail-library">
@@ -340,7 +353,15 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           <tr className="small muted">
             {COLUMNS.map(({ name }, n) => (
               <th key={name} aria-sort={sort.column !== n ? undefined : sort.isDown ? 'descending' : 'ascending'}>
-                <button onClick={() => setSort({ column: n, isDown: sort.column === n ? !sort.isDown : name === WEEK })}>
+                {n === 0 && (
+                  <input
+                    type="checkbox"
+                    aria-label="검사 대상 전체 선택"
+                    checked={rows.length > 0 && dropped.length === rows.length}
+                    onChange={(e) => setChecked(e.target.checked ? rows.map((i) => i.id) : [])}
+                  />
+                )}
+                <button className="rail-sort" onClick={() => setSort({ column: n, isDown: sort.column === n ? !sort.isDown : name === WEEK })}>
                   {name}
                   {sort.column !== n ? (
                     <ChevronsUpDown size={13} aria-hidden />
@@ -352,13 +373,18 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
                 </button>
               </th>
             ))}
-            <th aria-label="고치기와 지우기" />
+            <th aria-label="고치기" />
           </tr>
         </thead>
         <tbody>
           {rows.map((i) => (
             <tr key={i.id}>
-              <th scope="row">{i.name}</th>
+              <th scope="row">
+                <label className="rail-all">
+                  <input type="checkbox" checked={checked.includes(i.id)} onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))} />
+                  {i.name}
+                </label>
+              </th>
               <td className="one-line" title={exampleOf(i)}>
                 {exampleOf(i)}
               </td>
@@ -371,26 +397,29 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
                   <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
                     <Pencil size={15} aria-hidden />
                   </button>
-                  <button className="icon" aria-label={`${i.name} 지우기`} title="지우기" onClick={() => setAsking(i)}>
-                    <Trash2 size={15} aria-hidden />
-                  </button>
                 </span>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {asking && (
+      {isAsking && (
         <DeleteDialog
-          name={asking.name}
-          onClose={() => setAsking(null)}
+          name={nameAll(dropped)}
+          onClose={() => setIsAsking(false)}
           onDelete={async (reason) => {
-            await consoleApi.deleteItem(asking.id, reason)
-            done(`${asking.name} 삭제 완료`)
+            await consoleApi.deleteItems(
+              dropped.map((i) => i.id),
+              reason,
+            )
+            setChecked([])
+            done(`${nameAll(dropped)} 삭제 완료`)
           }}
         >
-          {asking.users && <p>담은 가드레일: {asking.users}. 여기서도 빠지고 바로 검사 중단</p>}
-          <p>{asking.built ? '추가의 "지운 기본 대상"에서 다시 넣기 가능' : '되돌릴 수 없음'}</p>
+          {dropped.length > 1 && <p>{dropped.map((i) => i.name).join(', ')}</p>}
+          {holders.length > 0 && <p>담은 가드레일: {holders.join(', ')}. 여기서도 빠지고 바로 검사 중단</p>}
+          {dropped.some((i) => i.built) && <p>기본 제공은 추가의 "지운 기본 대상"에서 다시 넣기 가능</p>}
+          {dropped.some((i) => !i.built) && <p>직접 만든 것은 되돌릴 수 없음</p>}
         </DeleteDialog>
       )}
       {open === 'add' && <AddItems items={items} guards={guards} onClose={() => setOpen(null)} onAdd={add} />}

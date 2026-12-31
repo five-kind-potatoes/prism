@@ -350,7 +350,7 @@ export const consoleApi = {
   guardrailItems: () => call<SavedItem[]>('GET', '/guardrails/items'),
   createItems: (items: (GuardrailItem & { guardrail_id: number | null })[]) => call<SavedItem[]>('POST', '/guardrails/items', { items }),
   saveItem: (id: number, body: GuardrailItem & { version: number; reason: string }) => call<SavedItem>('PUT', `/guardrails/items/${id}`, body),
-  deleteItem: (id: number, reason: string) => call<void>('DELETE', `/guardrails/items/${id}?reason=${encodeURIComponent(reason)}`),
+  deleteItems: (ids: number[], reason: string) => call<void>('DELETE', `/guardrails/items?${ids.map((id) => `id=${id}&`).join('')}reason=${encodeURIComponent(reason)}`),
   tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
   suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
   guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),

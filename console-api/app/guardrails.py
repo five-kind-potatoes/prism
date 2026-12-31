@@ -503,9 +503,16 @@ def save_item(item_id: RowId, body: ItemChange, request: Request) -> SavedItem:
         raise HTTPException(409, "같은 이름 있음") from error
 
 
-@router.delete("/items/{item_id}", status_code=204, summary="항목 지우기")
-def delete_item(item_id: RowId, reason: Reason, request: Request) -> None:
-    """담은 가드레일에서도 빠지고, 다음 질문부터 바로 검사하지 않는다."""
+@router.delete("/items", status_code=204, summary="항목 지우기")
+def delete_items(
+    ids: Annotated[list[RowId], Query(alias="id", min_length=1, max_length=200)],
+    reason: Reason,
+    request: Request,
+) -> None:
+    """여러 개를 한 번에 지운다. 하나라도 없으면 모두 지우지 않는다.
+
+    담은 가드레일에서도 빠지고, 다음 질문부터 바로 검사하지 않는다.
+    """
     try:
         with connect() as conn:
             # 가드레일을 저장하는 쪽과 같은 순서(가드레일, 항목)로 잠근다
@@ -513,27 +520,39 @@ def delete_item(item_id: RowId, reason: Reason, request: Request) -> None:
                 """
                 UPDATE guardrails SET version = version + 1, updated_at = now()
                 WHERE id IN (
-                    SELECT g.id FROM guardrails g
-                    JOIN guardrail_members ON guardrail_id = g.id
-                    WHERE item_id = %s ORDER BY g.id FOR UPDATE OF g
+                    SELECT id FROM guardrails WHERE id IN (
+                        SELECT guardrail_id FROM guardrail_members
+                        WHERE item_id = ANY(%s)
+                    ) ORDER BY id FOR UPDATE
                 )
                 RETURNING id, name
                 """,
-                (item_id,),
+                (ids,),
             ).fetchall()
-            conn.execute(
-                "DELETE FROM guardrail_members"
-                " WHERE item_id = %s AND guardrail_id = ANY(%s)",
-                (item_id, [user_id for user_id, _ in users]),
+            members = conn.execute(
+                """
+                DELETE FROM guardrail_members
+                WHERE item_id = ANY(%s) AND guardrail_id = ANY(%s)
+                RETURNING guardrail_id, item_id
+                """,
+                (ids, [user_id for user_id, _ in users]),
+            ).fetchall()
+            names = dict(
+                conn.execute(
+                    "DELETE FROM guardrail_items WHERE id = ANY(%s) RETURNING id, name",
+                    (ids,),
+                ).fetchall()
             )
-            row = conn.execute(
-                "DELETE FROM guardrail_items WHERE id = %s RETURNING name", (item_id,)
-            ).fetchone()
-            if row is None:
-                raise HTTPException(404, "검사 대상 없음")
+            if set(names) != set(ids):
+                raise HTTPException(
+                    404, "이미 지워진 검사 대상이 있음. 새로고침 후 다시 선택 필요"
+                )
             for user_id, user in sorted(users):
-                record(conn, request, user_id, user, f"{row[0]} 빼기", reason)
-            record(conn, request, None, LIBRARY, f"{row[0]} 삭제", reason)
+                gone = [names[item] for owner, item in members if owner == user_id]
+                summary = ", ".join(f"{name} 빼기" for name in sorted(gone))
+                record(conn, request, user_id, user, summary, reason)
+            summary = ", ".join(f"{name} 삭제" for name in sorted(names.values()))
+            record(conn, request, None, LIBRARY, summary, reason)
     except errors.ForeignKeyViolation as error:
         # 지우는 사이에 다른 관리자가 가드레일에 담았다
         raise HTTPException(409, MOVED) from error

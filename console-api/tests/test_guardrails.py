@@ -115,7 +115,7 @@ def last_change():
         ("POST", "/guardrails"),
         ("POST", "/guardrails/items"),
         ("PUT", "/guardrails/items/1"),
-        ("DELETE", "/guardrails/items/1"),
+        ("DELETE", "/guardrails/items?id=1"),
         ("PUT", "/guardrails/1"),
         ("DELETE", "/guardrails/1"),
     ],
@@ -279,9 +279,11 @@ WHY = {"params": {"reason": "정리"}}
 def test_항목을_지우면_담은_가드레일에서도_빠진다(new, new_item):
     word, other = new_item(), new_item()
     made = new((word, "block"), (other, "log"))
-    path = f"/guardrails/items/{word['id']}"
-    assert client.delete(path).status_code == 422, "사유가 있어야 한다"
-    assert client.delete(path, **WHY).status_code == 204
+    why = {"params": {"id": word["id"], "reason": "정리"}}
+    assert (
+        client.delete("/guardrails/items", params={"id": word["id"]}).status_code == 422
+    ), "사유가 있어야 한다"
+    assert client.delete("/guardrails/items", **why).status_code == 204
     assert stored_item(word) is None
     left = stored(made)
     assert left["items"] == [{"id": other["id"], "action": "log"}]
@@ -291,7 +293,7 @@ def test_항목을_지우면_담은_가드레일에서도_빠진다(new, new_ite
     assert guardrail["summary"] == f"{word['name']} 빼기"
     assert guardrail["guardrail"] == made["name"]
     assert library["reason"] == guardrail["reason"] == "정리"
-    assert client.delete(path, **WHY).status_code == 404
+    assert client.delete("/guardrails/items", **why).status_code == 404
 
     assert client.delete(f"/guardrails/{made['id']}").status_code == 422
     assert client.delete(f"/guardrails/{made['id']}", **WHY).status_code == 204
@@ -300,14 +302,34 @@ def test_항목을_지우면_담은_가드레일에서도_빠진다(new, new_ite
     assert (change["summary"], change["reason"]) == ("삭제", "정리")
 
 
+def test_여러_항목을_한_번에_지운다(new, new_item):
+    words = sorted([new_item(), new_item()], key=lambda word: word["name"])
+    made = new((words[0], "block"), (words[1], "log"))
+    ids = [word["id"] for word in words]
+
+    def drop(ids):
+        params = {"id": ids, "reason": "정리"}
+        return client.delete("/guardrails/items", params=params)
+
+    assert drop([*ids, 2**60]).status_code == 404
+    assert stored(made) == made and stored_item(words[0]) == words[0]
+    assert drop(ids).status_code == 204
+    left = stored(made)
+    assert left["items"] == [] and left["version"] == made["version"] + 1
+    library, guardrail = client.get("/guardrails/changes").json()[:2]
+    names = [word["name"] for word in words]
+    assert library["summary"] == ", ".join(f"{name} 삭제" for name in names)
+    assert guardrail["summary"] == ", ".join(f"{name} 빼기" for name in names)
+
+
 def test_기본_제공_항목도_지우고_다시_넣는다(made):
     license = built_in("license")
     with connect() as conn:
         members = conn.execute(
             "SELECT * FROM guardrail_members WHERE item_id = %s", (license["id"],)
         ).fetchall()
-    path = f"/guardrails/items/{license['id']}"
-    assert client.delete(path, **WHY).status_code == 204
+    why = {"params": {"id": license["id"], "reason": "정리"}}
+    assert client.delete("/guardrails/items", **why).status_code == 204
     assert "운전면허번호" in client.get("/security").json()["off_checks"][0]
     fields = {k: v for k, v in license.items() if k not in ("id", "version", "week")}
     again = client.post("/guardrails/items", json={"items": [fields]})
