@@ -35,6 +35,7 @@ func openAIResponsesSpec() nativeSpec {
 		buildRequest:  buildResponsesRequest,
 		parseAnswer:   parseResponsesAnswer,
 		newStreamHook: func(m *mask) nativeStreamHook { return newResponsesStreamHook(m) },
+		bridge:        responsesBridge(),
 		writeErr:      writeError,
 		writeStreamErr: func(w http.ResponseWriter, kind, code, message string) {
 			payload, _ := json.Marshal(object{

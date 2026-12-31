@@ -27,10 +27,25 @@ type nativeStreamHook interface {
 	usage() *usage
 }
 
+// chatToNativeStream은 통합 OpenAI 스트림 조각을 네이티브 프로토콜 SSE 이벤트로 변환한다.
+type chatToNativeStream interface {
+	emit(openAIChunk []byte) (out []sseEvent, hasContent bool, done bool, errMsg string, err error)
+	usage() *usage
+}
+
+// nativeBridge는 네이티브 프로토콜(/v1/messages, /v1/responses)을
+// 다른 공급사(vLLM, Gemini, OpenAI/Anthropic 교차 호출 등)용 통합 providerAdapter와 연결한다.
+type nativeBridge struct {
+	toChatRequest    func(req nativeRequest, target model) (chatRequest, error)
+	fromChatAnswer   func(alias string, openAIJSON []byte, used *usage) ([]byte, error)
+	newStreamEmitter func(alias string) chatToNativeStream
+}
+
 // nativeSpec은 네이티브 Passthrough 엔드포인트(/v1/messages, /v1/responses)의 프로토콜 차이를 정의한다.
 type nativeSpec struct {
 	defaultTask      string
 	maxTokensFields  []string
+	normalizeAlias   func(alias string) string
 	providerMismatch string
 	validate         func(fields map[string]json.RawMessage) error
 	allowProvider    func(provider string) bool
@@ -39,6 +54,7 @@ type nativeSpec struct {
 	buildRequest     func(r *http.Request, p provider, m model, apiKey string, body []byte) (*http.Request, error)
 	parseAnswer      func(body []byte) (*usage, error)
 	newStreamHook    func(m *mask) nativeStreamHook
+	bridge           *nativeBridge
 	writeErr         func(w http.ResponseWriter, status int, kind, code, message string)
 	writeStreamErr   func(w http.ResponseWriter, kind, code, message string)
 }
@@ -59,6 +75,9 @@ func parseNativeRequest(r *http.Request, body []byte, spec nativeSpec) (nativeRe
 	}
 	if json.Unmarshal(req.Fields["model"], &req.Alias) != nil || !validLabel(req.Alias) || req.Alias == "" {
 		return req, errors.New("model에 모델 이름을 적어야 합니다")
+	}
+	if spec.normalizeAlias != nil {
+		req.Alias = spec.normalizeAlias(req.Alias)
 	}
 	if raw, ok := req.Fields["stream"]; ok && !isNull(raw) && json.Unmarshal(raw, &req.Stream) != nil {
 		return req, errors.New("stream은 true 또는 false여야 합니다")
@@ -132,7 +151,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		spec.writeErr(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
 		return
 	}
-	if !spec.allowProvider(first.Provider) {
+	if spec.bridge == nil && !spec.allowProvider(first.Provider) {
 		spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", spec.providerMismatch)
 		return
 	}
@@ -261,7 +280,12 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 	last := &failure{status: http.StatusServiceUnavailable, code: "no_provider_available", message: "지금은 이 모델에 답할 수 있는 LLM이 없습니다. 잠시 후 다시 시도하세요"}
 	queue := []model{first}
 	if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
-		queue = g.filterModels(g.route(ctx, c.req.Alias, c.req.Task, first), c.spec.allowProvider)
+		routed := g.route(ctx, c.req.Alias, c.req.Task, first)
+		if c.spec.bridge != nil {
+			queue = routed
+		} else {
+			queue = g.filterModels(routed, c.spec.allowProvider)
+		}
 	}
 	cheaper := false
 
@@ -276,27 +300,64 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 			continue
 		}
 
-		outBody, err := marshalNativeBody(c.req.Fields, m.Name)
-		if err != nil {
-			log.Printf("네이티브 요청 직렬화 실패: id=%s: %v", entry.ID, err)
-			last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
-			continue
-		}
-		out, err := c.spec.buildRequest(c.r, p, m, key, outBody)
-		if err != nil {
-			log.Printf("네이티브 요청 만들기 실패: id=%s: %v", entry.ID, err)
-			last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
-			continue
+		useBridge := !c.spec.allowProvider(m.Provider)
+		var out *http.Request
+		var reqSize int
+		if useBridge {
+			if c.spec.bridge == nil {
+				continue
+			}
+			chatReq, err := c.spec.bridge.toChatRequest(c.req, m)
+			if err != nil {
+				var reason errUnsupported
+				switch {
+				case !errors.As(err, &reason):
+					log.Printf("브릿지 요청 변환 실패: id=%s: %v", entry.ID, err)
+					last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
+				case m.id() == first.id():
+					c.fail(&failure{status: http.StatusBadRequest, kind: "invalid_request_error", code: "unsupported_parameter", message: reason.Error(), quiet: true})
+					return
+				}
+				continue
+			}
+			out, reqSize, _, err = p.newRequest(m, chatReq, key)
+			if err != nil {
+				var reason errUnsupported
+				switch {
+				case !errors.As(err, &reason):
+					log.Printf("브릿지 공급사 요청 만들기 실패: id=%s: %v", entry.ID, err)
+					last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
+				case m.id() == first.id():
+					c.fail(&failure{status: http.StatusBadRequest, kind: "invalid_request_error", code: "unsupported_parameter", message: reason.Error(), quiet: true})
+					return
+				}
+				continue
+			}
+		} else {
+			outBody, err := marshalNativeBody(c.req.Fields, m.Name)
+			if err != nil {
+				log.Printf("네이티브 요청 직렬화 실패: id=%s: %v", entry.ID, err)
+				last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
+				continue
+			}
+			out, err = c.spec.buildRequest(c.r, p, m, key, outBody)
+			if err != nil {
+				log.Printf("네이티브 요청 만들기 실패: id=%s: %v", entry.ID, err)
+				last = &failure{status: http.StatusInternalServerError, code: "internal_error", message: "요청을 처리하지 못했습니다", quiet: true}
+				continue
+			}
+			reqSize = len(outBody)
 		}
 
-		most := m.Price.maxCostFor(len(outBody), c.req.MaxTokens, 1)
+		most := m.Price.maxCostFor(reqSize, c.req.MaxTokens, 1)
 		tried, retries := 0, len(g.retryWaits)
 		if len(queue) > 0 {
 			retries = min(retries, 1)
 		}
 		for {
+			var err error
 			if rate == nil {
-				if rate, err = g.limits.take(ctx, caller, likelyTokensFor(len(outBody), c.req.MaxTokens, 1)); err != nil {
+				if rate, err = g.limits.take(ctx, caller, likelyTokensFor(reqSize, c.req.MaxTokens, 1)); err != nil {
 					rate = nil
 					c.fail(limitFailure(err))
 					return
@@ -309,10 +370,15 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 					findCtx, cancelFind := context.WithTimeout(ctx, 3*time.Second)
 					low, findErr := g.findModel(findCtx, caller.Limits.LowCostAlias)
 					cancelFind()
-					if findErr == nil && c.spec.allowProvider(low.Provider) {
+					if findErr == nil && (c.spec.bridge != nil || c.spec.allowProvider(low.Provider)) {
 						queue = []model{low}
 						if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
-							queue = g.filterModels(g.route(ctx, caller.Limits.LowCostAlias, c.req.Task, low), c.spec.allowProvider)
+							routed := g.route(ctx, caller.Limits.LowCostAlias, c.req.Task, low)
+							if c.spec.bridge != nil {
+								queue = routed
+							} else {
+								queue = g.filterModels(routed, c.spec.allowProvider)
+							}
 						}
 						break
 					}
@@ -333,7 +399,11 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 
 			entry.Model, entry.Usage = m, nil
 			entry.Attempts++
-			failed = g.tryNative(ctx, c, m, out)
+			if useBridge {
+				failed = g.tryBridged(ctx, c, p, m, out)
+			} else {
+				failed = g.tryNative(ctx, c, m, out)
+			}
 			switch {
 			case entry.Usage != nil:
 				charged += m.Price.cost(*entry.Usage)
@@ -415,6 +485,176 @@ func (g *gateway) tryNative(ctx context.Context, c *nativeConv, m model, out *ht
 	touch := func() { timer.Reset(idleLimit) }
 	touch()
 	return c.relayStream(ctx, m, resp.Body, c.spec.newStreamHook(c.masked), touch)
+}
+
+func (g *gateway) tryBridged(ctx context.Context, c *nativeConv, p provider, m model, out *http.Request) *failure {
+	headerLimit := g.answerLimit
+	if c.req.Stream {
+		headerLimit = g.firstTokenLimit
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(headerLimit, func() { cancel(errTooSlow) })
+	defer timer.Stop()
+
+	again := out.Clone(ctx)
+	again.Body, _ = out.GetBody()
+	resp, err := g.client.Do(again)
+	if err != nil {
+		return c.callFailure(ctx, m, err, false)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return c.providerFailure(m, resp)
+	}
+	if !c.req.Stream {
+		return c.relayBridgedAnswer(ctx, p, m, resp.Body)
+	}
+	idleLimit := max(g.firstTokenLimit, g.answerLimit)
+	touch := func() { timer.Reset(idleLimit) }
+	touch()
+	return c.relayBridgedStream(ctx, m, resp.Body, p.newStreamTranslator(), newStreamRestorer(c.masked).next, c.spec.bridge.newStreamEmitter(c.req.Alias), touch)
+}
+
+func (c *nativeConv) relayBridgedAnswer(ctx context.Context, p provider, m model, body io.Reader) *failure {
+	raw, err := io.ReadAll(io.LimitReader(body, maxResponseBytes))
+	if err != nil {
+		return c.callFailure(ctx, m, err, true)
+	}
+	openAIJSON, used, err := p.readAnswer(raw)
+	c.entry.Usage = used
+	if err == nil {
+		openAIJSON, err = c.masked.restoreAnswer(openAIJSON)
+	}
+	var nativeJSON []byte
+	if err == nil {
+		nativeJSON, err = c.spec.bridge.fromChatAnswer(c.req.Alias, openAIJSON, used)
+	}
+	if err != nil {
+		log.Printf("브릿지 답변 변환 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+		return &failure{status: http.StatusBadGateway, code: "provider_invalid_response", message: "LLM 공급사의 답변 형식이 올바르지 않습니다", next: tryOther, down: true, charged: true}
+	}
+	c.entry.Status = http.StatusOK
+	c.w.Header().Set("Content-Type", "application/json")
+	c.w.Write(nativeJSON)
+	return nil
+}
+
+func (c *nativeConv) relayBridgedStream(
+	ctx context.Context,
+	m model,
+	body io.Reader,
+	translate, restore func([]byte) ([][]byte, error),
+	emitter chatToNativeStream,
+	touch func(),
+) *failure {
+	begun := false
+	var early []sseEvent
+	clientGone := &failure{code: "client_disconnected", charged: true}
+
+	send := func(events []sseEvent) bool {
+		for _, ev := range events {
+			if !c.sendEvent(ev) {
+				return false
+			}
+		}
+		return true
+	}
+
+	dispatch := func(openAIPiece []byte) (done bool, failed *failure, err error) {
+		out, hasContent, finished, errMsg, err := emitter.emit(openAIPiece)
+		if err != nil {
+			return false, nil, err
+		}
+		if errMsg != "" {
+			return true, &failure{status: http.StatusBadGateway, code: "provider_error", message: errMsg, next: tryOther, down: true, charged: true}, nil
+		}
+		if hasContent && c.entry.FirstTokenMS == nil {
+			ms := time.Since(c.start).Milliseconds()
+			c.entry.FirstTokenMS = &ms
+		}
+		if !begun && !hasContent && !finished {
+			early = append(early, out...)
+			return false, nil, nil
+		}
+		if !begun {
+			if ctx.Err() != nil {
+				return true, c.callFailure(ctx, m, ctx.Err(), true), nil
+			}
+			begun = true
+			if !c.open() || !send(early) {
+				c.entry.Usage = emitter.usage()
+				return true, clientGone, nil
+			}
+		}
+		if !send(out) {
+			c.entry.Usage = emitter.usage()
+			return true, clientGone, nil
+		}
+		if finished {
+			c.entry.Usage = emitter.usage()
+			return true, nil, nil
+		}
+		return false, nil, nil
+	}
+
+	lines := bufio.NewScanner(body)
+	lines.Buffer(make([]byte, 64<<10), 10<<20)
+	for lines.Scan() {
+		touch()
+		data, ok := bytes.CutPrefix(lines.Bytes(), []byte("data:"))
+		if !ok {
+			continue
+		}
+		trimmed := bytes.TrimSpace(data)
+		if len(trimmed) == 0 {
+			continue
+		}
+		pieces, err := translate(trimmed)
+		if err != nil {
+			log.Printf("브릿지 스트림 파싱 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+			break
+		}
+		var failed *failure
+		streamDone := false
+		for _, piece := range pieces {
+			var restored [][]byte
+			if string(piece) == "[DONE]" {
+				restored = [][]byte{piece}
+			} else {
+				restored, err = restore(piece)
+				if err != nil {
+					log.Printf("브릿지 스트림 복원 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+					break
+				}
+			}
+			for _, rp := range restored {
+				streamDone, failed, err = dispatch(rp)
+				if err != nil {
+					log.Printf("브릿지 스트림 변환 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
+					break
+				}
+				if streamDone {
+					return failed
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+
+	if ctx.Err() != nil {
+		c.entry.Usage = emitter.usage()
+		return c.callFailure(ctx, m, ctx.Err(), true)
+	}
+	c.entry.Usage = emitter.usage()
+	log.Printf("브릿지 스트림 도중 끊김: id=%s provider=%s", c.entry.ID, m.Provider)
+	return &failure{status: http.StatusBadGateway, code: "stream_interrupted", message: "답변이 도중에 끊겼습니다", next: tryOther, down: true, charged: true}
 }
 
 func (c *nativeConv) relayAnswer(ctx context.Context, m model, body io.Reader) *failure {

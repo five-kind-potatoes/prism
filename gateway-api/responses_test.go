@@ -133,15 +133,15 @@ func TestResponsesGuardsAndPreviousResponseID(t *testing.T) {
 		}
 	})
 
-	// 1. Anthropic 별칭은 /v1/responses에서 거부
+	// 1. prism-auto는 /v1/responses에서 거부
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/responses", strings.NewReader(`{
-		"model":"prism-claude","input":"안녕"
+		"model":"prism-auto","input":"안녕"
 	}`))
 	req1.Header.Set("Authorization", "Bearer prism-key")
 	resp1, _ := http.DefaultClient.Do(req1)
 	resp1.Body.Close()
 	if resp1.StatusCode != 400 {
-		t.Errorf("잘못된 공급사 응답 = %d", resp1.StatusCode)
+		t.Errorf("prism-auto 응답 = %d", resp1.StatusCode)
 	}
 
 	// 2. 예산 차단 팀에서 web_search_preview 같은 과금 예측 불가 툴은 거부

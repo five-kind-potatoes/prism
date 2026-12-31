@@ -208,16 +208,16 @@ func TestMessagesSecurityAndValidation(t *testing.T) {
 		w.WriteHeader(200)
 	}, nil)
 
-	// 1. OpenAI 별칭은 /v1/messages에서 거부
+	// 1. 등록되지 않은 별칭은 /v1/messages에서 404 거부
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-codex","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+		"model":"prism-no-such-model","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
 	}`))
 	req1.Header.Set("x-api-key", "prism-key")
 	resp1, _ := http.DefaultClient.Do(req1)
 	b1, _ := io.ReadAll(resp1.Body)
 	resp1.Body.Close()
-	if resp1.StatusCode != 400 || !strings.Contains(string(b1), `"type":"error"`) {
-		t.Errorf("잘못된 공급사 응답 = %d %s", resp1.StatusCode, b1)
+	if resp1.StatusCode != 404 || !strings.Contains(string(b1), `"type":"error"`) {
+		t.Errorf("없는 별칭 응답 = %d %s", resp1.StatusCode, b1)
 	}
 
 	// 2. prism-auto는 /v1/messages에서 거부
