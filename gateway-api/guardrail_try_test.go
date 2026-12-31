@@ -17,7 +17,7 @@ func TestTryGuardrails(t *testing.T) {
 		want       []string
 	}{
 		{"가림", `{"text":"전화 0[1]0-1234-5678입니다",` + items + `}`, 200,
-			[]string{`"result":"mask"`, `"sent":"전화 [전화번호_1]입니다"`, `{"text":"0[1]0-1234-5678","item":1}`, `{"text":"전화 ","item":null}`}},
+			[]string{`전화번호가 있어 가린 뒤 LLM에 보냈습니다. 답변에는 원래 값으로 보입니다`, `"result":"mask"`, `"sent":"전화 [전화번호_1]입니다"`, `{"text":"0[1]0-1234-5678","item":1}`, `{"text":"전화 ","item":null}`}},
 		{"막음", `{"text":"인수합병 010-1234-5678",` + items + `}`, 200, []string{`"result":"block"`, `{"text":"인수합병","item":2}`, `"sent":""`, "빼고 질문"}},
 		{"그대로", `{"text":"안녕",` + items + `}`, 200, []string{`"result":"pass"`, `"sent":"안녕"`}},
 		{"JSON 문장", `{"text":"{\"전화\":\"010-1234-5678\"}",` + items + `}`, 200, []string{`[전화번호_1]`}},

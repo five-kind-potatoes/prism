@@ -163,8 +163,7 @@ function TrialView({ items, result: { result, parts, message } }: Trial) {
           ))}
       </ul>
       <h3>직원에게 보일 안내</h3>
-      {/* 챗봇은 막았을 때만 직원에게 알린다. 가린 값은 답변에서 원래 값으로 돌려놓아 직원은 알 수 없다 */}
-      <blockquote>{{ block: message, mask: '안내 없음. 가린 값은 이름표로 바꿔 AI에 전송', pass: '안내 없음' }[result]}</blockquote>
+      <blockquote>{message || '안내 없음'}</blockquote>
     </>
   )
 }
