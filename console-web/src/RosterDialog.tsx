@@ -1,9 +1,9 @@
 import { Download } from 'lucide-react'
 import { consoleApi } from './consoleApi'
 import { ImportDialog } from './ImportDialog'
-import { parseRoster, readRosterFile, ROSTER_FORM } from './rosterFile'
+import { readRoster, ROSTER_FORM } from './rosterFile'
 
-/** CSV 명단으로 직원을 한 번에 등록한다 */
+/** 엑셀이나 CSV 명단으로 직원을 한 번에 등록한다 */
 export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean; onClose: () => void }) {
   return (
     <ImportDialog
@@ -11,9 +11,9 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
       doneTitle="명단 등록 완료"
       unit="명"
       action="등록"
-      accept=".csv,.tsv,.txt"
-      fileKind="CSV"
-      read={async (file) => parseRoster(await readRosterFile(file))}
+      accept=".xlsx,.csv,.tsv,.txt"
+      fileKind="엑셀(.xlsx) 또는 CSV"
+      read={readRoster}
       preview={consoleApi.previewRoster}
       upload={consoleApi.importRoster}
       sub={(result) => result.employee_no || '사번 없음'}
@@ -25,7 +25,7 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
         <a href={ROSTER_FORM} download="직원명단_서식.csv">
           <Download size={16} aria-hidden /> CSV 서식 다운로드
         </a>
-        <span className="small muted">0으로 시작하는 사번은 셀 서식 "텍스트" 지정 필요.</span>
+        <span className="small muted">엑셀은 첫 번째 시트만 읽음. 0으로 시작하는 사번은 셀 서식 "텍스트" 지정 필요.</span>
       </p>
     </ImportDialog>
   )
