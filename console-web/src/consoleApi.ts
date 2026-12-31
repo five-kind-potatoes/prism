@@ -122,6 +122,8 @@ export type Team = {
   name: string
   /** 달러. 글자로 온다 */
   monthly_budget_usd: string
+  /** 한도를 따로 정하지 않은 팀원의 한 달 한도. 비어 있으면 한도가 없다 */
+  default_user_limit_usd: string | null
   on_limit: 'block' | 'downgrade' | 'notify'
   low_cost_alias: string | null
   requests_per_minute: number
@@ -151,12 +153,30 @@ export type Service = {
   name: string
   /** 비어 있으면 한도가 없고, 팀 예산만 확인한다 */
   monthly_limit_usd: string | null
+  /** 비용을 낼 팀. owner_team은 운영하는 팀, user_team은 질문한 직원의 팀 */
+  billed_to: 'owner_team' | 'user_team'
   used_usd: string
   cost_usd: string
   /** 한도가 없거나 0이면 비어 있다 */
   used_percent: number | null
   requests: number
   created_at: string
+}
+/** 직원의 한도와 이번 달 사용량. 질문한 직원의 팀이 비용을 내는 서비스와 직원용 키만 센다 */
+export type EmployeeUsage = {
+  id: number
+  employee_no: string
+  name: string
+  team_id: number
+  team: string
+  /** 이 직원에게 따로 정한 한도 */
+  monthly_limit_usd: string | null
+  /** 실제로 적용되는 한도. 비어 있으면 한도가 없다 */
+  limit_usd: string | null
+  used_usd: string
+  /** 한도가 없거나 0이면 비어 있다 */
+  used_percent: number | null
+  requests: number
 }
 export type BudgetAlert = { team: string; month: string; budget_usd: string; used_usd: string; created_at: string }
 
@@ -181,8 +201,10 @@ export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: N
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
 export type Key = {
   id: number
-  /** 키를 쓰는 서비스 이름 */
+  /** 키를 쓰는 서비스 이름. 직원용 키면 키를 알아볼 이름 */
   name: string
+  /** 직원용 키의 주인. 서비스의 키면 비어 있다 */
+  employee: string | null
   key_prefix: string
   status: '사용 중' | '교체됨' | '만료됨' | '폐기됨'
   /** 비어 있으면 모든 별칭을 쓸 수 있다 */
@@ -260,6 +282,13 @@ export const consoleApi = {
   services: () => call<Service[]>('GET', '/services'),
   /** null이면 한도를 없앤다 */
   setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
+  /** 전체 관리자만 할 수 있다 */
+  setBilling: (service: Service, billedTo: Service['billed_to']) => call<Service>('PUT', `/services/${service.id}/billing`, { billed_to: billedTo }),
+  employeeLimits: () => call<EmployeeUsage[]>('GET', '/employee-limits'),
+  /** limit이 null이면 팀의 기본 한도를 쓴다 */
+  setEmployeeLimit: (employee: EmployeeUsage, limit: string | null) => call<EmployeeUsage>('PUT', `/teams/${employee.team_id}/employees/${employee.id}/limit`, { monthly_limit_usd: limit }),
+  /** 한도를 따로 정하지 않은 팀원 모두에게 적용된다. null이면 없앤다 */
+  setDefaultLimit: (teamId: number, limit: string | null) => call<Team>('PUT', `/teams/${teamId}/employee-limit`, { default_user_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
@@ -279,7 +308,7 @@ export const consoleApi = {
   setFallbacks: (alias: string, models: Target[]) => call<Fallbacks>('PUT', `/aliases/${alias}/fallbacks`, { models: models.map(({ provider, model }) => ({ provider, model })) }),
 
   keys: () => call<TeamKey[]>('GET', '/keys'),
-  issueKey: (teamId: number, body: { name: string; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
+  issueKey: (teamId: number, body: { name: string; account_id?: number; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
   setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),

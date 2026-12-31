@@ -20,6 +20,7 @@ const (
 type limits struct {
 	Budget           money
 	Service          *money // 서비스의 한 달 한도. 없으면 nil
+	Employee         *money // 직원의 한 달 한도. 없으면 nil
 	OnLimit          string
 	LowCostAlias     string
 	TeamRPM, TeamTPM int64 // 분당 요청 수와 토큰 수
@@ -68,7 +69,7 @@ func newSharedLimits(store *shared) *sharedLimits {
 }
 
 func rateKeys(c caller) []string {
-	return []string{fmt.Sprintf("prism:{team:%d}:rate", c.TeamID), fmt.Sprintf("prism:{team:%d}:rate:key:%d", c.TeamID, c.KeyID)}
+	return []string{fmt.Sprintf("prism:{team:%d}:rate", c.OwnerID), fmt.Sprintf("prism:{team:%d}:rate:key:%d", c.OwnerID, c.KeyID)}
 }
 
 // takeScript는 팀과 키의 분당 한도를 확인하고 빼는 일을 한 번에 한다. 그 사이에 다른 요청이 끼어들지 못한다.
@@ -150,16 +151,16 @@ func (l *sharedLimits) takeTemp(c caller) error {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	recent := l.temp[c.TeamID]
+	recent := l.temp[c.OwnerID]
 	for len(recent) > 0 && now.Sub(recent[0]) >= time.Minute {
 		recent = recent[1:]
 	}
 	if len(recent) >= most {
-		l.temp[c.TeamID] = recent
+		l.temp[c.OwnerID] = recent
 		oldest := recent[len(recent)-most]
 		return errTooFast{Who: "임시", Wait: int64(math.Ceil((time.Minute - now.Sub(oldest)).Seconds()))}
 	}
-	l.temp[c.TeamID] = append(recent, now)
+	l.temp[c.OwnerID] = append(recent, now)
 	return nil
 }
 

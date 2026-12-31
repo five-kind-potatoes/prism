@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app import (
     accounts,
     company_login,
+    employee_limits,
     limits,
     login,
     models,
@@ -33,6 +34,7 @@ app.include_router(teams.router)
 app.include_router(teams.keys_router)
 app.include_router(limits.router)
 app.include_router(services.router)
+app.include_router(employee_limits.router)
 app.include_router(models.router)
 app.include_router(providers.router)
 app.include_router(requests.router)

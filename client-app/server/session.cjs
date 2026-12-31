@@ -59,6 +59,13 @@ async function findEmployee(consoleUrl, token) {
   return res.json();
 }
 
+/** 로그인한 직원이 이번 달에 쓴 금액과 한도. 보여 줄 것이 없거나 읽지 못하면 null이다 */
+async function findUsage(consoleUrl, token) {
+  if (!token) return null;
+  const res = await callAuth(consoleUrl, "me/usage?app=chat", { token }).catch(() => null);
+  return res?.ok ? res.json() : null;
+}
+
 /** 요청 본문의 직원 ID를 로그인한 사람의 사번으로 바꾼다 */
 function withEmployee(body, employeeNo) {
   const parsed = JSON.parse(body);
@@ -83,6 +90,7 @@ module.exports = {
   login,
   logout,
   findEmployee,
+  findUsage,
   companyLogin,
   loginMethods,
   refresh,

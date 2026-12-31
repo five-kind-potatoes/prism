@@ -50,7 +50,7 @@ function ErrorCard({
   if (error.code === "personal_info_blocked") {
     icon = <ShieldAlert size={18} />;
     tone = "danger";
-  } else if (error.code === "budget_exceeded" || error.code === "service_limit_exceeded") {
+  } else if (["budget_exceeded", "service_limit_exceeded", "employee_limit_exceeded"].includes(error.code)) {
     icon = <Wallet size={18} />;
     tone = "warning";
   } else if (error.code === "rate_limited") {

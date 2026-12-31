@@ -5,6 +5,7 @@ import { prismKeyFor, SERVICE_HEADER } from "./serviceKeys.cjs";
 import {
   companyLogin,
   findEmployee,
+  findUsage,
   login,
   loginMethods,
   LOGIN_REQUIRED,
@@ -58,7 +59,7 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
     await handleCompanyLogin(req, res, consoleUrl, step, search);
     return true;
   }
-  const name = pathname.match(/^\/api\/client\/(login|logout|refresh|me|aliases|methods)$/)?.[1];
+  const name = pathname.match(/^\/api\/client\/(login|logout|refresh|me|usage|aliases|methods)$/)?.[1];
   const isGitHub = pathname.startsWith("/api/github/");
   if (!isAi && !name && !isGitHub) return false;
 
@@ -110,6 +111,10 @@ export async function handleChatApi(req, res, { gatewayUrl, consoleUrl, aliasFor
   if (isGitHub) return false; // 로그인만 확인하고 githubAuth.mjs에 맡긴다
   if (name === "me") {
     sendJson(res, 200, employee);
+    return true;
+  }
+  if (name === "usage") {
+    sendJson(res, 200, await findUsage(consoleUrl, token));
     return true;
   }
   if (name === "aliases") {

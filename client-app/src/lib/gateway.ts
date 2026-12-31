@@ -119,6 +119,33 @@ export function mapGatewayError(
         title: "이번 달 이 챗봇의 한도를 모두 사용했습니다",
         guidance: "이 챗봇만 새 요청이 차단되었고, 다른 챗봇은 계속 쓸 수 있습니다. 콘솔 관리자에게 한도 증액을 요청하세요.",
       };
+    case "employee_limit_exceeded":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "이번 달 개인 한도를 모두 사용했습니다",
+        guidance: "팀 예산이 아니라 본인에게 정해진 한도입니다. 콘솔 관리자에게 한도 증액을 요청하세요.",
+      };
+    case "employee_required":
+    case "employee_not_found":
+    case "employee_inactive":
+    case "employee_team_missing":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "비용을 낼 팀을 확인할 수 없습니다",
+        guidance: "질문한 직원의 팀이 비용을 내는 챗봇입니다. 콘솔 관리자에게 직원 명단과 소속 팀을 확인해 달라고 요청하세요.",
+      };
+    case "employee_check_unavailable":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "직원 정보를 확인하지 못했습니다",
+        guidance: "잠시 후 다시 시도해 주세요.",
+      };
     case "rate_limited":
       return {
         status,
