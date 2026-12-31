@@ -16,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from app import gateway
 from app.auth import require_admin
 from app.db import connect
 from app.gateway import AI_ALIAS, ask_gateway, need_pii
@@ -55,8 +56,8 @@ BUILT_IN_NAMES: dict[str, str] = {
     "address": "주소",
     "confidential": "기밀 질문",
 }
-# 찾는 서버(pii-api)가 없으면 모든 질문이 막히는 항목
-NEED_PII = ("name", "address")
+# 따로 켜는 서버(pii-api)의 모델이 찾는 항목
+NEED_PII = ("name", "address", "confidential")
 # request_logs.personal_info에는 게이트웨이가 정한 이름으로 남는다. 키만 이름이 다르다
 LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
 
@@ -117,6 +118,7 @@ class SavedItem(Item):
     id: int
     version: int
     week: int  # 최근 7일 동안 이 항목이 걸린 요청
+    is_off: bool  # 찾는 서버를 두지 않아 가드레일에 담아도 검사하지 않는다
 
 
 class NewItem(Item):
@@ -307,7 +309,9 @@ def read_items(conn: Connection, ids: list[int] | None = None) -> list[SavedItem
         )
         return [
             SavedItem(
-                **row, week=week.get(LOG_NAMES.get(row["built_in"], row["name"]), 0)
+                **row,
+                week=week.get(LOG_NAMES.get(row["built_in"], row["name"]), 0),
+                is_off=row["built_in"] in NEED_PII and not gateway.PII_URL,
             )
             for row in cur
         ]

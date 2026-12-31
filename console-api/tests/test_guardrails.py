@@ -9,7 +9,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from app import gateway
+from app import gateway, guardrails
 from app.auth import COOKIES
 from app.db import connect
 from app.main import app
@@ -88,7 +88,7 @@ def save(guardrail, reason="시험", **change):
 
 
 def save_item(item, reason="시험", **change):
-    body = {k: v for k, v in item.items() if k not in ("id", "week")}
+    body = {k: v for k, v in item.items() if k not in ("id", "week", "is_off")}
     return client.put(
         f"/guardrails/items/{item['id']}", json=body | {"reason": reason} | change
     )
@@ -334,7 +334,9 @@ def test_기본_제공_항목도_지우고_다시_넣는다(made):
     why = {"params": {"id": license["id"], "reason": "정리"}}
     assert client.delete("/guardrails/items", **why).status_code == 204
     assert "운전면허번호" in client.get("/security").json()["off_checks"][0]
-    fields = {k: v for k, v in license.items() if k not in ("id", "version", "week")}
+    fields = {
+        k: v for k, v in license.items() if k not in ("id", "version", "week", "is_off")
+    }
     again = client.post("/guardrails/items", json={"items": [fields]})
     assert again.status_code == 201, again.text
     assert last_change()["summary"] == "운전면허번호 추가"
@@ -496,7 +498,8 @@ def test_사내_LLM이_꺼져_있으면_알린다(answer):
     assert len(sent) == 1, "다른 AI로 다시 보내지 않는다"
 
 
-def test_기밀_질문은_기록만_할_수_있다(new):
+def test_기밀_질문은_기록만_할_수_있다(monkeypatch, new):
+    monkeypatch.setattr(guardrails, "need_pii", lambda: None)
     item = built_in("confidential")
     guardrail = new((item, "log"))
     for action in ("block", "mask"):
@@ -517,9 +520,11 @@ def test_이름과_주소는_찾는_서버가_켜져_있어야_담는다(monkeyp
     both = [{"id": i["id"], "action": "mask"} for i in (phone, name)]
     monkeypatch.setattr(gateway, "PII_URL", "")
     assert save(guardrail, items=both).status_code == 503
+    assert built_in("name")["is_off"] and not built_in("phone")["is_off"]
     monkeypatch.setattr(gateway, "PII_URL", "http://pii")
     health(500)
     assert save(guardrail, items=both).status_code == 503
+    assert not built_in("name")["is_off"], "꺼진 것과 두지 않은 것은 다르다"
     health(200)
     saved = save(guardrail, items=both)
     assert saved.status_code == 200

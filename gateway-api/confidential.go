@@ -24,12 +24,13 @@ const (
 // scoreQuestion은 질문이 회사 기밀인 정도를 0~1로 매긴다. 테스트에서는 가짜 함수를 넣는다.
 type scoreQuestion func(ctx context.Context, text string) (float64, error)
 
+// newQuestionScorer는 pii-api에 묻는다. 주소가 비어 있으면 nil이고, 점수를 매기지 않는다.
 func newQuestionScorer(baseURL string) scoreQuestion {
+	if baseURL == "" {
+		return nil
+	}
 	client := &http.Client{Timeout: confidentialTimeout}
 	return func(ctx context.Context, text string) (float64, error) {
-		if baseURL == "" {
-			return 0, errors.New("PII_URL이 없음")
-		}
 		body, err := json.Marshal(object{"text": text})
 		if err != nil {
 			return 0, err
@@ -62,7 +63,7 @@ func newQuestionScorer(baseURL string) scoreQuestion {
 // confidential은 질문의 기밀 점수다. 가드레일에 담지 않았거나 새 질문이 없으면 nil이다.
 func (g guards) confidential(ctx context.Context, question string, score scoreQuestion) (*float64, error) {
 	isMine := func(r rule) bool { return r.BuiltIn && r.Kind == kindConfidential }
-	if strings.TrimSpace(question) == "" || !slices.ContainsFunc(g, isMine) {
+	if score == nil || strings.TrimSpace(question) == "" || !slices.ContainsFunc(g, isMine) {
 		return nil, nil
 	}
 	found, err := score(ctx, question)

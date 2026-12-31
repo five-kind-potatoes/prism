@@ -42,7 +42,7 @@ services:
       CHAT_URL: http://localhost:3000
       # 가드레일의 문장 시험과 AI 추천이 쓴다. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       GATEWAY_URL: http://gateway:80
-      PII_URL: http://pii-api:8000   # 켜져 있을 때만 이름과 주소를 가드레일에 담을 수 있다. gateway-api와 같은 값이어야 한다
+      PII_URL: http://pii-api:8000   # 켜져 있을 때만 이름, 주소, 기밀 질문을 가드레일에 담을 수 있다. gateway-api와 같은 값이어야 한다
       CONSOLE_PRISM_KEY: ${CONSOLE_PRISM_KEY:-prism-local-console}
       # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
       ROUTER_URL: http://router-api:8000
@@ -109,7 +109,7 @@ services:
       ROUTER_TIMEOUT_MS: ${ROUTER_TIMEOUT_MS:-200}
       ROUTER_RECORD_ONLY: ${ROUTER_RECORD_ONLY:-}   # true면 라우터의 판단은 기록만 하고 모두 prism-smart로 보낸다
       ROUTER_USE_LEARNED: ${ROUTER_USE_LEARNED:-}   # true면 학습한 라우터의 판단대로 보낸다
-      PII_URL: http://pii-api:8000   # 가드레일에 이름, 주소, 기밀 질문을 담았을 때만 부른다
+      PII_URL: http://pii-api:8000   # 가드레일에 이름, 주소, 기밀 질문을 담았을 때만 부른다. 비어 있으면 세 가지를 검사하지 않는다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}
@@ -132,7 +132,7 @@ services:
 
   # 글에서 이름과 주소를 찾는 모델. 모델 파일(model.onnx, tokenizer.json)은 저장소에 없어 따로 받아야 한다
   # .env에 COMPOSE_PROFILES=pii와 PII_MODEL_DIR(파일이 있는 폴더)를 적으면 함께 켜진다
-  # 처음에는 가드레일에 이름과 주소가 없어 켜지 않아도 질문이 막히지 않고, 꺼져 있으면 콘솔에서 담을 수 없다
+  # 처음에는 가드레일에 담겨 있지 않아 켜지 않아도 질문이 막히지 않고, 꺼져 있으면 콘솔에서 담을 수 없다
   # 담은 뒤에 꺼지면 검사하지 못한 질문이 나가지 않게 모든 질문을 막는다
   # 기밀 질문의 점수도 매긴다. 모델 파일(model.onnx, tokenizer.json, words.json)이 있는 폴더를 CONFIDENTIAL_MODEL_DIR에 적는다
   # 이 점수는 기록만 하므로 파일이 없거나 꺼져 있어도 질문을 막지 않는다

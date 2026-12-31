@@ -328,7 +328,7 @@ export type GuardrailItem = {
   system_prompt: string
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
-export type SavedItem = GuardrailItem & { id: number; version: number; week: number }
+export type SavedItem = GuardrailItem & { id: number; version: number; week: number; is_off: boolean }
 type GuardAction = { action: 'block' | 'mask' | 'log' }
 /** 가드레일에는 담은 항목의 번호와 처리만 있다 */
 export type GuardrailMember = GuardAction & { id: number }

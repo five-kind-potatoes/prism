@@ -28,13 +28,14 @@ const peopleTimeout = 10 * time.Second
 // findPeople은 글마다 이름과 주소의 자리를 찾는다. 테스트에서는 가짜 함수를 넣는다.
 type findPeople func(ctx context.Context, texts []string) ([][]foundNumber, error)
 
-// newPeopleFinder는 pii-api에 묻는다. 주소가 비어 있거나 답을 받지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
+// newPeopleFinder는 pii-api에 묻는다. 답을 받지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
+// 주소가 비어 있으면 pii-api를 두지 않은 곳이라 nil이고, 이름과 주소를 검사하지 않는다. 콘솔은 사용 안 함으로 보여준다.
 func newPeopleFinder(baseURL string) findPeople {
+	if baseURL == "" {
+		return nil
+	}
 	client := &http.Client{Timeout: peopleTimeout}
 	return func(ctx context.Context, texts []string) ([][]foundNumber, error) {
-		if baseURL == "" {
-			return nil, errors.New("PII_URL이 없어 이름과 주소를 검사할 수 없음")
-		}
 		body, err := json.Marshal(object{"texts": texts})
 		if err != nil {
 			return nil, err
@@ -84,7 +85,7 @@ func newPeopleFinder(baseURL string) findPeople {
 // withPeople은 요청에 든 글의 이름과 주소를 미리 찾아 항목에 붙인다. 두 항목을 담지 않았으면 모델에 묻지 않는다.
 func (g guards) withPeople(ctx context.Context, fields map[string]json.RawMessage, ask findPeople) (guards, error) {
 	isPeople := func(r rule) bool { return r.BuiltIn && (r.Kind == kindName || r.Kind == kindAddress) }
-	if !slices.ContainsFunc(g, isPeople) {
+	if ask == nil || !slices.ContainsFunc(g, isPeople) {
 		return g, nil
 	}
 	var texts []string

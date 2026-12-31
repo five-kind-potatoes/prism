@@ -27,6 +27,7 @@ const ActLabel = ({ act, past }: { act: Act; past?: boolean }) => (
   <span className={`status ${LOOK[act]}`}>{past ? { block: '막음', mask: '가림', log: '기록' }[act] : ACTS[act]}</span>
 )
 const HOW_KEYS = Object.keys(HOWS) as How[]
+export const OFF = <span className="tag rail-off">사용 안 함</span>
 /** 기밀 질문은 틀릴 때가 있어 기록만 한다. 서버도 다른 처리를 받지 않는다 */
 export const actsFor = ({ how, built }: Item) => (['block', 'mask', 'log'] as Act[]).filter((a) => (built === 'confidential' ? a === 'log' : how !== 'ai' || a !== 'mask'))
 
@@ -564,10 +565,11 @@ function PickList({ items, picked, onPick }: { items: Item[]; picked: number[]; 
               <input
                 type="checkbox"
                 checked={picked.includes(i.id)}
+                disabled={i.isOff && !picked.includes(i.id)}
                 onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((id) => id !== i.id))}
               />
               <span>
-                {i.name} <span className="small muted">{i.body}</span>
+                {i.name} {i.isOff && OFF} <span className="small muted">{i.body}</span>
               </span>
             </label>
           </li>

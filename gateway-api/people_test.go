@@ -101,12 +101,23 @@ func TestPeopleFinder(t *testing.T) {
 	if _, err := ask(t.Context(), []string{"가"}); err == nil {
 		t.Error("서버 오류를 통과시켰다")
 	}
-	if _, err := newPeopleFinder("")(t.Context(), []string{"가"}); err == nil {
-		t.Error("주소가 없는데 통과시켰다")
-	}
 	rules := makeGuards(t, guardrailItem{Name: "이름", BuiltIn: "name", Method: "shape", Action: actMask})
 	fields := map[string]json.RawMessage{"input": json.RawMessage(`"박지훈"`)}
-	if _, err := rules.withPeople(t.Context(), fields, newPeopleFinder("")); err == nil {
+	if _, err := rules.withPeople(t.Context(), fields, ask); err == nil {
 		t.Error("검사하지 못한 요청을 통과시켰다")
+	}
+	// pii-api를 두지 않은 곳에서는 이름과 기밀 질문을 건너뛰고 나머지만 검사한다
+	rules = makeGuards(t,
+		guardrailItem{Name: "이름", BuiltIn: "name", Method: "shape", Action: actBlock},
+		guardrailItem{Name: "기밀 질문", BuiltIn: "confidential", Method: "shape", Action: actLog},
+		guardrailItem{Name: "전화번호", BuiltIn: "phone", Method: "shape", Action: actMask})
+	check := checkWith(func(context.Context) ([]rule, error) { return rules, nil }, newPeopleFinder(""), newQuestionScorer(""))
+	fields["input"] = json.RawMessage(`"박지훈 010-1234-5678"`)
+	m, err := check(t.Context(), &chatRequest{fields: fields})
+	if err != nil || m.Confidential != nil || m.Counts[kindPhone] != 1 {
+		t.Errorf("%+v, %v", m, err)
+	}
+	if sent := string(fields["input"]); !strings.Contains(sent, "박지훈") || strings.Contains(sent, "010-1234") {
+		t.Error(sent)
 	}
 }

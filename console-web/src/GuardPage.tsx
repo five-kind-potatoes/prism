@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { type BuiltIn, consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
-import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, type Picked, PickItems, TryCard } from './GuardDialogs'
+import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, OFF, type Picked, PickItems, TryCard } from './GuardDialogs'
 import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -149,6 +149,7 @@ function Detail({
               />
               <button className="rail-name" title={`${i.name} 고치기`} onClick={() => onItem(i.id)}>
                 {i.name}
+                {i.isOff && OFF}
               </button>
               <select
                 aria-label={`${i.name} 처리`}
@@ -392,6 +393,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
                 <label className="rail-all">
                   <input type="checkbox" checked={checked.includes(i.id)} onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))} />
                   {i.name}
+                  {i.isOff && OFF}
                 </label>
               </th>
               <td className="one-line" title={exampleOf(i)}>

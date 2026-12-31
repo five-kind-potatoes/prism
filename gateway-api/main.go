@@ -67,6 +67,9 @@ func main() {
 	store := &shared{rdb: cache}
 	limits, budget := newSharedLimits(store), newDBBudget(db)
 	ask, score := newPeopleFinder(os.Getenv("PII_URL")), newQuestionScorer(os.Getenv("PII_URL"))
+	if ask == nil {
+		log.Println("PII_URL이 없어 이름, 주소, 기밀 질문은 검사하지 않습니다")
+	}
 	g := &gateway{
 		providers:       knownProviders(),
 		client:          newLLMClient(),

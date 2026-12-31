@@ -45,6 +45,8 @@ export type Item = {
   /** AI 판단의 시스템 프롬프트 */
   prompt: string
   week: number
+  /** 찾는 서버를 두지 않은 곳이라 검사하지 않는다 */
+  isOff?: boolean
   /** 새로 만들 때만 쓴다. 만들면서 담을 가드레일의 번호 */
   guard?: number
 }
@@ -123,6 +125,7 @@ export const itemOf = (i: SavedItem): Item => ({
   skip: i.skip_values.join(', '),
   prompt: i.system_prompt || PROMPT,
   week: i.week,
+  isOff: i.is_off,
 })
 export const itemBody = (i: Item): GuardrailItem => ({
   name: i.name,
