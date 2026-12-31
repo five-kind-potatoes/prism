@@ -1,9 +1,12 @@
+import { Upload } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 import { BudgetDetail } from './BudgetDetail'
-import { budgetOf, byLimit, leftText, type Org, toOrg } from './budgetMath'
+import { BudgetImportDialog } from './BudgetImport'
+import { budgetOf, byLimit, handedOut, leftText, type Org, toOrg } from './budgetMath'
 import { consoleApi } from './consoleApi'
 import { dollars, monthLabel, timeLabel } from './format'
 import { useLoad, Waiting } from './load'
+import { can } from './login'
 import { Meter, stepOf } from './Meter'
 import { OrgName, useOrgTree } from './OrgName'
 import { inTree } from './orgTree'
@@ -83,9 +86,16 @@ export function BudgetPage() {
           {/* 맡은 조직이 하나뿐이면 고를 것이 없다 */}
           {orgs.length > 1 && (
             <section className="card">
-              <h2>
-                조직별 예산 <span className="muted">{data.month && monthLabel(data.month)}</span>
-              </h2>
+              <div className="card-head">
+                <h2>
+                  조직별 예산 <span className="muted">{data.month && monthLabel(data.month)}</span>
+                </h2>
+                {orgs.some(({ id }) => can('budget.total', id)) && (
+                  <button onClick={() => setDialog(<BudgetImportDialog onClose={close} />)}>
+                    <Upload size={16} aria-hidden /> 예산 올리기
+                  </button>
+                )}
+              </div>
               <div className="filters account-filters">
                 <input type="search" aria-label="조직 검색" placeholder="조직, 서비스, 직원 검색" value={query} onChange={(event) => setQuery(event.target.value)} />
                 <label className="check">
@@ -108,6 +118,7 @@ export function BudgetPage() {
                     {shown.map((node) => {
                       const org = node.team
                       const isClosed = !isFiltered && whole.closed.has(org.id)
+                      const isOver = org.usage.org_budget_usd !== null && handedOut(org, orgs) > Number(org.usage.org_budget_usd)
                       const hidden = isClosed ? node.below.filter(({ step }) => step > 0).length : 0
                       return (
                         <tr key={org.id} className={`${node.below.length > 0 ? 'org-parent' : ''} ${org === current ? 'picked' : ''}`}>
@@ -117,6 +128,7 @@ export function BudgetPage() {
                                 {org.name}
                               </button>
                             </OrgName>
+                            {isOver && <span className="small budget-reason budget-hidden">예산보다 많이 나눠 줌</span>}
                             {hidden > 0 && <span className="small budget-reason budget-hidden">아래 {hidden}곳 80% 이상</span>}
                           </th>
                           <td data-label="쓴 금액 / 예산">

@@ -89,7 +89,8 @@ export function toOrg(team: Team, usage: TeamUsage, services: Service[], employe
 /** 이 조직이 직접 쓸 예산과 바로 아래 조직에 나눠 준 예산의 합계. 예산을 정하지 않은 본부는 그 아래를 더한다 */
 export function handedOut(org: Org, orgs: Org[]): number {
   const children = orgs.filter(({ parent_id }) => parent_id === org.id)
-  return (org.hasOwn ? Number(org.usage.monthly_budget_usd) : 0) + children.reduce((total, child) => total + budgetOf(child, orgs), 0)
+  const total = children.reduce((sum, child) => sum + budgetOf(child, orgs), org.hasOwn ? Number(org.usage.monthly_budget_usd) : 0)
+  return Number(total.toFixed(6)) // 0.1 + 0.2가 0.3보다 커져 넘은 것으로 보이지 않게 한다
 }
 export const budgetOf = (org: Org, orgs: Org[]) => (org.usage.org_budget_usd !== null ? Number(org.usage.org_budget_usd) : handedOut(org, orgs))
 

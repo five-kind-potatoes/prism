@@ -73,7 +73,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
             <dl className="budget-shares small">
               <Share name={`아래 조직 ${u.below}개에 준 예산`} usd={given - direct} />
               {org.hasOwn && <Share name="직속 예산" usd={direct} />}
-              {u.org_budget_usd !== null && over <= 0 && <Share name="아직 안 나눠 준 예산" usd={-over} />}
+              {u.org_budget_usd !== null && over <= 0 && <Share name="아직 안 나눠 준 예산" usd={Math.max(0, -over)} />}
             </dl>
           )}
           {over > 0 && (

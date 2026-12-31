@@ -271,6 +271,7 @@ A-1부터 A-4까지와 A-6은 하나로 이어진 일이고, [MVP 이후 개발 
 - [x] 게이트웨이: 돈을 내는 팀부터 맨 위 조직까지 예산 확인 ([budget.go](../../gateway-api/budget.go)의 `checkOrgs`). 넘으면 차단만 함
 - [x] 콘솔 화면: 왼쪽은 조직마다 한 줄인 조직도([BudgetPage.tsx](../../console-web/src/BudgetPage.tsx)), 오른쪽은 고른 조직의 예산·서비스·직원 한도와 남은 금액을 정하는 예산([BudgetDetail.tsx](../../console-web/src/BudgetDetail.tsx)). 위 조직을 볼 수 없는 예산 관리자에게도 막는 조직의 이름과 남은 금액은 보임
 - [x] 엑셀이나 CSV로 조직도 한 번에 올리기 ([org_import.py](../../console-api/app/org_import.py))
+- [x] 재무 시스템에서 정한 조직별 예산을 엑셀로 한 번에 올리기 ([budget_import.py](../../console-api/app/budget_import.py))
 - [ ] 위 조직 예산의 80% 알림. 지금은 팀 예산만 알림
 - [x] 본부장에게 아래 팀을 모두 보여 주는 권한. 콘솔 역할이 맡은 조직과 그 아래에 모두 적용됨 ([관리-화면.md](관리-화면.md))
 

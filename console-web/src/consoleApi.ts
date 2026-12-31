@@ -49,6 +49,8 @@ export type RosterRow = { employee_no: string; name: string; email: string; team
 export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error'; message: string }
 export type RosterResult = ImportResult & { employee_no: string }
 /** parent가 비어 있으면 맨 위 조직이다 */
+/** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
+export type BudgetRow = { name: string; budget: string }
 export type OrgRow = { name: string; parent: string }
 /** 회사 로그인에서 직원을 찾는 값 */
 export type MatchBy = 'email' | 'employee_no'
@@ -362,6 +364,8 @@ export const consoleApi = {
   renameTeam: (teamId: number, name: string) => call<Team>('PATCH', `/teams/${teamId}`, { name }),
   /** 아래 조직, 직원, 키, 사용 기록이 있으면 서버가 거절한다 */
   deleteTeam: (teamId: number) => call<void>('DELETE', `/teams/${teamId}`),
+  previewBudgets: (rows: BudgetRow[]) => call<ImportResult[]>('POST', '/budgets/import/preview', { rows }),
+  importBudgets: (rows: BudgetRow[]) => call<ImportResult[]>('POST', '/budgets/import', { rows }),
   previewOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import/preview', { rows }),
   importOrgChart: (rows: OrgRow[]) => call<ImportResult[]>('POST', '/teams/import', { rows }),
   resetPassword: (id: number) => call<Account & { password: string }>('POST', `/accounts/${id}/reset-password`),

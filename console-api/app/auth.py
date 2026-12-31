@@ -72,6 +72,8 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/budget-alerts"): "budget.view",
     ("PATCH", "/teams/{team_id}/limits"): "budget.total",
     ("PUT", "/teams/{team_id}/org-budget"): "budget.total",
+    ("POST", "/budgets/import"): "budget.total",
+    ("POST", "/budgets/import/preview"): "budget.total",
     ("GET", "/services"): "budget.view",
     ("PUT", "/teams/{team_id}/services/{service_id}/limit"): "budget.edit",
     ("GET", "/employee-limits"): "budget.view",
@@ -112,8 +114,11 @@ FILTERED = {
     "/stats/usage",
 }
 
+# 여러 조직을 한 번에 바꾸는 주소. 줄마다 AllowedTeams에 있는 조직인지 직접 확인한다
+CHECKS_ROWS = {"/budgets/import", "/budgets/import/preview"}
+
 # 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다
-NOT_RECORDED = {("POST", "/guardrails/try")}
+NOT_RECORDED = {("POST", "/guardrails/try"), ("POST", "/budgets/import/preview")}
 
 # 권한이 적용되는 팀. None이면 회사 전체다
 Teams = set[int] | None
@@ -288,6 +293,7 @@ def require_admin(
             # 권한이 팀과 상관없는 사람에게 팀 목록은 빈 목록으로 보낸다
             is_list = request.method == "GET" and path in FILTERED
             is_allowed = is_list and (bool(teams) or path == "/teams")
+            is_allowed = is_allowed or (path in CHECKS_ROWS and bool(teams))
         else:
             is_allowed = team_id in {str(team) for team in teams}
         if not is_allowed:
