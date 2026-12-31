@@ -81,7 +81,7 @@ jobs:
           files: |
             compose.yml
             compose.ci.yml
-          targets: migrate,gateway-api,console-api,console-test,router-api,router-test,fake-llm,fake-company,client-app,console-web
+          targets: migrate,gateway-api,console-api,console-test,router-api,router-test,fake-llm,fake-mcp,fake-company,client-app,console-web
           load: true
 
       - name: Go 컴파일 결과 가져오기

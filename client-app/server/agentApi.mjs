@@ -2,7 +2,7 @@
 // 모든 LLM 호출(/v1/chat/completions)과 MCP 도구 호출(/mcp)에 같은 run_id를 붙여 Prism 콘솔에서 한 작업으로 추적할 수 있게 한다.
 import crypto from "node:crypto";
 import { prismKeyFor } from "./serviceKeys.cjs";
-import { findEmployee, LOGIN_REQUIRED, LOGIN_UNAVAILABLE, sessionToken } from "./session.cjs";
+import { COOKIE, findEmployee, LOGIN_REQUIRED, LOGIN_UNAVAILABLE, sessionToken } from "./session.cjs";
 
 const MAX_BODY_BYTES = 2_000_000;
 const DEFAULT_MAX_STEPS = 8;
@@ -272,9 +272,10 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
   }
 
   const cookieHeader = req.headers.cookie || "";
+  const chatSession = sessionToken(cookieHeader);
   let employee;
   try {
-    employee = await findEmployee(consoleUrl, sessionToken(cookieHeader));
+    employee = await findEmployee(consoleUrl, chatSession);
   } catch {
     sendJson(res, 503, LOGIN_UNAVAILABLE);
     return true;
@@ -298,7 +299,7 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
       method: req.method,
       headers: {
         ...(bodyText ? { "Content-Type": "application/json" } : {}),
-        Cookie: cookieHeader,
+        ...(chatSession ? { Cookie: `${COOKIE}=${chatSession}` } : {}),
       },
       body: bodyText,
     });

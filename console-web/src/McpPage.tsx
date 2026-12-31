@@ -12,6 +12,7 @@ import { exactTime, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
+import { defaultGatewayUrl } from './toolSetup'
 
 export const MCP_PAGE = 'AI 모델관리/MCP 게이트웨이'
 
@@ -26,7 +27,7 @@ const STATUS_META: Record<string, { text: string; cls: string }> = {
   invalid_request: { text: '잘못된 요청', cls: 'request-canceled' },
 }
 
-const GATEWAY_BASE = (import.meta.env.VITE_GATEWAY_URL || 'http://localhost:8002').replace(/\/+$/, '')
+const GATEWAY_BASE = (import.meta.env.VITE_GATEWAY_URL || defaultGatewayUrl()).replace(/\/+$/, '')
 
 const PRESET_CATEGORIES: { id: string; label: string }[] = [
   { id: 'all', label: '전체' },

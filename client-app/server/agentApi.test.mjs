@@ -1,9 +1,9 @@
-import assert from "node:assert/strict";
 import http from "node:http";
-import test from "node:test";
+import { describe, expect, it } from "vitest";
 import { handleAgentApi, mcpToolsToOpenAI, selectOpenAITools } from "./agentApi.mjs";
 
-test("mcpToolsToOpenAI는 MCP 도구를 OpenAI function 형식으로 변환한다", () => {
+describe("MCP 에이전트 API", () => {
+it("mcpToolsToOpenAI는 MCP 도구를 OpenAI function 형식으로 변환한다", () => {
   const out = mcpToolsToOpenAI([
     {
       name: "ops__get_order",
@@ -11,13 +11,13 @@ test("mcpToolsToOpenAI는 MCP 도구를 OpenAI function 형식으로 변환한�
       inputSchema: { type: "object", properties: { order_id: { type: "string" } }, required: ["order_id"] },
     },
   ]);
-  assert.equal(out.length, 1);
-  assert.equal(out[0].type, "function");
-  assert.equal(out[0].function.name, "ops__get_order");
-  assert.deepEqual(out[0].function.parameters.required, ["order_id"]);
+  expect(out).toHaveLength(1);
+  expect(out[0].type).toBe("function");
+  expect(out[0].function.name).toBe("ops__get_order");
+  expect(out[0].function.parameters.required).toEqual(["order_id"]);
 });
 
-test("handleAgentApi는 LLM과 MCP 게이트웨이에 같은 run_id를 전달하며 ReAct 루프를 완료한다", async () => {
+it("handleAgentApi는 LLM과 MCP 게이트웨이에 같은 run_id를 전달하며 ReAct 루프를 완료한다", async () => {
   const seenRunIds = new Set();
   let llmTurn = 0;
 
@@ -77,7 +77,7 @@ test("handleAgentApi는 LLM과 MCP 게이트웨이에 같은 run_id를 전달하
 
     if (req.url === "/v1/chat/completions") {
       llmTurn += 1;
-      assert.ok(body.prism?.run_id);
+      expect(body.prism?.run_id).toBeTruthy();
       seenRunIds.add(body.prism.run_id);
       res.writeHead(200, { "Content-Type": "application/json" });
       if (llmTurn === 1) {
@@ -136,15 +136,15 @@ test("handleAgentApi는 LLM과 MCP 게이트웨이에 같은 run_id를 전달하
       },
       body: JSON.stringify({ prompt: "ORD-1 주문 상태 확인해줘", model: "prism-auto" }),
     });
-    assert.equal(resp.status, 200);
+    expect(resp.status).toBe(200);
     const sse = await resp.text();
-    assert.match(sse, /event: tool_call/);
-    assert.match(sse, /ops__get_order/);
-    assert.match(sse, /event: tool_result/);
-    assert.match(sse, /event: answer/);
-    assert.match(sse, /배송 지연 중입니다/);
-    assert.match(sse, /"llmCalls":2,"mcpCalls":1,"blockedCalls":0,"maskedCalls":1/);
-    assert.equal(seenRunIds.size, 1);
+    expect(sse).toMatch(/event: tool_call/);
+    expect(sse).toMatch(/ops__get_order/);
+    expect(sse).toMatch(/event: tool_result/);
+    expect(sse).toMatch(/event: answer/);
+    expect(sse).toMatch(/배송 지연 중입니다/);
+    expect(sse).toMatch(/"llmCalls":2,"mcpCalls":1,"blockedCalls":0,"maskedCalls":1/);
+    expect(seenRunIds.size).toBe(1);
   } finally {
     appServer.close();
     fakeGateway.close();
@@ -152,7 +152,7 @@ test("handleAgentApi는 LLM과 MCP 게이트웨이에 같은 run_id를 전달하
   }
 });
 
-test("selectOpenAITools는 도구가 많을 때 관련 서버만 선별하고 나머지는 지연 로드 도구로 넘긴다", () => {
+it("selectOpenAITools는 도구가 많을 때 관련 서버만 선별하고 나머지는 지연 로드 도구로 넘긴다", () => {
   const bigTools = [];
   for (let i = 0; i < 40; i++) {
     bigTools.push({
@@ -185,12 +185,12 @@ test("selectOpenAITools는 도구가 많을 때 관련 서버만 선별하고 �
     new Set(),
   );
   const names = res.tools.map((t) => t.function.name);
-  assert.ok(names.includes("github__tool_0"));
-  assert.ok(!names.includes("notion-remote__tool_0"));
-  assert.ok(names.includes("prism__load_mcp_server"));
-  assert.ok(res.deferredServers.includes("notion-remote"));
+  expect(names).toContain("github__tool_0");
+  expect(names).not.toContain("notion-remote__tool_0");
+  expect(names).toContain("prism__load_mcp_server");
+  expect(res.deferredServers).toContain("notion-remote");
   // 설명 축약 확인
-  assert.ok(res.tools[0].function.description.length <= 220);
+  expect(res.tools[0].function.description.length).toBeLessThanOrEqual(220);
 
   // GitHub + Notion 둘 다 언급하면 notion-remote를 우선 선택하고 중복 notion은 제외
   const both = selectOpenAITools(
@@ -199,7 +199,8 @@ test("selectOpenAITools는 도구가 많을 때 관련 서버만 선별하고 �
     new Set(),
   );
   const bothNames = both.tools.map((t) => t.function.name);
-  assert.ok(bothNames.includes("github__tool_0"));
-  assert.ok(bothNames.includes("notion-remote__tool_0"));
-  assert.ok(!bothNames.includes("notion__tool_0"));
+  expect(bothNames).toContain("github__tool_0");
+  expect(bothNames).toContain("notion-remote__tool_0");
+  expect(bothNames).not.toContain("notion__tool_0");
+});
 });

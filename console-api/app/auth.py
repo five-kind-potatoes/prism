@@ -365,14 +365,14 @@ AllowedTeams = Annotated[list[int] | None, Depends(allowed_teams)]
 
 
 def hide_secrets(value):
-    """이름에 key, password, secret이 들어간 항목의 값을 가린다."""
+    """이름에 key, password, secret, token이 들어간 항목의 값을 가린다."""
     if isinstance(value, list):
         return [hide_secrets(item) for item in value]
     if not isinstance(value, dict):
         return value
     return {
         name: "(가림)"
-        if any(word in name.lower() for word in ("key", "password", "secret"))
+        if any(word in name.lower() for word in ("key", "password", "secret", "token"))
         else hide_secrets(item)
         for name, item in value.items()
     }
