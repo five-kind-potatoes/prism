@@ -16,6 +16,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
   for (let up = orgs.find(({ id }) => id === org.parent_id); up && line.length < 20; up = orgs.find(({ id }) => id === up!.parent_id)) line.unshift(up.name)
   const [canTotal, canEdit] = [can('budget.total', org.id), can('budget.edit', org.id)]
   const given = handedOut(org, orgs)
+  const direct = org.hasOwn ? Number(u.monthly_budget_usd) : 0
   const over = u.org_budget_usd === null ? 0 : given - Number(u.org_budget_usd)
   const blocked = people.filter((e) => (tighter(limitLeft(e), ownLeft)?.usd ?? 1) <= 0).length
 
@@ -69,10 +70,11 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
           <Head title="조직 전체 예산" label={`${org.name} 조직 전체 예산 변경`} onEdit={canTotal ? editOrg : undefined} />
           <Amount label={`${org.name} 조직 전체 예산 사용률`} used={u.org_used_usd} budget={u.org_budget_usd} percent={u.org_budget_usd === null ? null : (u.org_used_percent ?? 100)} left={above} isOwnLeft={u.org_left_by_id === org.id} />
           {u.below > 0 && (
-            <p className="row small budget-given">
-              <span className="muted">나눠 준 예산 합계</span>
-              <b className={over > 0 ? 'budget-reason' : undefined}>{dollars(given)}</b>
-            </p>
+            <dl className="budget-shares small">
+              <Share name={`아래 조직 ${u.below}개에 준 예산`} usd={given - direct} />
+              {org.hasOwn && <Share name="직속 예산" usd={direct} />}
+              {u.org_budget_usd !== null && over <= 0 && <Share name="아직 안 나눠 준 예산" usd={-over} />}
+            </dl>
           )}
           {over > 0 && (
             <p className="notice warn small">
@@ -83,7 +85,8 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
       )}
       {org.hasOwn && (
         <section>
-          <Head title={u.below > 0 ? '아래 조직을 뺀 예산' : '팀 예산'} label={`${org.name} 예산 변경`} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
+          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} 예산 변경`} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
+          {u.below > 0 && <p className="small muted budget-about">아래 팀이 아니라 {org.name}에 바로 속한 직원과 서비스가 써요.</p>}
           <Amount label={`${org.name} 예산 사용률`} used={u.used_usd} budget={u.monthly_budget_usd} percent={percentOf(u)} left={ownLeft} isOwnLeft={ownLeft !== above} />
           <p className="row small budget-given">
             <span className="muted">예산을 다 쓰면</span>
@@ -148,6 +151,13 @@ const Head = ({ title, label, action = '변경', onEdit }: { title: ReactNode; l
         {action}
       </button>
     )}
+  </div>
+)
+
+const Share = ({ name, usd }: { name: string; usd: number }) => (
+  <div className="row">
+    <dt className="muted">{name}</dt>
+    <dd>{dollars(usd)}</dd>
   </div>
 )
 
