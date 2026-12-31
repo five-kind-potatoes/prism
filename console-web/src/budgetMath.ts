@@ -94,4 +94,17 @@ export function handedOut(org: Org, orgs: Org[]): number {
 }
 export const budgetOf = (org: Org, orgs: Org[]) => (org.usage.org_budget_usd !== null ? Number(org.usage.org_budget_usd) : handedOut(org, orgs))
 
+/** 팀원 기본 한도로 추천하는 금액. 사람마다 쓰는 양이 달라 똑같이 나눈 금액의 2배로 하고, 팀 예산은 넘지 않는다 */
+export function suggestLimit({ usage, services, people }: Org): { usd: number; why: string } | null {
+  // 서비스에 따로 정한 한도는 직원이 쓰지 못하는 몫으로 본다
+  const forServices = services.reduce((sum, s) => sum + (isShared(s) ? 0 : Number(s.monthly_limit_usd ?? 0)), 0)
+  const forPeople = Number(usage.monthly_budget_usd) - forServices
+  if (people.length === 0 || forPeople <= 0) return null
+  const usd = Math.min(forPeople, (forPeople * 2) / people.length)
+  const rounded = usd >= 1 ? Math.floor(usd) : Math.floor(usd * 100) / 100
+  if (rounded === 0) return null
+  const from = forServices > 0 ? `서비스 한도 ${dollars(forServices)}를 뺀 ${dollars(forPeople)}` : `예산 ${dollars(forPeople)}`
+  return { usd: rounded, why: people.length > 2 ? `${from}를 ${people.length}명이 똑같이 나눈 금액의 2배예요.` : `직원이 ${people.length}명이라 ${from}까지 쓸 수 있게 해요.` }
+}
+
 export const leftText = (left: Left, freeText = '제한 없음') => (left === null ? freeText : left.usd <= 0 ? '막힘' : dollars(left.usd))

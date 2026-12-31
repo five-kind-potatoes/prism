@@ -1,7 +1,7 @@
 import { Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { LimitForm, ON_LIMIT, ServiceLimitDialog, TeamLimitDialog } from './BudgetDialogs'
-import { EMPLOYEE_SERVICE, handedOut, isShared, type Left, leftText, type Limited, limitLeft, limitOf, limitPercent, type Org, percentOf, tighter } from './budgetMath'
+import { EMPLOYEE_SERVICE, handedOut, isShared, type Left, leftText, type Limited, limitLeft, limitOf, limitPercent, type Org, percentOf, suggestLimit, tighter } from './budgetMath'
 import { type Alias, consoleApi, type EmployeeUsage } from './consoleApi'
 import { dollars, dayLabel } from './format'
 import { can } from './login'
@@ -44,6 +44,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
         empty="한도 없음"
         hint="팀원 한 명이 한 달에 쓸 수 있는 금액이에요. 비워 두면 한도가 없어요."
         note="한도를 따로 정한 직원에게는 적용하지 않아요. 직원용 키와, 질문한 직원의 팀이 비용을 내는 서비스로 쓴 금액만 세요."
+        suggest={suggestLimit(org) ?? undefined}
         above={ownLeft}
         onSave={(limit) => consoleApi.setDefaultLimit(org.id, limit)}
         onClose={close}

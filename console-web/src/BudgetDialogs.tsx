@@ -59,7 +59,7 @@ export function ServiceLimitDialog({ service, above, onClose }: { service: Servi
 }
 
 /** 월 한도 하나를 정하는 창. 비워 두면 null을 보낸다 */
-export function LimitForm({ title, what = '월 한도', first, empty, hint, note, above, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; above: Left; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
+export function LimitForm({ title, what = '월 한도', first, empty, hint, note, suggest, above, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; suggest?: { usd: number; why: string }; above: Left; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [limit, setLimit] = useState(first === null ? '' : String(Number(first)))
   const { isSending, error, setError, send } = useSend()
@@ -83,6 +83,17 @@ export function LimitForm({ title, what = '월 한도', first, empty, hint, note
           <input autoFocus inputMode="decimal" value={limit} placeholder={empty} onChange={(event) => setLimit(event.target.value.trim())} />
           <span className="small muted">{hint}</span>
         </label>
+        {suggest && (
+          <div className="row small budget-suggest">
+            <span>
+              추천 <b>{dollars(suggest.usd)}</b>
+              <span className="muted policy-note">{suggest.why}</span>
+            </span>
+            <button type="button" onClick={() => (setLimit(String(suggest.usd)), setError(''))}>
+              추천 금액 넣기
+            </button>
+          </div>
+        )}
         {children}
         <AboveNote above={above} />
         <p className="small muted">{note}</p>
