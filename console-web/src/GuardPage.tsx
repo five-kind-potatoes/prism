@@ -437,7 +437,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
         >
           {dropped.length > 1 && <p>{dropped.map((i) => i.name).join(', ')}</p>}
           {holders.length > 0 && <p>담은 가드레일: {holders.join(', ')}. 여기서도 빠지고 바로 검사 중단</p>}
-          {dropped.some((i) => i.built) && <p>기본 제공은 추가의 "지운 기본 대상"에서 다시 넣기 가능</p>}
+          {dropped.some((i) => i.built) && <p>기본 제공은 추가의 "기본 대상"에서 다시 넣기 가능</p>}
           {dropped.some((i) => !i.built) && <p>직접 만든 것은 되돌릴 수 없음</p>}
         </DeleteDialog>
       )}

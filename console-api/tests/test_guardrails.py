@@ -25,6 +25,9 @@ WORD = {
     "skip_values": ["한빛상사 홈페이지"],
 }
 
+# 기본 제공 항목은 찾는 규칙이 코드에 있어 값이 없다
+READY = {"method": "shape", "find_values": [], "skip_values": []}
+
 
 def only(name):
     """다른 자료와 겹치지 않는 이름"""
@@ -498,9 +501,9 @@ def test_사내_LLM이_꺼져_있으면_알린다(answer):
     assert len(sent) == 1, "다른 AI로 다시 보내지 않는다"
 
 
-def test_기밀_질문은_기록만_할_수_있다(monkeypatch, new):
+def test_기밀_질문은_기록만_할_수_있다(monkeypatch, new, new_item):
     monkeypatch.setattr(guardrails, "need_pii", lambda: None)
-    item = built_in("confidential")
+    item = new_item(**READY, name="기밀 질문", built_in="confidential")
     guardrail = new((item, "log"))
     for action in ("block", "mask"):
         items = [{"id": item["id"], "action": action}]
@@ -508,14 +511,15 @@ def test_기밀_질문은_기록만_할_수_있다(monkeypatch, new):
     assert save_item(item, skip_values=["매출"]).status_code == 400
 
 
-def test_이름과_주소는_찾는_서버가_켜져_있어야_담는다(monkeypatch, new):
+def test_이름과_주소는_찾는_서버가_켜져_있어야_담는다(monkeypatch, new, new_item):
     def health(status):
         def get(url, **_):
             return httpx2.Response(status, request=httpx2.Request("GET", url))
 
         monkeypatch.setattr(gateway.httpx2, "get", get)
 
-    name, phone = built_in("name"), built_in("phone")
+    phone = built_in("phone")
+    name = new_item(**READY, name="이름", built_in="name")
     guardrail = new((phone, "mask"))
     both = [{"id": i["id"], "action": "mask"} for i in (phone, name)]
     monkeypatch.setattr(gateway, "PII_URL", "")

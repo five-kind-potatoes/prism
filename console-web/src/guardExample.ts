@@ -89,7 +89,7 @@ const SAMPLES: Record<BuiltIn, string> = {
   address: '서울시 강남구 테헤란로 12',
   confidential: '발표 전인데 3분기 매출이 120억에서 80억으로 줄었어',
 }
-/** 지워서 목록에 없는 기본 제공 항목. 찾는 규칙이 코드에 있어 직접 만들 수 없으므로 다시 넣게 한다 */
+/** 지웠거나 아직 넣지 않아 목록에 없는 기본 제공 항목. 찾는 규칙이 코드에 있어 직접 만들 수 없다 */
 export const lostItems = (items: Item[]): Item[] =>
   (Object.keys(READY) as BuiltIn[])
     .filter((built) => !items.some((i) => i.built === built))

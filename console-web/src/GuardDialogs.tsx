@@ -775,7 +775,7 @@ export function FileForm({
   )
 }
 
-/** 지운 기본 제공 항목을 골라 다시 넣는다 */
+/** 목록에 없는 기본 제공 항목을 골라 넣는다 */
 function LostForm({ lost, onClose, onAdd }: { lost: Item[]; onClose: () => void; onAdd: (list: Item[]) => Promise<void> }) {
   const [names, setNames] = useState<string[]>([])
   const { isSending, error, send } = useSend()
@@ -841,7 +841,7 @@ export function AddItems({
             직접 만들기
           </button>
           <button type="button" aria-pressed={tab === 'lost'} onClick={() => setTab('lost')}>
-            지운 기본 대상 {lost.length}
+            기본 대상 {lost.length}
           </button>
         </div>
       )}
