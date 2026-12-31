@@ -1,4 +1,4 @@
-import { Download, FileUp, Sparkles, X } from 'lucide-react'
+import { Download, FileUp, Send, Sparkles, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { consoleApi, type TrialResult } from './consoleApi'
 import { type Act, ACTS, CATEGORIES, firstAct, type How, HOWS, type Item, itemBody, listOf, lostItems, type Member, shapeText, wrong } from './guardExample'
@@ -72,9 +72,15 @@ function useTrial(items: Member[], text: string) {
   return { trial, error }
 }
 
-/** 고른 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다 */
+/**
+ * 고른 가드레일 하나만 시험한다. 저장하지 않은 내용도 그대로 시험한다. 여러 가드레일을 함께 보는 시험은 정책 화면의 몫이다.
+ * AI가 판단하게 되면 시험할 때마다 비용이 들어서, 쓰는 동안 보내지 않고 전송을 눌러야 검사한다.
+ */
 export function TryCard({ name, items, text, onText }: { name: string; items: Member[]; text: string; onText: (text: string) => void }) {
-  const { trial, error } = useTrial(items, items.length ? text : '')
+  const { isSending, error, setError, send } = useSend()
+  const [trial, setTrial] = useState<(Trial & { key: string }) | null>(null)
+  const body = items.map((item) => ({ ...itemBody(item), action: item.act }))
+  const key = JSON.stringify([text, body])
   return (
     <section className="card rail-try" aria-label="문장 시험">
       <div className="card-head">
@@ -82,31 +88,43 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
           문장 시험 <span className="muted">{name || '이름 없음'}</span>
         </h2>
       </div>
-      <div className="rail-form">
+      <form
+        className="rail-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void send(async () => setTrial({ key, items, result: await consoleApi.tryGuardrail(text, body) }))
+        }}
+      >
         <textarea
           id="try-text"
           aria-label="시험할 문장"
           rows={3}
-          maxLength={500}
+          maxLength={2000}
           value={text}
           disabled={!items.length}
           placeholder={items.length ? '시험할 문장 입력' : '검사 대상 없음'}
-          onChange={(e) => onText(e.target.value)}
+          onChange={(e) => {
+            setError('')
+            onText(e.target.value)
+          }}
         />
-        {items.length > 0 && text.trim() && (
-          <section className="rail-result" aria-live="polite">
-            {error ? (
-              <p role="alert" className="notice danger">
-                {error}
-              </p>
-            ) : trial ? (
-              <TrialView {...trial} />
-            ) : (
-              <p className="muted">검사 중</p>
-            )}
-          </section>
+        <button className="primary" disabled={isSending || !items.length || !text.trim()}>
+          <Send size={16} aria-hidden /> {isSending ? '검사 중' : '전송'}
+        </button>
+        {error && (
+          <p role="alert" className="notice danger">
+            {error}
+          </p>
         )}
-      </div>
+        {/* 보낸 뒤에 문장이나 처리를 바꾸면 맞지 않는 결과라서 지운다 */}
+        <div aria-live="polite">
+          {trial?.key === key && (
+            <section className="rail-result">
+              <TrialView {...trial} />
+            </section>
+          )}
+        </div>
+      </form>
     </section>
   )
 }

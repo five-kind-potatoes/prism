@@ -1067,7 +1067,9 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-library .rail-tools { justify-content: flex-end; margin-block: -8px; }
 .rail-warn p { margin: 0; } .rail-warn p + p { margin-top: 4px; color: var(--muted); }
 .rail-users, .rail-field .rail-live { margin: 0; }
-.rail-try .rail-form { margin-top: 0; }
+.rail-try .rail-form { gap: 12px; margin-top: 0; }
+.rail-try textarea { max-height: 320px; field-sizing: content; }
+.rail-try .rail-result > :is(p, blockquote) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 260px; margin: 8px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-tabs { margin-top: 12px; }

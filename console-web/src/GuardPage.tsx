@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2,
 import { useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
 import { actsFor, AddItems, DeleteDialog, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryCard } from './GuardDialogs'
-import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES } from './guardExample'
+import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
@@ -35,8 +35,8 @@ function Detail({
   /** 다른 가드레일의 이름 */
   names: string[]
   items: Item[]
-  /** 문장 시험에 적은 글. 다른 가드레일을 골라도 남는다 */
-  sentence: string
+  /** 문장 시험에 직접 적은 글. 없으면 담은 검사 대상의 예시를 보인다 */
+  sentence: string | null
   onSentence: (text: string) => void
   onSave: (g: Guard, reason: string) => Promise<void>
   onDelete: (reason: string) => Promise<void>
@@ -202,7 +202,7 @@ function Detail({
           />
         )}
       </section>
-      <TryCard name={draft.name} items={members} text={sentence} onText={onSentence} />
+      <TryCard name={draft.name} items={members} text={sentence ?? sampleOf(members)} onText={onSentence} />
     </>
   )
 }
@@ -342,11 +342,12 @@ export function GuardPage() {
   const [isItems, setIsItems] = useState(false)
   const [picked, setPicked] = useState(0)
   const [open, setOpen] = useState<'new' | null>(null)
-  const [sentence, setSentence] = useState('')
+  const [sentence, setSentence] = useState<string | null>(null)
   const [toast, setToast] = useToast()
   const guard = guards.find((g) => g.id === picked) ?? guards[0]
   const select = (id: number) => {
     setPicked(id)
+    setSentence(null)
     if (matchMedia('(max-width: 1000px)').matches) setTimeout(() => document.getElementById('rail-detail')?.scrollIntoView({ block: 'start' }))
   }
   return (
@@ -430,7 +431,7 @@ export function GuardPage() {
           onSave={async (name, picked) => {
             const { id } = await consoleApi.createGuardrail(name, memberBody(picked))
             loaded.retry()
-            setPicked(id)
+            select(id)
             setOpen(null)
             setToast(`${name} 생성 완료`)
           }}

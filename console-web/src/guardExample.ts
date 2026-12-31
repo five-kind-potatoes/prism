@@ -58,6 +58,18 @@ const READY: Ready = {
   license: ['11-12-123456-01', '숫자 2-2-6-2자리', 'block', '운전면허번호', '고유식별정보'],
   password: ['비밀번호: abcd1234!', '비밀번호, 비번, 암호, password, pw 뒤에 적은 값. 숫자나 기호가 든 4자 이상만 찾음', 'block', '비밀번호', '인증정보'],
 }
+/** 문장 시험에 넣는 지어낸 값 */
+const SAMPLES: Record<BuiltIn, string> = {
+  rrn: '900101-1234567',
+  card: '4111-1111-1111-1111',
+  key: `sk-proj-${'a1B2c3D4'.repeat(4)}`,
+  phone: '010-1234-5678',
+  email: 'hong@example.com',
+  account: '110-123-456789',
+  passport: 'M123A4567',
+  license: '11-12-123456-01',
+  password: 'abcd1234!',
+}
 /** 지워서 목록에 없는 기본 제공 항목. 찾는 규칙이 코드에 있어 직접 만들 수 없으므로 다시 넣게 한다 */
 export const lostItems = (items: Item[]): Item[] =>
   (Object.keys(READY) as BuiltIn[])
@@ -97,6 +109,29 @@ export const listOf = (s: string) =>
     .split(/[,\n]/)
     .map((w) => w.trim())
     .filter(Boolean)
+/** 정규식에 걸리는 글 하나. 글자, [0-9] 같은 묶음, 반복만 있는 정규식만 만들고 나머지는 빈 글이다 */
+function matchOf(regex: string): string {
+  const made = regex.replace(/(\\d|\[[^\]^]+\]|\\?[^\\[\]])(?:\{(\d+)(?:,\d*)?\}|[+*?])?/g, (_, one: string, count?: string) => {
+    const letter = one === '\\d' ? '1' : one.replace(/^[[\\]/, '')[0]
+    return letter.repeat(Number(count ?? 1))
+  })
+  try {
+    return new RegExp(regex).exec(made)?.[0] === made ? made : ''
+  } catch {
+    return ''
+  }
+}
+/** 문장 시험에 처음 넣는 글. 담은 검사 대상마다 걸릴 만한 값을 한 줄씩 적는다. AI 판단은 아직 실행하지 않아 뺀다 */
+export const sampleOf = (items: Member[]): string =>
+  items
+    .map((i): [string, string[]] => {
+      if (i.built) return [i.name, [SAMPLES[i.built], ...listOf(i.more)]]
+      return [i.name, i.how === 'ai' ? [] : i.how === 'regex' ? [matchOf(i.body)] : listOf(i.body)]
+    })
+    .filter(([, values]) => values.some(Boolean))
+    .map(([name, values]) => `${name}: ${values.join(', ')}`)
+    .join('\n')
+    .slice(0, 2000)
 const parts = (ex: string) => ex.trim().match(/[0-9]+|[A-Za-z]+|[가-힣]+|[^0-9A-Za-z가-힣]+/g) ?? []
 export const shapeText = (ex: string) =>
   parts(ex)
