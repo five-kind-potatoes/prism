@@ -23,3 +23,5 @@ push console-api console-api
 push fake-llm fake-llm
 push console-web . --file console-web/Dockerfile --build-arg "PRISM_GATEWAY_URL=${PRISM_GATEWAY_URL:-https://api.prism-gateway.site}" --build-arg "PRISM_CONSOLE_URL=${PRISM_CONSOLE_URL:-https://console.prism-gateway.site}"
 push router-api router-api
+# 검사 서버는 꺼 둘 수 있으므로, ECR에 저장소가 없어도 나머지 배포를 멈추지 않는다
+push pii-api pii-api || echo "::warning::prism/pii-api 이미지를 올리지 못했다. 검사 서버를 켤 수 없다"
