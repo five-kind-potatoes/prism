@@ -440,6 +440,7 @@ export const consoleApi = {
 
   models: () => call<Model[]>('GET', '/models'),
   createModel: (model: NewModel) => call<Model>('POST', '/models', model),
+  deleteModel: ({ provider, model }: Target) => call<void>('DELETE', `/models/${provider}/${model}`),
   switchModel: ({ provider, model }: Target, isEnabled: boolean) => call<Model>('PATCH', `/models/${provider}/${model}`, { is_enabled: isEnabled }),
   /** 게이트웨이가 보고 있는 모델 상태. model은 "공급사/이름"이다 */
   modelStates: () => call<{ model: string; state: string }[]>('GET', '/gateway/models'),
