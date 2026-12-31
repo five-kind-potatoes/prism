@@ -159,7 +159,8 @@ export const sampleOf = (items: Member[]): string =>
       return [i.name, i.how === 'ai' ? [] : i.how === 'regex' ? [matchOf(i.body)] : listOf(i.body)]
     })
     .filter(([, values]) => values.some(Boolean))
-    .map(([name, values]) => `${name}: ${values.join(', ')}`)
+    // "기밀 질문:"을 앞에 붙이면 점수가 달라져 문장만 넣는다
+    .map(([name, values]) => (name === READY.confidential[3] ? values[0] : `${name}: ${values.join(', ')}`))
     .join('\n')
     .slice(0, 2000)
 const parts = (ex: string) => ex.trim().match(/[0-9]+|[A-Za-z]+|[가-힣]+|[^0-9A-Za-z가-힣]+/g) ?? []
