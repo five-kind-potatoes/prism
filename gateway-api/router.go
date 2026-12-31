@@ -92,7 +92,30 @@ func newHTTPRouterFromEnv() routeModel {
 		log.Printf("라우터의 판단은 기록만 하고 prism-auto 요청은 모두 %s로 보냅니다", smartAlias)
 		return recordOnly(pick, smartAlias)
 	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ROUTER_USE_LEARNED")), "true") {
+		return useLearned(pick, smartAlias)
+	}
 	return pick
+}
+
+// useLearned는 학습한 라우터의 판단대로 보낸다. 도구를 쓰거나 긴 요청처럼 규칙으로 고성능에 보내는 것은 그대로 둔다.
+// 학습한 라우터의 판단이 없으면 기존 라우터의 선택을 따른다.
+func useLearned(next routeModel, smartAlias string) routeModel {
+	return func(ctx context.Context, req chatRequest) routeDecision {
+		d := next(ctx, req)
+		if !d.HasScore || d.LearnedAlias == "" || d.LearnedAlias == autoAlias || !validLabel(d.LearnedAlias) {
+			return d
+		}
+		switch d.Reason {
+		case "tool_use", "complex_input", "empty_query":
+			return d
+		}
+		d.Alias, d.Reason, d.Difficulty = d.LearnedAlias, "learned_router", "easy"
+		if d.Alias == smartAlias {
+			d.Difficulty = "hard"
+		}
+		return d
+	}
 }
 
 // recordOnly는 라우터의 판단을 이유에만 남기고 항상 고성능 별칭으로 보낸다. 학습한 라우터의 판단이 있으면 그것을 남긴다.
