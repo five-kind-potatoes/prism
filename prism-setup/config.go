@@ -337,7 +337,7 @@ func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableMod
 	}
 	alias := strings.TrimSpace(modelAlias)
 	if alias == "" {
-		alias = "prism-smart"
+		alias = "prism-auto"
 	}
 	envMap["ANTHROPIC_BASE_URL"] = base
 	envMap["ANTHROPIC_AUTH_TOKEN"] = strings.TrimSpace(apiKey)
@@ -360,7 +360,7 @@ func uniqueAliases(primary string, extras []string) []string {
 	out := []string{}
 	add := func(s string) {
 		s = strings.TrimSpace(s)
-		if s == "" || s == "prism-auto" || seen[s] {
+		if s == "" || seen[s] {
 			return
 		}
 		seen[s] = true
@@ -510,7 +510,7 @@ func ApplyCodexConfig(home, gatewayURL, apiKey, modelAlias string) error {
 	base := normalizeGatewayURL(gatewayURL) + "/v1"
 	alias := strings.TrimSpace(modelAlias)
 	if alias == "" {
-		alias = "prism-fast"
+		alias = "prism-auto"
 	}
 
 	// 이전 버전이 최상위에 남겼을 수 있는 단독 마커 주석은 중복되지 않게 정리한다

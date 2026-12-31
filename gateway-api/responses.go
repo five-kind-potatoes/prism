@@ -31,10 +31,15 @@ func openAIResponsesSpec() nativeSpec {
 			// previous_response_id는 이전 응답 상태가 저장된 모델·세션에 묶여 있어 대체 모델로 넘기지 않는다.
 			return isNull(fields["previous_response_id"])
 		},
+		requiresNative: func(fields map[string]json.RawMessage) bool {
+			// previous_response_id는 앞 대화가 OpenAI 서버에 저장돼 있어 비-OpenAI 브릿지로 보낼 수 없다.
+			return !isNull(fields["previous_response_id"])
+		},
 		unpredictable: unpredictableResponses,
 		buildRequest:  buildResponsesRequest,
 		parseAnswer:   parseResponsesAnswer,
 		newStreamHook: func(m *mask) nativeStreamHook { return newResponsesStreamHook(m) },
+		bridge:        responsesBridge(),
 		writeErr:      writeError,
 		writeStreamErr: func(w http.ResponseWriter, kind, code, message string) {
 			payload, _ := json.Marshal(object{
