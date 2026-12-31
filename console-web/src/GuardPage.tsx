@@ -28,6 +28,7 @@ function Detail({
   items,
   sentence,
   onSentence,
+  onItem,
   onSave,
   onDelete,
 }: {
@@ -38,6 +39,8 @@ function Detail({
   /** 문장 시험에 직접 적은 글. 없으면 담은 검사 대상의 예시를 보인다 */
   sentence: string | null
   onSentence: (text: string) => void
+  /** 검사 대상 탭으로 가서 고치는 창을 연다 */
+  onItem: (id: number) => void
   onSave: (g: Guard, reason: string) => Promise<void>
   onDelete: (reason: string) => Promise<void>
 }) {
@@ -112,7 +115,9 @@ function Detail({
         <ul className="rows rail-items" tabIndex={0} aria-label="검사 대상 목록">
           {members.map((i) => (
             <li key={i.id}>
-              <b>{i.name}</b>
+              <button className="rail-name" title={`${i.name} 고치기`} onClick={() => onItem(i.id)}>
+                {i.name}
+              </button>
               <select
                 aria-label={`${i.name} 처리`}
                 value={i.act}
@@ -221,8 +226,19 @@ const COLUMNS: { name: string; value: (i: Row) => string | number }[] = [
   { name: WEEK, value: (i) => i.week },
 ]
 /** 검사 항목을 만들고 고치는 곳. 고치면 담은 가드레일 모두에 바로 적용된다 */
-function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDone: (message: string) => void }) {
-  const [open, setOpen] = useState<'add' | Item | null>(null)
+function Items({
+  items,
+  guards,
+  editing,
+  onDone,
+}: {
+  items: Item[]
+  guards: Guard[]
+  /** 가드레일 탭에서 누르고 온 검사 대상. 고치는 창을 연 채로 시작한다 */
+  editing: number | null
+  onDone: (message: string) => void
+}) {
+  const [open, setOpen] = useState<'add' | Item | null>(items.find((i) => i.id === editing) ?? null)
   const [asking, setAsking] = useState<Row | null>(null) // 지울지 묻고 있는 항목
   const usersOf = (id: number) => guards.filter((g) => g.items.some((i) => i.id === id)).map((g) => g.name)
   // 처음에는 서버가 준 순서(기본 제공 항목 먼저)로 보인다
@@ -340,11 +356,16 @@ export function GuardPage() {
   const loaded = useLoad(load)
   const { guards, items } = loaded.data ?? { guards: [], items: [] }
   const [isItems, setIsItems] = useState(false)
+  const [editing, setEditing] = useState<number | null>(null)
   const [picked, setPicked] = useState(0)
   const [open, setOpen] = useState<'new' | null>(null)
   const [sentence, setSentence] = useState<string | null>(null)
   const [toast, setToast] = useToast()
   const guard = guards.find((g) => g.id === picked) ?? guards[0]
+  const showItems = (id: number | null) => {
+    setEditing(id)
+    setIsItems(true)
+  }
   const select = (id: number) => {
     setPicked(id)
     setSentence(null)
@@ -357,7 +378,7 @@ export function GuardPage() {
         <button aria-pressed={!isItems} onClick={() => setIsItems(false)}>
           가드레일
         </button>
-        <button aria-pressed={isItems} onClick={() => setIsItems(true)}>
+        <button aria-pressed={isItems} onClick={() => showItems(null)}>
           검사 대상
         </button>
       </div>
@@ -366,6 +387,7 @@ export function GuardPage() {
         <Items
           items={items}
           guards={guards}
+          editing={editing}
           onDone={(message) => {
             loaded.retry()
             setToast(message)
@@ -409,6 +431,7 @@ export function GuardPage() {
               items={items}
               sentence={sentence}
               onSentence={setSentence}
+              onItem={showItems}
               onSave={async ({ id, name, version, items: picked }, reason) => {
                 await consoleApi.saveGuardrail(id, { name, version, items: memberBody(picked), reason })
                 loaded.retry()
