@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.auth import BY_TEAM, CAN_LOG_IN, PLACE, Permission, Teams, require_admin
+from app.auth import CAN_LOG_IN, PLACE, ROLE, ROLES, require_admin
 from app.db import connect
 from app.passwords import hash_password, new_password
 from app.teams import Name
@@ -26,7 +26,7 @@ positions_router = APIRouter(
 )
 
 KOREA = ZoneInfo("Asia/Seoul")
-Role = Literal["admin", "employee"]
+Role = Literal["admin", "org_manager", "budget_manager", "developer", "employee"]
 EmployeeNo = Annotated[
     str,
     StringConstraints(
@@ -53,30 +53,18 @@ Email = Annotated[
 AccountId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
-class Grant(BaseModel):
-    """직원 한 명에게 따로 줄 권한"""
+class RoleChange(BaseModel):
+    """여러 사람에게 같은 역할을 준다."""
 
-    permission: Permission
-    # 권한을 쓸 수 있는 팀. 비워 두면 회사 전체다
+    account_ids: Annotated[list[AccountId], Field(min_length=1, max_length=2000)]
+    role: Role
+    # 맡을 조직. 그 아래 조직도 모두 맡는다. 비워 두면 각자 자기가 속한 조직이다
     team_ids: Annotated[list[AccountId], Field(min_length=1)] | None = None
 
     @model_validator(mode="after")
-    def check_teams(self):
-        if self.team_ids and self.permission not in BY_TEAM:
-            raise ValueError("팀을 고를 수 없는 권한입니다")
-        return self
-
-
-class PositionGrant(BaseModel):
-    """직위에 붙일 권한"""
-
-    permission: Permission
-    is_company: bool = False  # 거짓이면 그 직원의 팀에만 적용한다
-
-    @model_validator(mode="after")
-    def check_company(self):
-        if not self.is_company and self.permission not in BY_TEAM:
-            raise ValueError("회사 전체로만 줄 수 있는 권한입니다")
+    def check_teams(self) -> Self:
+        if self.team_ids and self.role not in ROLES:
+            raise ValueError("조직을 고를 수 없는 역할입니다")
         return self
 
 
@@ -84,20 +72,15 @@ class NewPosition(BaseModel):
     name: Name
 
 
-class PositionPermissions(BaseModel):
-    permissions: list[PositionGrant]
-
-
 class Position(BaseModel):
     id: int
     name: str
-    permissions: list[PositionGrant]
 
 
 class NewAccount(BaseModel):
     employee_no: EmployeeNo
     name: Name
-    role: Role = "employee"
+    role: Literal["admin", "employee"] = "employee"
     team_id: AccountId | None = None
     position_id: AccountId | None = None
     # 비밀번호와 함께 쓰는 아이디. 비워 두면 사번이고, 비밀번호가 없는 계정이면 쓰지 않는다
@@ -111,18 +94,19 @@ class NewAccounts(BaseModel):
 
 
 class AccountChange(BaseModel):
-    """바꿀 항목만 보낸다."""
+    """바꿀 항목만 보낸다. 역할은 PUT /accounts/roles로 바꾼다."""
+
+    # 역할을 함께 보내면 조용히 빠뜨리지 않고 거부한다
+    model_config = ConfigDict(extra="forbid")
 
     # 팀, 직위, 이메일에 null을 보내면 비운다
     team_id: AccountId | None = None
     position_id: AccountId | None = None
     email: Email | None = None
-    role: Role | None = None
     is_active: bool | None = None
     # 사용 중지의 마지막 날(한국 시각). is_active=false와 함께 보낸다.
     # 보내지 않으면 다시 켤 때까지 중지한다
     suspended_through: date | None = None
-    permissions: list[Grant] | None = None
 
     @model_validator(mode="after")
     def check_suspension(self) -> Self:
@@ -142,14 +126,17 @@ class Account(BaseModel):
     email: str | None
     is_company_linked: bool  # 회사 계정으로 로그인한 적이 있다
     name: str
-    role: str
+    role: Role
+    scope_ids: list[int]  # 역할을 맡은 조직. 그 아래 조직은 넣지 않는다
     team_id: int | None
     team: str | None
     position_id: int | None
     position: str | None
     is_active: bool  # 지금 로그인할 수 있는지. 기간이 지난 사용 중지는 true다
     suspended_through: date | None  # 사용 중지의 마지막 날. 비어 있으면 풀 때까지
-    permissions: list[Grant]  # 직위 권한 말고 이 사람에게 따로 준 것만
+    left_at: datetime | None  # 직원 명단에서 빠져 퇴사 처리한 시각
+    # 직원 명단 파일로 받은 시각. 있으면 이메일, 팀, 직위를 바꿀 수 없다
+    hr_synced_at: datetime | None
     created_at: datetime
 
 
@@ -172,32 +159,21 @@ class AdminAction(BaseModel):
 
 COLUMNS = SQL(
     """
-    id, employee_no, email, name, role, team_id, position_id, created_at, {},
+    id, employee_no, email, name, team_id, position_id, hr_synced_at, left_at, created_at, {},
+    {role} AS role,
+    ARRAY(SELECT r.team_id FROM console_roles r WHERE account_id = a.id
+          ORDER BY r.team_id) AS scope_ids,
     {can_log_in} AS is_active,
     CASE WHEN NOT {can_log_in} THEN suspended_through END AS suspended_through,
     (SELECT login_id FROM login_passwords WHERE account_id = a.id) AS login_id,
-    EXISTS (SELECT 1 FROM company_logins WHERE account_id = a.id) AS is_company_linked,
-    (SELECT COALESCE(json_agg(p), '[]') FROM (
-        SELECT permission,
-               CASE WHEN bool_or(c.team_id IS NULL) THEN NULL
-                    ELSE array_agg(c.team_id ORDER BY c.team_id) END AS team_ids
-        FROM console_permissions c WHERE account_id = a.id
-        GROUP BY permission ORDER BY permission
-    ) p) AS permissions
+    EXISTS (SELECT 1 FROM company_logins WHERE account_id = a.id) AS is_company_linked
     """
-).format(PLACE, can_log_in=CAN_LOG_IN)
+).format(PLACE, role=ROLE, can_log_in=CAN_LOG_IN)
 NO_PLACE = HTTPException(422, "등록되지 않은 팀 또는 직위.")
 # 겹치면 안 되는 값과 그것을 막는 DB 제약의 이름
 TAKEN = {
     "login_accounts_employee_no_key": "사번",
     "login_accounts_email_key": "이메일",
-}
-# 바꿀 수 있으면 볼 수도 있어야 한다. 공급사 키는 모델 화면에서 등록한다
-VIEW_FOR = {
-    "budget.edit": "budget.view",
-    "model.edit": "model.view",
-    "provider_key.edit": "model.view",
-    "key.edit": "key.view",
 }
 
 
@@ -298,54 +274,108 @@ def create_accounts(body: NewAccounts, response: Response) -> list[AccountWithPa
     return made
 
 
-def set_permissions(cur, account_id: int, grants: list[Grant]) -> None:
-    wanted: dict[str, Teams] = {}
-    for grant in grants:
-        teams = grant.team_ids and set(grant.team_ids)
-        for name in {grant.permission, VIEW_FOR.get(grant.permission)} - {None}:
-            before = wanted.get(name, set())
-            is_all = before is None or teams is None
-            wanted[name] = None if is_all else before | teams
-    cur.execute("DELETE FROM console_permissions WHERE account_id = %s", (account_id,))
-    cur.executemany(
-        "INSERT INTO console_permissions (account_id, permission, team_id)"
-        " VALUES (%s, %s, %s)",
-        [
-            (account_id, name, team)
-            for name, teams in wanted.items()
-            for team in ([None] if teams is None else teams)
-        ],
+def lock_accounts(cur) -> None:
+    """전체 관리자 두 명이 동시에 서로를 내려 아무도 남지 않는 일을 막는다."""
+    cur.execute("LOCK TABLE login_accounts IN SHARE ROW EXCLUSIVE MODE")
+
+
+def find_admins(cur) -> set[int]:
+    """지금 로그인할 수 있는 전체 관리자"""
+    cur.execute(
+        SQL("SELECT id FROM login_accounts WHERE role = 'admin' AND {}").format(
+            CAN_LOG_IN
+        )
     )
+    return {row["id"] for row in cur}
 
 
-@router.patch("/{account_id}", summary="계정의 팀, 직위, 권한 변경")
+def keep_admin(cur, before: set[int]) -> None:
+    if before and not find_admins(cur):
+        raise HTTPException(409, "전체 관리자 최소 1명 필요.")
+
+
+@router.put("/roles", summary="콘솔 역할 변경")
+def set_roles(body: RoleChange, request: Request) -> list[Account]:
+    """고른 사람들의 역할을 바꾼다. 다음 요청부터 바로 적용된다.
+
+    한 명이라도 바꿀 수 없으면 아무도 바꾸지 않는다.
+    """
+    ids = sorted(set(body.account_ids))
+    if request.state.actor.account_id in ids:
+        raise HTTPException(409, "본인 역할은 변경 불가.")
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        is_password_on = lock_password_setting(cur)
+        lock_accounts(cur)
+        admins = find_admins(cur)
+        cur.execute(
+            "UPDATE login_accounts SET role = %s WHERE id = ANY(%s)"
+            " RETURNING name, team_id",
+            ("admin" if body.role == "admin" else "employee", ids),
+        )
+        found = cur.fetchall()
+        if len(found) != len(ids):
+            raise HTTPException(404, "계정 없음.")
+        keep_admin(cur, admins)
+        cur.execute("DELETE FROM console_roles WHERE account_id = ANY(%s)", (ids,))
+        if body.role in ROLES:
+            alone = [row["name"] for row in found if row["team_id"] is None]
+            if body.team_ids is None and alone:
+                names = ", ".join(alone[:5]) + (" 등" if len(alone) > 5 else "")
+                raise HTTPException(422, f"소속 팀이 없어 맡을 조직 선택 필요: {names}")
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO console_roles (account_id, team_id, role)
+                    SELECT DISTINCT a.id, given.team_id, %(role)s
+                    FROM login_accounts a CROSS JOIN LATERAL unnest(
+                        COALESCE(%(teams)s::bigint[], ARRAY[a.team_id])
+                    ) AS given (team_id)
+                    WHERE a.id = ANY(%(ids)s)
+                    """,
+                    {"role": body.role, "teams": body.team_ids, "ids": ids},
+                )
+            except errors.ForeignKeyViolation as error:
+                raise HTTPException(422, "등록되지 않은 조직 포함.") from error
+        if body.role != "admin" and not is_password_on:
+            cur.execute(
+                "DELETE FROM login_passwords WHERE account_id = ANY(%s)", (ids,)
+            )
+        cur.execute(
+            SQL(
+                "SELECT {} FROM login_accounts a WHERE id = ANY(%s) ORDER BY employee_no"
+            ).format(COLUMNS),
+            (ids,),
+        )
+        return [Account(**row) for row in cur]
+
+
+def refuse_hr(cur, account_id: int) -> None:
+    """인사 시스템에서 받은 정보는 전체 관리자도 바꿀 수 없다. 사용 중지는 할 수 있다."""
+    cur.execute("SELECT hr_synced_at FROM login_accounts WHERE id = %s", (account_id,))
+    row = cur.fetchone()
+    if row and row["hr_synced_at"]:
+        raise HTTPException(
+            409,
+            "인사 시스템에서 받은 직원 정보는 변경 불가. 직원 명단 다시 올리기 필요.",
+        )
+
+
+@router.patch("/{account_id}", summary="계정의 팀, 직위, 사용 여부 변경")
 def change_account(
     account_id: AccountId, body: AccountChange, request: Request
 ) -> Account:
-    """팀과 직위를 옮기거나 권한을 바꾼다. 다음 요청부터 바로 적용된다.
-
-    팀이 바뀌면 이 사람에게 따로 준 권한은 DB가 지운다.
-    """
+    """팀이 바뀌면 이 사람의 콘솔 역할은 DB가 거둔다. 전체 관리자는 그대로다."""
     is_own = account_id == request.state.actor.account_id
     if is_own and body.model_fields_set - {"email"}:
         raise HTTPException(409, "본인 계정은 이메일만 변경 가능.")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        is_password_on = lock_password_setting(cur)
-        # 전체 관리자 두 명이 동시에 서로를 내려 아무도 남지 않는 일을 막는다
-        cur.execute("LOCK TABLE login_accounts IN SHARE ROW EXCLUSIVE MODE")
-        cur.execute(
-            SQL(
-                "SELECT role = 'admin' AND {} AS is_admin"
-                " FROM login_accounts WHERE id = %s"
-            ).format(CAN_LOG_IN),
-            (account_id,),
-        )
-        before = cur.fetchone()
-        if before is None:
-            raise HTTPException(404, "계정 없음.")
+        lock_accounts(cur)
+        admins = find_admins(cur)
         moved = body.model_dump(
             include={"team_id", "position_id", "email"}, exclude_unset=True
         )
+        if moved:
+            refuse_hr(cur, account_id)
         try:
             for column, value in moved.items():
                 cur.execute(
@@ -362,42 +392,25 @@ def change_account(
             SQL(
                 """
                 UPDATE login_accounts
-                SET role = COALESCE(%(role)s, role),
-                    is_active = COALESCE(%(is_active)s, is_active),
+                SET is_active = COALESCE(%(is_active)s, is_active),
                     suspended_through = CASE WHEN %(is_active)s::boolean IS NULL
-                        THEN suspended_through ELSE %(through)s::date END
-                WHERE id = %(id)s RETURNING role, {} AS is_active
+                        THEN suspended_through ELSE %(through)s::date END,
+                    -- 다시 켜거나 기간을 정해 중지하면 퇴사한 사람이 아니다
+                    left_at = CASE WHEN %(is_active)s OR %(through)s::date IS NOT NULL
+                        THEN NULL ELSE left_at END
+                WHERE id = %(id)s RETURNING {} AS is_active
                 """
             ).format(CAN_LOG_IN),
             {
-                "role": body.role,
                 "is_active": body.is_active,
                 "through": body.suspended_through,
                 "id": account_id,
             },
         )
         changed = cur.fetchone()
-        cur.execute(
-            SQL(
-                "SELECT 1 FROM login_accounts WHERE role = 'admin' AND {} LIMIT 1"
-            ).format(CAN_LOG_IN)
-        )
-        if before["is_admin"] and cur.fetchone() is None:
-            raise HTTPException(409, "전체 관리자 최소 1명 필요.")
-        if changed["role"] == "admin":
-            if body.permissions:
-                raise HTTPException(422, "전체 관리자는 모든 권한 보유.")
-            # 나중에 직원으로 내렸을 때 예전 권한이 되살아나지 않게 한다
-            set_permissions(cur, account_id, [])
-        elif body.permissions is not None:
-            try:
-                set_permissions(cur, account_id, body.permissions)
-            except errors.ForeignKeyViolation as error:
-                raise HTTPException(422, "등록되지 않은 팀 포함.") from error
-        if changed["role"] == "employee" and not is_password_on:
-            cur.execute(
-                "DELETE FROM login_passwords WHERE account_id = %s", (account_id,)
-            )
+        if changed is None:
+            raise HTTPException(404, "계정 없음.")
+        keep_admin(cur, admins)
         if not changed["is_active"]:
             close_sessions(cur, account_id)
         return Account(**read_account(cur, account_id))
@@ -455,22 +468,11 @@ def unlink_company_login(account_id: AccountId) -> Account:
     return Account(**account)
 
 
-POSITIONS = """
-    SELECT id, name,
-           (SELECT COALESCE(json_agg(json_build_object(
-                       'permission', permission, 'is_company', is_company)
-                   ORDER BY permission), '[]')
-            FROM position_permissions WHERE position_id = p.id) AS permissions
-    FROM positions p
-    WHERE %(id)s::bigint IS NULL OR id = %(id)s
-    ORDER BY id
-"""
-
-
 @positions_router.get("", summary="직위 목록")
 def list_positions() -> list[Position]:
+    """직위는 정보일 뿐이다. 콘솔에서 할 수 있는 일은 역할이 정한다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(POSITIONS, {"id": None})
+        cur.execute("SELECT id, name FROM positions ORDER BY rank, id")
         return [Position(**row) for row in cur]
 
 
@@ -483,31 +485,7 @@ def create_position(body: NewPosition) -> Position:
             ).fetchone()
     except errors.UniqueViolation as error:
         raise HTTPException(409, "이미 등록된 직위.") from error
-    return Position(id=row[0], name=body.name, permissions=[])
-
-
-@positions_router.put("/{position_id}/permissions", summary="직위 권한 변경")
-def set_position_permissions(
-    position_id: AccountId, body: PositionPermissions
-) -> Position:
-    """이 직위의 모든 직원에게 다음 요청부터 바로 적용된다."""
-    wanted: dict[str, bool] = {}
-    for grant in body.permissions:
-        for name in {grant.permission, VIEW_FOR.get(grant.permission)} - {None}:
-            wanted[name] = wanted.get(name, False) or grant.is_company
-    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT 1 FROM positions WHERE id = %s FOR UPDATE", (position_id,))
-        if cur.fetchone() is None:
-            raise HTTPException(404, "직위 없음.")
-        cur.execute(
-            "DELETE FROM position_permissions WHERE position_id = %s", (position_id,)
-        )
-        cur.executemany(
-            "INSERT INTO position_permissions VALUES (%s, %s, %s)",
-            [(position_id, name, is_company) for name, is_company in wanted.items()],
-        )
-        cur.execute(POSITIONS, {"id": position_id})
-        return Position(**cur.fetchone())
+    return Position(id=row[0], name=body.name)
 
 
 @positions_router.delete("/{position_id}", status_code=204, summary="직위 삭제")

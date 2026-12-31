@@ -19,18 +19,19 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `models` | 실제로 호출하는 모델과 요금 | 2 |
 | `model_aliases` | 서비스가 부르는 이름(별칭)과 연결된 모델 | 2 |
 | `provider_keys` | OpenAI와 Anthropic의 원본 키 | 3 |
-| `budget_alerts` | 예산의 80%를 넘었다는 알림 | 4 |
+| `budget_alerts` | 팀 예산이나 조직 전체 예산(`is_org`)의 80%를 넘었다는 알림 | 4 |
 | `model_fallbacks` | 원래 모델이 실패했을 때 쓸 모델과 순서 | 4 |
 | `budget_months` | 팀마다 한 달 동안 쓴 금액과 예약한 금액 | 보완 5 |
 | `service_budget_months` | 서비스마다 한 달 동안 쓴 금액과 예약한 금액 | A-1 |
 | `account_budget_months` | 직원마다 한 달 동안 쓴 금액과 예약한 금액 | A-4 |
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
+| `budget_requests` | 직원이 자기 한도를 올려 달라고 낸 신청과 처리 결과. `00038`에서 추가해 그림에는 없음 | 예산 신청 |
 
 아래 표는 로그인과 권한을 만들며 `00015`와 `00016`에서 추가했습니다.
 
 ![직원 계정을 중심으로 직위, 권한, 로그인, 회사 로그인 테이블 11개의 관계를 그린 ERD](images/db-erd-login.png)
 
-글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요.
+글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요. 나중에 추가한 `console_roles`는 그림에 없습니다.
 
 | 테이블 | 저장하는 것 |
 |---|---|
@@ -43,8 +44,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `login_settings` | 켜 둔 로그인 방식과 회사 로그인 연결 정보. 줄은 하나만 있음 |
 | `company_logins` | 직원과 회사 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
-| `positions`, `position_permissions` | 직위와, 직위에 붙은 콘솔 권한 |
-| `console_permissions` | 직원 한 명에게 따로 준 콘솔 권한 |
+| `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
+| `console_roles` | 직원의 콘솔 역할(조직 관리자, 예산 관리자, 개발자)과 맡은 조직. `00032`에서 추가 |
+| `position_permissions`, `console_permissions` | 지금은 쓰지 않음. 배포 중에 이전 서버가 읽어서 남겨 두었고, 다음 배포에서 지움 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
 
 ## 그림만으로 알기 어려운 규칙
@@ -54,6 +56,9 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `api_keys.key_hash`에는 키의 SHA-256 해시만 있습니다. 키 원문은 저장하지 않습니다.
 - 한 팀에서 지금 쓰는 키끼리는 이름이 겹칠 수 없습니다. 폐기하거나 교체한 키는 예외라서, 교체하는 동안 새 키와 옛 키가 같은 이름을 씁니다.
 - `api_keys.allowed_aliases`가 비어 있으면 모든 별칭을 쓸 수 있습니다. 배열이라서 `model_aliases`와 외래 키로 연결되지 않습니다.
+- `teams.parent_id`는 위 조직입니다. 본부와 회사도 `teams`의 한 줄입니다. `org_line(번호)`는 그 조직부터 맨 위까지, `org_members(번호)`는 그 조직과 아래 모두를 돌려주는 DB 함수입니다.
+- `teams.code`는 인사 시스템의 조직 코드입니다. `hr_synced_at`이 있는 조직과 직원은 파일로만 바꿉니다. 파일에서 빠지면 지우지 않고 `teams.closed_at`(없어진 조직)과 `login_accounts.left_at`(퇴사)에 시각을 적습니다.
+- `teams.monthly_budget_usd`는 그 팀이 직접 내는 비용만, `teams.org_budget_usd`는 아래 조직까지 합친 비용을 막습니다. 뒤의 것이 비어 있으면 확인하지 않습니다.
 - `teams.on_limit`은 예산을 넘었을 때의 동작입니다. `block`은 차단, `downgrade`는 80%부터 `low_cost_alias`로 전환하고 100%에서 차단, `notify`는 알림만입니다. `downgrade`면 `low_cost_alias`가 꼭 있어야 합니다.
 
 **서비스**
@@ -78,12 +83,13 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `budget_holds`의 한 줄은 답변 중인 요청 하나입니다. `id`는 요청 ID와 같고, 답변이 끝나면 지워지면서 `request_logs`에 기록됩니다.
 - `budget_months.held_usd`는 그 팀과 달의 `budget_holds`를 더한 값과 같습니다. 두 값은 항상 함께 바뀝니다. `service_budget_months.held_usd`도 서비스마다, `account_budget_months.held_usd`도 직원마다 똑같이 셉니다.
 - 직원 한도는 `login_accounts.monthly_limit_usd`이고, 비어 있으면 `teams.default_user_limit_usd`를 씁니다. 둘 다 비어 있으면 한도가 없습니다. 조금이라도 남아 있으면 요청을 시작하므로 마지막 요청은 한도를 조금 넘을 수 있습니다.
-- 장부의 줄은 항상 직원, 서비스, 팀 순서로 잠급니다. 순서가 섞이면 요청끼리 서로 기다리다 멈춥니다.
+- `budget_requests`에서 기다리는 신청(`pending`)은 한 사람에 하나입니다. 승인하면 `login_accounts.monthly_limit_usd`가 함께 바뀌고, 팀 예산은 그대로입니다. `team_id`는 처리한 때의 팀이고, 기다리는 동안에는 직원의 지금 팀을 맡은 사람이 처리합니다.
+- 장부의 줄은 항상 직원, 서비스, 팀 순서로 잠그고, 위 조직은 그 뒤에 아래에서 위로 잠급니다. 위 조직은 장부가 따로 없어 아래 팀들의 `budget_months`를 더해 확인합니다. 순서가 섞이면 요청끼리 서로 기다리다 멈춥니다.
 - 서버가 꺼져 6분 넘게 남은 예약은 최대 비용을 쓴 요청(`error_code`가 `server_stopped`)으로 기록합니다.
 
 **로그인과 권한**
 
-- 직원의 콘솔 권한은 `position_permissions`와 `console_permissions`를 합친 것입니다. 팀이 바뀌면 `console_permissions`는 DB가 지웁니다.
+- 전체 관리자는 `login_accounts.role`이 `admin`인 사람이고, 나머지 역할은 `console_roles`에 있습니다. 줄이 없으면 콘솔에 들어올 수 없습니다. 맡은 조직의 아래 조직은 저장하지 않고 조직도에서 그때그때 찾습니다. 직원의 팀이 바뀌면 `console_roles`는 DB가 지웁니다.
 - 비밀번호와 로그인 쿠키는 해시만 저장합니다. 비밀번호를 5번 틀리면 10분 동안 로그인할 수 없습니다.
 - `login_settings.is_password_on`은 직원의 비밀번호 로그인입니다. 처음에는 꺼져 있고, 켰다가 끄면 직원의 `login_passwords`를 지웁니다.
 - `login_accounts`에는 비밀번호나 회사 계정 번호가 없습니다. 로그인 방식을 바꿔도 직원과 권한은 그대로 씁니다.
@@ -98,4 +104,4 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
 - `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다.
-- `budget_alerts`는 팀, 달, 예산 금액이 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다.
+- `budget_alerts`는 팀, 달, 예산 금액, 예산의 종류(`is_org`)가 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다.

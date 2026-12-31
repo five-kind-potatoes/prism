@@ -35,7 +35,8 @@ func findEmployeeInDB(db *pgxpool.Pool) findEmployee {
 		       a.is_active OR COALESCE(a.suspended_through < (now() AT TIME ZONE 'Asia/Seoul')::date, false),
 		       COALESCE(t.id, 0), COALESCE(t.name, ''),
 		       COALESCE((t.monthly_budget_usd * 100000000)::bigint, 0), COALESCE(t.on_limit, ''), COALESCE(t.low_cost_alias, ''),
-		       (COALESCE(a.monthly_limit_usd, t.default_user_limit_usd) * 100000000)::bigint
+		       (COALESCE(a.monthly_limit_usd, t.default_user_limit_usd) * 100000000)::bigint,
+		       EXISTS (SELECT 1 FROM org_line(t.id) o JOIN teams up ON up.id = o.id WHERE up.org_budget_usd IS NOT NULL)
 		FROM login_accounts a LEFT JOIN teams t ON t.id = a.team_id
 		WHERE `
 	return func(ctx context.Context, id int64, no string) (e employee, err error) {
@@ -43,7 +44,7 @@ func findEmployeeInDB(db *pgxpool.Pool) findEmployee {
 		if id == 0 {
 			where, value = `a.employee_no = lower($1)`, no
 		}
-		err = db.QueryRow(ctx, query+where, value).Scan(&e.ID, &e.No, &e.IsActive, &e.TeamID, &e.Team, &e.Limits.Budget, &e.Limits.OnLimit, &e.Limits.LowCostAlias, &e.Limits.Employee)
+		err = db.QueryRow(ctx, query+where, value).Scan(&e.ID, &e.No, &e.IsActive, &e.TeamID, &e.Team, &e.Limits.Budget, &e.Limits.OnLimit, &e.Limits.LowCostAlias, &e.Limits.Employee, &e.Limits.HasOrg)
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = errNoEmployee
 		}
@@ -81,6 +82,7 @@ func (g *gateway) findPayer(ctx context.Context, e *requestLog) *failure {
 	e.Prism.User = who.No // 직원용 키면 요청에 적힌 사번보다 키의 직원을 믿는다
 	c.AccountID, c.TeamID, c.Team = who.ID, who.TeamID, who.Team
 	l := &c.Limits
-	l.Budget, l.OnLimit, l.LowCostAlias, l.Employee = who.Limits.Budget, who.Limits.OnLimit, who.Limits.LowCostAlias, who.Limits.Employee
+	l.Budget, l.OnLimit, l.LowCostAlias = who.Limits.Budget, who.Limits.OnLimit, who.Limits.LowCostAlias
+	l.Employee, l.HasOrg = who.Limits.Employee, who.Limits.HasOrg
 	return nil
 }

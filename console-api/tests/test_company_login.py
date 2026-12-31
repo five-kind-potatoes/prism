@@ -368,12 +368,14 @@ def test_처음에는_직원_비밀번호를_만들지_않는다(company):
     reset = f"/accounts/{account['id']}/reset-password"
     assert root.post(reset).status_code == 409
     # 전체 관리자로 올리면 비밀번호를 만들 수 있고, 다시 내리면 지워진다
-    url = f"/accounts/{account['id']}"
-    assert root.patch(url, json={"role": "admin"}).json()["login_id"] is None
+    body = {"account_ids": [account["id"]]}
+    raised = root.put("/accounts/roles", json=body | {"role": "admin"})
+    assert raised.json()[0]["login_id"] is None
     password = root.post(reset).json()["password"]
     assert log_in(account, password) == 200
     keeper = make("admin")  # 마지막 전체 관리자는 내릴 수 없다
-    assert root.patch(url, json={"role": "employee"}).json()["login_id"] is None
+    lowered = root.put("/accounts/roles", json=body | {"role": "employee"})
+    assert lowered.json()[0]["login_id"] is None
     assert log_in(account, password) == 401
     assert log_in(keeper, keeper["password"]) == 200
 
@@ -433,12 +435,13 @@ def test_https가_아닌_주소는_받지_않는다(company, monkeypatch):
 def test_전체_관리자만_로그인_설정을_다룬다(company):
     set_password_on(True)
     account = make()
-    root.patch(
-        f"/accounts/{account['id']}",
-        json={"permissions": [{"permission": "team.edit"}]},
-    )
+    name = f"test-{uuid.uuid4()}"
+    team = root.post("/teams", json={"name": name}).json()["id"]
+    body = {"account_ids": [account["id"]], "role": "developer", "team_ids": [team]}
+    assert root.put("/accounts/roles", json=body).is_success
     browser = TestClient(app)
     body = {"login_id": account["login_id"], "password": account["password"]}
     assert browser.post("/auth/login", json=body | {"app": "console"}).is_success
     assert browser.get("/login-settings").status_code == 403
     assert browser.post("/login-settings/test").status_code == 403
+    assert root.delete(f"/teams/{team}").is_success

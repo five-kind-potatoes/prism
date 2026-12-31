@@ -88,36 +88,17 @@ func runApply(ctx context.Context, home string, opts ApplyOptions) (ApplyResult,
 		return ApplyResult{}, err
 	}
 
-	claudeAliases, _ := FetchAliasesForProvider(ctx, client, opts.GatewayURL, opts.APIKey, "anthropic")
-	codexAliases, _ := FetchAliasesForProvider(ctx, client, opts.GatewayURL, opts.APIKey, "openai")
-
-	claudeAlias, codexAlias := strings.TrimSpace(opts.ClaudeAlias), strings.TrimSpace(opts.CodexAlias)
-	if claudeAlias == "" {
-		if len(claudeAliases) > 0 {
-			claudeAlias, _ = PickDefaultAliases(claudeAliases)
-		} else {
-			all, _ := FetchAliases(ctx, client, opts.GatewayURL, opts.APIKey)
-			claudeAlias, _ = PickDefaultAliases(all)
-		}
-	}
-	if codexAlias == "" {
-		if len(codexAliases) > 0 {
-			_, codexAlias = PickDefaultAliases(codexAliases)
-		} else {
-			all, _ := FetchAliases(ctx, client, opts.GatewayURL, opts.APIKey)
-			_, codexAlias = PickDefaultAliases(all)
-		}
-	}
-
+	// Claude Code와 Codex CLI는 항상 Auto Router(prism-auto)로 연결한다.
+	const forcedAlias = "prism-auto"
 	var res ApplyResult
 	if opts.EnableClaude {
-		if err := ApplyClaudeConfig(home, opts.GatewayURL, opts.APIKey, claudeAlias, claudeAliases); err != nil {
+		if err := ApplyClaudeConfig(home, opts.GatewayURL, opts.APIKey, forcedAlias, []string{forcedAlias}); err != nil {
 			return res, err
 		}
 		res.ClaudeUpdated = true
 	}
 	if opts.EnableCodex {
-		if err := ApplyCodexConfig(home, opts.GatewayURL, opts.APIKey, codexAlias); err != nil {
+		if err := ApplyCodexConfig(home, opts.GatewayURL, opts.APIKey, forcedAlias); err != nil {
 			return res, err
 		}
 		res.CodexUpdated = true
@@ -183,25 +164,14 @@ func runUI(home, gatewayURL string, autoOpen bool) error {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		aliases, _ := FetchAliases(r.Context(), client, req.GatewayURL, req.APIKey)
-		claudeAliases, _ := FetchAliasesForProvider(r.Context(), client, req.GatewayURL, req.APIKey, "anthropic")
-		codexAliases, _ := FetchAliasesForProvider(r.Context(), client, req.GatewayURL, req.APIKey, "openai")
-		defClaude, _ := PickDefaultAliases(claudeAliases)
-		if len(claudeAliases) == 0 {
-			defClaude, _ = PickDefaultAliases(aliases)
-		}
-		_, defCodex := PickDefaultAliases(codexAliases)
-		if len(codexAliases) == 0 {
-			_, defCodex = PickDefaultAliases(aliases)
-		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"team":                 info.Team,
 			"service":              info.Service,
-			"aliases":              aliases,
-			"claude_aliases":       claudeAliases,
-			"codex_aliases":        codexAliases,
-			"default_claude_alias": defClaude,
-			"default_codex_alias":  defCodex,
+			"aliases":              []string{"prism-auto"},
+			"claude_aliases":       []string{"prism-auto"},
+			"codex_aliases":        []string{"prism-auto"},
+			"default_claude_alias": "prism-auto",
+			"default_codex_alias":  "prism-auto",
 		})
 	}))
 

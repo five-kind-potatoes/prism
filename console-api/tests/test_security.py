@@ -210,7 +210,8 @@ def test_마지막_전체_관리자는_중지하지_못하고_기록도_남지_�
             " WHERE role = 'admin' AND is_active RETURNING id"
         ).fetchall()
     try:
-        root.patch(f"/accounts/{employee[1]}", json={"role": "admin"})
+        body = {"account_ids": [employee[1]], "role": "admin"}
+        assert root.put("/accounts/roles", json=body).status_code == 200
         block(employee, 3)
         (task,) = tasks(employee[0])
         assert review(task, "계정 중지", reason="시험").status_code == 409
@@ -287,8 +288,9 @@ def test_가드레일마다_항목_수를_알려_준다():
     ],
 )
 def test_전체_관리자만_쓴다(employee, method, path):
-    grant = {"permission": "record.view", "team_ids": None}
-    changed = root.patch(f"/accounts/{employee[1]}", json={"permissions": [grant]})
+    team = root.get("/teams").json()[0]["id"]
+    body = {"account_ids": [employee[1]], "role": "developer", "team_ids": [team]}
+    changed = root.put("/accounts/roles", json=body)
     assert changed.status_code == 200, changed.text
     password = root.post(f"/accounts/{employee[1]}/reset-password").json()["password"]
     client = TestClient(app, base_url="https://testserver")

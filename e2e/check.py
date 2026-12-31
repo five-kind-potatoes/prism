@@ -567,6 +567,20 @@ check(
     users,
 )
 
+# 조직도: 팀 예산이 남아도 위 조직의 예산이 끝나면 막고, 위 조직에서 빼면 다시 답한다
+division, _ = new_team()
+put(f"/teams/{team_id}/parent", {"parent_id": division})
+put(f"/teams/{division}/org-budget", {"org_budget_usd": 0})
+status, request_id, body, _ = ask(issued["key"], "안녕하세요")
+check(
+    "위 조직의 예산이 끝나면 아래 팀도 거부",
+    (status, code(body)) == (402, "org_budget_exceeded")
+    and find_log(request_id)["error_code"] == "org_budget_exceeded",
+    body,
+)
+put(f"/teams/{team_id}/parent", {"parent_id": None})
+check("위 조직에서 빼면 다시 답변", ask(issued["key"], "안녕하세요")[0] == 200)
+
 # 두 서버가 상태를 읽는 때가 1초쯤 다르므로, 한 번 읽은 값으로 판단한다
 while (state := model_state("fake/fake-broken-model")) == "중단" and time.monotonic() - fixed_at < 50:
     time.sleep(1)

@@ -3,11 +3,12 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE, PermissionPage } from './AccountPage'
+import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE } from './AccountPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { AutoRouterPage, ROUTER_PAGE } from './AutoRouterPage'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
+import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
@@ -25,6 +26,8 @@ import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
 import { USAGE_PAGE, UsagePage } from './UsagePage'
+import { PermissionPage } from './RolePage'
+import { roleName } from './roles'
 
 // 지금 서버와 연결한 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
 // 다른 화면의 코드는 src에 있지만 예시 데이터나 아직 없는 API를 쓰므로, 하나씩 연결할 때 넣는다.
@@ -40,6 +43,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
+  [BUDGET_REQUEST_PAGE]: () => <BudgetRequestPage />,
   [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
@@ -60,6 +64,7 @@ const NEEDED: Record<string, Permission> = {
   [USAGE_PAGE]: 'stats.view',
   [REQUEST_PAGE]: 'record.view',
   [BUDGET_PAGE]: 'budget.view',
+  [BUDGET_REQUEST_PAGE]: 'budget.view',
   [TEAM_PAGE]: 'team.edit',
   [STATUS_PAGE]: 'model.view',
   [MODEL_PAGE]: 'model.view',
@@ -188,7 +193,7 @@ function App({ me }: { me: Me }) {
           </span>
           <div>
             <b>{me.name}</b>
-            <div>{me.role === 'admin' ? '전체 관리자' : [me.team, me.position].filter(Boolean).join(' ') || me.employee_no}</div>
+            <div>{[roleName(me.role), me.team].filter(Boolean).join(' · ')}</div>
           </div>
           <button className="icon" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}>
             <LogOut size={16} aria-hidden />

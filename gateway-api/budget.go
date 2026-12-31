@@ -42,12 +42,13 @@ func (l limits) budgetCap(cheaper bool) money {
 func (l limits) blocks() bool { return l.OnLimit == onLimitBlock || l.OnLimit == onLimitDowngrade }
 
 // hasCap은 지켜야 할 금액이 하나라도 있는지 알려준다. 있으면 최대 비용을 알 수 없는 요청은 받지 않는다.
-func (l limits) hasCap() bool { return l.blocks() || l.Service != nil || l.Employee != nil }
+func (l limits) hasCap() bool { return l.blocks() || l.Service != nil || l.Employee != nil || l.HasOrg }
 
 var (
 	errOverBudget   = errors.New("팀 예산 초과")
 	errOverService  = errors.New("서비스 한도 초과")
 	errOverEmployee = errors.New("직원 한도 초과")
+	errOverOrg      = errors.New("위 조직 예산 초과")
 )
 
 // hold는 요청 하나를 위해 DB에 예약한 금액이다. 요청이 끝나면 settle로 정산한다.
@@ -61,7 +62,7 @@ type hold struct {
 
 // budget은 팀의 예산과 서비스, 직원의 한도를 확인하고 정산한다. 테스트에서는 가짜를 넣는다.
 type budget interface {
-	// reserve는 LLM을 부르기 전에 최대 비용을 예약한다. 팀이 쓴 금액과 예약을 더해 most를 넘으면 errOverBudget, 서비스 한도를 넘으면 errOverService, 직원 한도를 이미 다 썼으면 errOverEmployee다.
+	// reserve는 LLM을 부르기 전에 최대 비용을 예약한다. 팀이 쓴 금액과 예약을 더해 most를 넘으면 errOverBudget, 서비스 한도를 넘으면 errOverService, 직원 한도를 이미 다 썼으면 errOverEmployee, 위 조직의 예산을 넘으면 errOverOrg다.
 	reserve(ctx context.Context, e *requestLog, amount, most money) (*hold, error)
 	// extend는 재시도나 대체 API 때문에 금액이 더 필요할 때 더 예약한다.
 	extend(ctx context.Context, h *hold, more, most money) error
@@ -95,6 +96,9 @@ func (b *dbBudget) reserve(ctx context.Context, e *requestLog, amount, most mone
 	h := &hold{Amount: amount, id: e.ID, caller: e.Caller, month: monthOf(time.Now())}
 	take := func(tx pgx.Tx) error {
 		if err := h.add(ctx, tx, amount, most, true); err != nil {
+			return err
+		}
+		if err := h.checkOrgs(ctx, tx); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
@@ -185,6 +189,39 @@ func (h *hold) add(ctx context.Context, tx pgx.Tx, amount, most money, isStart b
 	return results.Close()
 }
 
+// checkOrgs는 돈을 내는 팀부터 맨 위 조직까지, 예산을 정한 조직마다 아래 팀들의 장부를 모두 더해 확인한다.
+// 조직의 장부를 따로 두지 않으므로 팀을 다른 본부로 옮겨도 금액이 어긋나지 않는다.
+// add로 팀의 장부에 예약을 더한 뒤에 부른다. 조직의 줄을 잠그고 나서 더해야 동시에 온 다른 팀의 예약도 보인다.
+// 정산은 쓴 금액이 예약보다 늘지 않아 조직의 줄을 잠그지 않는다.
+func (h *hold) checkOrgs(ctx context.Context, tx pgx.Tx) error {
+	if !h.caller.Limits.HasOrg {
+		return nil
+	}
+	checks := &pgx.Batch{}
+	checks.Queue(`
+		SELECT t.id FROM org_line($1) o JOIN teams t ON t.id = o.id
+		WHERE t.org_budget_usd IS NOT NULL ORDER BY o.depth FOR NO KEY UPDATE OF t`, h.caller.TeamID)
+	checks.Queue(`
+		SELECT COALESCE(bool_and(t.org_budget_usd >= (
+			SELECT COALESCE(sum(b.spent_usd + b.held_usd), 0)
+			FROM org_members(t.id) m JOIN budget_months b ON b.team_id = m.id AND b.month = $2::date
+		)), true)
+		FROM org_line($1) o JOIN teams t ON t.id = o.id WHERE t.org_budget_usd IS NOT NULL`, h.caller.TeamID, h.day())
+	results := tx.SendBatch(ctx, checks)
+	defer results.Close()
+	if _, err := results.Exec(); err != nil {
+		return err
+	}
+	var fits bool
+	if err := results.QueryRow().Scan(&fits); err != nil {
+		return err
+	}
+	if !fits {
+		return errOverOrg
+	}
+	return results.Close()
+}
+
 // open은 이번 달 장부를 만든다. 이미 끝난 요청의 금액부터 시작한다. 다른 서버가 먼저 만들었으면 그대로 둔다.
 func (b *dbBudget) open(ctx context.Context, h *hold) error {
 	end := h.month.AddDate(0, 1, 0)
@@ -227,6 +264,9 @@ func (b *dbBudget) extend(ctx context.Context, h *hold, more, most money) error 
 		if err := h.add(ctx, tx, more, most, false); err != nil {
 			return err
 		}
+		if err := h.checkOrgs(ctx, tx); err != nil {
+			return err
+		}
 		done, err := tx.Exec(ctx, `UPDATE budget_holds SET amount_usd = amount_usd + $2::numeric WHERE id = $1`, h.id, more.String())
 		if err == nil && done.RowsAffected() == 0 {
 			err = errors.New("예약이 이미 정리됨")
@@ -242,7 +282,7 @@ func (b *dbBudget) extend(ctx context.Context, h *hold, more, most money) error 
 
 // budgetError는 한도를 넘은 것과 확인하지 못한 것을 구분한다.
 func budgetError(team int64, err error) error {
-	if errors.Is(err, errOverBudget) || errors.Is(err, errOverService) || errors.Is(err, errOverEmployee) {
+	if errors.Is(err, errOverBudget) || errors.Is(err, errOverService) || errors.Is(err, errOverEmployee) || errors.Is(err, errOverOrg) {
 		return err
 	}
 	return limitsDown(team, err)
@@ -280,6 +320,7 @@ func (b *dbBudget) settle(ctx context.Context, h *hold, charged money, e *reques
 		return
 	}
 	b.alertIfNeeded(ctx, h.caller, h.month, spent)
+	b.alertOrgs(ctx, h)
 }
 
 // finished는 끝난 예약이다. 금액은 DB의 numeric을 글자 그대로 옮긴다.
@@ -394,5 +435,37 @@ func (b *dbBudget) alertIfNeeded(ctx context.Context, c caller, month time.Time,
 	}
 	if saved.RowsAffected() > 0 { // 서버가 여러 대여도 한 번만 남긴다
 		log.Printf("예산 알림: 팀 %q이 이번 달 예산 $%s의 %d%%를 넘었습니다. 지금까지 $%s", c.Team, limit, alertPercent, spent)
+	}
+}
+
+// alertOrgs는 돈을 낸 팀부터 맨 위 조직까지, 아래 팀들이 쓴 금액이 조직 전체 예산의 80%를 넘은 곳을 한 번만 알린다.
+// 정산을 저장한 뒤에 더하므로, 여러 팀이 동시에 끝나도 마지막 요청이 모두 본다.
+func (b *dbBudget) alertOrgs(ctx context.Context, h *hold) {
+	if !h.caller.Limits.HasOrg {
+		return
+	}
+	rows, err := b.db.Query(ctx, `
+		WITH line AS (
+			SELECT t.id, t.org_budget_usd AS budget, (
+				SELECT COALESCE(sum(b.spent_usd), 0)
+				FROM org_members(t.id) m JOIN budget_months b ON b.team_id = m.id AND b.month = $2::date
+			) AS spent
+			FROM org_line($1) o JOIN teams t ON t.id = o.id WHERE t.org_budget_usd > 0
+		), saved AS (
+			INSERT INTO budget_alerts (team_id, month, budget_usd, used_usd, is_org)
+			SELECT id, $2::date, budget, spent, true FROM line WHERE spent * 100 >= budget * $3
+			ON CONFLICT DO NOTHING RETURNING team_id, budget_usd, used_usd
+		)
+		SELECT t.name, s.budget_usd::text, s.used_usd::text FROM saved s JOIN teams t ON t.id = s.team_id`,
+		h.caller.TeamID, h.day(), alertPercent)
+	if err == nil {
+		var name, limit, spent string
+		_, err = pgx.ForEachRow(rows, []any{&name, &limit, &spent}, func() error {
+			log.Printf("예산 알림: 조직 %q이 이번 달 전체 예산 $%s의 %d%%를 넘었습니다. 지금까지 $%s", name, limit, alertPercent, spent)
+			return nil
+		})
+	}
+	if err != nil {
+		log.Printf("조직 예산 알림 저장 실패: team=%d: %v", h.caller.TeamID, err) // 다음 요청에서 다시 알린다
 	}
 }

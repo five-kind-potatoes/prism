@@ -124,7 +124,7 @@ def test_로그인하지_않으면_거부한다(method, path):
     assert TestClient(app).request(method, path, json={}).status_code == 401
 
 
-def test_콘솔_권한을_받은_직원도_쓸_수_없다():
+def test_콘솔_역할을_받은_직원도_쓸_수_없다():
     token = "guardrail-test"
     with connect() as conn:
         account = conn.execute(
@@ -132,9 +132,11 @@ def test_콘솔_권한을_받은_직원도_쓸_수_없다():
             " RETURNING id",
             (f"test-{uuid.uuid4()}",),
         ).fetchone()[0]
+        team = conn.execute(
+            "INSERT INTO teams (name) VALUES (%s) RETURNING id", (only("팀"),)
+        ).fetchone()[0]
         conn.execute(
-            "INSERT INTO console_permissions VALUES (%s, 'model.view', NULL)",
-            (account,),
+            "INSERT INTO console_roles VALUES (%s, %s, 'developer')", (account, team)
         )
         conn.execute(
             "INSERT INTO login_sessions"
@@ -149,6 +151,7 @@ def test_콘솔_권한을_받은_직원도_쓸_수_없다():
     finally:
         with connect() as conn:
             conn.execute("DELETE FROM login_accounts WHERE id = %s", (account,))
+            conn.execute("DELETE FROM teams WHERE id = %s", (team,))
 
 
 def test_항목_하나를_여러_가드레일에_담는다(new, new_item):

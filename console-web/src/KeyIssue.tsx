@@ -1,11 +1,11 @@
-import { Check, ChevronLeft, Copy } from 'lucide-react'
+import { Check, ChevronLeft, Copy, Download } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { addDays, shortNumber, today } from './format'
-import { type Alias, consoleApi, ConsoleError, type EmployeeUsage, type KeyLimits, type Team } from './consoleApi'
+import { type Alias, consoleApi, ConsoleError, type KeyLimits, type KeyOwner, type Team } from './consoleApi'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { can, ifCan } from './login'
-import { buildResetCommand, buildSetupCommand, defaultGatewayUrl, defaultOs, type OsKind, type ToolKind } from './toolSetup'
+import { can } from './login'
+import { buildResetCommand, buildSetupCommand, defaultGatewayUrl, defaultOs, type OsKind, SETUP_DOWNLOAD_URL, SETUP_FILENAME, type ToolKind } from './toolSetup'
 
 const DAYS = [30, 90, 180, 365]
 const MOST_DAYS = 3650 // 서버가 받는 가장 긴 기간
@@ -17,16 +17,21 @@ const toNumber = (text: string) => Number(text.replace(/\D/g, '').slice(0, 9))
 /** 키 발급 화면. teamName은 목록에서 고른 팀이고, 고르지 않았으면 비어 있다 */
 export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () => void }) {
   const loaded = useLoad(async () => {
-    const [teams, aliases, employees] = await Promise.all([consoleApi.teams(), consoleApi.aliases(), ifCan('budget.view', consoleApi.employeeLimits, [])])
+    const [teams, aliases, employees] = await Promise.all([consoleApi.teams(), consoleApi.aliases(), consoleApi.keyOwners()])
     return { teams: teams.filter(({ id }) => can('key.edit', id)), aliases, employees }
   })
   const teams = loaded.data?.teams ?? []
   const sending = useSend() // 보내는 동안 나가면 키 원문을 볼 수 없어서 뒤로 가기도 잠근다
   return (
     <>
-      <button type="button" className="link back-link" disabled={sending.isSending} onClick={onBack}>
-        <ChevronLeft size={16} aria-hidden /> Prism 키 목록
-      </button>
+      <div className="issue-top">
+        <button type="button" className="link back-link" disabled={sending.isSending} onClick={onBack}>
+          <ChevronLeft size={16} aria-hidden /> Prism 키 목록
+        </button>
+        <a className="button" href={SETUP_DOWNLOAD_URL} download={SETUP_FILENAME}>
+          <Download size={16} aria-hidden /> 연결 프로그램 (.exe)
+        </a>
+      </div>
       {!loaded.data ? (
         <Waiting {...loaded} />
       ) : teams.length === 0 ? (
@@ -38,7 +43,7 @@ export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () =
   )
 }
 
-function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Team[]; all: Alias[]; employees: EmployeeUsage[]; firstTeam: Team; sending: ReturnType<typeof useSend>; onBack: () => void }) {
+function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Team[]; all: Alias[]; employees: KeyOwner[]; firstTeam: Team; sending: ReturnType<typeof useSend>; onBack: () => void }) {
   const [team, setTeam] = useState(firstTeam)
   const [isService, setIsService] = useState(true)
   const [service, setService] = useState('')
@@ -108,7 +113,6 @@ function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Te
                       </option>
                     ))}
                   </select>
-                  {!can('budget.view', team.id) && <span className="small muted">직원을 고르려면 이 팀의 예산을 볼 권한이 필요해요.</span>}
                 </label>
               )}
             </div>
@@ -211,8 +215,8 @@ function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Te
         <Issued
           {...issued}
           alias={aliases[0] ?? 'prism-fast'}
-          claudeAlias={all.find((a) => aliases.includes(a.alias) && (a.provider === 'anthropic' || a.provider === 'fake-claude'))?.alias ?? aliases[0] ?? 'prism-smart'}
-          codexAlias={all.find((a) => aliases.includes(a.alias) && (a.provider === 'openai' || a.provider === 'fake'))?.alias ?? aliases[0] ?? 'prism-fast'}
+          claudeAlias="prism-auto"
+          codexAlias="prism-auto"
           onClose={onBack}
         />
       )}
@@ -306,8 +310,17 @@ function Issued({
             키는 발급했지만 분당 한도를 저장하지 못해 기본값이 적용돼요.
           </p>
         )}
+        <div className="issued-setup-card">
+          <div>
+            <h3>Windows 원클릭 연결 프로그램 (추천)</h3>
+            <p className="small muted">prism-setup.exe를 실행해 위 Prism 키를 붙여넣으면 Claude Code와 Codex CLI가 자동으로 Prism(prism-auto)에 연결돼요.</p>
+          </div>
+          <a className="button primary" href={SETUP_DOWNLOAD_URL} download={SETUP_FILENAME}>
+            <Download size={16} aria-hidden /> prism-setup.exe 다운로드
+          </a>
+        </div>
         <div className="issued-tools-head">
-          <h3>개발 도구 바로 연결</h3>
+          <h3>터미널 명령어로 직접 연결</h3>
           <div className="tabs" role="group" aria-label="연결 대상">
             <button type="button" aria-pressed={tool === 'claude'} onClick={() => setTool('claude')}>
               Claude Code
