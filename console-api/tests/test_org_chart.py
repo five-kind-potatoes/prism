@@ -71,6 +71,31 @@ def test_아래_조직의_사용량을_모두_더한다(orgs):
     assert float(usage(company)["org_used_usd"]) == 1
 
 
+def test_가장_적게_남은_위_조직을_알려준다(orgs):
+    company, division, team = orgs
+    put_under(division, company)
+    put_under(team, division)
+    spend(team, 3)
+
+    def left(of):
+        found = usage(of)
+        amount = found["org_left_usd"]
+        return amount and float(amount), found["org_left_by_id"]
+
+    def set_budget(of, amount):
+        client.put(f"/teams/{of}/org-budget", json={"org_budget_usd": amount})
+
+    assert left(team) == (None, None)  # 아무도 정하지 않았다
+    set_budget(company, 10)
+    set_budget(division, 20)
+    assert left(team) == left(division) == (7, company)
+    set_budget(division, 5)
+    assert left(team) == (2, division)
+    assert left(company) == (7, company)  # 아래 조직의 예산에는 걸리지 않는다
+    set_budget(company, 1)
+    assert left(team) == (-2, company)  # 이미 넘은 만큼 0보다 작다
+
+
 def test_자신과_아래_조직은_위_조직이_될_수_없다(orgs):
     company, division, team = orgs
     put_under(division, company)

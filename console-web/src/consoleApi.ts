@@ -154,6 +154,10 @@ export type TeamUsage = {
   org_used_usd: string
   /** 조직 전체 예산이 없거나 0이면 비어 있다 */
   org_used_percent: number | null
+  /** 자신부터 맨 위 조직까지, 조직 전체 예산이 가장 적게 남은 곳. 정한 곳이 없으면 비어 있다. 이미 넘었으면 0보다 작다 */
+  org_left_usd: string | null
+  org_left_by_id: number | null
+  org_left_by: string | null
 }
 /** 서비스와 이번 달 사용량. 키를 발급하면 등록된다. 금액은 달러이고 글자로 온다 */
 export type Service = {

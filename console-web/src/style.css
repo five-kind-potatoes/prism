@@ -690,13 +690,21 @@ dialog > h2 ~ p.policy-warn { margin: 12px 0; }
 }
 
 /* 예산 배분: 팀마다 한 줄 */
-.team-budget { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; padding-block: 12px; }
-.team-budget .meter { margin-top: 6px; }
+.budget-line { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr) 56px; align-items: center; gap: 8px 24px; padding-block: 12px; }
+.budget-line .meter { margin-top: 6px; }
+.budget-head { margin-top: 12px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.budget-head + .rows { margin-top: 0; }
+.budget-left { display: grid; }
+.budget-reason { color: var(--orange); }
+.budget-above { background: var(--ground); }
+.budget-people { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-block: 8px; }
 .budget-alerts { margin-top: 16px; }
-.employee-filters { margin-top: 12px; }
 @media (max-width: 760px) {
-  .team-budget { grid-template-columns: minmax(0, 1fr) auto; }
-  .team-budget > :nth-child(2) { grid-column: 1 / -1; order: 1; }
+  .budget-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .budget-line > :nth-child(2) { grid-column: 1 / -1; order: 1; }
+  .budget-line > .budget-left { grid-column: 1 / -1; order: 2; }
+  .budget-line > .budget-left::before { content: '더 쓸 수 있는 금액'; color: var(--muted); font-size: var(--size-s); }
+  .budget-head { display: none; }
 }
 
 /* 모델 별칭 */

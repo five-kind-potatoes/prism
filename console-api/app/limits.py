@@ -52,8 +52,17 @@ ORG_USAGE = SQL(
     )
     SELECT used.*, org.below, org.org_used_usd, t.org_budget_usd,
            round(org.org_used_usd * 100 / NULLIF(t.org_budget_usd, 0), 1)
-               AS org_used_percent
+               AS org_used_percent,
+           tight.left_usd AS org_left_usd, tight.id AS org_left_by_id,
+           tight.name AS org_left_by
     FROM used JOIN org USING (team_id) JOIN teams t ON t.id = used.team_id
+    LEFT JOIN LATERAL (
+        SELECT o.id, o.name, o.org_budget_usd - up.org_used_usd AS left_usd
+        FROM org_line(used.team_id) line
+        JOIN teams o ON o.id = line.id JOIN org up ON up.team_id = line.id
+        WHERE o.org_budget_usd IS NOT NULL
+        ORDER BY left_usd, line.depth LIMIT 1
+    ) tight ON true
     ORDER BY used.team_id
     """
 ).format(USAGE)
@@ -98,6 +107,11 @@ class TeamUsage(Usage):
     org_budget_usd: Decimal | None
     org_used_usd: Decimal
     org_used_percent: float | None  # 예산이 없거나 0이면 비어 있다
+    # 자신부터 맨 위 조직까지, 조직 전체 예산이 가장 적게 남은 곳. 정한 곳이 없으면 비어 있다.
+    # 위 조직을 볼 수 없는 팀장도 무엇 때문에 막히는지 알 수 있게 이름을 함께 보낸다
+    org_left_usd: Decimal | None  # 이미 넘었으면 0보다 작다
+    org_left_by_id: int | None
+    org_left_by: str | None
 
 
 class UserUsage(BaseModel):

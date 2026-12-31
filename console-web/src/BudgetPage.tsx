@@ -5,6 +5,7 @@ import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, isAdmin } from './login'
 import { Meter, Status, stepOf } from './Meter'
+import { inTree } from './orgTree'
 import { Rows } from './Rows'
 
 export const BUDGET_PAGE = '예산/예산 배분'
@@ -26,17 +27,30 @@ const load = async () => {
     const team = teams.find(({ id }) => id === u.team_id) // 두 응답 사이에 등록된 팀은 다음에 읽을 때 나온다
     return team ? [{ team, usage: u }] : []
   })
+  rows.sort((a, b) => Number(b.usage.below > 0) - Number(a.usage.below > 0)) // 회사와 본부를 먼저 보여준다
   return { rows, services: byLimit(services), employees: byLimit(employees), aliases, alerts }
 }
 
-type Limited = Service | EmployeeUsage | OrgSum
-type OrgSum = { name: string; limit_usd: string | null; used_usd: string; used_percent: number | null }
+type Limited = Pick<Service, 'name' | 'monthly_limit_usd' | 'used_usd' | 'used_percent'> | EmployeeUsage
 /** 실제로 적용되는 한도. 직원은 따로 정하지 않았으면 팀의 기본 한도다 */
 const limitOf = (item: Limited) => ('limit_usd' in item ? item.limit_usd : item.monthly_limit_usd)
 /** 한도가 0이면 비율이 없다. 다 쓴 것으로 본다. 한도가 없으면 null이다 */
 const limitPercent = (item: Limited) => (limitOf(item) === null ? null : (item.used_percent ?? 100))
 /** 한도에 가까운 것부터. 한도가 없으면 많이 쓴 것부터 뒤에 둔다 */
 const byLimit = <T extends Limited>(items: T[]) => [...items].sort((a, b) => (limitPercent(b) ?? -1) - (limitPercent(a) ?? -1) || Number(b.used_usd) - Number(a.used_usd))
+
+/** 더 쓸 수 있는 금액과, 그 금액을 정하는 예산이나 한도의 이름. 아무것도 막지 않으면 null이다 */
+type Left = { usd: number; by: string } | null
+/** 하나라도 다 쓰면 막히므로 적게 남은 쪽이 적용된다 */
+const tighter = (own: Left, above: Left): Left => (own && above ? (above.usd < own.usd ? above : own) : (own ?? above))
+const orgLeft = (u: TeamUsage): Left => (u.org_left_usd === null ? null : { usd: Number(u.org_left_usd), by: `${u.org_left_by} 전체 예산` })
+/** ‘알림만’인 팀의 예산은 막지 않는다 */
+const teamLeft = ({ team, usage }: Row): Left => (team.on_limit === 'notify' ? null : { usd: Number(usage.monthly_budget_usd) - Number(usage.used_usd), by: `${team.name} 예산` })
+const limitLeft = (item: Limited): Left => {
+  const limit = limitOf(item)
+  return limit === null ? null : { usd: Number(limit) - Number(item.used_usd), by: `${item.name} 한도` }
+}
+type Row = { team: Team; usage: TeamUsage }
 
 const PAYER: Record<Service['billed_to'], [label: string, note: string]> = {
   owner_team: ['운영하는 팀', '누가 질문해도 이 서비스를 운영하는 팀의 예산에서 나가요.'],
@@ -45,24 +59,159 @@ const PAYER: Record<Service['billed_to'], [label: string, note: string]> = {
 /** 직원용 키를 모아 둔 서비스. 서버의 app/teams.py와 같다. 항상 키 주인의 팀이 비용을 낸다 */
 const EMPLOYEE_SERVICE = '직원용 키'
 
-/** 팀마다 이번 달 예산을, 서비스와 직원마다 한도를 정한다. 바꾸면 다음 요청부터 바로 적용된다 */
+/** 예산과 한도를 조직도 모양으로 보여준다. 위에 있는 것이 아래를 모두 막는다. 바꾸면 다음 요청부터 바로 적용된다 */
 export function BudgetPage() {
   const loaded = useLoad(load)
   const { data } = loaded
-  const [team, setTeam] = useState<Team | null>(null)
-  const [service, setService] = useState<Service | null>(null)
-  const [employee, setEmployee] = useState<EmployeeUsage | null>(null)
-  const [org, setOrg] = useState<TeamUsage | null>(null)
-  const [defaultsOf, setDefaultsOf] = useState<Team | null>(null)
-  const [employeeTeam, setEmployeeTeam] = useState('')
+  const [dialog, setDialog] = useState<ReactNode>(null)
   if (!data) return <Waiting {...loaded} />
   const { rows, services, employees, alerts } = data
-  // 아래 조직이 있거나 조직 전체 예산을 정한 곳만 합계를 보여준다. 팀만 있는 회사에는 나오지 않는다
-  const orgs = rows.map(({ usage }) => usage).filter((u) => u.below > 0 || u.org_budget_usd !== null).sort((a, b) => b.below - a.below)
-  const shownTeam = rows.find(({ team: t }) => String(t.id) === employeeTeam)?.team
-  const shownEmployees = employees.filter((e) => !shownTeam || e.team_id === shownTeam.id)
+  const close = () => {
+    setDialog(null)
+    loaded.retry()
+  }
   const sum = (of: (u: TeamUsage) => string) => rows.reduce((total, { usage }) => total + Number(of(usage)), 0)
   const [used, budget] = [sum((u) => u.used_usd), sum((u) => u.monthly_budget_usd)]
+  const isShared = (s: Service) => s.billed_to === 'user_team' || s.name === EMPLOYEE_SERVICE
+  const shared = services.filter(isShared)
+
+  const serviceRow = (s: Service, depth: number, above: Left) => (
+    <LimitRow
+      key={`service-${s.id}`}
+      item={s}
+      kind="서비스"
+      depth={depth}
+      note={isShared(s) ? `운영하는 팀: ${s.team}` : undefined}
+      freeText={isShared(s) ? '질문한 직원과 그 팀에 따라 달라요' : undefined}
+      label={`${s.team} ${s.name}`}
+      above={above}
+      onEdit={can('budget.edit', s.team_id) ? () => setDialog(<ServiceLimitDialog service={s} above={above} onClose={close} />) : undefined}
+    />
+  )
+  const employeeRow = (e: EmployeeUsage, depth: number, above: Left) => (
+    <LimitRow
+      key={e.id}
+      item={e}
+      kind="직원"
+      depth={depth}
+      note={`${e.employee_no}${e.monthly_limit_usd === null && e.limit_usd !== null ? ' · 팀원 기본 한도' : ''}`}
+      label={`${e.name} ${e.employee_no}`}
+      above={above}
+      onEdit={
+        can('budget.edit', e.team_id)
+          ? () =>
+              setDialog(
+                <LimitForm
+                  title={`${e.name} 한도`}
+                  first={e.monthly_limit_usd}
+                  empty={e.monthly_limit_usd === null && e.limit_usd !== null ? `팀 기본 한도 ${dollars(e.limit_usd)}` : '따로 정하지 않음'}
+                  hint={`비워 두면 ${e.team}의 팀원 기본 한도를 써요. 이번 달에 이미 ${dollars(e.used_usd)}를 썼어요.`}
+                  note="저장하면 다음 요청부터 바로 적용돼요. 한도를 다 쓰면 다음 달까지 이 직원의 요청만 거절해요."
+                  above={above}
+                  onSave={(limit) => consoleApi.setEmployeeLimit(e, limit)}
+                  onClose={close}
+                />,
+              )
+          : undefined
+      }
+    />
+  )
+
+  const teamRows = (row: Row, treeDepth: number) => {
+    const { team: t, usage: u } = row
+    // 아래 조직이 있거나 조직 전체 예산을 정한 곳은 합계를 먼저 보여주고, 직접 내는 비용은 그 아래에 둔다
+    const isOrg = u.below > 0 || u.org_budget_usd !== null
+    const depth = treeDepth + (isOrg ? 1 : 0)
+    const own = services.filter((s) => s.team_id === t.id && !isShared(s))
+    const people = employees.filter((e) => e.team_id === t.id)
+    const above = orgLeft(u)
+    const left = tighter(teamLeft(row), above)
+    const step = stepOf(percentOf(u))
+    // 합계만 보려고 만든 본부와 회사는 직접 쓰는 돈이 없어 줄을 만들지 않는다
+    const hasOwn = !isOrg || u.below === 0 || own.length > 0 || people.length > 0 || Number(u.used_usd) > 0
+    return [
+      isOrg && (
+        <LimitRow
+          key={`org-${t.id}`}
+          item={{ name: t.name, monthly_limit_usd: u.org_budget_usd, used_usd: u.org_used_usd, used_percent: u.org_used_percent }}
+          kind="조직 전체"
+          depth={treeDepth}
+          note={u.below > 0 ? `아래 조직 ${u.below}개가 쓴 금액까지 합쳐요` : undefined}
+          label={`${t.name} 조직 전체`}
+          what="예산"
+          left={above}
+          isOwnLeft={u.org_left_by_id === t.id}
+          onEdit={
+            can('budget.edit', t.id)
+              ? () =>
+                  setDialog(
+                    <LimitForm
+                      title={`${t.name} 조직 전체 예산`}
+                      what="월 예산"
+                      first={u.org_budget_usd}
+                      empty="예산 없음"
+                      hint={`비워 두면 팀마다 정한 예산만 확인해요. 아래 조직까지 이번 달에 이미 ${dollars(u.org_used_usd)}를 썼어요.`}
+                      note="저장하면 다음 요청부터 바로 적용돼요. 예산을 다 쓰면 다음 달까지 이 조직과 아래 팀의 요청을 모두 거절해요."
+                      above={u.org_left_by_id === t.id ? null : above}
+                      onSave={(amount) => consoleApi.setOrgBudget(t.id, amount)}
+                      onClose={close}
+                    />,
+                  )
+              : undefined
+          }
+        />
+      ),
+      hasOwn && (
+        <TreeRow
+          key={`team-${t.id}`}
+          depth={depth}
+          name={isOrg ? `${t.name}이 직접 내는 비용` : t.name}
+          kind="팀"
+          step={step}
+          note={`${ON_LIMIT[t.on_limit][0]}${t.on_limit === 'downgrade' ? ` (${t.low_cost_alias})` : ''} · 분당 ${t.requests_per_minute.toLocaleString('ko-KR')}회, ${shortNumber(t.tokens_per_minute)} 토큰`}
+          used={u.used_usd}
+          limit={t.monthly_budget_usd}
+          percent={percentOf(u)}
+          percentText={u.used_percent === null ? '예산 $0' : `${u.used_percent}%`}
+          meterLabel={`${t.name} 예산 사용률`}
+          left={left}
+          isOwnLeft={left !== above}
+          editLabel={`${t.name} 예산 변경`}
+          onEdit={can('budget.edit', t.id) ? () => setDialog(<TeamLimitDialog team={t} aliases={data.aliases} above={above} onClose={close} />) : undefined}
+        />
+      ),
+      ...own.map((s) => serviceRow(s, depth + 1, left)),
+      hasOwn && (people.length > 0 || t.default_user_limit_usd !== null) && (
+        <Employees
+          key={`people-${t.id}`}
+          team={t}
+          people={people}
+          blocked={people.filter((e) => (tighter(limitLeft(e), left)?.usd ?? 1) <= 0).length}
+          depth={depth + 1}
+          onEditDefault={
+            can('budget.edit', t.id)
+              ? () =>
+                  setDialog(
+                    <LimitForm
+                      title={`${t.name} 팀원 기본 한도`}
+                      first={t.default_user_limit_usd}
+                      empty="한도 없음"
+                      hint="팀원 한 명이 한 달에 쓸 수 있는 금액이에요. 비워 두면 한도가 없어요."
+                      note="한도를 따로 정한 직원에게는 적용하지 않아요. 저장하면 다음 요청부터 바로 적용돼요."
+                      above={left}
+                      onSave={(limit) => consoleApi.setDefaultLimit(t.id, limit)}
+                      onClose={close}
+                    />,
+                  )
+              : undefined
+          }
+        >
+          {(e) => employeeRow(e, depth + 2, left)}
+        </Employees>
+      ),
+    ]
+  }
+
   return (
     <>
       {loaded.error && <Waiting {...loaded} />}
@@ -84,120 +233,31 @@ export function BudgetPage() {
       </dl>
       <section className="card">
         <h2>
-          팀별 예산 <span className="muted">{rows[0] && monthLabel(rows[0].usage.month)}</span>
+          예산과 한도 <span className="muted">{rows[0] && monthLabel(rows[0].usage.month)}</span>
         </h2>
-        <p className="muted">매달 1일 0시에 새로 시작해요. 아직 답변 중인 요청은 들어 있지 않아요.</p>
+        <p className="muted">
+          안쪽으로 들어간 줄은 자기 한도가 남아도, 그 줄을 묶는 팀이나 조직의 예산을 다 쓰면 막혀요. <b>‘때문’</b>이라고 적힌 예산을 올리면 더 쓸 수 있어요.
+        </p>
+        <p className="small muted">매달 1일 0시에 새로 시작해요. 아직 답변 중인 요청은 들어 있지 않아요.</p>
         {rows.length === 0 && <p className="muted home-empty">등록된 팀이 없어요.</p>}
-        <ul className="rows">
-          {rows.map(({ team: t, usage }) => {
-            const step = stepOf(percentOf(usage))
-            return (
-              <li key={t.id} className="team-budget">
-                <span>
-                  <b>{t.name}</b> <Status step={step} />
-                  <span className="small muted policy-note">
-                    {ON_LIMIT[t.on_limit][0]}
-                    {t.on_limit === 'downgrade' && ` (${t.low_cost_alias})`} · 분당 {t.requests_per_minute.toLocaleString('ko-KR')}회, {shortNumber(t.tokens_per_minute)} 토큰
-                  </span>
-                </span>
-                <span>
-                  <span className="row small">
-                    <span>
-                      {dollars(usage.used_usd)} <span className="muted">/ {dollars(t.monthly_budget_usd)}</span>
-                    </span>
-                    <span className={step ? `step-text-${step}` : 'muted'}>{usage.used_percent === null ? '예산 없음' : `${usage.used_percent}%`}</span>
-                  </span>
-                  <Meter percent={percentOf(usage)} step={step} label={`${t.name} 예산 사용률`} />
-                </span>
-                {can('budget.edit', t.id) && (
-                  <button aria-label={`${t.name} 예산 변경`} onClick={() => setTeam(t)}>
-                    변경
-                  </button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+        {rows.length > 0 && <TreeHead />}
+        <ul className="rows budget-tree">{inTree(rows.map((row) => ({ ...row, id: row.team.id, name: row.team.name, parent_id: row.team.parent_id }))).flatMap(({ team: row, depth }) => teamRows(row, depth))}</ul>
       </section>
-      {orgs.length > 0 && (
+      {shared.length > 0 && (
         <section className="card budget-alerts">
           <h2>
-            조직 전체 예산 <span className="muted">{monthLabel(orgs[0].month)}</span>
+            여러 팀이 비용을 내는 서비스 <span className="muted">{monthLabel(rows[0]?.usage.month ?? '')}</span>
           </h2>
-          <p className="muted">아래 조직이 쓴 금액까지 모두 합쳐요. 예산을 넘으면 팀 예산이 남아 있어도 아래 팀의 요청을 모두 거절해요.</p>
-          <ul className="rows">
-            {orgs.map((u) => (
-              <LimitRow
-                key={u.team_id}
-                item={{ name: u.team, limit_usd: u.org_budget_usd, used_usd: u.org_used_usd, used_percent: u.org_used_percent }}
-                note={`아래 조직 ${u.below}개`}
-                label={`${u.team} 조직 전체`}
-                kind="예산"
-                onEdit={can('budget.edit', u.team_id) ? () => setOrg(u) : undefined}
-              />
-            ))}
-          </ul>
+          <p className="muted">질문한 직원의 팀이 비용을 내서 한 팀 아래에 둘 수 없어요. 여기의 한도가 남아도 질문한 직원의 한도나 그 팀의 예산을 다 쓰면 막혀요.</p>
+          <TreeHead />
+          <Rows items={shared} unit="개">
+            {(s) => serviceRow(s, 0, null)}
+          </Rows>
         </section>
       )}
       <section className="card budget-alerts">
-        <h2>
-          서비스별 한도 <span className="muted">{rows[0] && monthLabel(rows[0].usage.month)}</span>
-        </h2>
-        <p className="muted">돈은 팀 예산에서 나가요. 한도는 서비스 하나가 팀 예산을 다 쓰지 않게 막아요. 넘으면 그 서비스만 거절해요.</p>
-        {services.length === 0 && <p className="muted home-empty">등록된 서비스가 없어요. Prism 키를 발급하면 등록돼요.</p>}
-        <Rows items={services} unit="개">
-          {(s) => (
-            <LimitRow
-              key={s.id}
-              item={s}
-              note={`${s.team} · 비용은 ${s.billed_to === 'user_team' || s.name === EMPLOYEE_SERVICE ? '질문한 직원의 팀' : '운영하는 팀'}`}
-              label={`${s.team} ${s.name}`}
-              onEdit={can('budget.edit', s.team_id) ? () => setService(s) : undefined}
-            />
-          )}
-        </Rows>
-      </section>
-      <section className="card budget-alerts">
-        <h2>
-          직원별 한도 <span className="muted">{rows[0] && monthLabel(rows[0].usage.month)}</span>
-        </h2>
-        <p className="muted">한 명이 팀 예산을 다 쓰지 않게 막아요. 비용을 ‘질문한 직원의 팀’이 내는 서비스와 직원용 키로 쓴 금액만 세요.</p>
-        <div className="filters employee-filters">
-          <select aria-label="직원의 팀" value={shownTeam ? employeeTeam : ''} onChange={(event) => setEmployeeTeam(event.target.value)}>
-            <option value="">모든 팀</option>
-            {rows.map(({ team: t }) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          {shownTeam && (
-            <span className="small muted">
-              팀원 기본 한도 {shownTeam.default_user_limit_usd === null ? '없음' : dollars(shownTeam.default_user_limit_usd)}{' '}
-              {can('budget.edit', shownTeam.id) && (
-                <button aria-label={`${shownTeam.name} 팀원 기본 한도 변경`} onClick={() => setDefaultsOf(shownTeam)}>
-                  변경
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-        {shownEmployees.length === 0 && <p className="muted home-empty">팀에 속한 직원이 없어요.</p>}
-        <Rows key={employeeTeam} items={shownEmployees} unit="명">
-          {(e) => (
-            <LimitRow
-              key={e.id}
-              item={e}
-              note={`${e.team} · ${e.employee_no}${e.monthly_limit_usd === null && e.limit_usd !== null ? ' · 팀 기본 한도' : ''}`}
-              label={`${e.name} ${e.employee_no}`}
-              onEdit={can('budget.edit', e.team_id) ? () => setEmployee(e) : undefined}
-            />
-          )}
-        </Rows>
-      </section>
-      <section className="card budget-alerts">
         <h2>예산 알림</h2>
-        <p className="muted">예산의 80%를 넘으면 남겨요. 같은 달에 같은 예산으로는 한 번만 남겨요.</p>
+        <p className="muted">팀 예산의 80%를 넘으면 남겨요. 같은 달에 같은 예산으로는 한 번만 남겨요.</p>
         {alerts.length === 0 && <p className="muted home-empty">알림이 없어요.</p>}
         <Rows items={alerts} unit="건">
           {(a) => (
@@ -213,94 +273,62 @@ export function BudgetPage() {
           )}
         </Rows>
       </section>
-      {team && (
-        <TeamLimitDialog
-          team={team}
-          aliases={data.aliases}
-          onClose={() => {
-            setTeam(null)
-            loaded.retry()
-          }}
-        />
-      )}
-      {service && (
-        <ServiceLimitDialog
-          service={service}
-          onClose={() => {
-            setService(null)
-            loaded.retry()
-          }}
-        />
-      )}
-      {employee && (
-        <LimitForm
-          title={`${employee.name} 한도`}
-          first={employee.monthly_limit_usd}
-          empty={employee.monthly_limit_usd === null && employee.limit_usd !== null ? `팀 기본 한도 ${dollars(employee.limit_usd)}` : '따로 정하지 않음'}
-          hint={`비워 두면 ${employee.team}의 팀원 기본 한도를 써요. 이번 달에 이미 ${dollars(employee.used_usd)}를 썼어요.`}
-          note="저장하면 다음 요청부터 바로 적용돼요. 한도를 다 쓰면 다음 달까지 이 직원의 요청만 거절해요."
-          onSave={(limit) => consoleApi.setEmployeeLimit(employee, limit)}
-          onClose={() => {
-            setEmployee(null)
-            loaded.retry()
-          }}
-        />
-      )}
-      {org && (
-        <LimitForm
-          title={`${org.team} 조직 전체 예산`}
-          what="월 예산"
-          first={org.org_budget_usd}
-          empty="예산 없음"
-          hint={`비워 두면 팀마다 정한 예산만 확인해요. 아래 조직까지 이번 달에 이미 ${dollars(org.org_used_usd)}를 썼어요.`}
-          note="저장하면 다음 요청부터 바로 적용돼요. 예산을 다 쓰면 다음 달까지 아래 팀의 요청을 모두 거절해요."
-          onSave={(budget) => consoleApi.setOrgBudget(org.team_id, budget)}
-          onClose={() => {
-            setOrg(null)
-            loaded.retry()
-          }}
-        />
-      )}
-      {defaultsOf && (
-        <LimitForm
-          title={`${defaultsOf.name} 팀원 기본 한도`}
-          first={defaultsOf.default_user_limit_usd}
-          empty="한도 없음"
-          hint="팀원 한 명이 한 달에 쓸 수 있는 금액이에요. 비워 두면 한도가 없어요."
-          note="한도를 따로 정한 직원에게는 적용하지 않아요. 저장하면 다음 요청부터 바로 적용돼요."
-          onSave={(limit) => consoleApi.setDefaultLimit(defaultsOf.id, limit)}
-          onClose={() => {
-            setDefaultsOf(null)
-            loaded.retry()
-          }}
-        />
-      )}
+      {dialog}
     </>
   )
 }
 
-/** 한도와 이번 달 사용액 한 줄. 조직, 서비스, 직원이 함께 쓴다 */
-function LimitRow({ item, note, label, kind = '한도', onEdit }: { item: Limited; note: string; label: string; kind?: '한도' | '예산'; onEdit?: () => void }) {
-  const limit = limitOf(item)
-  const used = limitPercent(item)
-  const step = stepOf(used ?? 0)
+const TreeHead = () => (
+  <div className="budget-line budget-head small muted" aria-hidden>
+    <span>이름</span>
+    <span>쓴 금액 / 정한 금액</span>
+    <span>더 쓸 수 있는 금액</span>
+  </div>
+)
+
+type TreeRowProps = {
+  depth: number
+  name: string
+  kind: string
+  step: ReturnType<typeof stepOf>
+  note?: string
+  used: string
+  limit: string | null
+  percent: number | null
+  percentText: string
+  meterLabel: string
+  left: Left
+  /** 더 쓸 수 있는 금액을 이 줄의 예산이나 한도가 정하는지. 아니면 무엇 때문인지 적는다 */
+  isOwnLeft: boolean
+  /** 이 줄과 위에서 막는 것이 없을 때 적는 말 */
+  freeText?: string
+  editLabel: string
+  onEdit?: () => void
+}
+/** 예산이나 한도 한 줄. 조직, 팀, 서비스, 직원이 함께 쓴다 */
+function TreeRow({ depth, name, kind, step, note, used, limit, percent, percentText, meterLabel, left, isOwnLeft, freeText = '제한 없음', editLabel, onEdit }: TreeRowProps) {
   return (
-    <li className="team-budget">
-      <span>
-        <b>{item.name}</b> <Status step={step} />
-        <span className="small muted policy-note">{note}</span>
+    <li className="budget-line">
+      <span style={{ paddingLeft: depth * 20 }}>
+        <b>{name}</b> <span className="tag">{kind}</span> <Status step={step} />
+        {note && <span className="small muted policy-note">{note}</span>}
       </span>
       <span>
         <span className="row small">
           <span>
-            {dollars(item.used_usd)} {limit !== null && <span className="muted">/ {dollars(limit)}</span>}
+            {dollars(used)} {limit !== null && <span className="muted">/ {dollars(limit)}</span>}
           </span>
-          <span className={step ? `step-text-${step}` : 'muted'}>{used === null ? `${kind} 없음` : item.used_percent === null ? `${kind} $0` : `${used}%`}</span>
+          <span className={step ? `step-text-${step}` : 'muted'}>{percentText}</span>
         </span>
-        <Meter percent={used} step={step} label={`${label} ${kind} 사용률`} />
+        <Meter percent={percent} step={step} label={meterLabel} />
+      </span>
+      <span className="budget-left">
+        <span className="hidden-text">더 쓸 수 있는 금액 </span>
+        {left === null ? <span className="muted">{freeText}</span> : left.usd <= 0 ? <b className="over">막힘</b> : <b>{dollars(left.usd)}</b>}
+        {left && !isOwnLeft && <span className={`small ${limit === null && left.usd > 0 ? 'muted' : 'budget-reason'}`}>{left.usd <= 0 ? `${left.by}을 다 썼어요` : `${left.by} 때문`}</span>}
       </span>
       {onEdit && (
-        <button aria-label={`${label} ${kind} 변경`} onClick={onEdit}>
+        <button aria-label={editLabel} onClick={onEdit}>
           변경
         </button>
       )}
@@ -308,9 +336,74 @@ function LimitRow({ item, note, label, kind = '한도', onEdit }: { item: Limite
   )
 }
 
+type LimitRowProps = { item: Limited; kind: string; depth: number; note?: string; label: string; freeText?: string; what?: '한도' | '예산'; onEdit?: () => void } & ({ above: Left } | { left: Left; isOwnLeft: boolean })
+/** 비워 둘 수 있는 한도 한 줄. 조직 전체는 위 조직까지 계산한 값을 서버가 보내므로 left를 그대로 준다 */
+function LimitRow({ item, kind, depth, note, label, freeText, what = '한도', onEdit, ...rest }: LimitRowProps) {
+  const percent = limitPercent(item)
+  const left = 'left' in rest ? rest.left : tighter(limitLeft(item), rest.above)
+  return (
+    <TreeRow
+      depth={depth}
+      name={item.name}
+      kind={kind}
+      step={stepOf(percent ?? 0)}
+      note={note}
+      used={item.used_usd}
+      limit={limitOf(item)}
+      percent={percent}
+      percentText={percent === null ? `${what} 없음` : item.used_percent === null ? `${what} $0` : `${percent}%`}
+      meterLabel={`${label} ${what} 사용률`}
+      left={left}
+      isOwnLeft={'left' in rest ? rest.isOwnLeft : left !== rest.above}
+      freeText={freeText}
+      editLabel={`${label} ${what} 변경`}
+      onEdit={onEdit}
+    />
+  )
+}
+
+/** 팀의 직원은 많을 수 있어 접어 두고, 누르면 편다 */
+function Employees({ team, people, blocked, depth, onEditDefault, children }: { team: Team; people: EmployeeUsage[]; blocked: number; depth: number; onEditDefault?: () => void; children: (e: EmployeeUsage) => ReactNode }) {
+  const [isOpen, setIsOpen] = useState(false)
+  return (
+    <li>
+      <div className="budget-people" style={{ paddingLeft: depth * 20 }}>
+        <button aria-expanded={isOpen} aria-label={`${team.name} 직원 ${people.length}명`} onClick={() => setIsOpen(!isOpen)}>
+          직원 {people.length}명 {isOpen ? '접기' : '보기'}
+        </button>
+        {blocked > 0 && <span className="small over">{blocked}명 막힘</span>}
+        <span className="small muted">팀원 기본 한도 {team.default_user_limit_usd === null ? '없음' : dollars(team.default_user_limit_usd)}</span>
+        {onEditDefault && (
+          <button aria-label={`${team.name} 팀원 기본 한도 변경`} onClick={onEditDefault}>
+            기본 한도 변경
+          </button>
+        )}
+      </div>
+      {isOpen && (
+        <>
+          <p className="small muted" style={{ paddingLeft: depth * 20 }}>
+            직원 한도는 ‘질문한 직원의 팀’이 비용을 내는 서비스와 직원용 키로 쓴 금액만 세요.
+          </p>
+          <Rows items={people} unit="명">
+            {children}
+          </Rows>
+        </>
+      )}
+    </li>
+  )
+}
+
+/** 위에 있는 예산이 얼마나 남았는지. 이 금액만 올려서는 더 쓸 수 없다는 것을 정하기 전에 알려준다 */
+const AboveNote = ({ above }: { above: Left }) =>
+  above && (
+    <p className="notice small budget-above">
+      {above.usd > 0 ? `위에 있는 ${above.by}이 ${dollars(above.usd)} 남았어요. 여기서 더 크게 정해도 그만큼만 더 쓸 수 있어요.` : `위에 있는 ${above.by}을 이미 다 썼어요. 그 예산을 올려야 다시 쓸 수 있어요.`}
+    </p>
+  )
+
 const BUDGET_PATTERN = /^\d{1,7}(\.\d{1,6})?$/
 
-function ServiceLimitDialog({ service, onClose }: { service: Service; onClose: () => void }) {
+function ServiceLimitDialog({ service, above, onClose }: { service: Service; above: Left; onClose: () => void }) {
   const [billedTo, setBilledTo] = useState(service.billed_to)
   return (
     <LimitForm
@@ -319,6 +412,7 @@ function ServiceLimitDialog({ service, onClose }: { service: Service; onClose: (
       empty="한도 없음"
       hint={`비워 두면 팀 예산만 확인해요. 이번 달에 이미 ${dollars(service.used_usd)}를 썼어요.`}
       note="저장하면 다음 요청부터 바로 적용돼요. 한도를 다 쓰면 다음 달까지 이 서비스의 요청만 거절해요."
+      above={above}
       onSave={async (limit) => {
         if (billedTo !== service.billed_to) await consoleApi.setBilling(service, billedTo)
         await consoleApi.setServiceLimit(service, limit)
@@ -343,7 +437,7 @@ function ServiceLimitDialog({ service, onClose }: { service: Service; onClose: (
 }
 
 /** 월 한도 하나를 정하는 창. 비워 두면 null을 보낸다 */
-function LimitForm({ title, what = '월 한도', first, empty, hint, note, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
+function LimitForm({ title, what = '월 한도', first, empty, hint, note, above, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; above: Left; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [limit, setLimit] = useState(first === null ? '' : String(Number(first)))
   const { isSending, error, setError, send } = useSend()
@@ -368,6 +462,7 @@ function LimitForm({ title, what = '월 한도', first, empty, hint, note, onSav
           <span className="small muted">{hint}</span>
         </label>
         {children}
+        <AboveNote above={above} />
         <p className="small muted">{note}</p>
         {error && (
           <p role="alert" className="notice danger">
@@ -387,7 +482,7 @@ function LimitForm({ title, what = '월 한도', first, empty, hint, note, onSav
   )
 }
 
-function TeamLimitDialog({ team, aliases, onClose }: { team: Team; aliases: Alias[]; onClose: () => void }) {
+function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team; aliases: Alias[]; above: Left; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [budget, setBudget] = useState(String(Number(team.monthly_budget_usd)))
   const [onLimit, setOnLimit] = useState(team.on_limit)
@@ -456,6 +551,7 @@ function TeamLimitDialog({ team, aliases, onClose }: { team: Team; aliases: Alia
             <input inputMode="numeric" value={tokens} onChange={(event) => setTokens(event.target.value.trim())} />
           </label>
         </div>
+        <AboveNote above={above} />
         <p className="small muted">분당 한도는 팀의 모든 서비스가 함께 써요. 저장하면 다음 요청부터 바로 적용돼요.</p>
         {error && (
           <p role="alert" className="notice danger">

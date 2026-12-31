@@ -1,12 +1,13 @@
 import { Plus } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { BUDGET_PAGE } from './BudgetPage'
-import { consoleApi, type Team } from './consoleApi'
+import { consoleApi } from './consoleApi'
 import { exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, ifCan, isAdmin } from './login'
 import { pageLink } from './menu'
+import { inTree, type Place } from './orgTree'
 
 export const TEAM_PAGE = '조직/조직관리'
 
@@ -17,15 +18,6 @@ const load = async () => {
     requests: usage.find((u) => u.team_id === team.id)?.requests ?? 0,
     services: new Set(keys.filter((key) => key.team_id === team.id && (key.status === '사용 중' || key.status === '교체됨')).map((key) => key.name)).size,
   }))
-}
-
-type Place = Pick<Team, 'id' | 'name' | 'parent_id'>
-/** 위 조직 바로 아래에 그 팀들이 오게 늘어놓는다. 위 조직을 볼 수 없으면 맨 위에 둔다 */
-function inTree<T extends Place>(teams: T[]): { team: T; depth: number }[] {
-  const ids = new Set(teams.map(({ id }) => id))
-  const under = (parent: number | null, depth: number): { team: T; depth: number }[] =>
-    teams.filter((t) => (t.parent_id !== null && ids.has(t.parent_id) ? t.parent_id : null) === parent).flatMap((team) => [{ team, depth }, ...under(team.id, depth + 1)])
-  return under(null, 0)
 }
 
 /** 팀 목록과 등록. 예산과 키는 팀마다 따로 정한다 */
