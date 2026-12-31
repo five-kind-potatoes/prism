@@ -25,7 +25,7 @@ func newTestLimits(t *testing.T) (*sharedLimits, *miniredis.Miniredis) {
 }
 
 func testCaller(budget money) caller {
-	return caller{KeyID: 1, TeamID: 2, Limits: limits{
+	return caller{KeyID: 1, OwnerID: 2, Limits: limits{
 		Budget: budget, OnLimit: onLimitBlock, TeamRPM: 1000, TeamTPM: 1_000_000, KeyRPM: 1000, KeyTPM: 1_000_000,
 	}}
 }
@@ -97,7 +97,7 @@ func TestTemporaryLimits(t *testing.T) {
 		t.Errorf("임시 한도를 넘은 요청 = %v", err)
 	}
 	other := c
-	other.TeamID = 3
+	other.OwnerID = 3
 	if _, err := l.take(t.Context(), other, 1); err != nil {
 		t.Errorf("다른 팀이 거부됐다: %v", err)
 	}

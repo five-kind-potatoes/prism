@@ -42,11 +42,12 @@ func (l limits) budgetCap(cheaper bool) money {
 func (l limits) blocks() bool { return l.OnLimit == onLimitBlock || l.OnLimit == onLimitDowngrade }
 
 // hasCap은 지켜야 할 금액이 하나라도 있는지 알려준다. 있으면 최대 비용을 알 수 없는 요청은 받지 않는다.
-func (l limits) hasCap() bool { return l.blocks() || l.Service != nil }
+func (l limits) hasCap() bool { return l.blocks() || l.Service != nil || l.Employee != nil }
 
 var (
-	errOverBudget  = errors.New("팀 예산 초과")
-	errOverService = errors.New("서비스 한도 초과")
+	errOverBudget   = errors.New("팀 예산 초과")
+	errOverService  = errors.New("서비스 한도 초과")
+	errOverEmployee = errors.New("직원 한도 초과")
 )
 
 // hold는 요청 하나를 위해 DB에 예약한 금액이다. 요청이 끝나면 settle로 정산한다.
@@ -58,9 +59,9 @@ type hold struct {
 	month  time.Time // 예약한 달. 답변 도중 달이 바뀌어도 시작한 달에서 정산한다
 }
 
-// budget은 팀의 예산과 서비스의 한도를 확인하고 정산한다. 테스트에서는 가짜를 넣는다.
+// budget은 팀의 예산과 서비스, 직원의 한도를 확인하고 정산한다. 테스트에서는 가짜를 넣는다.
 type budget interface {
-	// reserve는 LLM을 부르기 전에 최대 비용을 예약한다. 팀이 쓴 금액과 예약을 더해 most를 넘으면 errOverBudget, 서비스 한도를 넘으면 errOverService다.
+	// reserve는 LLM을 부르기 전에 최대 비용을 예약한다. 팀이 쓴 금액과 예약을 더해 most를 넘으면 errOverBudget, 서비스 한도를 넘으면 errOverService, 직원 한도를 이미 다 썼으면 errOverEmployee다.
 	reserve(ctx context.Context, e *requestLog, amount, most money) (*hold, error)
 	// extend는 재시도나 대체 API 때문에 금액이 더 필요할 때 더 예약한다.
 	extend(ctx context.Context, h *hold, more, most money) error
@@ -93,17 +94,17 @@ func (b *dbBudget) reserve(ctx context.Context, e *requestLog, amount, most mone
 	defer cancel()
 	h := &hold{Amount: amount, id: e.ID, caller: e.Caller, month: monthOf(time.Now())}
 	take := func(tx pgx.Tx) error {
-		if err := h.add(ctx, tx, amount, most); err != nil {
+		if err := h.add(ctx, tx, amount, most, true); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO budget_holds (id, team_id, service_id, month, amount_usd, api_key_id, model_alias, is_streaming, task_name, prompt_version, user_id,
-				requested_alias, route_reason)
+				requested_alias, route_reason, account_id)
 			VALUES ($1, $2, NULLIF($3::bigint, 0), $4::date, $5::numeric, $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
-				NULLIF($12, ''), NULLIF($13, ''))`,
+				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14::bigint, 0))`,
 			e.ID, e.Caller.TeamID, e.Caller.ServiceID, h.day(), amount.String(),
 			e.Caller.KeyID, e.Alias, e.Stream, e.Prism.Task, e.Prism.PromptVersion, e.Prism.User,
-			e.Requested, e.RouteReason)
+			e.Requested, e.RouteReason, e.Caller.AccountID)
 		return err
 	}
 	err := pgx.BeginFunc(ctx, b.db, take)
@@ -122,16 +123,27 @@ var errNoBook = errors.New("이번 달 장부가 없음")
 
 func (h *hold) day() string { return h.month.Format(time.DateOnly) }
 
-// add는 서비스와 팀의 장부에 예약을 더하고, 하나라도 한도를 넘으면 오류를 돌려준다. 그러면 트랜잭션이 모두 취소된다.
-// 장부의 줄은 settle과 sweep에서도 항상 서비스 → 팀 순서로 잠근다. 순서가 다르면 서로 기다리다 멈춘다.
-// 줄을 잠근 뒤의 금액으로 확인하므로, 동시에 와도 한도를 넘지 않는다.
-func (h *hold) add(ctx context.Context, tx pgx.Tx, amount, most money) error {
+// add는 직원, 서비스, 팀의 장부에 예약을 더하고, 하나라도 한도를 넘으면 오류를 돌려준다. 그러면 트랜잭션이 모두 취소된다.
+// 장부의 줄은 settle과 sweep에서도 항상 직원 → 서비스 → 팀 순서로 잠근다. 순서가 다르면 서로 기다리다 멈춘다.
+// 줄을 잠근 뒤의 금액으로 확인하므로, 동시에 와도 팀 예산과 서비스 한도를 넘지 않는다.
+// 직원 한도는 작아서, 최대 비용까지 들어가는지 보면 돈이 남아도 막힌다. 그래서 요청을 시작할 때 남은 금액이 있는지만 본다.
+// 마지막 요청 하나만큼은 한도를 넘을 수 있다.
+func (h *hold) add(ctx context.Context, tx pgx.Tx, amount, most money, isStart bool) error {
 	c := h.caller
-	serviceMost := noCap
+	employeeMost, serviceMost := noCap, noCap
+	if c.Limits.Employee != nil && isStart {
+		employeeMost = *c.Limits.Employee
+	}
 	if c.Limits.Service != nil {
 		serviceMost = *c.Limits.Service
 	}
-	books := &pgx.Batch{} // 두 문장을 한 번에 보내 줄을 잠그는 시간을 줄인다
+	books := &pgx.Batch{} // 여러 문장을 한 번에 보내 줄을 잠그는 시간을 줄인다
+	if c.AccountID != 0 {
+		books.Queue(`
+			UPDATE account_budget_months SET held_usd = held_usd + $3::numeric
+			WHERE account_id = $1 AND month = $2::date
+			RETURNING spent_usd + held_usd - $3::numeric < $4::numeric`, c.AccountID, h.day(), amount.String(), employeeMost.String())
+	}
 	if c.ServiceID != 0 {
 		books.Queue(`
 			UPDATE service_budget_months SET held_usd = held_usd + $3::numeric
@@ -157,6 +169,11 @@ func (h *hold) add(ctx context.Context, tx pgx.Tx, amount, most money) error {
 		}
 		return nil
 	}
+	if c.AccountID != 0 {
+		if err := fits(errOverEmployee); err != nil {
+			return err
+		}
+	}
 	if c.ServiceID != 0 {
 		if err := fits(errOverService); err != nil {
 			return err
@@ -171,6 +188,17 @@ func (h *hold) add(ctx context.Context, tx pgx.Tx, amount, most money) error {
 // open은 이번 달 장부를 만든다. 이미 끝난 요청의 금액부터 시작한다. 다른 서버가 먼저 만들었으면 그대로 둔다.
 func (b *dbBudget) open(ctx context.Context, h *hold) error {
 	end := h.month.AddDate(0, 1, 0)
+	if h.caller.AccountID != 0 {
+		if _, err := b.db.Exec(ctx, `
+			INSERT INTO account_budget_months (account_id, month, spent_usd)
+			SELECT $1, $2::date, (
+				SELECT COALESCE(sum(budget_usd), 0) FROM request_logs
+				WHERE account_id = $1 AND created_at >= $3 AND created_at < $4
+			)
+			ON CONFLICT DO NOTHING`, h.caller.AccountID, h.day(), h.month, end); err != nil {
+			return err
+		}
+	}
 	if h.caller.ServiceID != 0 {
 		if _, err := b.db.Exec(ctx, `
 			INSERT INTO service_budget_months (service_id, month, spent_usd)
@@ -196,7 +224,7 @@ func (b *dbBudget) extend(ctx context.Context, h *hold, more, most money) error 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, b.db, func(tx pgx.Tx) error {
-		if err := h.add(ctx, tx, more, most); err != nil {
+		if err := h.add(ctx, tx, more, most, false); err != nil {
 			return err
 		}
 		done, err := tx.Exec(ctx, `UPDATE budget_holds SET amount_usd = amount_usd + $2::numeric WHERE id = $1`, h.id, more.String())
@@ -214,7 +242,7 @@ func (b *dbBudget) extend(ctx context.Context, h *hold, more, most money) error 
 
 // budgetError는 한도를 넘은 것과 확인하지 못한 것을 구분한다.
 func budgetError(team int64, err error) error {
-	if errors.Is(err, errOverBudget) || errors.Is(err, errOverService) {
+	if errors.Is(err, errOverBudget) || errors.Is(err, errOverService) || errors.Is(err, errOverEmployee) {
 		return err
 	}
 	return limitsDown(team, err)
@@ -238,8 +266,8 @@ func (b *dbBudget) settle(ctx context.Context, h *hold, charged money, e *reques
 		}
 		var done finished
 		if err := tx.QueryRow(ctx, `DELETE FROM budget_holds WHERE id = $1
-			RETURNING COALESCE(service_id, 0), team_id, month, amount_usd::text`, h.id,
-		).Scan(&done.service, &done.team, &done.month, &done.held); err != nil {
+			RETURNING COALESCE(account_id, 0), COALESCE(service_id, 0), team_id, month, amount_usd::text`, h.id,
+		).Scan(&done.account, &done.service, &done.team, &done.month, &done.held); err != nil {
 			return err
 		}
 		done.spent = charged.String()
@@ -256,13 +284,20 @@ func (b *dbBudget) settle(ctx context.Context, h *hold, charged money, e *reques
 
 // finished는 끝난 예약이다. 금액은 DB의 numeric을 글자 그대로 옮긴다.
 type finished struct {
-	service, team int64 // service가 0이면 서비스 장부에는 예약하지 않았다
-	month         time.Time
-	held, spent   string
+	account, service, team int64 // account나 service가 0이면 그 장부에는 예약하지 않았다
+	month                  time.Time
+	held, spent            string
 }
 
 // close는 장부에서 예약을 풀고 쓴 금액을 더한다. add와 같은 순서로 잠근다. 팀이 이번 달 쓴 금액을 돌려준다.
 func (f finished) close(ctx context.Context, tx pgx.Tx) (teamSpent money, err error) {
+	if f.account != 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE account_budget_months SET held_usd = held_usd - $3::numeric, spent_usd = spent_usd + $4::numeric
+			WHERE account_id = $1 AND month = $2`, f.account, f.month, f.held, f.spent); err != nil {
+			return 0, err
+		}
+	}
 	if f.service != 0 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE service_budget_months SET held_usd = held_usd - $3::numeric, spent_usd = spent_usd + $4::numeric
@@ -309,13 +344,13 @@ func (b *dbBudget) sweep(ctx context.Context) (n int, err error) {
 					) RETURNING *
 				), logged AS (
 					INSERT INTO request_logs (id, team_id, api_key_id, task_name, prompt_version, user_id, model_alias,
-						is_streaming, status_code, error_code, latency_ms, budget_usd, created_at, requested_alias, route_reason)
+						is_streaming, status_code, error_code, latency_ms, budget_usd, created_at, requested_alias, route_reason, account_id)
 					SELECT id, team_id, api_key_id, task_name, prompt_version, user_id, model_alias,
-						is_streaming, 500, 'server_stopped', 0, amount_usd, created_at, requested_alias, route_reason
+						is_streaming, 500, 'server_stopped', 0, amount_usd, created_at, requested_alias, route_reason, account_id
 					FROM gone
 				)
-				SELECT COALESCE(service_id, 0), team_id, month, amount_usd::text FROM gone`, holdExpires.Seconds(),
-			).Scan(&gone.service, &gone.team, &gone.month, &gone.held); err != nil {
+				SELECT COALESCE(account_id, 0), COALESCE(service_id, 0), team_id, month, amount_usd::text FROM gone`, holdExpires.Seconds(),
+			).Scan(&gone.account, &gone.service, &gone.team, &gone.month, &gone.held); err != nil {
 				return err
 			}
 			gone.spent = gone.held

@@ -1,10 +1,10 @@
 import { Check, ChevronLeft, Copy } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { addDays, shortNumber, today } from './format'
-import { type Alias, consoleApi, ConsoleError, type KeyLimits, type Team } from './consoleApi'
+import { type Alias, consoleApi, ConsoleError, type EmployeeUsage, type KeyLimits, type Team } from './consoleApi'
 import { Secret, useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { can } from './login'
+import { can, ifCan } from './login'
 import { buildResetCommand, buildSetupCommand, defaultGatewayUrl, defaultOs, type OsKind, type ToolKind } from './toolSetup'
 
 const DAYS = [30, 90, 180, 365]
@@ -17,8 +17,8 @@ const toNumber = (text: string) => Number(text.replace(/\D/g, '').slice(0, 9))
 /** 키 발급 화면. teamName은 목록에서 고른 팀이고, 고르지 않았으면 비어 있다 */
 export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () => void }) {
   const loaded = useLoad(async () => {
-    const [teams, aliases] = await Promise.all([consoleApi.teams(), consoleApi.aliases()])
-    return { teams: teams.filter(({ id }) => can('key.edit', id)), aliases }
+    const [teams, aliases, employees] = await Promise.all([consoleApi.teams(), consoleApi.aliases(), ifCan('budget.view', consoleApi.employeeLimits, [])])
+    return { teams: teams.filter(({ id }) => can('key.edit', id)), aliases, employees }
   })
   const teams = loaded.data?.teams ?? []
   const sending = useSend() // 보내는 동안 나가면 키 원문을 볼 수 없어서 뒤로 가기도 잠근다
@@ -32,15 +32,17 @@ export function IssueForm({ teamName, onBack }: { teamName: string; onBack: () =
       ) : teams.length === 0 ? (
         <p className="muted home-empty">등록된 팀이 없어요. 팀을 먼저 등록해 주세요.</p>
       ) : (
-        <Form teams={teams} all={loaded.data.aliases} firstTeam={teams.find(({ name }) => name === teamName) ?? teams[0]} sending={sending} onBack={onBack} />
+        <Form teams={teams} all={loaded.data.aliases} employees={loaded.data.employees} firstTeam={teams.find(({ name }) => name === teamName) ?? teams[0]} sending={sending} onBack={onBack} />
       )}
     </>
   )
 }
 
-function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: Alias[]; firstTeam: Team; sending: ReturnType<typeof useSend>; onBack: () => void }) {
+function Form({ teams, all, employees, firstTeam, sending, onBack }: { teams: Team[]; all: Alias[]; employees: EmployeeUsage[]; firstTeam: Team; sending: ReturnType<typeof useSend>; onBack: () => void }) {
   const [team, setTeam] = useState(firstTeam)
+  const [isService, setIsService] = useState(true)
   const [service, setService] = useState('')
+  const [accountId, setAccountId] = useState(0)
   const [days, setDays] = useState(90)
   const [isOwnDays, setIsOwnDays] = useState(false)
   const [isAll, setIsAll] = useState(true)
@@ -51,18 +53,21 @@ function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: 
 
   const limits = own ?? BASE_LIMITS
   const aliases = all.map(({ alias }) => alias).filter((alias) => isAll || picked.includes(alias))
-  const name = service.trim()
+  const members = employees.filter((e) => e.team_id === team.id)
+  const owner = members.find(({ id }) => id === accountId)
+  // 직원용 키는 직원마다 하나씩 만들어, 사번으로 이름이 겹치지 않게 한다
+  const name = isService ? service.trim() : owner ? `${owner.name} (${owner.employee_no})` : ''
   const isDaysOk = days >= 1 && days <= MOST_DAYS
 
   function issue(event: FormEvent) {
     event.preventDefault()
-    if (!name) return setError('서비스 이름을 입력해 주세요')
+    if (!name) return setError(isService ? '서비스 이름을 입력해 주세요' : '키를 쓸 직원을 골라 주세요')
     if (!isDaysOk) return setError(`사용 기간은 1일부터 ${MOST_DAYS.toLocaleString('ko-KR')}일까지 정할 수 있어요`)
     if (!isAll && aliases.length === 0) return setError('사용할 모델 별칭을 하나 이상 골라 주세요')
     if (limits.requests_per_minute < 1 || limits.tokens_per_minute < 1) return setError('분당 한도는 1 이상이어야 해요')
     void send(async () => {
-      const key = await consoleApi.issueKey(team.id, { name, expires_in_days: days, allowed_aliases: isAll ? null : aliases }).catch((reason: unknown) => {
-        if (reason instanceof ConsoleError && reason.status === 409) throw new Error('이 팀에 같은 이름의 키가 있어요. 목록에서 그 키를 교체해 주세요')
+      const key = await consoleApi.issueKey(team.id, { name, ...(!isService && { account_id: accountId }), expires_in_days: days, allowed_aliases: isAll ? null : aliases }).catch((reason: unknown) => {
+        if (reason instanceof ConsoleError && reason.status === 409) throw new Error(isService ? '이 팀에 같은 이름의 키가 있어요. 목록에서 그 키를 교체해 주세요' : '이 직원의 키가 이미 있어요. 목록에서 그 키를 교체해 주세요')
         throw reason
       })
       // 키는 이미 발급됐고 원문은 다시 볼 수 없으므로, 한도를 저장하지 못해도 원문은 꼭 보여준다
@@ -74,7 +79,8 @@ function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: 
     <>
       <form className="issue" onSubmit={issue} onChange={() => setError('')}>
         <div className="issue-main">
-          <Part title="사용처" note="키를 쓸 서비스예요. 요청 기록과 비용이 이 팀과 서비스로 쌓여요. 전에 쓰던 이름을 넣으면 그 서비스의 사용액과 한도가 이어져요.">
+          <Part title="사용처" note={isService ? '키를 쓸 서비스예요. 요청 기록과 비용이 이 서비스로 쌓여요. 전에 쓰던 이름을 넣으면 그 서비스의 사용액과 한도가 이어져요.' : '키를 쓸 직원이에요. 이 키로 쓴 금액은 직원의 팀 예산에서 나가고, 직원 한도에도 들어가요.'}>
+            <Choice name="target" isFirst={isService} onPick={setIsService} labels={['서비스', '직원']} notes={['챗봇처럼 여러 사람이 쓰는 프로그램', 'Claude Code처럼 한 사람이 쓰는 도구']} />
             <div className="policy-pair">
               <label>
                 팀
@@ -86,10 +92,25 @@ function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: 
                   ))}
                 </select>
               </label>
-              <label>
-                서비스 이름
-                <input autoFocus value={service} maxLength={100} placeholder="예: 사내 규정 챗봇" onChange={(event) => setService(event.target.value)} />
-              </label>
+              {isService ? (
+                <label>
+                  서비스 이름
+                  <input autoFocus value={service} maxLength={100} placeholder="예: 사내 규정 챗봇" onChange={(event) => setService(event.target.value)} />
+                </label>
+              ) : (
+                <label>
+                  직원
+                  <select value={owner?.id ?? 0} onChange={(event) => setAccountId(Number(event.target.value))}>
+                    <option value={0}>{members.length === 0 ? '고를 수 있는 직원 없음' : '선택'}</option>
+                    {members.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name} ({e.employee_no})
+                      </option>
+                    ))}
+                  </select>
+                  {!can('budget.view', team.id) && <span className="small muted">직원을 고르려면 이 팀의 예산을 볼 권한이 필요해요.</span>}
+                </label>
+              )}
             </div>
           </Part>
           <Part title="사용 기간" note="기간이 끝나면 이 키로 온 요청을 거절해요. 끝나기 전에 새 키로 교체할 수 있어요.">
@@ -161,7 +182,7 @@ function Form({ teams, all, firstTeam, sending, onBack }: { teams: Team[]; all: 
         <section className="card issue-summary" aria-label="발급 내용">
           <h2>발급 내용</h2>
           <dl>
-            <Fact label="서비스">{name || '-'}</Fact>
+            <Fact label={isService ? '서비스' : '직원'}>{name || '-'}</Fact>
             <Fact label="팀">{team.name}</Fact>
             <Fact label="만료일">{isDaysOk ? addDays(today(), days) : '-'}</Fact>
             <Fact label="모델 별칭">{isAll ? '모든 별칭' : aliases.join(', ') || '-'}</Fact>

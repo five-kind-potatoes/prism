@@ -76,6 +76,7 @@ func main() {
 		pickAlias:       newHTTPRouterFromEnv(),
 		limits:          limits,
 		budget:          budget,
+		findEmployee:    findEmployeeInDB(db),
 		save:            saveLogInDB(db),
 		timeout:         maxRequestTime,
 		firstTokenLimit: firstTokenLimit,

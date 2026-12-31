@@ -510,6 +510,51 @@ check("키를 교체해도 서비스 한도가 이어짐", ask(rotated["key"], "
 set_service_limit(None)
 check("한도를 없애면 다시 답변", ask(rotated["key"], "안녕하세요")[0] == 200)
 
+# 질문한 직원의 팀이 비용을 내는 서비스
+def put(path, body):
+    status, _, text, _ = call(f"{CONSOLE}{path}", ADMIN_TOKEN, body, "PUT")
+    assert status == 200, text
+    return json.loads(text)
+
+
+def hire(team):
+    number = f"e2e-{time.time_ns()}"
+    body = {"employee_no": number, "name": "시험 직원", "team_id": team}
+    return json.loads(call(f"{CONSOLE}/accounts", ADMIN_TOKEN, body)[2]) | {"no": number}
+
+
+owner_id, issued = new_team()
+team_id, _ = new_team()
+service = next(s for s in json.loads(call(f"{CONSOLE}/services", ADMIN_TOKEN)[2]) if s["team_id"] == owner_id)
+put(f"/services/{service['id']}/billing", {"billed_to": "user_team"})
+first, second = hire(team_id), hire(team_id)
+status, request_id, body, _ = ask(issued["key"], "안녕하세요", prism={"user": first["no"]})
+log = find_log(request_id)
+check(
+    "비용은 질문한 직원의 팀이 냄",
+    status == 200 and float(usage(team_id)["used_usd"]) == float(log["budget_usd"]) > 0 == float(usage(owner_id)["used_usd"]),
+    body,
+)
+status, _, body, _ = ask(issued["key"], "안녕하세요", prism={})
+check("사번이 없으면 거부", (status, code(body)) == (400, "employee_required"), body)
+status, _, body, _ = ask(issued["key"], "안녕하세요", prism={"user": "e2e-nobody"})
+check("명단에 없는 직원은 거부", (status, code(body)) == (403, "employee_not_found"), body)
+
+put(f"/teams/{team_id}/employees/{first['id']}/limit", {"monthly_limit_usd": 0})
+status, _, body, _ = ask(issued["key"], "안녕하세요", prism={"user": first["no"]})
+check("한도를 넘은 직원만 거부", (status, code(body)) == (402, "employee_limit_exceeded"), body)
+check("같은 팀의 다른 직원은 계속 답변", ask(issued["key"], "안녕하세요", prism={"user": second["no"]})[0] == 200)
+own = {"name": "시험 노트북", "account_id": first["id"]}
+own = json.loads(call(f"{CONSOLE}/teams/{team_id}/keys", ADMIN_TOKEN, own)[2])["key"]
+status, _, body, _ = call(f"{GATEWAY}/v1/responses", own, {"model": "prism-fake", "input": "안녕하세요"})
+check("직원용 키도 같은 한도로 거부", (status, code(body)) == (402, "employee_limit_exceeded"), body)
+put(f"/teams/{team_id}/employees/{first['id']}/limit", {"monthly_limit_usd": None})
+status, request_id, body, _ = ask(own, "안녕하세요", prism={"user": second["no"]})
+check("직원용 키는 적힌 사번 대신 주인으로 기록", status == 200 and find_log(request_id)["user_id"] == first["no"], body)
+call(f"{CONSOLE}/accounts/{first['id']}", ADMIN_TOKEN, {"is_active": False}, "PATCH")
+status, _, body, _ = ask(own, "안녕하세요")
+check("사용이 중지된 직원의 키는 거부", (status, code(body)) == (403, "employee_inactive"), body)
+
 team_id, issued = new_team()
 for user in ({"user": "emp-001"}, {"user": "emp-001"}, {"user": "emp-002"}, {}):
     _, request_id, _, _ = ask(issued["key"], "안녕하세요", prism=user)

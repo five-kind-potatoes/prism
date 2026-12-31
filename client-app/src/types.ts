@@ -200,10 +200,17 @@ export interface Employee {
   expires_in: number;
 }
 
+/** 이번 달에 쓴 금액과 한도(달러). 금액은 글자로 온다. 한도가 없으면 limit_usd가 비어 있다 */
+export interface MyUsage {
+  used_usd: string;
+  limit_usd: string | null;
+}
+
 export interface DesktopBridge {
   login: (body: { login_id: string; password: string }) => Promise<{ ok: boolean; detail?: unknown }>;
   logout: () => Promise<void>;
   me: () => Promise<Employee | null>;
+  usage: () => Promise<MyUsage | null>;
   refresh: () => Promise<Employee | null>;
   platform: string;
   isDesktop: true;

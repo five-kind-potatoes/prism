@@ -82,6 +82,10 @@ func testDB(t *testing.T) (*dbBudget, caller) {
 	t.Cleanup(func() {
 		db.Exec(ctx, `DELETE FROM budget_holds WHERE team_id = $1`, c.TeamID)
 		db.Exec(ctx, `DELETE FROM service_budget_months WHERE service_id IN (SELECT id FROM services WHERE team_id = $1)`, c.TeamID)
+		db.Exec(ctx, `DELETE FROM account_budget_months WHERE account_id IN (SELECT id FROM login_accounts WHERE team_id = $1)`, c.TeamID)
+		db.Exec(ctx, `UPDATE api_keys SET account_id = NULL WHERE team_id = $1`, c.TeamID)
+		db.Exec(ctx, `UPDATE request_logs SET account_id = NULL WHERE team_id = $1`, c.TeamID)
+		db.Exec(ctx, `DELETE FROM login_accounts WHERE team_id = $1`, c.TeamID)
 		for _, table := range []string{"budget_alerts", "budget_holds", "budget_months", "request_logs", "api_keys", "services"} {
 			if _, err := db.Exec(ctx, `DELETE FROM `+table+` WHERE team_id = $1`, c.TeamID); err != nil {
 				t.Error(err)

@@ -23,6 +23,7 @@ import {
   getGitHubAuthStatus,
   readGitHubFileAsReference,
 } from "./lib/github";
+import { loadUsage, usageLabel } from "./lib/session";
 import { DEPARTMENT_CHATBOTS, type DepartmentChatbot } from "./lib/chatbots";
 import {
   loadPrefs,
@@ -178,6 +179,14 @@ export function App({ employee }: { employee: Employee }) {
   const localWorkspace = workspacesByScope[scopeKey] ?? null;
   const githubConn = githubByScope[scopeKey] ?? null;
   const employeeId = employee.employee_no;
+
+  const [usage, setUsage] = useState("");
+  // 답변이 끝난 뒤에 비용이 정산되므로 조금 기다렸다 읽는다
+  useEffect(() => {
+    if (streaming) return;
+    const t = window.setTimeout(() => void loadUsage().then((found) => setUsage(usageLabel(found))), 1000);
+    return () => window.clearTimeout(t);
+  }, [streaming]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
@@ -974,6 +983,7 @@ export function App({ employee }: { employee: Employee }) {
         persona={persona}
         theme={prefs.theme}
         employee={employee}
+        usage={usage}
         projects={personaProjects}
         threads={personaThreads}
         activeProjectId={activeProject?.id ?? null}

@@ -26,6 +26,7 @@ type gateway struct {
 	pickAlias     routeModel // prism-auto 요청의 난이도 라우터
 	limits        limiter
 	budget        budget
+	findEmployee  findEmployee
 	health        *health
 	save          saveLog
 
@@ -83,6 +84,9 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		g.record(r.Context(), entry)
 	}
 
+	// 돈을 낼 팀을 먼저 찾아, 막은 요청도 그 팀의 기록에 남긴다. 실패는 번호 검사를 통과한 뒤에 알린다
+	unpaid := g.findPayer(r.Context(), &entry)
+
 	// 3. 개인정보 번호를 찾아 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
 	masked, err := g.check(&req)
 	if err != nil {
@@ -103,6 +107,12 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry.PersonalInfo = masked.Counts
+	if unpaid != nil {
+		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
+		writeError(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)
+		record()
+		return
+	}
 
 	// 3-1. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
 	if req.Alias == autoAlias {

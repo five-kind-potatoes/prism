@@ -149,6 +149,8 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		g.record(r.Context(), entry)
 	}
 
+	unpaid := g.findPayer(r.Context(), &entry)
+
 	// 개인정보·API 키를 찾아 차단하거나 이름표로 가린다.
 	masked, err := maskFields(req.Fields)
 	if err != nil {
@@ -167,6 +169,12 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 	entry.PersonalInfo = masked.Counts
+	if unpaid != nil {
+		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
+		spec.writeErr(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)
+		record()
+		return
+	}
 
 	if !entry.Caller.canUse(req.Alias) {
 		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"

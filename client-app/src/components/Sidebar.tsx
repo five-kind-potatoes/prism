@@ -33,6 +33,8 @@ interface SidebarProps {
   persona: PersonaMode;
   theme: ThemeMode;
   employee: Employee;
+  /** 본인이 이번 달에 쓴 금액. 비어 있으면 보이지 않는다 */
+  usage: string;
   projects: Project[];
   threads: ChatThread[];
   activeProjectId: string | null;
@@ -53,6 +55,7 @@ export function Sidebar({
   persona,
   theme,
   employee,
+  usage,
   projects,
   threads,
   activeProjectId,
@@ -351,6 +354,7 @@ export function Sidebar({
               <div className="profile-sub">
                 {[employee.team, employee.employee_no].filter(Boolean).join(" · ")}
               </div>
+              {usage && <div className="profile-sub" title={`이번 달 ${usage}`}>{usage}</div>}
             </div>
           </div>
 

@@ -1,5 +1,6 @@
 import os
 import secrets
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -22,6 +23,7 @@ from app.auth import (
     token_hash,
 )
 from app.db import connect
+from app.employee_limits import SELECT as EMPLOYEE_USAGE
 from app.passwords import check_password, hash_password
 
 router = APIRouter(prefix="/auth", tags=["로그인"])
@@ -52,6 +54,11 @@ class Me(BaseModel):
     position: str | None
     expires_in: int  # 로그인이 끝날 때까지 남은 초. 화면이 남은 시간을 보여준다
     permissions: dict[str, Teams]  # 권한마다 적용되는 팀 번호. null이면 회사 전체
+
+
+class MyUsage(BaseModel):
+    used_usd: Decimal  # 이번 달에 내 한도에서 쓴 금액
+    limit_usd: Decimal | None  # 비어 있으면 한도가 없다
 
 
 def me(actor: Actor) -> Me:
@@ -224,3 +231,16 @@ def get_me(app: App, request: Request, response: Response) -> Me:
     if actor is None:
         raise HTTPException(401, "로그인이 필요합니다")
     return me(actor)
+
+
+@router.get("/me/usage", summary="내가 이번 달 쓴 금액과 한도")
+def get_my_usage(app: App, request: Request, response: Response) -> MyUsage | None:
+    """로그인한 본인의 것만 보낸다. 팀이 없으면 쓸 수 있는 예산도 없어 null이다."""
+    response.headers["Cache-Control"] = "no-store"
+    actor = find_session(request, app)
+    if actor is None:
+        raise HTTPException(401, "로그인이 필요합니다")
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(EMPLOYEE_USAGE, {"id": actor.account_id, "teams": None})
+        row = cur.fetchone()
+    return MyUsage(**row) if row else None

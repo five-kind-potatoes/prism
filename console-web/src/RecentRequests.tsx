@@ -10,7 +10,7 @@ import { KEY_PAGE } from './KeyPage'
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
 /** 요청 분류. 재시도와 마스킹이 함께 있었던 요청은 두 분류에 모두 들어간다 */
-const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '응답 실패', '기타'] as const
+const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '직원 한도 초과', '응답 실패', '기타'] as const
 type Kind = (typeof KINDS)[number]
 
 /** 게이트웨이가 남기는 error_code마다 분류와 관리자가 알아야 할 설명을 둔다. 모델 공급사의 오류(provider_로 시작)는 아래에서 "응답 실패"가 된다 */
@@ -21,6 +21,12 @@ const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
   request_exceeds_rate_limit: ['호출 한도 초과', '요청 하나가 분당 토큰 한도보다 커서 모델 호출을 차단했어요.'],
   budget_exceeded: ['예산 한도 초과', '팀의 이번 달 예산 한도를 초과해 모델 호출을 차단했어요.'],
   service_limit_exceeded: ['서비스 한도 초과', '서비스의 이번 달 한도를 초과해 모델 호출을 차단했어요. 팀 예산과는 따로 정한 한도예요.'],
+  employee_limit_exceeded: ['직원 한도 초과', '직원의 이번 달 한도를 초과해 모델 호출을 차단했어요. 팀 예산과는 따로 정한 한도예요.'],
+  employee_required: ['기타', '질문한 직원의 팀이 비용을 내는 서비스인데 요청에 사번이 없어 모델 호출을 차단했어요.', '사번 없음'],
+  employee_not_found: ['기타', '요청에 적힌 사번이 직원 명단에 없어 모델 호출을 차단했어요.', '명단에 없는 직원'],
+  employee_inactive: ['기타', '사용이 중지된 직원이라 모델 호출을 차단했어요.', '사용 중지된 직원'],
+  employee_team_missing: ['기타', '직원의 소속 팀이 없어 비용을 낼 팀을 정하지 못했어요.', '소속 팀 없음'],
+  employee_check_unavailable: ['기타', '직원 명단을 확인하지 못해 모델 호출을 차단했어요.', '직원 확인 불가'],
   client_disconnected: ['기타', '응답이 끝나기 전에 서비스나 사용자가 연결을 종료했어요.', '연결 종료'],
   privacy_check_unavailable: ['기타', '개인정보를 검사하지 못해 모델 호출을 차단했어요.', '개인정보 검사 불가'],
   limit_check_unavailable: ['기타', '예산과 호출 한도를 확인하지 못해 모델 호출을 차단했어요.', '한도 확인 불가'],

@@ -23,6 +23,11 @@ NOT_FAILED = [
     "request_exceeds_rate_limit",
     "budget_exceeded",
     "service_limit_exceeded",
+    "employee_limit_exceeded",
+    "employee_required",
+    "employee_not_found",
+    "employee_inactive",
+    "employee_team_missing",
     "cost_not_predictable",
     "unsupported_parameter",
     "client_disconnected",
@@ -46,7 +51,8 @@ class DaySum(Sum):
 
 class NamedSum(Sum):
     name: str | None  # 모델을 부르기 전에 끝났거나 직원 ID가 없으면 비어 있다
-    team: str | None = None  # 서비스와 직원에만 있다. 돈을 낸 팀이다
+    # 서비스면 운영하는 팀, 직원이면 돈을 낸 팀. 나머지는 비어 있다
+    team: str | None = None
     # 직원에만 있다. 직원 명단에 없으면 비어 있다
     employee: str | None = None
     employee_team: str | None = None
@@ -63,31 +69,34 @@ class Stats(BaseModel):
 
 # GROUPING은 묶는 데 쓰지 않은 열을 1로 표시한다. 어떤 기준으로 묶은 줄인지 이 값으로 안다
 GROUPS = {
-    0b11111: "total",
-    0b01111: "days",
-    0b10111: "teams",
-    0b10011: "services",
-    0b11101: "models",
-    0b10110: "users",
+    0b111111: "total",
+    0b011111: "days",
+    0b101111: "teams",
+    0b110011: "services",
+    0b111101: "models",
+    0b101110: "users",
 }
 NAME_COLUMN = {"teams": "team", "services": "service", "models": "model"}
 
 QUERY = """
     WITH logs AS (
         SELECT (r.created_at AT TIME ZONE 'Asia/Seoul')::date AS day,
-               t.name AS team, k.name AS service, r.provider_model AS model, r.user_id,
+               t.name AS team, o.name AS owner,
+               COALESCE(s.name, k.name) AS service, r.provider_model AS model, r.user_id,
                r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
                r.latency_ms, r.personal_info
         FROM request_logs r
         JOIN teams t ON t.id = r.team_id
         JOIN api_keys k ON k.id = r.api_key_id
+        JOIN teams o ON o.id = k.team_id
+        LEFT JOIN services s ON s.id = k.service_id
         WHERE r.created_at >= %(start)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
           AND r.created_at < %(until)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
           AND (%(team_id)s::bigint IS NULL OR r.team_id = %(team_id)s)
           AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
     )
-    SELECT GROUPING(day, team, service, model, user_id) AS kind,
-           day, team, service, model, user_id,
+    SELECT GROUPING(day, team, owner, service, model, user_id) AS kind,
+           day, team, owner, service, model, user_id,
            count(*) AS requests,
            count(*) FILTER (WHERE error_code <> ALL(%(not_failed)s)) AS failed,
            COALESCE(sum(input_tokens), 0) AS input_tokens,
@@ -100,8 +109,8 @@ QUERY = """
                AND error_code IS DISTINCT FROM 'personal_info_blocked') AS masked
     FROM logs
     GROUP BY GROUPING SETS
-        ((), (day), (team), (team, service), (model), (team, user_id))
-    ORDER BY cost_usd DESC, requests DESC, team, service, model, user_id
+        ((), (day), (team), (owner, service), (model), (team, user_id))
+    ORDER BY cost_usd DESC, requests DESC, team, owner, service, model, user_id
 """
 
 
@@ -149,11 +158,14 @@ def get_stats(
 
     def named(group: str) -> list[NamedSum]:
         column = NAME_COLUMN.get(group, "user_id")
-        has_team = group in ("services", "users")
+        team_column = {"services": "owner", "users": "team"}.get(group)
         return [
             NamedSum(
                 **row
-                | {"name": row[column], "team": row["team"] if has_team else None}
+                | {
+                    "name": row[column],
+                    "team": row[team_column] if team_column else None,
+                }
                 | (employees.get(row["user_id"], {}) if group == "users" else {})
             )
             for row in found[group]
