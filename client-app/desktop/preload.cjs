@@ -26,6 +26,10 @@ contextBridge.exposeInMainWorld("prismDesktop", {
     return ipcRenderer.invoke("prism:budgetRequests", args);
   },
 
+  securityExceptions(args) {
+    return ipcRenderer.invoke("prism:securityExceptions", args);
+  },
+
   refresh() {
     return ipcRenderer.invoke("prism:refresh");
   },

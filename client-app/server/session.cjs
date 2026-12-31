@@ -70,6 +70,10 @@ async function findUsage(consoleUrl, token) {
 const budgetRequests = (consoleUrl, token, { method, id, body }) =>
   callAuth(consoleUrl, `me/budget-requests${id ? `/${id}` : ""}?app=chat`, { token, method, body });
 
+/** 본인의 보안 예외 신청. 주소만 다르고 한도 신청과 같다 */
+const securityExceptions = (consoleUrl, token, { method, id, body }) =>
+  callAuth(consoleUrl, `me/security-exceptions${id ? `/${id}` : ""}?app=chat`, { token, method, body });
+
 /** 요청 본문의 직원 ID를 로그인한 사람의 사번으로 바꾼다 */
 function withEmployee(body, employeeNo) {
   const parsed = JSON.parse(body);
@@ -96,6 +100,7 @@ module.exports = {
   findEmployee,
   findUsage,
   budgetRequests,
+  securityExceptions,
   companyLogin,
   loginMethods,
   refresh,

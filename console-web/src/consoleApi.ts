@@ -248,6 +248,31 @@ export type BudgetRequest = {
   created_at: string
   closed_at: string | null
 }
+/** 직원이 검사 대상 하나를 며칠만 풀어 달라고 낸 신청 */
+export type SecurityException = {
+  id: number
+  employee_no: string
+  name: string
+  team: string | null
+  /** 신청했을 때의 검사 대상 이름 */
+  item: string
+  days: number
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'canceled'
+  /** 승인한 것은 적용 중(active)과 끝난 것(ended)으로 나뉜다 */
+  state: 'pending' | 'active' | 'ended' | 'rejected' | 'canceled'
+  /** 허용하는 마지막 날 */
+  through: string | null
+  /** 반려한 이유 */
+  comment: string | null
+  decided_by: string | null
+  created_at: string
+  closed_at: string | null
+  stopped_at: string | null
+  stopped_by: string | null
+  /** 거짓이면 그사이 대상이 지워졌거나 위험한 대상이 되어 승인할 수 없다 */
+  is_requestable: boolean
+}
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
 export type Sum = {
@@ -438,6 +463,11 @@ export const consoleApi = {
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
+  securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
+  /** days는 신청한 날수보다 줄일 수만 있다 */
+  approveSecurityException: (id: number, days: number) => call<SecurityException>('POST', `/security-exceptions/${id}/approve`, { days }),
+  rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
+  stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),

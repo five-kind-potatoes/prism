@@ -22,6 +22,7 @@ import { FIRST_PAGE, MENU, pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
+import { EXCEPTION_PAGE, SecurityExceptionPage } from './SecurityExceptionPage'
 import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
 import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
@@ -58,6 +59,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
   [GUARDRAIL_PAGE]: () => <GuardPage />,
+  [EXCEPTION_PAGE]: () => <SecurityExceptionPage />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
@@ -74,6 +76,7 @@ const NEEDED: Record<string, Permission> = {
   [KEY_PAGE]: 'key.view',
   [SECURITY_PAGE]: 'security.edit',
   [GUARDRAIL_PAGE]: 'guardrail.edit',
+  [EXCEPTION_PAGE]: 'security_record.view',
   [ACTION_PAGE]: 'security_record.view',
 }
 const canOpen = (page: string, me: Me) => me.role === 'admin' || page === HOME_PAGE || (page in NEEDED && can(NEEDED[page]))

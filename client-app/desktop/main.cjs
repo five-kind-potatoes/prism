@@ -280,6 +280,11 @@ ipcMain.handle("prism:budgetRequests", async (_event, { method, id, body }) => {
   return { ok: res.ok, data: await res.json().catch(() => null) };
 });
 
+ipcMain.handle("prism:securityExceptions", async (_event, { method, id, body }) => {
+  const res = await session.securityExceptions(CONSOLE_API_URL, loginToken, { method, id, body });
+  return { ok: res.ok, data: await res.json().catch(() => null) };
+});
+
 ipcMain.handle("prism:refresh", async () => {
   const res = await session.refresh(CONSOLE_API_URL, loginToken);
   return res.ok ? res.json() : null;

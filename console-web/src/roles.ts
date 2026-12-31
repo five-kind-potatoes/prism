@@ -6,7 +6,7 @@ export const ROLES: { id: Role; name: string; about: string }[] = [
   { id: 'org_manager', name: '조직 관리자', about: '팀장, 본부장용. 맡은 조직의 예산과 한도, 예산 신청 승인, Prism 키, AI 사용 기록, 통계. 재무 예산 올리기는 제외' },
   { id: 'budget_manager', name: '예산 관리자', about: '맡은 조직의 예산 조회와 변경, 예산 신청 승인, 통계 조회' },
   { id: 'developer', name: '개발자', about: '맡은 조직의 Prism 키 조회와 발급, AI 사용 기록 조회, 모델 조회' },
-  { id: 'security_admin', name: '보안 관리자', about: '보안총괄 처리, 가드레일 변경, AI 사용 기록 조회. 회사 전체' },
+  { id: 'security_admin', name: '보안 관리자', about: '보안총괄 처리, 가드레일 변경, 보안 예외 승인, AI 사용 기록 조회. 회사 전체' },
   { id: 'auditor', name: '감사자', about: '작업 기록, AI 사용 기록, 예산, 통계를 보기만 가능. 회사 전체' },
   { id: 'employee', name: '일반 사용자', about: '콘솔 사용 불가. 챗봇만 사용' },
 ]

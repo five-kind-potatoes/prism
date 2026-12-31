@@ -19,16 +19,20 @@ interface MessageItemProps {
   message: ChatMessage;
   canRetry: boolean;
   onRetry: () => void;
+  /** 막힌 정보를 꼭 써야 할 때 여는 신청 창 */
+  onRequestException: () => void;
 }
 
 function ErrorCard({
   error,
   canRetry,
   onRetry,
+  onRequestException,
 }: {
   error: PrismErrorInfo;
   canRetry: boolean;
   onRetry: () => void;
+  onRequestException: () => void;
 }) {
   const [countdown, setCountdown] = useState(error.retryAfterSec ?? 0);
 
@@ -75,6 +79,11 @@ function ErrorCard({
         {error.guidance && <p className="guardrail-guidance">{error.guidance}</p>}
 
         <div className="guardrail-actions">
+          {error.code === "personal_info_blocked" && (
+            <button type="button" className="guardrail-btn" onClick={onRequestException}>
+              보안 예외 신청
+            </button>
+          )}
           {canRetry &&
             error.code !== "personal_info_blocked" &&
             error.code !== "invalid_api_key" && (
@@ -98,6 +107,7 @@ export function MessageItem({
   message,
   canRetry,
   onRetry,
+  onRequestException,
 }: MessageItemProps) {
   const [copied, setCopied] = useState(false);
 
@@ -146,7 +156,7 @@ export function MessageItem({
         </div>
 
         {meta?.error ? (
-          <ErrorCard error={meta.error} canRetry={canRetry} onRetry={onRetry} />
+          <ErrorCard error={meta.error} canRetry={canRetry} onRetry={onRetry} onRequestException={onRequestException} />
         ) : (
           <div className="assistant-content">
             {message.content ? (
