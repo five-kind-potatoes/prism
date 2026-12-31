@@ -236,3 +236,34 @@ func TestRecordOnlyAlwaysUsesSmart(t *testing.T) {
 		t.Fatalf("고장 났을 때의 판단이 다름: %+v", d)
 	}
 }
+
+func TestUseLearnedFollowsLearnedJudgement(t *testing.T) {
+	reason, learned := "embedding_router", "prism-fast"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"alias": "prism-smart", "difficulty": "hard", "p_fast": 0.1, "reason": reason, "learned_alias": learned, "learned_score": 0.2})
+	}))
+	defer srv.Close()
+	t.Setenv("ROUTER_URL", srv.URL)
+	t.Setenv("ROUTER_USE_LEARNED", "true")
+	t.Setenv("ROUTER_RECORD_ONLY", "")
+	pick := func() routeDecision { return newHTTPRouterFromEnv()(context.Background(), chatRequest{}) }
+
+	if d := pick(); d.Alias != "prism-fast" || d.Reason != "learned_router" || d.Difficulty != "easy" {
+		t.Fatalf("학습한 라우터의 판단을 따라야 함: %+v", d)
+	}
+	for _, r := range []string{"tool_use", "complex_input", "empty_query"} {
+		reason = r
+		if d := pick(); d.Alias != "prism-smart" || d.Reason != r {
+			t.Fatalf("규칙으로 고성능에 보내는 요청은 그대로여야 함: %+v", d)
+		}
+	}
+	reason, learned = "embedding_router", ""
+	if d := pick(); d.Alias != "prism-smart" || d.Reason != "embedding_router" {
+		t.Fatalf("판단이 없으면 기존 선택을 따라야 함: %+v", d)
+	}
+	learned = "prism-fast"
+	t.Setenv("ROUTER_RECORD_ONLY", "true")
+	if d := pick(); d.Alias != "prism-smart" || d.Reason != "record_only_fast" {
+		t.Fatalf("기록만 설정이 우선해야 함: %+v", d)
+	}
+}
