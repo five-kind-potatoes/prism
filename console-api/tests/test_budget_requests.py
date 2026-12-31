@@ -104,6 +104,9 @@ def test_직원이_신청하고_팀장이_승인하면_한도가_늘어난다(te
     assert decide(lead, team, row).status_code == 409
     assert decide(lead, team, row, "reject").status_code == 409
     assert ask(chat).status_code == 201
+    # 전자결재는 지난 신청까지 더 많이 읽는다
+    assert len(chat.get(f"{MINE}?app=chat&limit=1").json()) == 1
+    assert len(chat.get(f"{MINE}?app=chat&limit=200").json()) == 2
 
 
 def test_팀의_기본_한도에서도_늘어난다(teams):

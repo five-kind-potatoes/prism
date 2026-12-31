@@ -189,6 +189,8 @@ class SecurityException(MyException):
 class Received(SecurityException):
     is_my_turn: bool
     is_final: bool  # 최종 승인하는 사람. 승인하면 바로 허용된다
+    my_kind: Kind  # 결재경로에서 내 구분
+    my_at: datetime | None  # 내가 처리한 때
 
 
 class Rail(BaseModel):
@@ -389,7 +391,7 @@ def list_mine(account_id: MyAccount) -> MyExceptions:
             conn,
             SQL(
                 "WHERE e.account_id = %(id)s"
-                " ORDER BY (e.status = 'pending' OR {}) DESC, e.id DESC LIMIT 20"
+                " ORDER BY (e.status = 'pending' OR {}) DESC, e.id DESC LIMIT 200"
             ).format(LIVE),
             {"id": account_id},
         )
@@ -578,6 +580,8 @@ def received(row: dict, account_id: int) -> Received:
         **row,
         is_my_turn=mine["status"] == "pending",
         is_final=mine["kind"] in FINAL,
+        my_kind=mine["kind"],
+        my_at=mine["at"],
     )
 
 
@@ -597,7 +601,7 @@ def list_received(account_id: MyAccount) -> list[Received]:
                         SELECT 1 FROM security_exception_steps
                         WHERE exception_id = e.id AND status IS NULL
                           AND kind <> %(absent)s AND position < mine.position))
-                ORDER BY mine.status IS NULL DESC, mine.decided_at DESC, e.id LIMIT 50
+                ORDER BY mine.status IS NULL DESC, mine.decided_at DESC, e.id LIMIT 500
                 """
             ),
             {"id": account_id, "absent": ABSENT},
@@ -692,13 +696,13 @@ def reject(
 def list_exceptions(
     status: Annotated[Status | None, Query()] = None,
 ) -> list[SecurityException]:
-    """최근 것부터 200건."""
+    """최근 것부터 500건."""
     with connect() as conn:
         rows = read(
             conn,
             SQL(
                 "WHERE %(status)s::text IS NULL OR e.status = %(status)s"
-                " ORDER BY e.id DESC LIMIT 200"
+                " ORDER BY e.id DESC LIMIT 500"
             ),
             {"status": status},
         )

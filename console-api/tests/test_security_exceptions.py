@@ -179,6 +179,8 @@ def test_고른_결재자가_순서대로_승인해야_허용된다(world):
     assert last(mine)["state"] == "pending"  # 아직 허용되지 않았다
     assert steps_of(last(mine)) == [("박결재", "approved"), ("최결재", "pending")]
     assert received(second)[0]["is_final"]
+    assert (found["my_kind"], found["my_at"]) == ("검토", None)
+    assert received(first)[0]["my_at"] is not None  # 처리한 결재는 처리한 때를 보인다
     assert decide(second, request, **period(0, 7)).status_code == 422
     assert steps_of(last(mine))[1] == ("최결재", "pending")  # 거부된 승인은 남지 않는다
     done = decide(second, request, **period(0, 1))

@@ -15,7 +15,7 @@ export function MyBudgetCard({ request: r, limit, onChange }: { request: MyBudge
     <div className="my-request">
       <div>
         <h3>
-          <span className="tag">예산</span> {dollars(r.approved_usd ?? r.amount_usd)} · {state}
+          {dollars(r.approved_usd ?? r.amount_usd)} · {state}
         </h3>
         <p className="muted small">
           {timeLabel(r.created_at)} 신청{r.closed_at && ` · ${r.decided_by} ${timeLabel(r.closed_at)}`}
@@ -53,7 +53,7 @@ export function BudgetApprovalCard({ request: r, person, onDone }: { request: Bu
       <div className="my-request">
         <div>
           <h3>
-            <span className="tag">예산</span> {r.name} <span className="muted small">{r.team}</span>
+            {r.name} <span className="muted small">{r.team}</span>
           </h3>
           <p>{dollars(r.approved_usd ?? r.amount_usd)}</p>
           <p className="muted small">

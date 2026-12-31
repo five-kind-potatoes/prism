@@ -1,11 +1,14 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { type ApprovalRow, ApprovalTable } from './ApprovalTable'
 import { BudgetApprovalCard, MyBudgetCard } from './BudgetCards'
-import { type BudgetRequest, consoleApi, type EmployeeUsage, type ReceivedException } from './consoleApi'
+import { type BudgetRequest, consoleApi, type EmployeeUsage, type MyBudgetRequest, type MySecurityException, type ReceivedException } from './consoleApi'
+import { dollars, daysSince, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
-import { ExceptionDialog, isExceptionOpen, MyExceptionCard } from './MyExceptionCard'
+import { ExceptionDialog, isExceptionOpen, MyExceptionCard, stateOf } from './MyExceptionCard'
 import { BudgetDialog } from './MyPage'
 import { ReceivedCard } from './ReceivedCard'
+import { itemNames, periodLabel } from './SecurityExceptionPage'
 
 export const APPROVAL_PAGE = '내 페이지/전자결재'
 
@@ -25,12 +28,8 @@ const TABS: [Tab, string][] = [
   ['mine', '내 신청'],
   ['done', '처리한 결재'],
 ]
-/** 종류가 다른 신청을 한 목록에 섞을 때 쓴다. at이 늦은 것부터 보인다 */
-type Item = { at: string; card: ReactNode }
-const newestFirst = (items: Item[]) => items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map(({ card }) => card)
-
 const loadMine = async () => {
-  const [exception, budgets, usage] = await Promise.all([consoleApi.mySecurityExceptions(), consoleApi.myBudgetRequests(), consoleApi.myUsage()])
+  const [exception, budgets, usage] = await Promise.all([consoleApi.mySecurityExceptions(), consoleApi.myBudgetRequests(200), consoleApi.myUsage()])
   return { exception, budgets, usage }
 }
 type Mine = Awaited<ReturnType<typeof loadMine>>
@@ -51,7 +50,7 @@ export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading
   }
   return (
     <>
-      <div className="filters my-width">
+      <div className="filters">
         <div className="tabs" role="group" aria-label="화면 고르기">
           {TABS.map(([value, label]) => (
             <button key={value} aria-pressed={value === tab} onClick={() => setPicked(value)}>
@@ -63,21 +62,17 @@ export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading
           결재 신청
         </button>
       </div>
-      <div className="my-page">
-        <section className="card" aria-label="목록">
-          {tab === 'waiting' && (
-            <WaitingList
-              inbox={inbox}
-              onDone={() => {
-                setPicked('waiting') // 마지막 한 건을 처리해도 다른 탭으로 넘어가지 않게 한다
-                inbox.retry()
-              }}
-            />
-          )}
-          {tab === 'mine' && <MyList mine={mine} myName={myName} />}
-          {tab === 'done' && <DoneList myName={myName} inbox={inbox} />}
-        </section>
-      </div>
+      {tab === 'waiting' && (
+        <WaitingList
+          inbox={inbox}
+          onDone={() => {
+            setPicked('waiting') // 마지막 한 건을 처리해도 다른 탭으로 넘어가지 않게 한다
+            inbox.retry()
+          }}
+        />
+      )}
+      {tab === 'mine' && <MyList mine={mine} myName={myName} />}
+      {tab === 'done' && <DoneList myName={myName} inbox={inbox} />}
       {asking === 'kind' && mine.data && <KindDialog mine={mine.data} onPick={setAsking} />}
       {asking === 'exception' && mine.data && <ExceptionDialog data={mine.data.exception} onClose={closeForm} />}
       {asking === 'budget' && mine.data?.usage && <BudgetDialog usage={mine.data.usage} onClose={closeForm} />}
@@ -85,46 +80,99 @@ export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading
   )
 }
 
+const newestFirst = (a: ApprovalRow, b: ApprovalRow) => Date.parse(b.at) - Date.parse(a.at)
+const RESULT = { pending: '승인 대기', approved: '승인', rejected: '반려', canceled: '취소' } as const
+const exceptionRow = (r: MySecurityException) => ({ key: `e${r.id}`, kind: 'exception' as const, title: itemNames(r), reason: r.reason, at: r.created_at })
+const budgetRow = (r: MyBudgetRequest) => ({ key: `b${r.id}`, kind: 'budget' as const, title: dollars(r.approved_usd ?? r.amount_usd), reason: r.reason, at: r.created_at })
+
+function waitingException(r: ReceivedException, onDone: () => void): ApprovalRow {
+  const canApprove = r.is_requestable && !r.is_expired
+  const next = r.steps.slice(r.steps.findIndex(({ status }) => status === 'pending') + 1).find(({ status }) => status === 'waiting')
+  return {
+    ...exceptionRow(r),
+    name: r.name,
+    team: r.team,
+    myKind: r.my_kind,
+    ...waitState(r.created_at, canApprove),
+    detail: <ReceivedCard request={r} onDone={onDone} />,
+    bulk: canApprove
+      ? {
+          note: r.is_final ? `허용 ${periodLabel(r.start_on < today() ? today() : r.start_on, r.end_on)}` : `다음 결재자 ${next?.kind} ${next?.name}`,
+          approve: () => consoleApi.approveReceivedException(r.id, null), // 신청한 기간 그대로
+        }
+      : undefined,
+  }
+}
+
+function waitingBudget(r: BudgetRequest, person: EmployeeUsage | undefined, onDone: () => void): ApprovalRow {
+  const limit = Number(person?.limit_usd ?? 0) + Number(r.amount_usd) // 승인한 뒤의 월 한도
+  return {
+    ...budgetRow(r),
+    name: r.name,
+    team: r.team,
+    myKind: '결재',
+    ...waitState(r.created_at, !!person),
+    detail: <BudgetApprovalCard request={r} person={person} onDone={onDone} />,
+    bulk: person && {
+      note: `월 한도 ${person.limit_usd === null ? '없음' : dollars(person.limit_usd)} → ${dollars(limit)} · 이번 달 사용 ${dollars(person.used_usd)}`,
+      // 한도가 없던 직원은 쓰던 것이 막힌다. 한도가 있던 직원은 이미 막혀 있던 것이라 알리지 않는다
+      warning: person.limit_usd === null && limit <= Number(person.used_usd) ? '승인 즉시 사용 중단' : undefined,
+      approve: () => consoleApi.approveBudgetRequest(r, r.amount_usd, person.limit_usd),
+    },
+  }
+}
+
+function waitState(since: string, canApprove: boolean): Pick<ApprovalRow, 'state' | 'stateStyle'> {
+  if (!canApprove) return { state: '반려만 가능', stateStyle: 'warn' }
+  const days = daysSince(since)
+  return { state: days > 0 ? `${days}일째 대기` : '대기', stateStyle: 'canceled' }
+}
+
 function WaitingList({ inbox, onDone }: { inbox: Loading<Inbox>; onDone: () => void }) {
   const { data, error } = inbox
   if (!data) return <Waiting {...inbox} />
-  const items = [
-    ...data.exceptions.filter((r) => r.is_my_turn).map((r) => ({ at: r.created_at, card: <ReceivedCard key={`e${r.id}`} request={r} onDone={onDone} /> })),
-    ...data.budgets.map((r) => ({ at: r.created_at, card: <BudgetApprovalCard key={`b${r.id}`} request={r} person={data.people.get(r.account_id)} onDone={onDone} /> })),
-  ]
+  const rows = [...data.exceptions.filter((r) => r.is_my_turn).map((r) => waitingException(r, onDone)), ...data.budgets.map((r) => waitingBudget(r, data.people.get(r.account_id), onDone))]
   return (
     <>
       {error && <Waiting {...inbox} />}
-      {items.length === 0 && <p className="muted">처리할 결재 없음</p>}
-      {newestFirst(items)}
+      {/* 오래 기다린 것부터 */}
+      <ApprovalTable rows={rows.sort((a, b) => newestFirst(b, a))} onBulkDone={onDone} />
     </>
   )
 }
 
+const STATE_STYLE = { pending: 'canceled', scheduled: 'approved', active: 'approved', ended: 'canceled', rejected: 'rejected', canceled: 'canceled' } as const
+const STATUS_STYLE = { pending: 'canceled', approved: 'approved', rejected: 'rejected', canceled: 'canceled' } as const
+
 function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
   const { data, error, retry } = mine
   if (!data) return <Waiting {...mine} />
-  const items = [
-    ...data.exception.requests
-      .filter((r) => r.state !== 'canceled')
-      .map((r) => ({ isOpen: isExceptionOpen(r), at: r.created_at, card: <MyExceptionCard key={`e${r.id}`} request={r} myName={myName} onChange={retry} /> })),
-    ...data.budgets
-      .filter((r) => r.status !== 'canceled')
-      .map((r) => ({ isOpen: r.status === 'pending', at: r.created_at, card: <MyBudgetCard key={`b${r.id}`} request={r} limit={data.usage?.limit_usd ?? null} onChange={retry} /> })),
+  const me = { name: myName, team: null }
+  const exceptions = data.exception.requests.filter((r) => r.state !== 'canceled')
+  const budgets = data.budgets.filter((r) => r.status !== 'canceled')
+  const rows: (ApprovalRow & { isOpen: boolean })[] = [
+    ...exceptions.map((r) => ({
+      ...exceptionRow(r),
+      ...me,
+      isOpen: isExceptionOpen(r),
+      state: stateOf(r),
+      stateStyle: STATE_STYLE[r.state],
+      detail: <MyExceptionCard request={r} myName={myName} onChange={retry} />,
+    })),
+    ...budgets.map((r) => ({
+      ...budgetRow(r),
+      ...me,
+      isOpen: r.status === 'pending',
+      state: RESULT[r.status],
+      stateStyle: STATUS_STYLE[r.status],
+      detail: <MyBudgetCard request={r} limit={data.usage?.limit_usd ?? null} onChange={retry} />,
+    })),
   ]
-  const open = items.filter(({ isOpen }) => isOpen)
-  const ended = items.filter(({ isOpen }) => !isOpen)
   return (
     <>
       {error && <Waiting {...mine} />}
-      {open.length === 0 && <p className="muted">진행 중인 신청 없음</p>}
-      {newestFirst(open)}
-      {ended.length > 0 && (
-        <details>
-          <summary>끝난 신청 {ended.length}건</summary>
-          <div className="received-done">{newestFirst(ended)}</div>
-        </details>
-      )}
+      {/* 진행 중인 것부터, 그 안에서는 최근 것부터 */}
+      <ApprovalTable rows={rows.sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || newestFirst(a, b))} hasName={false} hasMyKind={false} />
     </>
   )
 }
@@ -139,11 +187,31 @@ function DoneList({ myName, inbox }: { myName: string; inbox: Loading<Inbox> }) 
   const budgets = useLoad(() => loadMyBudgetDecisions(myName))
   if (!inbox.data) return <Waiting {...inbox} />
   if (!budgets.data) return <Waiting {...budgets} />
-  const items = [
-    ...inbox.data.exceptions.filter((r) => !r.is_my_turn).map((r) => ({ at: r.created_at, card: <ReceivedCard key={`e${r.id}`} request={r} /> })),
-    ...budgets.data.map((r) => ({ at: r.created_at, card: <BudgetApprovalCard key={`b${r.id}`} request={r} /> })),
+  const rows: ApprovalRow[] = [
+    ...inbox.data.exceptions
+      .filter((r) => r.my_at !== null)
+      .map((r) => ({
+        ...exceptionRow(r),
+        at: r.my_at!,
+        name: r.name,
+        team: r.team,
+        myKind: r.my_kind,
+        state: r.state === 'pending' ? '진행 중' : RESULT[r.status],
+        stateStyle: STATUS_STYLE[r.status],
+        detail: <ReceivedCard request={r} />,
+      })),
+    ...budgets.data.map((r) => ({
+      ...budgetRow(r),
+      at: r.closed_at!,
+      name: r.name,
+      team: r.team,
+      myKind: '결재',
+      state: RESULT[r.status],
+      stateStyle: STATUS_STYLE[r.status],
+      detail: <BudgetApprovalCard request={r} />,
+    })),
   ]
-  return items.length === 0 ? <p className="muted">처리한 결재 없음</p> : newestFirst(items)
+  return <ApprovalTable rows={rows.sort(newestFirst)} dateName="처리일" />
 }
 
 /** 무엇을 신청할지 고르는 창. 지금 신청할 수 없는 것은 까닭을 보여 준다 */

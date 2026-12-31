@@ -11,7 +11,7 @@ export type ExceptionData = Awaited<ReturnType<typeof consoleApi.mySecurityExcep
 
 export const isExceptionOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'scheduled' || state === 'active'
 
-function stateOf(r: MySecurityException): string {
+export function stateOf(r: MySecurityException): string {
   if (r.state === 'pending') return `${r.steps.find(({ status }) => status === 'pending')?.name ?? ''} 처리 대기`
   if (r.state === 'scheduled') return `${dayLabel(r.since!)}부터 허용`
   if (r.state === 'active') return `${dayLabel(r.through!)}까지 허용`
@@ -25,7 +25,7 @@ export function MyExceptionCard({ request: r, myName, onChange }: { request: MyS
     <div className="my-request">
       <div>
         <h3>
-          <span className="tag">보안 예외</span> {itemNames(r)} · {stateOf(r)}
+          {itemNames(r)} · {stateOf(r)}
           {r.is_solo && ' · 1인 결재'}
         </h3>
         <p className="muted small">

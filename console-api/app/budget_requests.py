@@ -123,15 +123,17 @@ def lock_limit(cur, account_id: int) -> dict | None:
 
 
 @my_router.get("", summary="내 예산 신청")
-def list_mine(account_id: MyAccount) -> list[MyRequest]:
-    """최근 것부터 5건"""
+def list_mine(
+    account_id: MyAccount, limit: Annotated[int, Query(ge=1, le=200)] = 5
+) -> list[MyRequest]:
+    """최근 것부터"""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             SQL(
                 "SELECT {} FROM budget_requests r WHERE r.account_id = %s"
-                " ORDER BY r.id DESC LIMIT 5"
+                " ORDER BY r.id DESC LIMIT %s"
             ).format(MY_COLUMNS),
-            (account_id,),
+            (account_id, limit),
         )
         return [MyRequest(**row) for row in cur]
 

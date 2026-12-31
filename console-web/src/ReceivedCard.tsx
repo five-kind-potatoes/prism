@@ -14,7 +14,7 @@ export function ReceivedCard({ request: r, onDone }: { request: ReceivedExceptio
       <div className="my-request">
         <div>
           <h3>
-            <span className="tag">보안 예외</span> {r.name} <span className="muted small">{r.team}</span>
+            {r.name} <span className="muted small">{r.team}</span>
           </h3>
           <p>
             {itemNames(r)}

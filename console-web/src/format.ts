@@ -21,14 +21,17 @@ export function dayLabel(time: string): string {
   return format(new Date()).startsWith(year) ? rest.join(' ') : [year, ...rest].join(' ')
 }
 
+/** 그때의 날짜(한국 시각). 예: 2026-12-27 */
+export const dayOf = (time: string | Date) => new Date(time).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+
 /** 오늘(한국 시각). 예: 2026-12-27 */
-export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+export const today = () => dayOf(new Date())
 
 export const addDays = (day: string, count: number) => new Date(Date.parse(day) + count * 86_400_000).toISOString().slice(0, 10)
 
 /** 그날부터 오늘까지 지난 날(한국 시각). 오늘이면 0 */
 export const daysSince = (time: string) =>
-  Math.round((Date.parse(today()) - Date.parse(new Date(time).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }))) / 86_400_000)
+  Math.round((Date.parse(today()) - Date.parse(dayOf(time))) / 86_400_000)
 
 /** 날짜와 시각(한국 시각). 예: 어제 18:40 */
 export function timeLabel(time: string): string {

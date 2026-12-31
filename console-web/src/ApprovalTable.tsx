@@ -1,0 +1,273 @@
+import { ShieldAlert, Wallet, X } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { BulkApproval } from './BulkApproval'
+import { dayOf, nearDay } from './format'
+
+export type Kind = 'exception' | 'budget'
+export const KIND_NAME: Record<Kind, string> = { exception: '보안 예외', budget: '예산' }
+
+/** 신청 한 건이 표의 한 줄이다 */
+export type ApprovalRow = {
+  key: string
+  kind: Kind
+  /** 보안 예외는 검사 대상, 예산은 금액 */
+  title: string
+  reason: string
+  name: string
+  team: string | null
+  /** 날짜 칸에 보이는 때 */
+  at: string
+  myKind?: string
+  state: string
+  stateStyle: 'approved' | 'rejected' | 'canceled' | 'warn'
+  /** 줄을 누르면 창에 보이는 내용 */
+  detail: ReactNode
+  /** 일괄 승인할 수 있는 신청에만 있다 */
+  bulk?: Bulk
+}
+export type Bulk = {
+  /** 승인하면 어떻게 되는지. 예: 월 한도 $5 → $15 */
+  note: string
+  /** 승인 전에 꼭 봐야 할 것 */
+  warning?: string
+  approve: () => Promise<unknown>
+}
+
+const PAGE_SIZE = 20
+
+export function KindTag({ kind }: { kind: Kind }) {
+  const Icon = kind === 'exception' ? ShieldAlert : Wallet
+  return (
+    <span className={`tag kind-tag ${kind}`}>
+      <Icon size={12} aria-hidden /> {KIND_NAME[kind]}
+    </span>
+  )
+}
+
+/** 신청을 한 건에 한 줄로 보이는 표. 줄을 누르면 창에서 내용을 본다. 순서는 rows를 주는 쪽에서 정한다 */
+export function ApprovalTable({
+  rows,
+  dateName = '신청일',
+  hasKinds = true,
+  hasName = true,
+  hasMyKind = true,
+  onBulkDone,
+}: {
+  rows: ApprovalRow[]
+  dateName?: string
+  hasKinds?: boolean
+  hasName?: boolean
+  hasMyKind?: boolean
+  /** 주면 줄마다 체크 칸이 생기고 여러 건을 한꺼번에 승인할 수 있다 */
+  onBulkDone?: () => void
+}) {
+  const [kind, setKind] = useState<Kind | null>(null)
+  const [text, setText] = useState('')
+  const [from, setFrom] = useState('') // 찾을 기간. 한쪽만 고를 수도 있다
+  const [to, setTo] = useState('')
+  const [page, setPage] = useState(0)
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const [approving, setApproving] = useState<ApprovalRow[] | null>(null)
+
+  const word = text.trim().toLowerCase()
+  const found = rows.filter((r) => {
+    const day = dayOf(r.at)
+    return (!from || day >= from) && (!to || day <= to) && [r.title, r.reason, r.name, r.team ?? ''].some((value) => value.toLowerCase().includes(word))
+  })
+  const shown = kind ? found.filter((r) => r.kind === kind) : found
+  const lastPage = Math.max(Math.ceil(shown.length / PAGE_SIZE) - 1, 0)
+  const now = Math.min(page, lastPage) // 처리한 줄이 빠져 쪽이 줄었을 수 있다
+  const onPage = shown.slice(now * PAGE_SIZE, (now + 1) * PAGE_SIZE)
+  const open = rows.find(({ key }) => key === openKey) // 처리해서 목록에서 빠지면 창도 닫힌다
+
+  // 걸러서 안 보이는 줄은 체크했어도 승인하지 않는다
+  const chosen = shown.filter((r) => r.bulk && checked.has(r.key))
+  const checkable = onPage.filter((r) => r.bulk)
+  const isAllChecked = checkable.length > 0 && checkable.every((r) => checked.has(r.key))
+  function check(targets: ApprovalRow[], isOn: boolean) {
+    const next = new Set(checked)
+    for (const { key } of targets) isOn ? next.add(key) : next.delete(key)
+    setChecked(next)
+  }
+  return (
+    <section className="card approval-list" aria-label="목록">
+      <div className="filters">
+        {hasKinds && (
+          <div className="tabs" role="group" aria-label="종류">
+            {([null, 'exception', 'budget'] as const).map((value) => (
+              <button
+                key={value}
+                aria-pressed={value === kind}
+                onClick={() => {
+                  setKind(value)
+                  setPage(0)
+                }}
+              >
+                {value ? KIND_NAME[value] : '전체'} <span className="count">{value ? found.filter((r) => r.kind === value).length : found.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="approval-tools">
+          <div className="approval-period" role="group" aria-label={dateName}>
+            <span className="small muted">{dateName}</span>
+            {(
+              [
+                ['시작', from, setFrom],
+                ['끝', to, setTo],
+              ] as const
+            ).map(([name, value, set]) => (
+              <input
+                key={name}
+                type="date"
+                aria-label={`${dateName} ${name}`}
+                value={value}
+                min={name === '끝' ? from : undefined}
+                max={name === '시작' ? to : undefined}
+                onChange={(event) => {
+                  set(event.target.value)
+                  setPage(0)
+                }}
+              />
+            ))}
+            {(from || to) && (
+              <button
+                className="icon"
+                aria-label="기간 지우기"
+                onClick={() => {
+                  setFrom('')
+                  setTo('')
+                  setPage(0)
+                }}
+              >
+                <X size={16} aria-hidden />
+              </button>
+            )}
+          </div>
+          <input
+            type="search"
+            aria-label="이름·제목 검색"
+            placeholder="이름·제목 검색"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              setPage(0)
+            }}
+          />
+          {onBulkDone && (
+            <button className="primary" disabled={chosen.length === 0} onClick={() => setApproving(chosen)}>
+              일괄 승인{chosen.length > 0 && ` ${chosen.length}건`}
+            </button>
+          )}
+        </div>
+      </div>
+      {shown.length === 0 ? (
+        <p className="muted no-requests">{rows.length === 0 ? '신청 없음' : '검색 결과 없음'}</p>
+      ) : (
+        <table className="approval-table">
+          <thead>
+            <tr className="small muted">
+              {onBulkDone && (
+                <th className="check">
+                  <input type="checkbox" aria-label="이 쪽 모두 선택" disabled={checkable.length === 0} checked={isAllChecked} onChange={(event) => check(checkable, event.target.checked)} />
+                </th>
+              )}
+              {hasKinds && <th>종류</th>}
+              <th className="title">제목</th>
+              {hasName && <th>신청자</th>}
+              <th>{dateName}</th>
+              {hasMyKind && <th>내 구분</th>}
+              <th>상태</th>
+            </tr>
+          </thead>
+          <tbody>
+            {onPage.map((r) => (
+              <tr key={r.key}>
+                {onBulkDone && (
+                  <td className="check">
+                    <input
+                      type="checkbox"
+                      aria-label={`${r.name} ${r.title} 선택`}
+                      disabled={!r.bulk}
+                      checked={!!r.bulk && checked.has(r.key)}
+                      onChange={(event) => check([r], event.target.checked)}
+                    />
+                  </td>
+                )}
+                {hasKinds && (
+                  <td>
+                    <KindTag kind={r.kind} />
+                  </td>
+                )}
+                <th scope="row" className="title">
+                  <button className="row-open one-line" onClick={() => setOpenKey(r.key)}>
+                    {r.title} <span className="muted">{r.reason}</span>
+                  </button>
+                </th>
+                {hasName && (
+                  <td>
+                    {r.name} <span className="small muted">{r.team}</span>
+                  </td>
+                )}
+                <td>{nearDay(r.at)}</td>
+                {hasMyKind && <td>{r.myKind}</td>}
+                <td>
+                  <span className={`status request-${r.stateStyle}`}>{r.state}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {lastPage > 0 && (
+        <nav className="pages" aria-label="쪽">
+          <button disabled={now === 0} onClick={() => setPage(now - 1)}>
+            이전
+          </button>
+          <span className="muted">
+            {now + 1} / {lastPage + 1}
+          </span>
+          <button disabled={now === lastPage} onClick={() => setPage(now + 1)}>
+            다음
+          </button>
+        </nav>
+      )}
+      {open && (
+        <DetailDialog key={open.key} title={`${KIND_NAME[open.kind]} 신청`} onClose={() => setOpenKey(null)}>
+          {open.detail}
+        </DetailDialog>
+      )}
+      {approving && onBulkDone && (
+        <BulkApproval
+          rows={approving}
+          onClose={() => {
+            setApproving(null)
+            setChecked(new Set())
+            onBulkDone()
+          }}
+          onCancel={() => setApproving(null)}
+        />
+      )}
+    </section>
+  )
+}
+
+function DetailDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  return (
+    // 이 창에서 연 승인 창을 닫을 때도 onClose가 불려서, 이 창이 닫힌 것인지 확인한다
+    <dialog ref={dialog} className="approval-dialog" onClose={(event) => event.target === event.currentTarget && onClose()} aria-labelledby="approval-title">
+      <div className="row">
+        <h2 id="approval-title">{title}</h2>
+        <button className="icon" aria-label="닫기" onClick={() => dialog.current?.close()}>
+          <X size={20} aria-hidden />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}

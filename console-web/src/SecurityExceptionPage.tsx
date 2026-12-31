@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { ApprovalTable } from './ApprovalTable'
 import { PathProgress } from './approvalPath'
 import { consoleApi, type SecurityException } from './consoleApi'
 import { addDays, dayLabel, timeLabel, today } from './format'
@@ -19,7 +20,14 @@ const TABS: [Status, string][] = [
   ['canceled', '취소'],
 ]
 const LABEL: Record<SecurityException['state'], string> = { pending: '승인 대기', scheduled: '시작 전', active: '적용 중', ended: '종료', rejected: '반려', canceled: '취소' }
-const STYLE: Record<SecurityException['state'], string> = { pending: 'canceled', scheduled: 'approved', active: 'approved', ended: 'canceled', rejected: 'rejected', canceled: 'canceled' }
+const STYLE: Record<SecurityException['state'], 'approved' | 'rejected' | 'canceled'> = {
+  pending: 'canceled',
+  scheduled: 'approved',
+  active: 'approved',
+  ended: 'canceled',
+  rejected: 'rejected',
+  canceled: 'canceled',
+}
 export const itemNames = ({ items }: { items: { name: string }[] }) => items.map(({ name }) => name).join(', ')
 const daysOf = (start: string, end: string) => Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1
 /** 예: 1월 3일 ~ 1월 9일 (7일) */
@@ -56,17 +64,7 @@ export function SecurityExceptionPage() {
   const [status, setStatus] = useState<Status>('pending')
   const loaded = useLoad(() => consoleApi.securityExceptions(status), status)
   const { data } = loaded
-  const [picked, setPicked] = useState<number | null>(null)
-  const [isStopping, setIsStopping] = useState(false)
   const [toast, setMessage] = useToast()
-  const detail = useRef<HTMLDivElement>(null)
-  const selected = data?.find(({ id }) => id === picked) ?? data?.[0]
-
-  function pick(id: number) {
-    setPicked(id)
-    // 좁은 화면에서는 상세가 목록 아래에 있다
-    if (matchMedia('(max-width: 1000px)').matches) requestAnimationFrame(() => detail.current?.scrollIntoView({ block: 'start' }))
-  }
   return (
     <>
       <div className="filters">
@@ -79,37 +77,31 @@ export function SecurityExceptionPage() {
         </div>
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data?.length === 0 && <p className="card muted no-requests">신청 없음</p>}
-      {data && selected && (
-        <div className="split wide-list">
-          <section className="card tree" aria-label="신청 목록">
-            <div className="group">
-              {data.map((r) => (
-                <button key={r.id} className="node" aria-pressed={r === selected} onClick={() => pick(r.id)}>
-                  <span className="row">
-                    <span className="fixed">{r.name}</span>
-                    <span className="one-line">{itemNames(r)}</span>
-                  </span>
-                  <span className="small muted one-line">{[r.team, timeLabel(r.created_at), r.is_solo && '1인 결재'].filter(Boolean).join(' · ')}</span>
-                  <span className="small muted one-line">{r.reason}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-          <div className="card" ref={detail} role="region" aria-label="신청 상세">
-            <Detail request={selected} onStop={() => setIsStopping(true)} />
-          </div>
-        </div>
-      )}
-      {isStopping && selected && (
-        <StopDialog
-          key={selected.id}
-          request={selected}
-          onClose={(isDone) => {
-            setIsStopping(false)
-            if (isDone) setMessage('예외 종료')
-            loaded.retry() // 그만둔 까닭이 다른 사람이 먼저 끝내서일 수 있다
-          }}
+      {data && (
+        <ApprovalTable
+          key={status}
+          hasKinds={false}
+          hasMyKind={false}
+          rows={sorted(data, status).map((r) => ({
+            key: String(r.id),
+            kind: 'exception',
+            title: itemNames(r),
+            reason: r.reason,
+            name: r.name,
+            team: r.team,
+            at: r.created_at,
+            state: LABEL[r.state] + (r.is_solo ? ' · 1인 결재' : ''),
+            stateStyle: STYLE[r.state],
+            detail: (
+              <Detail
+                request={r}
+                onStop={(isDone) => {
+                  if (isDone) setMessage('예외 종료')
+                  loaded.retry() // 그만둔 까닭이 다른 사람이 먼저 끝내서일 수 있다
+                }}
+              />
+            ),
+          }))}
         />
       )}
       {toast}
@@ -117,7 +109,11 @@ export function SecurityExceptionPage() {
   )
 }
 
-function Detail({ request: r, onStop }: { request: SecurityException; onStop: () => void }) {
+/** 서버는 최근 것부터 준다. 승인 대기는 오래 기다린 것부터 보인다 */
+const sorted = (requests: SecurityException[], status: Status) => (status === 'pending' ? [...requests].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)) : requests)
+
+function Detail({ request: r, onStop }: { request: SecurityException; onStop: (isDone: boolean) => void }) {
+  const [isStopping, setIsStopping] = useState(false)
   const facts: [string, string][] = [
     ['검사 대상', itemNames(r)],
     ['신청 기간', periodLabel(r.start_on, r.end_on)],
@@ -159,9 +155,18 @@ function Detail({ request: r, onStop }: { request: SecurityException; onStop: ()
         <section>
           <div className="actions">
             <span />
-            <button onClick={onStop}>예외 종료</button>
+            <button onClick={() => setIsStopping(true)}>예외 종료</button>
           </div>
         </section>
+      )}
+      {isStopping && (
+        <StopDialog
+          request={r}
+          onClose={(isDone) => {
+            setIsStopping(false)
+            onStop(isDone)
+          }}
+        />
       )}
     </>
   )

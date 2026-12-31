@@ -276,7 +276,7 @@ export type SecurityException = MySecurityException & {
   is_expired: boolean
 }
 /** 내가 결재할 신청. is_final이면 승인할 때 바로 허용되고 기간을 줄일 수 있다 */
-export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean }
+export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean; my_kind: PathKind; my_at: string | null }
 /** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
 export type MySecurityException = {
   id: number
@@ -453,7 +453,7 @@ export const consoleApi = {
   approveTool: (challenge: string, deviceName: string) => call<{ code: string }>('POST', '/auth/tools/approve', { challenge, device_name: deviceName }),
   /** 소속 팀이 없으면 null */
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
-  myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
+  myBudgetRequests: (limit = 5) => call<MyBudgetRequest[]>('GET', `/auth/me/budget-requests?app=console&limit=${limit}`),
   sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
   mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; guardrails: ExceptionRail[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
   sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; reason: string }) =>
@@ -549,7 +549,7 @@ export const consoleApi = {
   setDefaultLimit: (teamId: number, limit: string | null) => call<Team>('PUT', `/teams/${teamId}/employee-limit`, { default_user_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
-  budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
+  budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}&limit=500`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
   rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
