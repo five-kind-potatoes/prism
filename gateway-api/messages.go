@@ -47,29 +47,8 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "model에 모델 이름을 적어야 합니다")
 		return
 	}
+	alias = stripClaudeContextSuffix(alias)
 	caller := callerFrom(r.Context())
-	if !caller.canUse(alias) {
-		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+alias)
-		return
-	}
-
-	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
-	m, err := g.findModel(findCtx, alias)
-	cancelFind()
-	if errors.Is(err, errModelNotFound) {
-		writeAnthropicError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+alias)
-		return
-	}
-	if err != nil {
-		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
-		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
-		return
-	}
-	if !isAnthropicProvider(m.Provider) {
-		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_provider", "이 엔드포인트는 Anthropic 계열 모델 별칭만 사용할 수 있습니다")
-		return
-	}
-
 	// 토큰 수 계산 요청에도 민감정보가 포함될 수 있어 차단/마스킹을 동일하게 적용한다.
 	if _, err := g.check(r.Context(), &chatRequest{fields: fields}); err != nil {
 		var blocked errBlocked
@@ -78,6 +57,35 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "개인정보를 검사하지 못해 요청을 보내지 않았습니다. 잠시 후 다시 시도하세요")
+		return
+	}
+
+	routeReq := chatRequest{Alias: alias, fields: fields}
+	if converted, convErr := anthropicToChatRequest(nativeRequest{Alias: alias, Fields: fields}, model{}); convErr == nil {
+		routeReq = converted
+	}
+	routedAlias, _, _ := g.resolveNativeAlias(r.Context(), caller, alias, routeReq)
+	if !caller.canUse(routedAlias) {
+		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+routedAlias)
+		return
+	}
+
+	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+	m, err := g.findModel(findCtx, routedAlias)
+	cancelFind()
+	if errors.Is(err, errModelNotFound) {
+		writeAnthropicError(w, http.StatusNotFound, "invalid_request_error", "model_not_found", "등록되지 않은 모델입니다: "+routedAlias)
+		return
+	}
+	if err != nil {
+		log.Printf("별칭 확인 실패: id=%s: %v", id, err)
+		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "model_check_unavailable", "지금은 모델을 확인할 수 없습니다. 잠시 후 다시 시도하세요")
+		return
+	}
+
+	// 비-Anthropic 공급사(사내 vLLM, Gemini, OpenAI 등)는 전용 count_tokens API가 없으므로 근사치를 돌려준다.
+	if !isAnthropicProvider(m.Provider) {
+		writeJSON(w, http.StatusOK, object{"input_tokens": max(1, len(body)/4)})
 		return
 	}
 
@@ -119,10 +127,20 @@ func isAnthropicProvider(name string) bool {
 	return name == "anthropic" || name == "fake-claude"
 }
 
+// stripClaudeContextSuffix는 Claude Code가 커스텀 모델 별칭 뒤에 붙이는 컨텍스트 표시([1m] 등)를 떼어낸다.
+// Prism 별칭은 영문·숫자·._-만 허용하므로 대괄호 접미사가 겹치지 않는다.
+func stripClaudeContextSuffix(alias string) string {
+	if i := strings.IndexByte(alias, '['); i > 0 && strings.HasSuffix(alias, "]") {
+		return alias[:i]
+	}
+	return alias
+}
+
 func anthropicMessagesSpec() nativeSpec {
 	return nativeSpec{
 		defaultTask:      "anthropic-messages",
 		maxTokensFields:  []string{"max_tokens"},
+		normalizeAlias:   stripClaudeContextSuffix,
 		providerMismatch: "POST /v1/messages는 Anthropic 계열 모델 별칭만 사용할 수 있습니다",
 		validate:         validateAnthropicMessages,
 		allowProvider:    isAnthropicProvider,
@@ -132,6 +150,7 @@ func anthropicMessagesSpec() nativeSpec {
 		},
 		parseAnswer:   parseAnthropicAnswer,
 		newStreamHook: func(m *mask) nativeStreamHook { return newAnthropicStreamHook(m) },
+		bridge:        anthropicBridge(),
 		writeErr:      writeAnthropicError,
 		writeStreamErr: func(w http.ResponseWriter, kind, code, message string) {
 			errType := anthropicErrorType(http.StatusBadGateway, kind, code)

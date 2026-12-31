@@ -25,7 +25,7 @@ func startNativeGateway(t *testing.T, llm http.HandlerFunc, callerFn func() call
 		client: upstream.Client(),
 		findModel: func(_ context.Context, alias string) (model, error) {
 			switch alias {
-			case "prism-claude":
+			case "prism-smart", "prism-claude":
 				return model{
 					Provider: "fake-claude", Name: "claude-sonnet-4-6",
 					Price: price{Input: 3, CachedInput: 0.3, CacheWrite: 3.75, Output: 15},
@@ -35,7 +35,7 @@ func startNativeGateway(t *testing.T, llm http.HandlerFunc, callerFn func() call
 					Provider: "fake-claude", Name: "claude-haiku-4-5",
 					Price: price{Input: 1, CachedInput: 0.1, CacheWrite: 1.25, Output: 5},
 				}, nil
-			case "prism-codex":
+			case "prism-fast", "prism-codex":
 				return model{
 					Provider: "fake", Name: "gpt-5.4",
 					Price: price{Input: 2, CachedInput: 0.5, CacheWrite: 2, Output: 8},
@@ -101,7 +101,7 @@ func TestMessagesNonStreamAndHeaders(t *testing.T) {
 	}, nil)
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages?beta=true", strings.NewReader(`{
-		"model":"prism-claude",
+		"model":"prism-auto",
 		"max_tokens":1024,
 		"messages":[{"role":"user","content":"코드 리뷰해줘"}]
 	}`))
@@ -127,7 +127,7 @@ func TestMessagesNonStreamAndHeaders(t *testing.T) {
 	}
 
 	e := nextLog(t, logs)
-	if e.Status != 200 || e.Alias != "prism-claude" || e.Model.Name != "claude-sonnet-4-6" || e.Prism.Task != "claude-code" {
+	if e.Status != 200 || e.Requested != "prism-auto" || e.Alias != "prism-smart" || e.Model.Name != "claude-sonnet-4-6" || e.Prism.Task != "claude-code" {
 		t.Errorf("로그 메타데이터 불일치: %+v", e)
 	}
 	if e.Usage == nil || e.Usage.PromptTokens != 350 || e.Usage.CompletionTokens != 40 ||
@@ -161,7 +161,7 @@ func TestMessagesStreamMaskRestoreAndUsage(t *testing.T) {
 	}, nil)
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude",
+		"model":"prism-auto",
 		"max_tokens":512,
 		"stream":true,
 		"messages":[{"role":"user","content":"담당자 전화번호 010-1234-5678로 확인해줘"}]
@@ -208,32 +208,36 @@ func TestMessagesSecurityAndValidation(t *testing.T) {
 		w.WriteHeader(200)
 	}, nil)
 
-	// 1. OpenAI 별칭은 /v1/messages에서 거부
+	// 1. 기존 고정 별칭(prism-smart 등)으로 들어와도 400으로 끊지 않고 prism-auto로 무중단 라우팅한다
 	req1, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-codex","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+		"model":"prism-smart","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
 	}`))
 	req1.Header.Set("x-api-key", "prism-key")
 	resp1, _ := http.DefaultClient.Do(req1)
-	b1, _ := io.ReadAll(resp1.Body)
 	resp1.Body.Close()
-	if resp1.StatusCode != 400 || !strings.Contains(string(b1), `"type":"error"`) {
-		t.Errorf("잘못된 공급사 응답 = %d %s", resp1.StatusCode, b1)
+	if resp1.Header.Get("X-Prism-Routed-Alias") != "prism-smart" {
+		t.Errorf("기존 고정 별칭이 Auto Router로 라우팅되지 않음: status=%d header=%q", resp1.StatusCode, resp1.Header.Get("X-Prism-Routed-Alias"))
+	}
+	e1 := nextLog(t, logs)
+	if e1.Requested != "prism-auto" {
+		t.Errorf("기존 고정 별칭 요청이 prism-auto로 기록되지 않음: %+v", e1)
 	}
 
-	// 2. prism-auto는 /v1/messages에서 거부
-	req2, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-auto","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+	// 2. count_tokens도 기존 고정 별칭을 400으로 막지 않고 prism-auto로 라우팅한다
+	req2, _ := http.NewRequest("POST", baseURL+"/v1/messages/count_tokens", strings.NewReader(`{
+		"model":"prism-smart","messages":[{"role":"user","content":"안녕"}]
 	}`))
 	req2.Header.Set("x-api-key", "prism-key")
 	resp2, _ := http.DefaultClient.Do(req2)
 	resp2.Body.Close()
-	if resp2.StatusCode != 400 {
-		t.Errorf("prism-auto 응답 = %d", resp2.StatusCode)
+	if resp2.StatusCode == 400 {
+		t.Errorf("count_tokens가 기존 고정 별칭을 400으로 차단함: %d", resp2.StatusCode)
 	}
 
 	// 3. 실제 API 키가 담긴 요청은 공급사 호출 전 차단(400) + 로그 기록
+	calledUpstream = false
 	req3, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude","max_tokens":100,"messages":[{"role":"user","content":"AWS 키 AKIAIOSFODNN7EXAMPLE 확인해줘"}]
+		"model":"prism-auto","max_tokens":100,"messages":[{"role":"user","content":"AWS 키 AKIAIOSFODNN7EXAMPLE 확인해줘"}]
 	}`))
 	req3.Header.Set("x-api-key", "prism-key")
 	resp3, _ := http.DefaultClient.Do(req3)
@@ -259,7 +263,7 @@ func TestMessagesBudgetExceededAnthropicError(t *testing.T) {
 	})
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude","max_tokens":1000,"messages":[{"role":"user","content":"코드 짜줘"}]
+		"model":"prism-auto","max_tokens":1000,"messages":[{"role":"user","content":"코드 짜줘"}]
 	}`))
 	req.Header.Set("x-api-key", "prism-key")
 	resp, err := http.DefaultClient.Do(req)
@@ -290,7 +294,7 @@ func TestMessagesServiceLimitAnthropicError(t *testing.T) {
 	}, nil, func(g *gateway) { g.budget = &overService{} })
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude","max_tokens":1000,"messages":[{"role":"user","content":"코드 짜줘"}]
+		"model":"prism-auto","max_tokens":1000,"messages":[{"role":"user","content":"코드 짜줘"}]
 	}`))
 	req.Header.Set("x-api-key", "prism-key")
 	resp, err := http.DefaultClient.Do(req)
@@ -319,7 +323,7 @@ func TestMessagesCountTokens(t *testing.T) {
 	}, nil)
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages/count_tokens", strings.NewReader(`{
-		"model":"prism-claude","messages":[{"role":"user","content":"hello"}]
+		"model":"prism-auto","messages":[{"role":"user","content":"hello"}]
 	}`))
 	req.Header.Set("x-api-key", "prism-key")
 	resp, err := http.DefaultClient.Do(req)
@@ -367,7 +371,7 @@ func TestMessagesLongThinkingResetsIdleTimer(t *testing.T) {
 	})
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude","max_tokens":512,"stream":true,"messages":[{"role":"user","content":"어려운 문제"}]
+		"model":"prism-auto","max_tokens":512,"stream":true,"messages":[{"role":"user","content":"어려운 문제"}]
 	}`))
 	req.Header.Set("x-api-key", "prism-key")
 	resp, err := http.DefaultClient.Do(req)
@@ -404,7 +408,7 @@ func TestMessagesClientStopMidStreamDoesNotBillOneToken(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude","max_tokens":1000,"stream":true,"messages":[{"role":"user","content":"길게 써줘"}]
+		"model":"prism-auto","max_tokens":1000,"stream":true,"messages":[{"role":"user","content":"길게 써줘"}]
 	}`))
 	req.Header.Set("x-api-key", "prism-key")
 	resp, err := http.DefaultClient.Do(req)
@@ -469,7 +473,7 @@ func TestMessagesFallbackAfterPingOverloadedError(t *testing.T) {
 	})
 
 	req, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
-		"model":"prism-claude","max_tokens":512,"stream":true,"messages":[{"role":"user","content":"안녕"}]
+		"model":"prism-auto","max_tokens":512,"stream":true,"messages":[{"role":"user","content":"안녕"}]
 	}`))
 	req.Header.Set("x-api-key", "prism-key")
 	resp, err := http.DefaultClient.Do(req)
@@ -483,6 +487,82 @@ func TestMessagesFallbackAfterPingOverloadedError(t *testing.T) {
 	}
 	e := nextLog(t, logs)
 	if e.Status != 200 || e.Model.Name != "claude-haiku-4-5" || e.Attempts != 2 {
+		t.Errorf("폴백 로그 불일치: %+v", e)
+	}
+}
+
+func TestRestrictedKeyAllowedAliasesWithoutPrismAuto(t *testing.T) {
+	// 1. prism-auto 없이 prism-claude만 허용된 제한 키는 403으로 막히지 않고 prism-claude로 정상 동작해야 한다
+	var gotModels []string
+	baseURL, logs := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		m, _ := body["model"].(string)
+		gotModels = append(gotModels, m)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/count_tokens") {
+			io.WriteString(w, `{"input_tokens":12}`)
+			return
+		}
+		io.WriteString(w, `{"id":"msg_r","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"허용 별칭 응답"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}, func() caller {
+		return caller{KeyID: 1, TeamID: 2, Aliases: []string{"prism-claude"}}
+	})
+
+	req1, _ := http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(`{
+		"model":"prism-claude","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req1.Header.Set("x-api-key", "prism-key")
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, _ := io.ReadAll(resp1.Body)
+	resp1.Body.Close()
+	if resp1.StatusCode != 200 || !strings.Contains(string(b1), "허용 별칭 응답") {
+		t.Fatalf("제한 키(/v1/messages)가 403 등으로 실패함: %d %s", resp1.StatusCode, b1)
+	}
+	if e := nextLog(t, logs); e.Alias != "prism-claude" || e.Requested != "" {
+		t.Errorf("제한 키 로그 불일치: %+v", e)
+	}
+
+	// count_tokens도 동일하게 통과해야 한다
+	req2, _ := http.NewRequest("POST", baseURL+"/v1/messages/count_tokens", strings.NewReader(`{
+		"model":"prism-claude","messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req2.Header.Set("x-api-key", "prism-key")
+	resp2, _ := http.DefaultClient.Do(req2)
+	resp2.Body.Close()
+	if resp2.StatusCode != 200 {
+		t.Fatalf("제한 키(count_tokens) 응답 = %d", resp2.StatusCode)
+	}
+
+	// 2. prism-auto + prism-fast만 허용된 키에서 라우터가 prism-smart를 고르면 허용된 prism-fast로 폴백해야 한다
+	baseURL2, logs2 := startNativeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"chatcmpl-f","model":"gpt-5.4","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"폴백 통과"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+	}, func() caller {
+		return caller{KeyID: 2, TeamID: 2, Aliases: []string{"prism-auto", "prism-fast"}}
+	}, func(g *gateway) {
+		g.pickAlias = func(context.Context, chatRequest) routeDecision {
+			return routeDecision{Alias: "prism-smart", Difficulty: "hard", Reason: "tool_use"}
+		}
+	})
+
+	req3, _ := http.NewRequest("POST", baseURL2+"/v1/messages", strings.NewReader(`{
+		"model":"prism-auto","max_tokens":100,"messages":[{"role":"user","content":"안녕"}]
+	}`))
+	req3.Header.Set("x-api-key", "prism-key")
+	resp3, err := http.DefaultClient.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b3, _ := io.ReadAll(resp3.Body)
+	resp3.Body.Close()
+	if resp3.StatusCode != 200 || resp3.Header.Get("X-Prism-Routed-Alias") != "prism-fast" {
+		t.Fatalf("허용 별칭 폴백 실패: status=%d header=%q body=%s", resp3.StatusCode, resp3.Header.Get("X-Prism-Routed-Alias"), b3)
+	}
+	if e := nextLog(t, logs2); e.Alias != "prism-fast" || e.Requested != "prism-auto" {
 		t.Errorf("폴백 로그 불일치: %+v", e)
 	}
 }
