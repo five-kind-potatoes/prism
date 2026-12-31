@@ -1,22 +1,24 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { isSolo, PathEditor, PathProgress, pathProblem, type PathStep, stepOf } from './approvalPath'
 import { consoleApi, type MySecurityException } from './consoleApi'
-import { dayLabel, timeLabel } from './format'
+import { addDays, dayLabel, timeLabel, today } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { DAYS, daysLabel } from './SecurityExceptionPage'
+import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
 
 type Data = Awaited<ReturnType<typeof consoleApi.mySecurityExceptions>>
 
-const isOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'active'
+const isOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'scheduled' || state === 'active'
 
-function titleOf(r: MySecurityException): string {
-  if (r.state === 'pending') return `${r.item} · 승인 대기`
-  if (r.state === 'active') return `${r.item} · ${dayLabel(r.through!)}까지 허용`
-  return `${r.item} · ${r.state === 'rejected' ? '반려' : '종료'}`
+function stateOf(r: MySecurityException): string {
+  if (r.state === 'pending') return `${r.steps.find(({ status }) => status === 'pending')?.name ?? ''} 처리 대기`
+  if (r.state === 'scheduled') return `${dayLabel(r.since!)}부터 허용`
+  if (r.state === 'active') return `${dayLabel(r.through!)}까지 허용`
+  return r.state === 'rejected' ? '반려' : '종료'
 }
 
-/** 내 페이지의 보안 예외 신청. 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고 보안 관리자에게 신청한다 */
-export function MyExceptionCard() {
+/** 내 페이지의 보안 예외 신청. 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고, 직접 정한 결재자에게 신청한다 */
+export function MyExceptionCard({ myName }: { myName: string }) {
   const loaded = useLoad(consoleApi.mySecurityExceptions)
   const [isAsking, setIsAsking] = useState(false)
   const { data } = loaded
@@ -36,11 +38,11 @@ export function MyExceptionCard() {
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && shown.length === 0 && <p className="muted">신청 없음</p>}
       {shown.map((r) => (
-        <Request key={r.id} request={r} onChange={loaded.retry} />
+        <Request key={r.id} request={r} myName={myName} onChange={loaded.retry} />
       ))}
       {isAsking && data && (
         <AskDialog
-          items={data.items}
+          data={data}
           onClose={() => {
             setIsAsking(false)
             loaded.retry()
@@ -51,14 +53,21 @@ export function MyExceptionCard() {
   )
 }
 
-function Request({ request: r, onChange }: { request: MySecurityException; onChange: () => void }) {
+function Request({ request: r, myName, onChange }: { request: MySecurityException; myName: string; onChange: () => void }) {
   const { isSending, error, send } = useSend()
   return (
     <div className="my-request">
       <div>
-        <h3>{titleOf(r)}</h3>
-        <p className="muted small">{timeLabel(r.stopped_at ?? r.closed_at ?? r.created_at)}</p>
-        <p>{r.state === 'rejected' ? r.comment : r.reason}</p>
+        <h3>
+          {itemNames(r)} · {stateOf(r)}{r.is_solo && ' · 1인 결재'}
+        </h3>
+        <p className="muted small">
+          {r.since ? `허용 ${periodLabel(r.since, r.through!)}` : `신청 ${periodLabel(r.start_on, r.end_on)}`}
+          {r.stopped_at && ` · ${timeLabel(r.stopped_at)} 종료`}
+        </p>
+        <p>{r.reason}</p>
+        <PathProgress drafter={myName} request={r} />
+        {r.comment && <p>반려 사유: {r.comment}</p>}
         {error && (
           <p role="alert" className="notice danger">
             {error}
@@ -75,63 +84,85 @@ function Request({ request: r, onChange }: { request: MySecurityException; onCha
   )
 }
 
-function AskDialog({ items, onClose }: { items: Data['items']; onClose: () => void }) {
+function AskDialog({ data, onClose }: { data: Data; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [item, setItem] = useState('')
-  const [days, setDays] = useState(DAYS[0])
+  const [picked, setPicked] = useState<number[]>([])
+  const [period, setPeriod] = useState({ start: today(), end: addDays(today(), 6) })
+  const [path, setPath] = useState<PathStep[]>(data.suggested ? [stepOf(data.suggested, '결재')] : [])
   const [reason, setReason] = useState('')
+  const [isConfirming, setIsConfirming] = useState(false) // 1인 결재인지 한 번 더 묻는 중
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
   function save(event: FormEvent) {
     event.preventDefault()
+    if (isSolo(path, data.me) && !isConfirming) return setIsConfirming(true)
     void send(async () => {
-      await consoleApi.sendSecurityException(Number(item), days, reason.trim())
+      await consoleApi.sendSecurityException({
+        item_ids: picked,
+        path: path.map(({ id, kind, absence }) => ({ account_id: id, kind, absence })),
+        start_on: period.start,
+        end_on: period.end,
+        reason: reason.trim(),
+      })
       dialog.current?.close()
     })
   }
   return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="ask-exception-title">
-      <form onSubmit={save} onChange={() => setError('')}>
+    <dialog ref={dialog} className="exception-dialog" onClose={onClose} aria-labelledby="ask-exception-title">
+      <form
+        onSubmit={save}
+        onChange={() => {
+          setError('')
+          setIsConfirming(false)
+        }}
+      >
         <h2 id="ask-exception-title">보안 예외 신청</h2>
-        <label>
-          검사 대상
-          <select autoFocus required value={item} onChange={(event) => setItem(event.target.value)}>
-            <option value="">선택</option>
-            {items.map(({ id, name }) => (
-              <option key={id} value={id}>
+        <fieldset>
+          <legend>
+            검사 대상 {picked.length > 0 && <span className="muted">{picked.length}개 선택</span>}
+          </legend>
+          <div className="exception-items">
+            {data.items.map(({ id, name }) => (
+              <label key={id} className="check">
+                <input type="checkbox" checked={picked.includes(id)} onChange={(event) => setPicked(event.target.checked ? [...picked, id] : picked.filter((other) => other !== id))} />
                 {name}
-              </option>
+              </label>
             ))}
-          </select>
-          <span className="small muted">주민등록번호, 카드번호, 비밀번호 등은 신청 불가</span>
-        </label>
-        <label>
-          기간
-          <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
-            {DAYS.map((n) => (
-              <option key={n} value={n}>
-                {daysLabel(n)}
-              </option>
-            ))}
-          </select>
-        </label>
+          </div>
+          <p className="small muted">주민등록번호, 카드번호, 비밀번호 등은 신청 불가</p>
+        </fieldset>
+        <PeriodFields period={period} onChange={setPeriod} />
         <label>
           사유
-          <textarea required maxLength={500} rows={3} placeholder="예: 직원 주소록 정리" value={reason} onChange={(event) => setReason(event.target.value)} />
+          <textarea required maxLength={500} rows={2} placeholder="예: 직원 주소록 정리" value={reason} onChange={(event) => setReason(event.target.value)} />
         </label>
+        <PathEditor
+          me={data.me}
+          path={path}
+          onChange={(next) => {
+            setPath(next)
+            setError('')
+            setIsConfirming(false)
+          }}
+        />
         {error && (
           <p role="alert" className="notice danger">
             {error}
           </p>
         )}
+        {isConfirming && (
+          <p role="alert" className="notice warn">
+            1인 결재로 신청하시겠습니까? 다른 사람의 확인 없이 바로 허용됩니다.
+          </p>
+        )}
         <div className="actions">
-          <button type="button" onClick={() => dialog.current?.close()}>
-            취소
+          <button type="button" onClick={() => (isConfirming ? setIsConfirming(false) : dialog.current?.close())}>
+            {isConfirming ? '아니요' : '취소'}
           </button>
-          <button type="submit" className="primary" disabled={isSending || !item || !reason.trim()}>
-            신청
+          <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !reason.trim() || pathProblem(path) !== ''}>
+            {isConfirming ? '1인 결재로 신청' : '신청'}
           </button>
         </div>
       </form>

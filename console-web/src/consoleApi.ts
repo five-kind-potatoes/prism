@@ -255,29 +255,43 @@ export type MyBudgetRequest = {
   created_at: string
   closed_at: string | null
 }
-/** 관리자가 보는 보안 예외 신청 */
+export type PathKind = '검토' | '협조' | '결재' | '전결' | '대결' | '전대결' | '공석'
+export type Absence = '연가' | '출장' | '교육'
+export type Approver = { id: number; name: string; team: string | null; position: string | null }
+/** 결재 한 단계. waiting은 앞사람을 기다리는 것, absent는 자리에 없어 건너뛰는 사람 */
+export type ApprovalStep = Omit<Approver, 'id'> & { kind: PathKind; absence: Absence | null; status: 'waiting' | 'pending' | 'approved' | 'rejected' | 'absent'; at: string | null }
+/** 다른 사람이 보는 보안 예외 신청 */
 export type SecurityException = MySecurityException & {
   employee_no: string
   name: string
   team: string | null
   /** 거짓이면 그사이 대상이 지워졌거나 위험한 대상이 되어 승인할 수 없다 */
   is_requestable: boolean
+  /** 승인하기 전에 종료일이 지났다 */
+  is_expired: boolean
 }
-/** 직원이 검사 대상 하나를 며칠만 풀어 달라고 낸 신청 */
+/** 내가 결재할 신청. is_final이면 승인할 때 바로 허용되고 기간을 줄일 수 있다 */
+export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean }
+/** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
 export type MySecurityException = {
   id: number
-  /** 신청했을 때의 검사 대상 이름 */
-  item: string
-  days: number
+  /** 신청했을 때의 검사 대상. 그사이 지웠으면 번호가 없다 */
+  items: { id: number | null; name: string }[]
+  /** 신청한 기간 */
+  start_on: string
+  end_on: string
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
-  /** 승인한 것은 적용 중(active)과 끝난 것(ended)으로 나뉜다 */
-  state: 'pending' | 'active' | 'ended' | 'rejected' | 'canceled'
-  /** 허용하는 마지막 날 */
+  /** 승인한 것은 시작 전(scheduled), 적용 중(active), 끝난 것(ended)으로 나뉜다 */
+  state: 'pending' | 'scheduled' | 'active' | 'ended' | 'rejected' | 'canceled'
+  /** 허용하는 첫날과 마지막 날 */
+  since: string | null
   through: string | null
+  steps: ApprovalStep[]
+  /** 1인 결재. 신청한 직원이 혼자 최종 승인까지 했다 */
+  is_solo: boolean
   /** 반려한 이유 */
   comment: string | null
-  decided_by: string | null
   created_at: string
   closed_at: string | null
   stopped_at: string | null
@@ -436,8 +450,15 @@ export const consoleApi = {
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
   myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
   sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
-  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
-  sendSecurityException: (item: number, days: number, reason: string) => call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', { item_id: item, days, reason }),
+  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
+  sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; reason: string }) =>
+    call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', body),
+  findApprovers: (query: string) => call<Approver[]>('GET', `/auth/me/security-exceptions/approvers?app=console&q=${encodeURIComponent(query)}`),
+  receivedExceptions: () => call<ReceivedException[]>('GET', '/auth/me/security-exceptions/received?app=console'),
+  /** 기간은 최종 승인할 때만 보낸다 */
+  approveReceivedException: (id: number, period: { start: string; end: string } | null) =>
+    call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/approve?app=console`, period ? { start_on: period.start, end_on: period.end } : undefined),
+  rejectReceivedException: (id: number, comment: string) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/reject?app=console`, { comment }),
   cancelSecurityException: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/${id}?app=console`),
   cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
   myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
@@ -484,9 +505,6 @@ export const consoleApi = {
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
   securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
-  /** days는 신청한 날수보다 줄일 수만 있다 */
-  approveSecurityException: (id: number, days: number) => call<SecurityException>('POST', `/security-exceptions/${id}/approve`, { days }),
-  rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 

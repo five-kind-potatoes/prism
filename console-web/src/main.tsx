@@ -43,7 +43,7 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
-  [MY_PAGE]: () => <MyPage />,
+  [MY_PAGE]: ({ me }) => <MyPage myName={me.name} />,
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,

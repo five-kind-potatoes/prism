@@ -10,6 +10,7 @@ import { can } from './login'
 import { Meter, stepOf } from './Meter'
 import { pageLink } from './menu'
 import { ModelShare } from './ModelShare'
+import { MY_PAGE } from './MyPage'
 import { IssuesCard } from './RecentRequests'
 import { Rows } from './Rows'
 import { loadMonth, USAGE_PAGE } from './UsagePage'
@@ -19,9 +20,16 @@ export const HOME_PAGE = '홈/홈'
 /** 홈. 서버가 저장하는 값만 보여준다: 운영 지표, 예산, 주요 이슈, 모델 상태, 가장 많이 쓴 모델. 권한이 없는 칸은 뺀다 */
 export function HomePage() {
   const [seesStats, seesBudget, seesRecords, seesModels] = [can('stats.view'), can('budget.view'), can('record.view'), can('model.view')]
-  if (!seesStats && !seesBudget && !seesRecords && !seesModels) return <p className="muted">왼쪽 메뉴에서 할 일을 골라 주세요.</p>
+  if (!seesStats && !seesBudget && !seesRecords && !seesModels) 
+    return (
+      <>
+        <ReceivedNotice />
+        <p className="muted">왼쪽 메뉴에서 할 일을 골라 주세요.</p>
+      </>
+    )
   return (
     <>
+      <ReceivedNotice />
       {seesStats && <GatewayNumbers />}
       {(seesBudget || seesRecords) && (
         <div className="home-two">
@@ -36,6 +44,17 @@ export function HomePage() {
         </div>
       )}
     </>
+  )
+}
+
+/** 내가 결재할 보안 예외 신청이 있을 때만 보인다 */
+function ReceivedNotice() {
+  const waiting = useLoad(consoleApi.receivedExceptions).data?.filter((r) => r.is_my_turn).length ?? 0
+  if (waiting === 0) return null
+  return (
+    <p className="notice info">
+      <a href={pageLink(MY_PAGE)}>받은 결재 {waiting}건</a>
+    </p>
   )
 }
 
