@@ -43,6 +43,9 @@ services:
       # 가드레일의 문장 시험과 AI 추천이 쓴다. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       GATEWAY_URL: http://gateway:80
       CONSOLE_PRISM_KEY: ${CONSOLE_PRISM_KEY:-prism-local-console}
+      # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
+      ROUTER_URL: http://router-api:8000
+      ROUTER_USE_LEARNED: ${ROUTER_USE_LEARNED:-}
       COMPANY_LOGIN_ALLOW_HTTP: "true"   # 연습용 회사 로그인(fake-company)에만 필요하다. AWS에서는 적지 않는다
     ports: ["127.0.0.1:8001:8000"]
     depends_on: &console-needs

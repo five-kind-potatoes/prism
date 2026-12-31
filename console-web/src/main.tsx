@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE, PermissionPage } from './AccountPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
+import { AutoRouterPage, ROUTER_PAGE } from './AutoRouterPage'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
@@ -43,6 +44,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
+  [ROUTER_PAGE]: () => <AutoRouterPage />,
   [KEY_PAGE]: () => <KeyPage />,
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
@@ -62,6 +64,7 @@ const NEEDED: Record<string, Permission> = {
   [STATUS_PAGE]: 'model.view',
   [MODEL_PAGE]: 'model.view',
   [ALIAS_PAGE]: 'model.view',
+  [ROUTER_PAGE]: 'model.view',
   [KEY_PAGE]: 'key.view',
 }
 const canOpen = (page: string, me: Me) => me.role === 'admin' || page === HOME_PAGE || (page in NEEDED && can(NEEDED[page]))

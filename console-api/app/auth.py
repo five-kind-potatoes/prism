@@ -57,6 +57,7 @@ ANYONE = ""  # 권한을 하나라도 받아 콘솔에 들어온 사람은 모�
 NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams"): ANYONE,  # 여러 화면에서 팀을 고를 때 쓴다
     ("GET", "/aliases"): ANYONE,
+    ("POST", "/router/test"): "model.view",
     ("POST", "/teams"): "team.edit",
     ("GET", "/usage"): "budget.view",
     ("GET", "/teams/{team_id}/usage"): "budget.view",
@@ -102,7 +103,7 @@ FILTERED = {
 }
 
 # 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다
-NOT_RECORDED = {("POST", "/guardrails/try")}
+NOT_RECORDED = {("POST", "/guardrails/try"), ("POST", "/router/test")}
 
 # 권한이 적용되는 팀. None이면 회사 전체다
 Teams = set[int] | None

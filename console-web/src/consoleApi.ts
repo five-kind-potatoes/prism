@@ -85,6 +85,9 @@ export type AdminAction = {
 
 /** 개인정보를 찾은 요청을 어떻게 했는지. 막음 또는 가림 */
 export type Privacy = 'blocked' | 'masked'
+/** 질문 하나를 라우터에 물어본 결과 */
+export type RouteChoice = { alias: string; reason: string }
+
 /** 요청 기록 하나. 콘솔 GET /requests의 응답과 이름이 같다 */
 export type RequestLog = {
   /** 응답 헤더 X-Request-ID와 같다 */
@@ -365,6 +368,7 @@ export const consoleApi = {
   /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
   privacyRequests: (privacy: Privacy, start: string) => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}&privacy=${privacy}&start=${start}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
+  testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),

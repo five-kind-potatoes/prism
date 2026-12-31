@@ -50,6 +50,8 @@ services:
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}   # gateway-api와 같은 값이어야 한다
       CONSOLE_URL: https://console.prism-gateway.site   # 회사 로그인(SSO)을 마치고 돌아올 주소
       CHAT_URL: https://ai.junglecompany.site   # 시연용 챗봇의 주소. 챗봇은 deploy/demo로 따로 배포한다
+      ROUTER_URL: http://router-api:8000   # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
+      ROUTER_USE_LEARNED: "true"
     ports: ["8001:8000"]
 
   # prism-auto 요청을 prism-fast와 prism-smart 중 어디로 보낼지 고르는 난이도 라우터. 밖에서는 접속할 수 없다
