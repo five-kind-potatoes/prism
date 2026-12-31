@@ -629,7 +629,7 @@ export function AddItems({ items, onClose, onAdd }: { items: Item[]; onClose: ()
   const [tab, setTab] = useState<'new' | 'file' | 'lost'>('new')
   const lost = lostItems(items)
   return (
-    <Dialog title="검사 대상 추가" onClose={onClose}>
+    <Dialog title="새 검사 대상" onClose={onClose}>
       <div className="tabs rail-tabs">
         <button type="button" aria-pressed={tab === 'new'} onClick={() => setTab('new')}>
           직접 만들기
@@ -665,7 +665,7 @@ export function PickItems({
 }) {
   const [picked, setPicked] = useState(old.map(({ id }) => id))
   return (
-    <Dialog title={`${name || '이름 없음'} 검사 대상 선택`} onClose={onClose}>
+    <Dialog title={`${name || '이름 없음'} 검사 대상 추가`} onClose={onClose}>
       <div className="rail-form">
         <PickList items={items} picked={picked} onPick={setPicked} />
         <div className="security-actions">

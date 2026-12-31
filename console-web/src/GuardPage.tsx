@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, ListChecks, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
 import { actsFor, AddItems, DeleteDialog, Dialog, ItemForm, NewGuard, type Picked, PickItems, TryDialog } from './GuardDialogs'
@@ -104,7 +104,7 @@ function Detail({
             <TextSearch size={16} aria-hidden /> 문장 시험
           </button>
           <button onClick={() => setOpen('pick')}>
-            <ListChecks size={16} aria-hidden /> 검사 대상 선택
+            <Plus size={16} aria-hidden /> 검사 대상 추가
           </button>
         </span>
       </div>
@@ -240,7 +240,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           검사 대상 <span className="muted">{items.length}종</span>
         </h2>
         <button onClick={() => setOpen('add')}>
-          <Plus size={16} aria-hidden /> 검사 대상 추가
+          <Plus size={16} aria-hidden /> 새 검사 대상
         </button>
       </div>
       <table className="usage-table rail-library">
@@ -298,7 +298,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           }}
         >
           {asking.users && <p>담은 가드레일: {asking.users}. 여기서도 빠지고 바로 검사 중단</p>}
-          <p>{asking.built ? '검사 대상 추가의 "지운 기본 대상"에서 다시 추가 가능' : '되돌릴 수 없음'}</p>
+          <p>{asking.built ? '새 검사 대상의 "지운 기본 대상"에서 다시 추가 가능' : '되돌릴 수 없음'}</p>
         </DeleteDialog>
       )}
       {open === 'add' && (
