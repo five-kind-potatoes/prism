@@ -5,6 +5,7 @@ import { addDays, dayLabel, exactTime, today } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
+import { inTree } from './orgTree'
 import { RosterDialog } from './RosterDialog'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
@@ -38,6 +39,9 @@ const loadAccounts = async () => {
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
 }
 type Work = 'move' | 'password'
+const NO_TEAM = 'none'
+/** 띄어쓰기와 대소문자가 달라도 찾는다. 맥에서 붙여 넣은 한글은 자모가 나뉘어 있어 합친다 */
+const plain = (text: string) => text.normalize('NFC').replace(/\s/g, '').toLowerCase()
 /** 계정을 중지할 날수. 오늘도 하루로 센다 */
 const SUSPEND_DAYS = [3, 7, 30]
 
@@ -49,7 +53,22 @@ export function AccountPage({ myNo }: { myNo: string }) {
   const [suspending, setSuspending] = useState<Account | null>(null)
   const [isNewOpen, setIsNewOpen] = useState(false)
   const [isRosterOpen, setIsRosterOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  /** 고른 조직의 번호. 비어 있으면 모두, NO_TEAM이면 팀이 없는 계정 */
+  const [teamId, setTeamId] = useState('')
   const { isSending, error, send } = useSend()
+  const accounts = data?.accounts ?? []
+  const tree = inTree(data?.teams ?? [])
+  // 본부를 고르면 아래 팀의 직원도 함께 보여준다
+  const inTeam = (id: string): Account[] => {
+    if (id === NO_TEAM) return accounts.filter((a) => a.team_id === null)
+    const node = tree.find(({ team }) => String(team.id) === id)
+    if (!node) return accounts
+    const ids = new Set([node.team, ...node.below].map((team) => team.id))
+    return accounts.filter((a) => a.team_id !== null && ids.has(a.team_id))
+  }
+  const word = plain(query)
+  const shown = inTeam(teamId).filter((a) => [a.name, a.employee_no, a.email ?? ''].some((value) => plain(value).includes(word)))
   return (
     <section className="card">
       <div className="card-head">
@@ -67,7 +86,31 @@ export function AccountPage({ myNo }: { myNo: string }) {
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       <Failure error={error} />
-      {data && data.accounts.length > 0 && (
+      {accounts.length > 0 && (
+        <div className="filters account-filters">
+          <input type="search" aria-label="직원 검색" placeholder="이름, 사번, 이메일 검색" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <select aria-label="팀 선택" value={teamId} onChange={(event) => setTeamId(event.target.value)}>
+            <option value="">모든 팀</option>
+            {tree.map(({ team, depth }) => (
+              <option key={team.id} value={team.id}>
+                {'\u3000'.repeat(depth)}
+                {team.name} ({inTeam(String(team.id)).length})
+              </option>
+            ))}
+            <option value={NO_TEAM}>팀 없음 ({inTeam(NO_TEAM).length})</option>
+          </select>
+          <span className="small muted" role="status">
+            {shown.length}명
+          </span>
+          {(query || teamId) && (
+            <button className="link small" onClick={() => (setQuery(''), setTeamId(''))}>
+              조건 지우기
+            </button>
+          )}
+        </div>
+      )}
+      {accounts.length > 0 && shown.length === 0 && <p className="muted home-empty">조건에 맞는 직원 없음.</p>}
+      {data && shown.length > 0 && (
         <table className="usage-table">
           <thead>
             <tr className="small muted">
@@ -79,7 +122,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
             </tr>
           </thead>
           <tbody>
-            {data.accounts.map((account) => (
+            {shown.map((account) => (
               <tr key={account.id}>
                 <th scope="row">
                   {account.name}

@@ -852,6 +852,12 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .org-table tbody td:last-child { grid-area: 1 / 3; }
   .org-table td:not(:last-child) { font-size: var(--size-s); }
 }
+.account-filters { justify-content: flex-start; margin: 12px 0 0; }
+.account-filters input { width: 260px; }
+.account-filters select { width: 240px; }
+@media (max-width: 760px) {
+  .account-filters :is(input, select) { width: 100%; }
+}
 .account-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .granted { display: block; }
 .permission-dialog { width: min(520px, calc(100vw - 32px)); }
