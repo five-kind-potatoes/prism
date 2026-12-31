@@ -10,7 +10,7 @@ import { KEY_PAGE } from './KeyPage'
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
 /** 요청 분류. 재시도와 마스킹이 함께 있었던 요청은 두 분류에 모두 들어간다 */
-const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '직원 한도 초과', '조직 예산 초과', '응답 실패', '기타'] as const
+const KINDS = ['응답 완료', '저장된 답변', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '직원 한도 초과', '조직 예산 초과', '응답 실패', '기타'] as const
 type Kind = (typeof KINDS)[number]
 
 /** 게이트웨이가 남기는 error_code마다 분류와 관리자가 알아야 할 설명을 둔다. 모델 공급사의 오류(provider_로 시작)는 아래에서 "응답 실패"가 된다 */
@@ -48,6 +48,7 @@ const ROUTE_REASONS: Record<string, string> = {
   empty_query: '질문에 글이 없어 고성능 모델 사용',
   router_fallback: '라우터가 응답하지 않아 고성능 모델 사용',
   router_unconfigured: '라우터가 설정되지 않아 고성능 모델 사용',
+  semantic_cache: '저장된 답변을 보내 모델을 고르지 않음',
   router_off: 'Auto Router가 꺼져 있어 고성능 모델 사용',
   record_only_fast: '라우터는 저비용으로 판단 (기록만, 고성능 모델 사용)',
   record_only_smart: '라우터도 고성능으로 판단 (기록만)',
@@ -68,6 +69,7 @@ export function result(r: RequestLog): { kinds: Kind[]; isStopped: boolean; labe
     return { kinds, isStopped: r.error_code !== 'client_disconnected', label, reason }
   }
   const notes: [kind: Kind, label: string, reason: string][] = []
+  if (r.cache_saved_usd !== null) notes.push(['저장된 답변', '저장된 답변', '뜻이 같은 질문에 저장해 둔 답변을 보냈어요. 모델을 부르지 않아 비용이 없어요.'])
   if ((r.attempts ?? 1) > 1) notes.push(['재시도 후 응답', '재시도 후 응답', '이전 호출이 실패해 재시도하거나 예비 모델로 전환했어요.'])
   if (r.personal_info) notes.push(['개인정보 마스킹', `개인정보 ${countNumbers(r)}건 마스킹`, '탐지된 개인정보를 마스킹해 모델에 전송하고, 응답에서 원래 값으로 복원했어요.'])
   if (notes.length === 0) notes.push(['응답 완료', '응답 완료', ''])
@@ -341,6 +343,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ['실제 비용', usd(r.cost_usd)],
             ['예산 차감액', usd(r.budget_usd)],
+            ...(r.cache_saved_usd !== null ? ([['캐시로 아낀 금액', `${usd(r.cache_saved_usd)} (유사도 ${r.cache_similarity?.toFixed(2)})`]] as [string, ReactNode][]) : []),
             ['입력 토큰', count(r.input_tokens)],
             ['출력 토큰', count(r.output_tokens)],
           ]}

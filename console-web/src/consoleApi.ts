@@ -98,6 +98,9 @@ export type RouterSettings = { is_on: boolean; level: number }
 export type RouterSavings = { requests: number; fast_requests: number; cost_usd: string; saved_usd: string }
 
 /** 요청 기록 하나. 콘솔 GET /requests의 응답과 이름이 같다 */
+/** 서비스별 답변 캐시. 요청 수와 금액은 최근 30일의 값이고, 금액은 달러 */
+export type CachedService = { id: number; team: string; name: string; is_on: boolean; answers: number; requests: number; hits: number; saved_usd: string }
+
 export type RequestLog = {
   /** 응답 헤더 X-Request-ID와 같다 */
   id: string
@@ -125,6 +128,10 @@ export type RequestLog = {
   budget_usd: string | null
   /** 이 값을 남기기 전의 기록에는 없다 */
   attempts: number | null
+  /** 저장한 답변을 보내 아낀 금액. 모델이 답했으면 없다 */
+  cache_saved_usd: string | null
+  /** 저장한 질문과 비슷한 정도. 1이면 같다 */
+  cache_similarity: number | null
   personal_info: Record<string, number> | null
   /** 그대로 보내고 기록만 한 값. 가드레일에서 "기록만"으로 정한 항목이다 */
   logged_info: Record<string, number> | null
@@ -436,6 +443,10 @@ export const consoleApi = {
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
   routerSavings: () => call<RouterSavings>('GET', '/router/savings'),
+  cachedServices: () => call<CachedService[]>('GET', '/cache/services'),
+  /** 끄면 저장한 답변도 지운다 */
+  switchCache: (service: CachedService, isOn: boolean) => call<CachedService>('PUT', `/cache/services/${service.id}`, { is_on: isOn }),
+  clearCache: (service: CachedService) => call<CachedService>('DELETE', `/cache/services/${service.id}/answers`),
   testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),

@@ -30,6 +30,7 @@ type requestLog struct {
 	Budget       *money         // 예산에서 뺀 금액. LLM을 부르지 않았으면 nil
 	Attempts     int            // LLM을 호출한 횟수
 	FirstTokenMS *int64
+	Cached       *cachedAnswer // 저장한 답변을 보냈으면 그 답변. LLM을 부르지 않았다
 	LatencyMS    int64
 }
 
@@ -65,21 +66,30 @@ func insertLog(ctx context.Context, db execer, e requestLog) error {
 	if err != nil {
 		return err
 	}
+	var saved *string
+	var similarity *float64
+	if e.Cached != nil {
+		amount := e.Cached.Cost.String()
+		saved, similarity = &amount, &e.Cached.Similarity
+	}
 	_, err = db.Exec(ctx, `
 			INSERT INTO request_logs (
 				id, team_id, api_key_id, task_name, prompt_version,
 				model_alias, provider, provider_model, is_streaming,
 				status_code, error_code, input_tokens, output_tokens, cost_usd,
 				first_token_ms, latency_ms, user_id, personal_info, budget_usd, attempts,
-				requested_alias, route_reason, logged_info, account_id
+				requested_alias, route_reason, logged_info, account_id,
+				cache_saved_usd, cache_similarity
 			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
 				NULLIF($17, ''), $18::jsonb, $19::numeric, $20,
-				NULLIF($21, ''), NULLIF($22, ''), $23::jsonb, NULLIF($24::bigint, 0))`,
+				NULLIF($21, ''), NULLIF($22, ''), $23::jsonb, NULLIF($24::bigint, 0),
+				$25::numeric, $26::real)`,
 		e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
 		e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
 		e.Status, e.ErrorCode, input, output, cost,
 		e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts,
-		e.Requested, e.RouteReason, logged, e.Caller.AccountID)
+		e.Requested, e.RouteReason, logged, e.Caller.AccountID,
+		saved, similarity)
 	return err
 }
 

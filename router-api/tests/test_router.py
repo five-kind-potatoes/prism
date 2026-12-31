@@ -115,3 +115,34 @@ def test_shipped_learned_model_matches_encoder_size():
     model = LearnedRouter.load()
     assert model.weights.shape == (384,)
     assert np.isfinite(model.score(np.zeros(384, dtype=np.float32)))
+
+
+class CountingEncoder(FakeEncoder):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def encode(self, texts: list[str]) -> np.ndarray:
+        self.calls += 1
+        return super().encode(texts)
+
+
+def test_embedding_from_embed_is_reused_by_route():
+    router = make_router()
+    router.encoder = encoder = CountingEncoder()
+    learned = LearnedRouter("test", 0.5, 0.0, np.array([1, 0, 0, 0], dtype=np.float32))
+    query = "회의 안내 메일 써줘"
+    with TestClient(create_app(router, learned)) as client:
+        embedded = client.post("/embed", json={"query": query}).json()
+        assert embedded["vector"] == [1.0, 0.0, 0.0, 0.0] and embedded["version"]
+        reused = client.post("/route", json={"query": query, "vector": embedded["vector"]}).json()
+        assert encoder.calls == 1
+        fresh = client.post("/route", json={"query": query}).json()
+        assert encoder.calls == 2
+    reused.pop("latency_ms"), fresh.pop("latency_ms")
+    assert reused == fresh
+
+
+def test_rejects_bad_embedding_requests():
+    with TestClient(create_app(make_router())) as client:
+        assert client.post("/embed", json={"query": ""}).status_code == 422
+        assert client.post("/route", json={"query": "안녕", "vector": [1.0]}).status_code == 422

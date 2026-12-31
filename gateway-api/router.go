@@ -50,6 +50,7 @@ type routeFeatures struct {
 
 type routePayload struct {
 	Query    string        `json:"query"`
+	Vector   []float32     `json:"vector,omitempty"`
 	Features routeFeatures `json:"features"`
 }
 
@@ -73,6 +74,14 @@ func (g *gateway) chooseAlias(ctx context.Context, req chatRequest) routeDecisio
 	return decision
 }
 
+// routerTimeout은 router-api의 답을 기다리는 시간이다.
+func routerTimeout() time.Duration {
+	if ms, err := strconv.Atoi(strings.TrimSpace(os.Getenv("ROUTER_TIMEOUT_MS"))); err == nil && ms >= 20 && ms <= 5000 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	return defaultRouterTimeout
+}
+
 // newHTTPRouterFromEnv는 환경 변수(ROUTER_URL 등)로 router-api 호출 함수를 만든다.
 func newHTTPRouterFromEnv() routeModel {
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTER_URL")), "/")
@@ -80,12 +89,7 @@ func newHTTPRouterFromEnv() routeModel {
 	if smartAlias == "" {
 		smartAlias = defaultSmartAlias
 	}
-	timeout := defaultRouterTimeout
-	if raw := strings.TrimSpace(os.Getenv("ROUTER_TIMEOUT_MS")); raw != "" {
-		if ms, err := strconv.Atoi(raw); err == nil && ms >= 20 && ms <= 5000 {
-			timeout = time.Duration(ms) * time.Millisecond
-		}
-	}
+	timeout := routerTimeout()
 	pick := newHTTPRouter(baseURL, smartAlias, timeout, &http.Client{Timeout: timeout + 100*time.Millisecond})
 	// 값을 잘못 적어도 안전하도록 비어 있거나 false일 때만 라우터의 선택을 따른다
 	if v := strings.TrimSpace(os.Getenv("ROUTER_RECORD_ONLY")); v != "" && !strings.EqualFold(v, "false") {
@@ -261,7 +265,8 @@ func extractRoutePayload(req chatRequest) routePayload {
 	}
 
 	return routePayload{
-		Query: lastUserText,
+		Query:  lastUserText,
+		Vector: req.Vector,
 		Features: routeFeatures{
 			CharLen:      utf8.RuneCountInString(lastUserText),
 			LineCount:    lineCount,

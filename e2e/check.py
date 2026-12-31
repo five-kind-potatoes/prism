@@ -581,6 +581,32 @@ check(
 put(f"/teams/{team_id}/parent", {"parent_id": None})
 check("위 조직에서 빼면 다시 답변", ask(issued["key"], "안녕하세요")[0] == 200)
 
+# 시맨틱 캐시: 켠 서비스에서만 저장한 답변을 다시 보내고, 끄면 지운다
+def cache_info(team_name):
+    services = json.loads(call(f"{CONSOLE}/cache/services", ADMIN_TOKEN)[2])
+    return next(s for s in services if s["team"] == team_name)
+
+
+team_id, issued = new_team()
+name = next(t["name"] for t in json.loads(call(f"{CONSOLE}/teams", ADMIN_TOKEN)[2]) if t["id"] == team_id)
+call(f"{CONSOLE}/cache/services/{cache_info(name)['id']}", ADMIN_TOKEN, {"is_on": True}, "PUT")
+ask(issued["key"], "연차 신청은 어떻게 하나요?")
+for _ in range(50):  # 답변은 보낸 뒤에 저장된다
+    if cache_info(name)["answers"] == 1:
+        break
+    time.sleep(0.1)
+status, request_id, body, _ = ask(issued["key"], "연차 신청 방법 알려줘")
+log = find_log(request_id)
+check(
+    "뜻이 같은 질문에는 저장한 답변을 보내고 비용은 0",
+    status == 200 and log["cache_saved_usd"] is not None and float(log["cost_usd"]) == 0,
+    log,
+)
+_, request_id, _, _ = ask(issued["key"], "연차 취소 방법 알려줘")
+check("비슷해도 뜻이 다르면 LLM이 답변", find_log(request_id)["cache_saved_usd"] is None)
+call(f"{CONSOLE}/cache/services/{cache_info(name)['id']}", ADMIN_TOKEN, {"is_on": False}, "PUT")
+check("캐시를 끄면 저장한 답변도 지움", cache_info(name)["answers"] == 0, cache_info(name))
+
 # 두 서버가 상태를 읽는 때가 1초쯤 다르므로, 한 번 읽은 값으로 판단한다
 while (state := model_state("fake/fake-broken-model")) == "중단" and time.monotonic() - fixed_at < 50:
     time.sleep(1)

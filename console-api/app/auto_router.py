@@ -50,7 +50,7 @@ class Choice(BaseModel):
 
 
 class Savings(BaseModel):
-    """최근 30일의 prism-auto 요청. 금액은 달러이고 JSON에서는 문자열이다."""
+    """최근 30일의 prism-auto 요청. 저장한 답변을 보낸 요청은 뺀다. 금액은 달러이고 JSON에서는 문자열이다."""
 
     requests: int
     fast_requests: int
@@ -118,7 +118,7 @@ def get_savings() -> Savings:
                         + r.output_tokens * s.output_price) / 1000000 - r.cost_usd
                    ) FILTER (WHERE r.model_alias = 'prism-fast'), 8), 0) AS saved_usd
             FROM request_logs r LEFT JOIN smart s ON true
-            WHERE r.requested_alias = 'prism-auto'
+            WHERE r.requested_alias = 'prism-auto' AND r.cache_saved_usd IS NULL
               AND r.created_at >= now() - interval '30 days'
             """
         )

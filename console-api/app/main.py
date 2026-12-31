@@ -9,6 +9,7 @@ from app import (
     auto_router,
     budget_import,
     budget_requests,
+    cache,
     company_login,
     employee_limits,
     guardrails,
@@ -47,6 +48,7 @@ app.include_router(budget_requests.my_router)
 app.include_router(budget_requests.router)
 app.include_router(models.router)
 app.include_router(auto_router.router)
+app.include_router(cache.router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
 app.include_router(security.router)

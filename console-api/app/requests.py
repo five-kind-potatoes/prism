@@ -18,7 +18,7 @@ SELECT = """
     SELECT r.id, t.name AS team, COALESCE(s.name, k.name) AS service, r.user_id, a.name AS employee, r.task_name, r.prompt_version,
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
-           r.budget_usd, r.attempts,
+           r.budget_usd, r.attempts, r.cache_saved_usd, r.cache_similarity,
            r.personal_info, r.logged_info, r.first_token_ms, r.latency_ms, r.created_at
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
@@ -49,6 +49,8 @@ class RequestLog(BaseModel):
     cost_usd: Decimal | None  # 정확한 값을 지키려고 JSON에서는 문자열로 보낸다
     budget_usd: Decimal | None  # 예산에서 뺀 금액
     attempts: int | None  # LLM을 호출한 횟수
+    cache_saved_usd: Decimal | None  # 저장한 답변을 보내 아낀 금액
+    cache_similarity: float | None  # 저장한 질문과 비슷한 정도. 1이면 같다
     personal_info: dict[str, int] | None  # 막거나 가린 값의 종류와 개수
     logged_info: dict[str, int] | None  # 그대로 보내고 기록만 한 값의 종류와 개수
     first_token_ms: int | None

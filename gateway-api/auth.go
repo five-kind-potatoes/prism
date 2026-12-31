@@ -26,6 +26,7 @@ type caller struct {
 	AccountID int64    // 금액을 한도에 셀 직원. 처음에는 직원용 키의 주인이고, 서비스의 키면 0이다
 	Aliases   []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
 	Limits    limits
+	CacheOn   bool // 저장한 답변을 다시 쓰는 서비스인지
 }
 
 func (c caller) canUse(alias string) bool {
@@ -53,13 +54,14 @@ func findCallerInDB(db *pgxpool.Pool) findCaller {
 			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
 			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute,
 			       (services.monthly_limit_usd * 100000000)::bigint, COALESCE(services.billed_to, ''), COALESCE(api_keys.account_id, 0),
+			       COALESCE(services.cache_on, false),
 			       EXISTS (SELECT 1 FROM org_line(teams.id) o JOIN teams up ON up.id = o.id WHERE up.org_budget_usd IS NOT NULL)
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
 			LEFT JOIN services ON services.id = api_keys.service_id
 			WHERE api_keys.key_hash = $1`, keyHash,
 		).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
-			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg)
+			&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &c.CacheOn, &l.HasOrg)
 		c.OwnerID = c.TeamID
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):

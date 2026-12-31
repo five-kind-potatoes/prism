@@ -15,6 +15,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `teams` | 팀, 월 예산과 초과 방식, 분당 한도 | 1, 4 |
 | `api_keys` | 서비스에 발급한 Prism 키와 만료·폐기·교체 상태 | 1, 3, 4 |
 | `services` | 서비스와 월 한도 | A-1 |
+| `answer_cache` | 뜻이 같은 질문에 다시 보낼 질문과 답변. `00039`에서 추가해 그림에는 없음 | A-5 |
 | `request_logs` | AI 요청마다 한 줄씩 남기는 기록 | 1, 3, 4 |
 | `models` | 실제로 호출하는 모델과 요금 | 2 |
 | `model_aliases` | 서비스가 부르는 이름(별칭)과 연결된 모델 | 2 |
@@ -68,6 +69,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `services.billed_to`가 `owner_team`이면 운영하는 팀이, `user_team`이면 질문한 직원의 팀이 비용을 냅니다. 분당 한도는 항상 운영하는 팀의 것을 씁니다.
 - `api_keys.account_id`는 직원용 키의 주인입니다. 이 키는 팀마다 "직원용 키"라는 서비스 하나에 모입니다. 비용은 항상 주인의 팀이 냅니다.
 - `request_logs`에는 서비스 칸이 없습니다. `api_key_id`로 키를 찾고, 키의 `service_id`로 서비스를 찾습니다.
+- `services.cache_on`이 켜진 서비스만 `answer_cache`에 질문과 답변을 저장합니다. 기본은 꺼짐이고, 끄면 저장한 답변도 지웁니다.
+- `answer_cache`는 서비스, 돈을 낸 팀, `scope`(별칭, 시스템 지시문, 참고 자료, 옵션을 합친 SHA-256)가 모두 같을 때만 다시 씁니다. `embedding`은 질문의 뜻을 나타내는 숫자 384개이며 pgvector 확장의 `vector` 형식입니다. 30일이 지난 줄은 게이트웨이가 한 시간마다 지웁니다.
 - `api_keys.service_id`는 배포하는 동안 이전 버전의 콘솔이 발급한 키에서만 비어 있을 수 있습니다.
 
 **모델**
@@ -102,6 +105,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `request_logs.user_id`는 서비스가 보낸 직원 ID입니다. `login_accounts.employee_no`와 같으면 화면에 이름이 보입니다. 명단에 없는 직원의 요청도 기록하므로 외래 키로 연결하지 않습니다.
 - `request_logs.team_id`는 돈을 낸 팀입니다. 키를 가진 팀과 다를 수 있습니다. `account_id`는 직원 한도에 들어간 요청에만 있습니다.
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
+- 저장한 답변을 보낸 요청은 `cost_usd`가 0이고, `cache_saved_usd`에 아낀 금액, `cache_similarity`에 저장한 질문과 비슷한 정도가 남습니다. 다른 요청은 두 칸이 비어 있습니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
 - `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다.
 - `budget_alerts`는 팀, 달, 예산 금액, 예산의 종류(`is_org`)가 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다.

@@ -21,6 +21,7 @@ type chunk struct {
 			Refusal   string            `json:"refusal"`
 			ToolCalls []json.RawMessage `json:"tool_calls"`
 		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *usage          `json:"usage"`
 	Error json.RawMessage `json:"error"`
@@ -43,6 +44,7 @@ func passThrough(data []byte) ([][]byte, error) { return [][]byte{data}, nil }
 // 첫 글자가 오기 전의 조각은 모아 둔다. 그래야 실패했을 때 서비스 모르게 대체 API로 보낼 수 있다.
 // inTime은 첫 글자가 제한 시간 안에 왔는지 알려준다.
 func (c *conversation) relayStream(ctx context.Context, m model, body io.Reader, translate, restore func([]byte) ([][]byte, error), inTime func() bool) *failure {
+	c.slot.reset()
 	begun := false // 이번 호출의 답변을 보내기 시작했는지
 	var early [][]byte
 
@@ -75,6 +77,7 @@ func (c *conversation) relayStream(ctx context.Context, m model, body io.Reader,
 			if len(part.Error) > 0 && string(part.Error) != "null" {
 				return true, broken("provider_error", "LLM 공급사에서 오류가 발생했습니다"), nil
 			}
+			c.slot.readChunk(part)
 			if part.Usage != nil {
 				c.entry.Usage = part.Usage
 				if len(part.Choices) == 0 && !c.req.WantUsage {

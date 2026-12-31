@@ -13,8 +13,8 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 | 콘솔 API | Python, FastAPI | 사용 중 |
 | 평가 워커 | Python, 콘솔 API와 코드 공유 | 제안 |
 | 콘솔 화면 | React, TypeScript, Vite | 사용 중 |
-| DB | PostgreSQL | 사용 중 |
-| 한도·상태 공유, 캐시 | Redis 7 | 사용 중 |
+| DB | PostgreSQL, pgvector | 사용 중 |
+| 한도·상태 공유 | Redis 7 | 사용 중 |
 | DB 테이블 변경 관리 | goose | 사용 중 |
 | 로컬 실행 | Docker Compose | 사용 중 |
 | CI | GitHub Actions | 사용 중 |
@@ -86,11 +86,11 @@ Prism을 어떤 기술로 만들고, 왜 그 기술을 골랐는지 정리한 �
 
 ### PostgreSQL
 
-팀, 키, 정책, 요청 기록, 품질 점수, 평가 작업을 저장합니다. 시맨틱 캐시를 만들 때는 별도 Vector DB 대신 pgvector 확장을 쓰는 것을 제안합니다.
+팀, 키, 정책, 요청 기록, 품질 점수, 평가 작업을 저장합니다. 시맨틱 캐시의 질문과 답변도 별도 Vector DB 대신 pgvector 확장으로 여기에 저장합니다. AWS RDS와 같은 pgvector 0.8.2를 로컬과 CI에서도 씁니다.
 
 ### Redis
 
-호출 속도 제한, 장애 상태 공유, 답변 캐시에 씁니다. 예산은 내용이 사라지면 안 되므로 PostgreSQL에 둡니다. AWS ElastiCache가 Redis를 7.1까지만 지원하므로 로컬과 CI에서도 Redis 7을 쓰고, Redis 8에만 있는 기능은 쓰지 않습니다.
+호출 속도 제한과 장애 상태 공유에 씁니다. 예산은 내용이 사라지면 안 되므로 PostgreSQL에 둡니다. AWS ElastiCache가 Redis를 7.1까지만 지원하므로 로컬과 CI에서도 Redis 7을 쓰고, Redis 8에만 있는 기능은 쓰지 않습니다.
 
 ### DB 테이블 변경 관리: goose
 
@@ -132,4 +132,3 @@ prism/
 
 | 항목 | 결정 시점 | 제안 |
 |---|---|---|
-| Vector DB | 시맨틱 캐시 개발 전 | pgvector |

@@ -61,6 +61,8 @@ type conversation struct {
 	opened   bool // 스트리밍 답변을 보내기 시작했다. 이제 상태 코드를 바꿀 수 없다
 	restarts bool // 다음 글자를 보내기 전에 재시작 신호를 보내야 한다
 	quiet    bool // 기록하지 않는다
+
+	slot *cacheSlot // 답변을 캐시에 저장할 자리. nil이면 저장하지 않는다
 }
 
 // findFallbacks는 별칭과 업무에 정해 둔 대체 모델을 순서대로 찾는다.
@@ -344,6 +346,7 @@ func (c *conversation) relayAnswer(ctx context.Context, p provider, m model, bod
 		return &failure{status: http.StatusBadGateway, code: "provider_invalid_response", message: "LLM 공급사의 답변 형식이 올바르지 않습니다", next: tryOther, down: true, charged: true}
 	}
 	c.entry.Status = http.StatusOK
+	c.slot.readAnswer(answer)
 	c.w.Header().Set("Content-Type", "application/json")
 	c.w.Write(answer)
 	return nil

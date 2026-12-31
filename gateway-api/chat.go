@@ -30,6 +30,7 @@ type gateway struct {
 	findEmployee  findEmployee
 	health        *health
 	save          saveLog
+	cache         *answerCache // 시맨틱 캐시. nil이면 쓰지 않는다
 
 	timeout         time.Duration // 요청 하나에 허용하는 최대 시간
 	firstTokenLimit time.Duration
@@ -115,7 +116,15 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3-1. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
+	// 3-1. 뜻이 같은 질문에 저장한 답변이 있으면 LLM을 부르지 않고 보낸다. 고장 나면 건너뛴다
+	c := &conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}
+	if g.sendCached(c) {
+		record()
+		return
+	}
+	req = c.req
+
+	// 3-2. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
 	if req.Alias == autoAlias {
 		if !entry.Caller.canUse(autoAlias) {
 			entry.reject(w, http.StatusForbidden, "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
@@ -167,7 +176,9 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다
-	g.answer(&conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}, m)
+	c.req = req
+	g.answer(c, m)
+	g.keepAnswer(c, m)
 }
 
 // reject는 서비스가 고쳐야 하는 요청을 거부한다.

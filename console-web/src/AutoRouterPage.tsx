@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { AnswerCache } from './AnswerCache'
 import { consoleApi, type RequestLog, type RouteChoice, type RouterSettings } from './consoleApi'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -173,6 +174,7 @@ const REASONS: Record<string, string> = {
   tool_use: '도구 사용 규칙',
   complex_input: '긴 요청·코드 규칙',
   empty_query: '질문 없음',
+  semantic_cache: '저장된 답변 사용',
   router_off: 'Auto Router 꺼짐',
 }
 const tierOf = (alias: string) => TIERS.find((tier) => tier.alias === alias)?.name ?? alias
@@ -188,6 +190,7 @@ export function AutoRouterPage({ isAdmin }: { isAdmin: boolean }) {
       <Settings />
       <Models />
       {isAdmin && <Savings />}
+      {isAdmin && <AnswerCache />}
 
       <div className="router-columns">
         <section className="card">
@@ -268,7 +271,7 @@ function TestRouting() {
 
 function RecentRoutes() {
   const loaded = useLoad(consoleApi.requests)
-  const routed = loaded.data?.filter((r: RequestLog) => r.requested_alias === 'prism-auto') ?? []
+  const routed = loaded.data?.filter((r: RequestLog) => r.requested_alias === 'prism-auto' && r.cache_saved_usd === null) ?? []
   const fast = routed.filter((r) => r.model_alias === 'prism-fast').length
   const percent = routed.length ? Math.round((fast / routed.length) * 100) : 0
   return (
