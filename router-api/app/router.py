@@ -160,12 +160,19 @@ class DifficultyRouter:
 
         self.seed_texts = [text for text, _ in self.samples]
         self.seed_labels = np.array([label for _, label in self.samples], dtype=np.int32)
-        self.seed_matrix = self.encoder.encode(self.seed_texts)
+        # 한꺼번에 계산하면 그때 잡은 메모리(약 170MB)가 계속 남아서 하나씩 계산한다
+        self.seed_matrix = np.vstack([self.encoder.encode([text]) for text in self.seed_texts])
 
         self.clf = LogisticRegression(max_iter=500, random_state=42)
         self.clf.fit(self.seed_matrix, self.seed_labels)
 
-    def route(self, query: str, features: RouteFeatures | None = None) -> RouteDecision:
+    def route(
+        self,
+        query: str,
+        features: RouteFeatures | None = None,
+        vector: np.ndarray | None = None,
+    ) -> RouteDecision:
+        """vector는 이미 계산한 질문 임베딩. 없으면 여기서 계산한다."""
         started = time.perf_counter()
         feat = features or RouteFeatures(
             char_len=len(query),
@@ -205,7 +212,7 @@ class DifficultyRouter:
             return finish(self.smart_alias, "hard", 0.0, 0.0, "empty_query")
 
         # 2. 임베딩 생성 + 인메모리 kNN & 분류기 확률 계산
-        q_vec = self.encoder.encode([clean_query])[0]
+        q_vec = vector if vector is not None else self.encoder.encode([clean_query])[0]
         sims = self.seed_matrix @ q_vec
         best_idx = int(np.argmax(sims))
         max_sim = float(sims[best_idx])

@@ -152,14 +152,14 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 	unpaid := g.findPayer(r.Context(), &entry)
 
 	// 개인정보·API 키를 찾아 차단하거나 이름표로 가린다.
-	masked, err := maskFields(req.Fields)
+	masked, err := g.check(r.Context(), &chatRequest{fields: req.Fields})
 	if err != nil {
 		var blocked errBlocked
 		switch {
 		case errors.As(err, &blocked):
-			entry.PersonalInfo = masked.Counts
+			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "personal_info_blocked"
-			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.Error())
+			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
 			entry.Status, entry.ErrorCode = http.StatusServiceUnavailable, "privacy_check_unavailable"
@@ -168,7 +168,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		record()
 		return
 	}
-	entry.PersonalInfo = masked.Counts
+	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		spec.writeErr(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)

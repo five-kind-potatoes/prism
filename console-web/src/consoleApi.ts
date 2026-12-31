@@ -87,6 +87,8 @@ export type AdminAction = {
   created_at: string
 }
 
+/** 개인정보를 찾은 요청을 어떻게 했는지. 막음 또는 가림 */
+export type Privacy = 'blocked' | 'masked'
 /** 요청 기록 하나. 콘솔 GET /requests의 응답과 이름이 같다 */
 export type RequestLog = {
   /** 응답 헤더 X-Request-ID와 같다 */
@@ -116,6 +118,8 @@ export type RequestLog = {
   /** 이 값을 남기기 전의 기록에는 없다 */
   attempts: number | null
   personal_info: Record<string, number> | null
+  /** 그대로 보내고 기록만 한 값. 가드레일에서 "기록만"으로 정한 항목이다 */
+  logged_info: Record<string, number> | null
   first_token_ms: number | null
   latency_ms: number
   created_at: string
@@ -262,6 +266,75 @@ export const needsKey = (provider: string) => provider === 'openai' || provider 
 /** 연결 모델이 실패했을 때 쓰는 순서. task_name이 비어 있으면 별칭의 기본 순서다 */
 export type Fallbacks = { task_name: string; models: Target[] }
 
+/** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
+export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password'
+/** 검사 항목을 묶어 보이는 이름 */
+export type Category = '고유식별정보' | '금융정보' | '연락처' | '인증정보' | '회사 정보'
+/** 검사 항목. 여러 가드레일에 담을 수 있다 */
+export type GuardrailItem = {
+  name: string
+  category: Category
+  built_in: BuiltIn | null
+  method: 'shape' | 'word' | 'regex' | 'ai'
+  /** 번호 예시나 단어. 정규식과 AI 판단 기준은 하나만 담는다 */
+  find_values: string[]
+  /** 기본 제공 항목에 더한 번호 예시 */
+  extra_examples: string[]
+  skip_values: string[]
+  /** AI 판단에만 쓴다. 비어 있으면 기본 프롬프트 */
+  system_prompt: string
+}
+/** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
+export type SavedItem = GuardrailItem & { id: number; version: number; week: number }
+type GuardAction = { action: 'block' | 'mask' | 'log' }
+/** 가드레일에는 담은 항목의 번호와 처리만 있다 */
+export type GuardrailMember = GuardAction & { id: number }
+export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
+/** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
+export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
+export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
+
+/** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
+export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
+/** 관리자가 판단할 일. 무엇을 올리는지는 서버의 app/security.py가 정한다 */
+export type SecurityTask = {
+  id: string
+  type: 'info' | 'login' | 'guard'
+  level: '심각' | '주의'
+  title: string
+  /** 팀 이름. 가드레일이면 "가드레일" */
+  place: string
+  at: string | null
+  count: number
+  month_count: number
+  past_reviews: number
+  /** 사번 */
+  person: string | null
+  /** 사번이 명단에 없으면 비어 있다 */
+  account_id: number | null
+  is_active: boolean
+  hits: SecurityHit[]
+}
+export type SecurityOverview = {
+  tasks: SecurityTask[]
+  guardrails: { name: string; checks: number; log_only: number }[]
+  /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
+  off_checks: string[]
+}
+export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
+/** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */
+export type SecurityReview = {
+  id: number
+  result: SecurityResult | '다시 열기'
+  task: SecurityTask
+  reason: string | null
+  /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */
+  suspended_through: string | null
+  name: string
+  created_at: string
+  can_reopen: boolean
+}
+
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -294,9 +367,27 @@ export const consoleApi = {
   createPosition: (name: string) => call<Position>('POST', '/positions', { name }),
   setPositionPermissions: (id: number, permissions: PositionGrant[]) => call<Position>('PUT', `/positions/${id}/permissions`, { permissions }),
   deletePosition: (id: number) => call<void>('DELETE', `/positions/${id}`),
+  guardrails: () => call<SavedGuardrail[]>('GET', '/guardrails'),
+  createGuardrail: (name: string, items: GuardrailMember[]) => call<SavedGuardrail>('POST', '/guardrails', { name, items }),
+  saveGuardrail: (id: number, body: { name: string; version: number; items: GuardrailMember[]; reason: string }) => call<SavedGuardrail>('PUT', `/guardrails/${id}`, body),
+  deleteGuardrail: (id: number, reason: string) => call<void>('DELETE', `/guardrails/${id}?reason=${encodeURIComponent(reason)}`),
+  guardrailItems: () => call<SavedItem[]>('GET', '/guardrails/items'),
+  createItems: (items: (GuardrailItem & { guardrail_id: number | null })[]) => call<SavedItem[]>('POST', '/guardrails/items', { items }),
+  saveItem: (id: number, body: GuardrailItem & { version: number; reason: string }) => call<SavedItem>('PUT', `/guardrails/items/${id}`, body),
+  deleteItems: (ids: number[], reason: string) => call<void>('DELETE', `/guardrails/items?${ids.map((id) => `id=${id}&`).join('')}reason=${encodeURIComponent(reason)}`),
+  tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
+  suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
+  guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
+  security: () => call<SecurityOverview>('GET', '/security'),
+  securityReviews: () => call<SecurityReview[]>('GET', '/security/reviews'),
+  /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
+  reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
+  reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
+  /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
+  privacyRequests: (privacy: Privacy, start: string) => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}&privacy=${privacy}&start=${start}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
 
   teams: () => call<Team[]>('GET', '/teams'),

@@ -1,16 +1,21 @@
 import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Grant, type Permission, type Place, type Position, type PositionGrant, type Role, type Team } from './consoleApi'
-import { addDays, dayLabel, exactTime, today } from './format'
+import { dayLabel, exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { inTree } from './orgTree'
 import { RosterDialog } from './RosterDialog'
+import { SecurityRecords } from './SecurityRecords'
+import { useSuspendPeriod } from './SuspendPeriod'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
 export const ACTION_PAGE = '감사/작업 기록'
+/** 작업 기록의 보안 탭 */
+export const securityRecordsLink = pageLink(ACTION_PAGE, 'security')
 
 /** 나눠 줄 수 있는 권한. 서버(app/auth.py)와 같다. byTeam이면 팀을 골라서 줄 수 있다 */
 const PERMISSIONS: { id: Permission; label: string; byTeam?: true; view?: Permission }[] = [
@@ -42,8 +47,6 @@ type Work = 'move' | 'password'
 const NO_TEAM = 'none'
 /** 띄어쓰기와 대소문자가 달라도 찾는다. 맥에서 붙여 넣은 한글은 자모가 나뉘어 있어 합친다 */
 const plain = (text: string) => text.normalize('NFC').replace(/\s/g, '').toLowerCase()
-/** 계정을 중지할 날수. 오늘도 하루로 센다 */
-const SUSPEND_DAYS = [3, 7, 30]
 
 /** 챗봇과 콘솔에 로그인하는 계정. 콘솔 권한은 권한관리에서 나눠 준다 */
 export function AccountPage({ myNo }: { myNo: string }) {
@@ -236,13 +239,11 @@ export function AccountPage({ myNo }: { myNo: string }) {
 /** 마지막 날이 지나면 저절로 풀린다. 사유는 인사 정보라서 받지 않는다 */
 function SuspendDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [period, setPeriod] = useState(account.suspended_through ? 'date' : account.is_active ? '7' : 'open')
-  const [picked, setPicked] = useState(account.suspended_through ?? '')
+  const { through, fields } = useSuspendPeriod(account)
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  const through = period === 'open' ? null : period === 'date' ? picked : addDays(today(), Number(period) - 1)
   function save(event: FormEvent) {
     event.preventDefault()
     void send(async () => {
@@ -256,28 +257,7 @@ function SuspendDialog({ account, onClose }: { account: Account; onClose: () => 
         <h2 id="suspend-title">
           {account.name} {account.is_active ? '계정 중지' : '계정 중지 기간 변경'}
         </h2>
-        <label>
-          기간
-          <select value={period} onChange={(event) => setPeriod(event.target.value)}>
-            {SUSPEND_DAYS.map((days) => (
-              <option key={days} value={days}>
-                {days}일
-              </option>
-            ))}
-            <option value="date">종료일 지정</option>
-            <option value="open">직접 풀 때까지</option>
-          </select>
-        </label>
-        {period === 'date' && (
-          <label>
-            종료일
-            <input type="date" required min={today()} value={picked} onChange={(event) => setPicked(event.target.value)} />
-          </label>
-        )}
-        <p className="notice warn">
-          현재 로그인 즉시 종료.
-          {through && ` ${dayLabel(through)}까지 중지, ${dayLabel(addDays(through, 1))}부터 사용 가능.`}
-        </p>
+        {fields}
         <Failure error={error} />
         <div className="actions">
           <button type="button" disabled={isSending} onClick={() => dialog.current?.close()}>
@@ -645,8 +625,25 @@ function resultOf({ status_code }: AdminAction): string {
   return status_code < 400 ? '완료' : `실패 (${status_code})`
 }
 
+/** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
+export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
+  return (
+    <>
+      <div className="tabs action-tabs" role="group" aria-label="기록 종류">
+        <button aria-pressed={!isSecurity} onClick={() => (location.hash = pageLink(ACTION_PAGE))}>
+          전체
+        </button>
+        <button aria-pressed={isSecurity} onClick={() => (location.hash = securityRecordsLink)}>
+          보안
+        </button>
+      </div>
+      {isSecurity ? <SecurityRecords /> : <Actions />}
+    </>
+  )
+}
+
 /** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다 */
-export function ActionPage() {
+function Actions() {
   const loaded = useLoad(consoleApi.adminActions)
   const { data } = loaded
   return (

@@ -65,7 +65,7 @@ func TestChatWithoutProviderKey(t *testing.T) {
 		g := &gateway{
 			providers:     map[string]provider{"fake": {NeedsKey: true}},
 			findModel:     findTestModel,
-			check:         maskRequest,
+			check:         checkFixed,
 			findFallbacks: func(context.Context, string, string) ([]model, error) { return nil, nil },
 			timeout:       time.Second,
 			findKey:       func(context.Context, string) (string, error) { return "", tt.err },

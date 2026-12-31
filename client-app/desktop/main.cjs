@@ -339,6 +339,7 @@ ipcMain.on("prism:startStream", async (event, { streamId, url, headers = {}, bod
       contentType: res.headers.get("content-type") || "",
       requestId: res.headers.get("x-request-id") || undefined,
       ignoredParams: res.headers.get("x-prism-ignored-params") || undefined,
+      masked: res.headers.get("x-prism-masked") || undefined,
       retryAfter: res.headers.get("retry-after") || undefined,
     });
 

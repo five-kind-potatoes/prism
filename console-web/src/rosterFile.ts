@@ -1,4 +1,5 @@
 import type { RosterRow } from './consoleApi'
+import { readXlsx } from './xlsxFile'
 
 /** 회사마다 다르게 부르는 칸 이름. 앞에 있는 이름을 먼저 찾는다 */
 const COLUMNS: Record<keyof RosterRow, string[]> = {
@@ -13,9 +14,9 @@ const COLUMNS: Record<keyof RosterRow, string[]> = {
 export const ROSTER_FORM = `data:text/csv;charset=utf-8,${encodeURIComponent('\uFEFF사번,이름,회사 이메일,팀,직위\r\n')}`
 
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 옛 한글 방식(CP949)일 때가 많다 */
-async function readText(file: File): Promise<string> {
+export async function readRosterFile(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('읽을 수 없는 엑셀 파일. .xlsx로 저장 후 다시 선택.')
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('엑셀 파일은 등록 불가. CSV로 저장 후 다시 선택.')
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
@@ -23,8 +24,10 @@ async function readText(file: File): Promise<string> {
   }
 }
 
-/** 따옴표로 묶은 칸 안에서는 쉼표와 줄바꿈도 글자다 */
-function split(text: string, comma: string): string[][] {
+/** 따옴표로 묶은 칸 안에서는 쉼표와 줄바꿈도 글자다. 엑셀의 '텍스트(탭으로 분리)' 파일은 칸 사이가 탭이다 */
+export function splitCsv(file: string): string[][] {
+  const text = file.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
+  const comma = text.split('\n', 1)[0].includes('\t') ? '\t' : ','
   const rows: string[][] = [[]]
   let cell = ''
   let isQuoted = false
@@ -45,21 +48,11 @@ function split(text: string, comma: string): string[][] {
   return rows.filter((row) => row.some((value) => value !== ''))
 }
 
-/** 쉼표나 탭으로 나눈 글을 표로 읽는다 */
-function splitTable(text: string): string[][] {
-  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
-  // 엑셀의 '텍스트(탭으로 분리)' 파일은 칸 사이가 탭이다
-  return split(clean, clean.split('\n', 1)[0].includes('\t') ? '\t' : ',')
-}
-
-/** 엑셀 파일은 첫 번째 시트만 읽는다 */
+/** 엑셀이나 CSV 파일을 표로 읽는다. 엑셀은 첫 번째 시트만 읽는다. 엑셀 파일은 ZIP이라 PK로 시작한다 */
 export async function readTable(file: File): Promise<string[][]> {
-  if (!/\.xlsx$/i.test(file.name)) return splitTable(await readText(file))
-  const { readSheet } = await import('read-excel-file/browser') // 파일을 고를 때만 내려받는다
-  const rows = await readSheet(file).catch(() => {
-    throw new Error('엑셀 파일을 읽을 수 없음. 암호 해제 후 .xlsx로 다시 저장 필요.')
-  })
-  return rows.map((row) => row.map((cell) => String(cell ?? '').trim())).filter((row) => row.some((cell) => cell !== ''))
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return (await readXlsx(bytes))[0]?.rows ?? []
+  return splitCsv(await readRosterFile(file))
 }
 
 /** 첫 줄의 칸 이름을 보고 명단을 읽는다. 칸의 순서는 상관없고, 모르는 칸은 버린다 */
