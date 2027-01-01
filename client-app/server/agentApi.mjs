@@ -5,33 +5,20 @@ import { prismKeyFor } from "./serviceKeys.cjs";
 import { COOKIE, findEmployee, LOGIN_REQUIRED, LOGIN_UNAVAILABLE, sessionToken } from "./session.cjs";
 
 const MAX_BODY_BYTES = 2_000_000;
-const DEFAULT_MAX_STEPS = 8;
-const MAX_INLINE_SCHEMA_BYTES = 28_000;
+const DEFAULT_MAX_STEPS = 12;
+const MAX_META_ROUNDS = 6;
+const MAX_INLINE_SCHEMA_BYTES = 24_000;
+const AUTO_INLINE_SERVER_MAX_TOOLS = 6;
+const MAX_ACTIVE_DEFERRED_TOOLS = 24;
 const MAX_TOOL_RESULT_CHARS = 16_000;
-const LOAD_SERVER_TOOL = "prism__load_mcp_server";
+const USE_TOOLS_NAME = "prism__use_tools";
+const SEARCH_TOOLS_NAME = "prism__search_tools";
 
-const SERVER_KEYWORDS = {
-  github: ["github", "깃허브", "깃헙", "저장소", "레포", "pull request", "pr ", " pr", "커밋", "브랜치", "actions"],
-  notion: ["notion", "노션", "위키", "wiki", "회의록"],
-  "notion-remote": ["notion", "노션", "위키", "wiki", "회의록"],
-  slack: ["slack", "슬랙", "채널", "슬랙 메시지"],
-  linear: ["linear", "리니어"],
-  figma: ["figma", "피그마", "시안", "와이어프레임"],
-  supabase: ["supabase", "수파베이스"],
-  vercel: ["vercel", "버셀"],
-  sentry: ["sentry", "센트리", "스택트레이스"],
-  atlassian: ["atlassian", "아틀라시안", "jira", "지라", "confluence", "컨플루언스"],
-  aws: ["aws", "amazon ecs", "amazon s3", "ec2", "lambda", "eks", "rds"],
-  cloudflare: ["cloudflare", "클라우드플레어", "workers", "wrangler"],
-  context7: ["context7", "공식 문서", "fastapi", "라이브러리 문서"],
-  ops: ["주문", "환불", "고객 문의", "고객 메일", "cs ", "ord-"],
-};
-
-const SYSTEM_PROMPT = [
+const BASE_SYSTEM_PROMPT = [
   "당신은 Prism MCP 게이트웨이 뒤에 연결된 사내 업무 에이전트입니다.",
   "주어진 MCP 도구만 사용해 사실을 확인하고 작업을 처리하세요.",
-  "필요한 서비스의 도구가 아직 로드되지 않았다면 prism__load_mcp_server 도구를 호출해 해당 서버의 도구를 불러온 뒤 작업을 계속하세요.",
-  "도구 조회 결과가 비어 있거나([]) 이미 필요한 사실을 확인했다면 같은 종류의 도구를 반복 호출하지 말고 즉시 답변하세요.",
+  "아래 도구 목차에 있는 도구가 아직 활성화되지 않았다면 prism__use_tools(tools: [...])로 딱 필요한 도구만 골라 활성화하거나, 이름을 모르겠으면 prism__search_tools(query)로 검색하세요.",
+  "도구 조회 결과가 0건([])이거나 이미 필요한 사실을 확인했다면 같은 종류의 도구를 반복 호출하지 말고 즉시 간결하게 답변하세요.",
   "개인정보가 [전화번호_1], [이메일_1]처럼 마스킹되어 돌아오면 원문을 추측하지 말고 마스킹된 표기를 그대로 유지하세요.",
   "보안 정책이나 권한 때문에 도구 호출이 차단되면, 억지로 우회하지 말고 어떤 도구가 왜 차단되었는지 사용자에게 명확히 안내하세요.",
   "답변은 한국어로 간결하고 정확하게 작성하세요.",
@@ -160,11 +147,126 @@ function serverNameOf(toolName) {
   return sep > 0 ? toolName.slice(0, sep) : "mcp";
 }
 
-export function selectOpenAITools(mcpTools, messages, loadedServers = new Set()) {
+function shortToolNameOf(toolName) {
+  const sep = typeof toolName === "string" ? toolName.indexOf("__") : -1;
+  return sep > 0 ? toolName.slice(sep + 2) : toolName;
+}
+
+export function canonicalizeArgs(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalizeArgs).join(",")}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalizeArgs(value[k])}`).join(",")}}`;
+}
+
+export function isEmptyMcpResult(text) {
+  const trimmed = (text || "").trim();
+  if (!trimmed || trimmed === "[]" || trimmed === "{}" || trimmed === "(결과 없음)" || trimmed === "null") {
+    return true;
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) return parsed.length === 0;
+    if (parsed && typeof parsed === "object") {
+      const vals = Object.values(parsed);
+      if (vals.length === 0) return true;
+      for (const key of ["items", "results", "data", "nodes", "issues", "pull_requests"]) {
+        if (Array.isArray(parsed[key]) && parsed[key].length === 0 && (parsed.total_count === 0 || vals.length <= 2)) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    // JSON이 아니면 일반 텍스트 결과로 간주한다
+  }
+  return false;
+}
+
+function formatToolResultForLlm(resultText, { isError, mcpStatus }) {
+  const trimmed =
+    resultText.length > MAX_TOOL_RESULT_CHARS
+      ? `${resultText.slice(0, MAX_TOOL_RESULT_CHARS)}\n...(결과가 길어 일부 생략됨, 총 ${resultText.length}자)`
+      : resultText;
+  if (mcpStatus === "blocked_permission" || mcpStatus === "blocked_guardrail") {
+    return `[정책 차단] ${trimmed}\n(보안 정책에 의해 차단되었습니다. 우회하지 말고 사용자에게 차단 사유를 명확히 안내하세요.)`;
+  }
+  if (isError) {
+    return `[도구 오류] ${trimmed}\n(파라미터를 확인하거나 수행할 수 없는 요청이면 사용자에게 안내하세요.)`;
+  }
+  if (isEmptyMcpResult(trimmed)) {
+    return "(조회 성공 — 조건에 맞는 항목이 0건입니다. 같은 조건으로 다른 검색 도구를 반복 호출하지 말고 0건임을 그대로 안내하세요.)";
+  }
+  return trimmed;
+}
+
+export function buildToolCatalogPrompt(mcpTools) {
+  const allOpenAI = mcpToolsToOpenAI(mcpTools);
+  if (JSON.stringify(allOpenAI).length <= MAX_INLINE_SCHEMA_BYTES) {
+    return BASE_SYSTEM_PROMPT;
+  }
+
+  const byServer = new Map();
+  for (const tool of mcpTools) {
+    const srv = serverNameOf(tool.name);
+    if (!byServer.has(srv)) byServer.set(srv, []);
+    byServer.get(srv).push(shortToolNameOf(tool.name));
+  }
+
+  const lines = [
+    BASE_SYSTEM_PROMPT,
+    "",
+    "### 사용 가능한 MCP 도구 목차",
+    "아래 도구 중 소형 서버는 바로 호출할 수 있고, 대형 서버 도구는 먼저 `prism__use_tools(tools: [\"서버__도구명\"])`로 꼭 필요한 도구 몇 개만 활성화한 뒤 호출하세요.",
+  ];
+  for (const [srv, names] of byServer.entries()) {
+    const statusTag = names.length <= AUTO_INLINE_SERVER_MAX_TOOLS ? "바로 사용 가능" : "필요시 활성화";
+    const preview = names.slice(0, 28).join(", ");
+    const more = names.length > 28 ? ` 외 ${names.length - 28}개 (prism__search_tools로 검색)` : "";
+    lines.push(`- ${srv} (${names.length}개, ${statusTag}): ${preview}${more}`);
+  }
+  return lines.join("\n");
+}
+
+export function searchMcpTools(mcpTools, query, serverFilter = "") {
+  const srvFilter = (serverFilter || "").trim().toLowerCase();
+  const fullQuery = (query || "").trim().toLowerCase();
+  const terms = fullQuery
+    .split(/[\s,/_-]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const scored = [];
+  for (const tool of mcpTools) {
+    const srv = serverNameOf(tool.name).toLowerCase();
+    if (srvFilter && srv !== srvFilter) continue;
+    const nameL = tool.name.toLowerCase();
+    const descL = (tool.description || "").toLowerCase();
+    let score = 0;
+    if (fullQuery && nameL.includes(fullQuery)) {
+      score += 8;
+    }
+    if (terms.length === 0) {
+      score = 1;
+    } else {
+      for (const term of terms) {
+        if (nameL.includes(term)) score += 3;
+        if (srv.includes(term)) score += 2;
+        if (descL.includes(term)) score += 1;
+      }
+    }
+    if (score > 0) {
+      scored.push({ tool, score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name));
+  return scored.slice(0, 8).map((s) => s.tool);
+}
+
+export function selectOpenAITools(mcpTools, activeToolNames = new Set()) {
   const allOpenAI = mcpToolsToOpenAI(mcpTools);
   const totalBytes = JSON.stringify(allOpenAI).length;
   if (totalBytes <= MAX_INLINE_SCHEMA_BYTES) {
-    return { tools: allOpenAI, deferredServers: [] };
+    return { tools: allOpenAI, deferredCount: 0 };
   }
 
   const byServer = new Map();
@@ -174,63 +276,69 @@ export function selectOpenAITools(mcpTools, messages, loadedServers = new Set())
     byServer.get(srv).push(item);
   }
 
-  const recentText = messages
-    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-    .slice(-4)
-    .map((m) => m.content)
-    .join(" ")
-    .toLowerCase();
-
-  const selectedServers = new Set(loadedServers);
-  for (const srv of byServer.keys()) {
-    if (recentText.includes(srv.toLowerCase())) {
-      selectedServers.add(srv);
-      continue;
-    }
-    const hints = SERVER_KEYWORDS[srv] || [];
-    if (hints.some((kw) => recentText.includes(kw))) {
-      selectedServers.add(srv);
-    }
-  }
-
-  // 개인 OAuth Notion(notion-remote)과 공용 notion이 동시에 매칭되면 notion-remote를 우선 선택해 중복 토큰을 줄인다
-  if (selectedServers.has("notion-remote") && selectedServers.has("notion") && !loadedServers.has("notion")) {
-    selectedServers.delete("notion");
-  }
-
   const selected = [];
-  const deferredServers = [];
+  let deferredCount = 0;
+  const deferredServerNames = [];
+
   for (const [srv, list] of byServer.entries()) {
-    if (selectedServers.has(srv)) {
-      selected.push(...list);
-    } else {
-      deferredServers.push({ name: srv, count: list.length });
+    const autoInline = list.length <= AUTO_INLINE_SERVER_MAX_TOOLS;
+    let srvHasDeferred = false;
+    for (const item of list) {
+      if (autoInline || activeToolNames.has(item.function.name)) {
+        selected.push(item);
+      } else {
+        deferredCount += 1;
+        srvHasDeferred = true;
+      }
     }
+    if (srvHasDeferred) deferredServerNames.push(srv);
   }
 
-  if (deferredServers.length > 0) {
-    const summary = deferredServers.map((s) => `${s.name}(${s.count})`).join(", ");
-    selected.push({
-      type: "function",
-      function: {
-        name: LOAD_SERVER_TOOL,
-        description: `아직 로드되지 않은 MCP 서버의 도구를 불러옵니다. 사용 가능한 추가 서버: ${summary}`,
-        parameters: {
-          type: "object",
-          properties: {
-            server: {
-              type: "string",
-              enum: deferredServers.map((s) => s.name),
-              description: "도구를 불러올 MCP 서버 이름",
+  if (deferredCount > 0) {
+    selected.push(
+      {
+        type: "function",
+        function: {
+          name: USE_TOOLS_NAME,
+          description: `도구 목차에서 이번 작업에 꼭 필요한 MCP 도구만 골라 활성화합니다(한 번에 최대 10개). 대상 서버: ${deferredServerNames.join(", ")}`,
+          parameters: {
+            type: "object",
+            properties: {
+              tools: {
+                type: "array",
+                items: { type: "string" },
+                description: "활성화할 전체 도구 이름 목록 (예: [\"github__list_pull_requests\", \"notion-remote__notion-search\"])",
+              },
             },
+            required: ["tools"],
           },
-          required: ["server"],
         },
       },
-    });
+      {
+        type: "function",
+        function: {
+          name: SEARCH_TOOLS_NAME,
+          description: "키워드로 필요한 MCP 도구를 검색하고 상위 일치 도구를 즉시 활성화합니다.",
+          parameters: {
+            type: "object",
+            properties: {
+              query: {
+                type: "string",
+                description: "찾으려는 기능 키워드 (예: \"pull request\", \"slack channel\", \"notion page\")",
+              },
+              server: {
+                type: "string",
+                description: "특정 서버 안에서만 검색할 때 서버 이름 지정 (선택)",
+              },
+            },
+            required: ["query"],
+          },
+        },
+      },
+    );
   }
 
-  return { tools: selected, deferredServers: deferredServers.map((s) => s.name) };
+  return { tools: selected, deferredCount };
 }
 
 export function extractMcpResultText(result) {
@@ -419,7 +527,7 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
   }
   const references = Array.isArray(body.references) ? body.references : [];
   const model = (typeof body.model === "string" && body.model.trim()) || defaultAlias || "prism-auto";
-  const maxSteps = Math.max(1, Math.min(Number(body.maxSteps) || DEFAULT_MAX_STEPS, 10));
+  const maxSteps = Math.max(1, Math.min(Number(body.maxSteps) || DEFAULT_MAX_STEPS, 16));
   const runId = `run_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
   res.writeHead(200, {
@@ -450,31 +558,54 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
       controller.signal,
     );
     const mcpTools = listed.ok && !listed.json?.error ? listed.json?.result?.tools || [] : [];
-    const loadedServers = new Set();
+    const activeToolNames = new Set();
+    const toolByFullName = new Map(mcpTools.map((t) => [t.name, t]));
+    const callCache = new Map();
+    const toolCallCounts = new Map();
+
+    const activateTool = (name) => {
+      if (!toolByFullName.has(name)) return false;
+      activeToolNames.delete(name);
+      activeToolNames.add(name);
+      while (activeToolNames.size > MAX_ACTIVE_DEFERRED_TOOLS) {
+        const oldest = activeToolNames.values().next().value;
+        activeToolNames.delete(oldest);
+      }
+      return true;
+    };
+
     sendSSE(res, "tools_loaded", {
       count: mcpTools.length,
       tools: mcpTools.map((t) => t.name),
     });
 
+    const systemPrompt = buildToolCatalogPrompt(mcpTools);
     const messages =
       incomingMessages.length > 0
         ? [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: systemPrompt },
             ...incomingMessages.filter((m) => m.role !== "system"),
           ]
         : [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: systemPrompt },
             { role: "user", content: prompt },
           ];
 
     let finalAnswer = "";
-    let step = 0;
+    let workStep = 0;
+    let metaRounds = 0;
+    let rpcSeq = 10;
 
-    for (step = 1; step <= maxSteps; step++) {
+    while (workStep < maxSteps && metaRounds < MAX_META_ROUNDS) {
       if (controller.signal.aborted) break;
-      sendSSE(res, "step_start", { step });
+      const displayStep = workStep + 1;
+      sendSSE(res, "step_start", { step: displayStep });
+      sendSSE(res, "status", {
+        step: displayStep,
+        message: workStep === 0 && metaRounds === 0 ? "요청 분석 중..." : `${displayStep}단계 실행 중...`,
+      });
 
-      const { tools: openAITools } = selectOpenAITools(mcpTools, messages, loadedServers);
+      const { tools: openAITools } = selectOpenAITools(mcpTools, activeToolNames);
 
       const prismMeta = {
         task: "agent",
@@ -511,7 +642,7 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
       if (!llmResp.ok || !llmData) {
         const errMsg = llmData?.error?.message || `LLM 호출 실패 (HTTP ${llmResp.status})`;
         if (llmData?.error?.code === "personal_info_blocked") blockedCalls += 1;
-        sendSSE(res, "error", { step, message: errMsg, code: llmData?.error?.code || "llm_error" });
+        sendSSE(res, "error", { step: displayStep, message: errMsg, code: llmData?.error?.code || "llm_error" });
         break;
       }
 
@@ -524,14 +655,14 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
 
       const message = llmData.choices?.[0]?.message;
       if (!message) {
-        sendSSE(res, "error", { step, message: "LLM 응답에서 메시지를 찾지 못했습니다." });
+        sendSSE(res, "error", { step: displayStep, message: "LLM 응답에서 메시지를 찾지 못했습니다." });
         break;
       }
 
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
         finalAnswer = typeof message.content === "string" ? message.content : "";
-        sendSSE(res, "answer", { step, content: finalAnswer, masked: llmMasked });
+        sendSSE(res, "answer", { step: displayStep, content: finalAnswer, masked: llmMasked });
         break;
       }
 
@@ -541,8 +672,7 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
         tool_calls: toolCalls,
       });
 
-      for (const tc of toolCalls) {
-        if (controller.signal.aborted) break;
+      const parsedCalls = toolCalls.map((tc) => {
         const toolName = tc.function?.name || "";
         let parsedArgs = {};
         if (typeof tc.function?.arguments === "string" && tc.function.arguments.trim()) {
@@ -552,86 +682,192 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
             parsedArgs = { raw: tc.function.arguments };
           }
         }
+        return { tc, toolName, parsedArgs };
+      });
 
-        if (toolName === LOAD_SERVER_TOOL) {
-          const targetSrv = typeof parsedArgs.server === "string" ? parsedArgs.server.trim() : "";
-          const srvTools = mcpTools.filter((t) => serverNameOf(t.name) === targetSrv);
-          if (srvTools.length > 0) {
-            loadedServers.add(targetSrv);
-            messages.push({
-              role: "tool",
+      const isMetaOnly = parsedCalls.every(
+        ({ toolName }) => toolName === USE_TOOLS_NAME || toolName === SEARCH_TOOLS_NAME,
+      );
+      if (isMetaOnly) {
+        metaRounds += 1;
+        sendSSE(res, "status", { step: displayStep, message: "필요한 MCP 도구 준비 중..." });
+      } else {
+        workStep += 1;
+      }
+
+      // 같은 턴의 모든 도구 호출을 병렬 실행하되, 결과는 요청 순서대로 messages에 쌓는다
+      const resolvedResults = await Promise.all(
+        parsedCalls.map(async ({ tc, toolName, parsedArgs }) => {
+          if (controller.signal.aborted) {
+            return { tool_call_id: tc.id, content: "요청이 중단되었습니다." };
+          }
+
+          if (toolName === USE_TOOLS_NAME) {
+            const requested = Array.isArray(parsedArgs.tools) ? parsedArgs.tools.slice(0, 10) : [];
+            const enabled = [];
+            const missing = [];
+            for (const rawName of requested) {
+              const candidate = String(rawName || "").trim();
+              if (!candidate) continue;
+              if (activateTool(candidate)) {
+                enabled.push(candidate);
+              } else {
+                const byShort = mcpTools.filter((t) => shortToolNameOf(t.name) === candidate);
+                if (byShort.length === 1 && activateTool(byShort[0].name)) {
+                  enabled.push(byShort[0].name);
+                } else {
+                  missing.push(candidate);
+                }
+              }
+            }
+            const parts = [];
+            if (enabled.length > 0) parts.push(`도구 ${enabled.length}개를 활성화했습니다: ${enabled.join(", ")}`);
+            if (missing.length > 0) {
+              parts.push(`찾지 못한 도구: ${missing.join(", ")} (prism__search_tools로 정확한 이름을 검색하세요)`);
+            }
+            return { tool_call_id: tc.id, content: parts.join("\n") || "활성화할 도구 이름을 지정해 주세요." };
+          }
+
+          if (toolName === SEARCH_TOOLS_NAME) {
+            const query = typeof parsedArgs.query === "string" ? parsedArgs.query : "";
+            const server = typeof parsedArgs.server === "string" ? parsedArgs.server : "";
+            const matches = searchMcpTools(mcpTools, query, server);
+            if (matches.length === 0) {
+              return { tool_call_id: tc.id, content: `'${query}'에 해당하는 MCP 도구를 찾지 못했습니다.` };
+            }
+            const autoEnabled = [];
+            for (const m of matches.slice(0, 5)) {
+              if (activateTool(m.name)) autoEnabled.push(m.name);
+            }
+            const listText = matches
+              .map((m) => `- ${m.name}: ${trimDesc(m.description || "", 120)}`)
+              .join("\n");
+            return {
               tool_call_id: tc.id,
-              content: `'${targetSrv}' 서버의 도구 ${srvTools.length}개를 로드했습니다: ${srvTools.map((t) => t.name).join(", ")}`,
+              content: `일치하는 도구 ${matches.length}건 (상위 ${autoEnabled.length}개 자동 활성화 완료):\n${listText}`,
+            };
+          }
+
+          // 중복 호출 캐시 확인
+          const cacheKey = `${toolName}::${canonicalizeArgs(parsedArgs)}`;
+          const countSoFar = (toolCallCounts.get(toolName) || 0) + 1;
+          toolCallCounts.set(toolName, countSoFar);
+
+          if (callCache.has(cacheKey)) {
+            const cached = callCache.get(cacheKey);
+            sendSSE(res, "tool_call", {
+              step: displayStep,
+              callId: tc.id,
+              name: toolName,
+              arguments: parsedArgs,
             });
-          } else {
-            messages.push({
-              role: "tool",
+            sendSSE(res, "tool_result", {
+              step: displayStep,
+              callId: tc.id,
+              name: toolName,
+              status: cached.status,
+              isError: cached.isError,
+              masked: cached.masked,
+              logId: cached.logId,
+              latencyMs: 0,
+              cached: true,
+              preview: cached.preview,
+            });
+            return {
               tool_call_id: tc.id,
-              content: `'${targetSrv}' 서버를 찾지 못했습니다.`,
+              content:
+                `[중복 호출 방지: 이미 동일한 인자로 조회한 결과입니다. 같은 호출을 반복하지 말고 지금까지 확보한 결과로 답변하세요.]\n` +
+                cached.llmContent,
+            };
+          }
+
+          sendSSE(res, "tool_call", {
+            step: displayStep,
+            callId: tc.id,
+            name: toolName,
+            arguments: parsedArgs,
+          });
+
+          const startedAt = Date.now();
+          const rpcId = ++rpcSeq;
+          const callResp = await callPrismMcp(
+            gatewayUrl,
+            apiKey,
+            {
+              id: rpcId,
+              method: "tools/call",
+              params: { name: toolName, arguments: parsedArgs },
+            },
+            { "X-Prism-Run-Id": runId, "X-Prism-User": employee.employee_no },
+            controller.signal,
+          );
+          const latencyMs = Date.now() - startedAt;
+          mcpCalls += 1;
+
+          const mcpStatus = callResp.headers.get("x-prism-mcp-status") || (callResp.ok ? "ok" : "upstream_error");
+          const mcpMasked = parseMaskedHeader(callResp.headers.get("x-prism-mcp-masked"));
+          const isError = Boolean(callResp.json?.error || callResp.json?.result?.isError || !callResp.ok);
+          if (mcpStatus === "blocked_permission" || mcpStatus === "blocked_guardrail") {
+            blockedCalls += 1;
+          }
+          if (mcpMasked) {
+            maskedCalls += 1;
+          }
+
+          const resultText = callResp.json?.error
+            ? callResp.json.error.message || "MCP 도구 호출 오류"
+            : extractMcpResultText(callResp.json?.result) || callResp.raw || "(결과 없음)";
+
+          const llmBase = formatToolResultForLlm(resultText, { isError, mcpStatus });
+          const repeatHint =
+            countSoFar >= 3
+              ? `\n[반복 주의: '${toolName}' 도구를 이미 ${countSoFar}회 호출했습니다. 추가 반복을 멈추고 지금까지 확보한 정보로 답변하세요.]`
+              : "";
+          const preview = resultText.length > 600 ? `${resultText.slice(0, 600)}…` : resultText;
+          const logId = callResp.headers.get("x-prism-mcp-log-id");
+
+          if (!isError) {
+            callCache.set(cacheKey, {
+              llmContent: llmBase,
+              preview,
+              status: mcpStatus,
+              isError,
+              masked: mcpMasked,
+              logId,
             });
           }
-          continue;
-        }
 
-        sendSSE(res, "tool_call", {
-          step,
-          callId: tc.id,
-          name: toolName,
-          arguments: parsedArgs,
-        });
+          sendSSE(res, "tool_result", {
+            step: displayStep,
+            callId: tc.id,
+            name: toolName,
+            status: mcpStatus,
+            isError,
+            masked: mcpMasked,
+            logId,
+            latencyMs,
+            cached: false,
+            preview,
+          });
 
-        const callResp = await callPrismMcp(
-          gatewayUrl,
-          apiKey,
-          {
-            id: step * 100 + mcpCalls + 1,
-            method: "tools/call",
-            params: { name: toolName, arguments: parsedArgs },
-          },
-          { "X-Prism-Run-Id": runId, "X-Prism-User": employee.employee_no },
-          controller.signal,
-        );
-        mcpCalls += 1;
+          return {
+            tool_call_id: tc.id,
+            content: llmBase + repeatHint,
+          };
+        }),
+      );
 
-        const mcpStatus = callResp.headers.get("x-prism-mcp-status") || (callResp.ok ? "ok" : "upstream_error");
-        const mcpMasked = parseMaskedHeader(callResp.headers.get("x-prism-mcp-masked"));
-        const isError = Boolean(callResp.json?.error || callResp.json?.result?.isError || !callResp.ok);
-        if (mcpStatus === "blocked_permission" || mcpStatus === "blocked_guardrail") {
-          blockedCalls += 1;
-        }
-        if (mcpMasked) {
-          maskedCalls += 1;
-        }
-
-        const resultText = callResp.json?.error
-          ? callResp.json.error.message || "MCP 도구 호출 오류"
-          : extractMcpResultText(callResp.json?.result) || callResp.raw || "(결과 없음)";
-
-        const llmToolContent =
-          resultText.length > MAX_TOOL_RESULT_CHARS
-            ? `${resultText.slice(0, MAX_TOOL_RESULT_CHARS)}\n...(결과가 길어 일부 생략됨, 총 ${resultText.length}자)`
-            : resultText;
-
-        sendSSE(res, "tool_result", {
-          step,
-          callId: tc.id,
-          name: toolName,
-          status: mcpStatus,
-          isError,
-          masked: mcpMasked,
-          logId: callResp.headers.get("x-prism-mcp-log-id"),
-          preview: resultText.length > 600 ? `${resultText.slice(0, 600)}…` : resultText,
-        });
-
+      for (const item of resolvedResults) {
         messages.push({
           role: "tool",
-          tool_call_id: tc.id,
-          content: llmToolContent,
+          tool_call_id: item.tool_call_id,
+          content: item.content,
         });
       }
     }
 
-    if (!finalAnswer && step > maxSteps && !controller.signal.aborted) {
+    if (!finalAnswer && (workStep >= maxSteps || metaRounds >= MAX_META_ROUNDS) && !controller.signal.aborted) {
+      sendSSE(res, "status", { step: workStep, message: "최종 답변 정리 중..." });
       // 최대 도구 호출 단계에 도달하면 도구 없이 최종 요약 답변만 한 번 생성한다
       const summaryMessages = [
         ...messages,
@@ -669,7 +905,7 @@ export async function handleAgentApi(req, res, { gatewayUrl, consoleUrl, default
         }
         finalAnswer = String(summaryData.choices[0].message.content);
         sendSSE(res, "answer", {
-          step: maxSteps,
+          step: workStep || 1,
           content: finalAnswer,
           masked: parseMaskedHeader(summaryResp.headers.get("x-prism-masked")),
         });

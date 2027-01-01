@@ -341,3 +341,85 @@ def test_직원별_OAuth_및_개인_토큰_연결과_해제(box, conn, monkeypat
     mine2 = client.get("/auth/me/mcp/servers").json()
     found2 = [s for s in mine2 if s["id"] == srv["id"]]
     assert len(found2) == 1 and found2[0]["connected"] is False
+
+
+def test_slack_oauth_uses_user_scope_and_team_name(box, conn, monkeypatch):
+    @contextmanager
+    def shared():
+        yield conn
+
+    monkeypatch.setattr(mcp_oauth, "connect", shared)
+
+    account_id = conn.execute(
+        """
+        INSERT INTO login_accounts (employee_no, name, role, is_active)
+        VALUES ('emp-slack-oauth', '슬랙테스터', 'employee', true)
+        RETURNING id
+        """
+    ).fetchone()[0]
+
+    class _FakeActor:
+        def __init__(self, aid: int):
+            self.account_id = aid
+
+    monkeypatch.setattr(
+        mcp_oauth, "find_session", lambda req, app: _FakeActor(account_id)
+    )
+    monkeypatch.setattr(mcp_oauth, "refuse_other_site", lambda req: None)
+
+    created = client.post(
+        "/mcp/servers",
+        json={
+            "name": "slack-oauth-test",
+            "display_name": "Slack Remote MCP",
+            "url": "https://mcp.slack.com/mcp",
+            "auth_type": "bearer",
+            "credential_scope": "per_user_oauth",
+            "oauth_client_id": "slack-client-id-123",
+            "oauth_client_secret": "slack-secret-xyz",
+            "oauth_scopes": "channels:read channels:history search:read.public",
+            "create_default_permission": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    srv = created.json()
+
+    monkeypatch.setattr(
+        mcp_oauth,
+        "discover_mcp_oauth",
+        lambda url: {
+            "resource": "https://mcp.slack.com",
+            "authorization_endpoint": "https://slack.com/oauth/v2_user/authorize",
+            "token_endpoint": "https://slack.com/api/oauth.v2.user.access",
+            "registration_endpoint": None,
+            "scopes": "canvases:read canvases:write",
+        },
+    )
+    monkeypatch.setattr(
+        mcp_oauth,
+        "exchange_oauth_code",
+        lambda **kwargs: {
+            "ok": True,
+            "access_token": "xoxp-slack-user-token-secret",
+            "team": {"id": "T123", "name": "정글컴퍼니"},
+        },
+    )
+
+    started = client.post(f"/auth/me/mcp/servers/{srv['id']}/oauth/start")
+    assert started.status_code == 200, started.text
+    auth_url = started.json()["authorize_url"]
+    assert (
+        "user_scope=channels%3Aread%2Cchannels%3Ahistory%2Csearch%3Aread.public"
+        in auth_url
+    )
+    assert "&scope=" not in auth_url
+
+    state = started.json()["state"]
+    cb = client.get(f"/auth/me/mcp/oauth/callback?state={state}&code=slack-code-1")
+    assert cb.status_code == 200, cb.text
+
+    mine = client.get("/auth/me/mcp/servers").json()
+    found = [s for s in mine if s["id"] == srv["id"]]
+    assert len(found) == 1
+    assert found[0]["connected"] is True
+    assert found[0]["connected_as"] == "OAuth (정글컴퍼니)"
