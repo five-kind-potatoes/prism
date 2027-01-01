@@ -4,6 +4,7 @@ import { consoleApi, type TrialResult } from './consoleApi'
 import {
   type Act,
   ACTS,
+  addTo,
   CATEGORIES,
   firstAct,
   type How,
@@ -15,6 +16,7 @@ import {
   type Member,
   PROMPT,
   shapeText,
+  valueOf,
   wrong,
 } from './guardExample'
 import { useSend } from './KeyPage'
@@ -278,6 +280,10 @@ const BODY: Record<How, [label: string, hint: string]> = {
   regex: ['정규식', 'PRJ-[0-9]{4}'],
   ai: ['판단 기준', '채용 합격 여부를 묻는 질문'],
 }
+/** 창이 작아도 시험 결과가 보이게 한다 */
+const show = (found: HTMLElement | null) => found?.scrollIntoView({ block: 'nearest' })
+/** AI에 추천받는 칸 */
+type Part = Parameters<typeof consoleApi.suggestItem>[2]
 export type GuardName = { id: number; name: string }
 /** 검사 항목을 만들거나 고친다. guards는 새로 만들 때 담을 곳이다. item이 있으면 고치는 것이고, 담은 가드레일 모두에 적용되므로 사유를 받는다 */
 export function ItemForm({
@@ -303,25 +309,47 @@ export function ItemForm({
     setError('')
     setG({ ...g, ...more })
   }
-  const [isWriting, setIsWriting] = useState(false)
+  const [writing, setWriting] = useState<Part | null>(null)
   const [tip, setTip] = useState<{ body: string; skip: string } | null>(null)
+  // AI가 마지막으로 넣은 시험 문장. 직접 쓴 문장은 지우지 않으려고 기억한다
+  const [written, setWritten] = useState('')
   // 이름과 찾을 내용을 채우기 전에는 시험할 수 없다
   const bad = wrong(g, items)
   const { trial, error: trialError } = useTrial([{ ...g, act: 'block' }], bad || g.how === 'ai' ? '' : sentence)
   const hits = trial?.result.parts.filter(({ item }) => item !== null).length ?? 0
-  async function recommend() {
+  async function recommend(part: Part) {
     if (!g.name.trim()) {
       setError('대상 이름 입력 필요')
       return document.getElementById('rail-name')?.focus()
     }
+    const value = valueOf(g)
+    const needsValue = part === 'sentence' || (part === 'skip' && g.how !== 'ai')
+    if (needsValue && bad) return setError(bad)
+    if (needsValue && !value) return setError('예시를 만들 수 없는 정규식. 직접 입력 필요')
     setError('')
-    setIsWriting(true)
-    await consoleApi.suggestItem(g.name.trim()).then(
-      ({ criteria, exclude }) => setTip({ body: criteria, skip: exclude }),
+    setWriting(part)
+    await consoleApi.suggestItem(g.name.trim(), g.how, part).then(
+      ({ find, skip, sentences }) => {
+        const fill = (texts: string[]) => texts.map((text) => text.replaceAll('{값}', value))
+        if (part === 'find') setTip({ body: find.join(', '), skip: skip.join(', ') })
+        // 기다리는 동안 다른 칸을 고쳤을 수 있어 지금 값에 더한다
+        if (part === 'more') setG((now) => ({ ...now, more: addTo(now.more, find) }))
+        if (part === 'skip') setG((now) => ({ ...now, skip: addTo(now.skip, fill(skip)) }))
+        if (part === 'sentence') {
+          const next = fill(sentences).join('\n')
+          setSentence((now) => (!now.trim() || now === written ? next : `${now}\n${next}`))
+          setWritten(next)
+        }
+      },
       (reason: Error) => setError(reason.message),
     )
-    setIsWriting(false)
+    setWriting(null)
   }
+  const aiButton = (part: Part, label: string) => (
+    <button type="button" disabled={writing !== null} aria-label={`${label} AI 자동추천`} onClick={() => void recommend(part)}>
+      <Sparkles size={16} aria-hidden /> {writing === part ? '작성 중' : 'AI 자동추천'}
+    </button>
+  )
   return (
     <>
       <form
@@ -349,11 +377,14 @@ export function ItemForm({
               </div>
               {/* 이름, 주소, 기밀 질문은 번호가 아니라 예시를 더할 수 없다 */}
               {g.built !== 'name' && g.built !== 'address' && g.built !== 'confidential' && (
-              <label>
-                추가할 번호 예시
+              <div className="rail-field">
+                <div className="row">
+                  <label htmlFor="rail-more">추가할 번호 예시</label>
+                  {aiButton('more', '추가할 번호 예시')}
+                </div>
                 <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
                 {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
-              </label>
+              </div>
               )}
             </>
           )}
@@ -388,11 +419,7 @@ export function ItemForm({
                   <label className="small muted" htmlFor="rail-body">
                     {BODY[g.how][0]}
                   </label>
-                  {g.how === 'ai' && (
-                    <button type="button" disabled={isWriting} onClick={() => void recommend()}>
-                      <Sparkles size={16} aria-hidden /> {isWriting ? '작성 중' : 'AI 자동추천'}
-                    </button>
-                  )}
+                  {aiButton('find', '찾는 규칙')}
                 </div>
                 <textarea
                   id="rail-body"
@@ -428,8 +455,11 @@ export function ItemForm({
             </label>
           )}
           {g.built !== 'confidential' && (
-            <label>
-              제외할 값
+            <div className="rail-field">
+              <div className="row">
+                <label htmlFor="rail-skip">제외할 값</label>
+                {aiButton('skip', '제외할 값')}
+              </div>
               <input
                 id="rail-skip"
                 maxLength={500}
@@ -437,7 +467,7 @@ export function ItemForm({
                 placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
                 onChange={(e) => set({ skip: e.target.value })}
               />
-            </label>
+            </div>
           )}
           {g.how === 'ai' && (
             <div className="rail-field">
@@ -454,11 +484,14 @@ export function ItemForm({
             </div>
           )}
           {g.how !== 'ai' && g.built !== 'confidential' && (
-            <label>
-              시험 문장
-              <input id="rail-try" maxLength={300} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />
+            <div className="rail-field">
+              <div className="row">
+                <label htmlFor="rail-try">시험 문장</label>
+                {aiButton('sentence', '시험 문장')}
+              </div>
+              <textarea id="rail-try" rows={2} maxLength={1000} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />
               {sentence && (
-                <span className="rail-live" role="status">
+                <span className="rail-live" role="status" ref={show}>
                   {bad || trialError || !trial ? (
                     bad || trialError || '검사 중'
                   ) : hits ? (
@@ -470,7 +503,7 @@ export function ItemForm({
                   )}
                 </span>
               )}
-            </label>
+            </div>
           )}
           {item && (
             <label>
@@ -509,12 +542,12 @@ export function ItemForm({
               <dd>{g.name}</dd>
             </div>
             <div>
-              <dt>판단 기준</dt>
+              <dt>{BODY[g.how][0].split(' (')[0]}</dt>
               <dd>{tip.body}</dd>
             </div>
             <div>
               <dt>제외할 값</dt>
-              <dd>{tip.skip}</dd>
+              <dd>{tip.skip || '없음'}</dd>
             </div>
           </dl>
           <div className="security-actions">
@@ -525,7 +558,9 @@ export function ItemForm({
               type="button"
               className="primary"
               onClick={() => {
-                set(tip)
+                // 단어와 번호는 적어 둔 것에 더하고, 하나만 쓰는 정규식과 판단 기준은 바꾼다
+                const isList = g.how === 'word' || g.how === 'shape'
+                set({ body: isList ? addTo(g.body, listOf(tip.body)) : tip.body, skip: addTo(g.skip, listOf(tip.skip)) })
                 setTip(null)
               }}
             >

@@ -1248,7 +1248,7 @@ dialog.rail-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100
 .rail-form legend { margin-bottom: 8px; padding: 0; }
 .rail-hows b, .rail-hows .small { display: block; }
 .rail-hows input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 3px 0 0; }
-.rail-live { padding: 8px 12px; border-radius: 8px; background: var(--ground); }
+.rail-live { padding: 8px 12px; white-space: pre-wrap; border-radius: 8px; background: var(--ground); }
 .rail-result { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .rail-result blockquote, .rail-result .rows { margin: 0; }
 .rail-hits li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-block: 8px; }
