@@ -6,9 +6,17 @@ import pytest
 from fastapi.testclient import TestClient
 from tokenizers import Tokenizer, models, pre_tokenizers
 
-from app import security
-from app.main import create_app
-from app.security import EXACT_PLACE, SecurityModel, join, pieces, readable, spans_of, word_score
+from main import create_app
+from pii import model
+from pii.model import (
+    EXACT_PLACE,
+    SecurityModel,
+    join,
+    pieces,
+    readable,
+    spans_of,
+    word_score,
+)
 from tests.test_router import make_router
 
 
@@ -47,7 +55,7 @@ def folder(tmp_path, monkeypatch):
     (tmp_path / "model.onnx").touch()
     for name, body in files.items():
         (tmp_path / name).write_text(body, encoding="utf-8")
-    monkeypatch.setattr(security.ort, "InferenceSession", Session)
+    monkeypatch.setattr(model.ort, "InferenceSession", Session)
     monkeypatch.setenv("SECURITY_MODEL_DIR", str(tmp_path))
     return tmp_path
 

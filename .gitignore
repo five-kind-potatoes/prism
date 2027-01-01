@@ -1,5 +1,5 @@
 .env
-router-api/security-model/
+inference-api/pii/files/
 __pycache__/
 .venv/
 .DS_Store
