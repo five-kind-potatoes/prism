@@ -1,17 +1,26 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { APP_NAME } from "../lib/brand";
-import { COMPANY_LOGIN_URL, loadLoginMethods, login } from "../lib/session";
+import { COMPANY_LOGIN_URL, loadLoginMethods, login, type LoginMethods } from "../lib/session";
 import { CompanyLogo } from "./CompanyLogo";
+import { SocialLogo } from "./SocialLogo";
+
+const SOCIALS = [
+  ["google", "Google"],
+  ["microsoft", "Microsoft"],
+] as const;
 
 export function LoginScreen({ notice = "" }: { notice?: string }) {
   const [id, setId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(notice);
   const [isSending, setIsSending] = useState(false);
-  const [methods, setMethods] = useState<{ password: boolean; company: boolean } | null>(null);
+  const [methods, setMethods] = useState<LoginMethods | null>(null);
   useEffect(() => {
     void loadLoginMethods().then(setMethods);
   }, []);
+
+  const socials = SOCIALS.filter(([name]) => methods?.[name]);
+  const isClosed = methods && !methods.password && !methods.company && socials.length === 0;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -31,7 +40,7 @@ export function LoginScreen({ notice = "" }: { notice?: string }) {
           <CompanyLogo size={28} />
         </span>
         <h1>{APP_NAME}</h1>
-        <p>{methods && !methods.password && !methods.company ? "로그인 사용 중지 상태. 전체 관리자에게 문의 필요." : "회사 계정 로그인"}</p>
+        <p>{isClosed ? "로그인 사용 중지 상태. 전체 관리자에게 문의 필요." : "회사 계정 로그인"}</p>
         {methods?.password && (
           <>
             <label htmlFor="employee-id">아이디(사번)</label>
@@ -72,6 +81,11 @@ export function LoginScreen({ notice = "" }: { notice?: string }) {
             회사 계정으로 로그인
           </a>
         )}
+        {socials.map(([name, label]) => (
+          <a key={name} className="company-login social" href={`${COMPANY_LOGIN_URL}?provider=${name}`}>
+            <SocialLogo name={name} /> {label} 계정으로 로그인
+          </a>
+        ))}
       </form>
     </main>
   );

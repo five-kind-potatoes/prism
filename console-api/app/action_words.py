@@ -53,6 +53,8 @@ KINDS = {
     "providers": "AI 회사",
     "models": "모델",
 }
+SOCIAL_PATH = re.compile(r"/login-settings/socials/(google|microsoft)")
+SOCIAL_NAMES = {"google": "구글", "microsoft": "마이크로소프트"}
 # 새로 만들어서 번호가 아직 없는 것. 이름은 보낸 내용에 있다
 NEW_KINDS = {
     "/teams": "team",
@@ -151,6 +153,7 @@ SWITCHES = {
     "is_active": ("계정", "사용", "사용 중지"),
     "is_password_on": ("비밀번호 로그인", "켜기", "끄기"),
     "is_company_on": ("회사 로그인", "켜기", "끄기"),
+    "is_personal_allowed": ("개인 Gmail", "허용", "차단"),
 }
 NUMBERS = {
     "requests_per_minute": ("분당 요청", "회"),
@@ -191,6 +194,7 @@ TEXTS = {
     "display_name": "이름",
     "low_cost_alias": "전환 모델",
     "issuer": "주소",
+    "company": "회사",
     "url": "주소",
     "comment": "사유",
     "reason": "사유",
@@ -222,6 +226,8 @@ LABELS = {
     "회사 로그인 연결 정보 변경": "회사 로그인 변경",
     "로그인 방식 켜고 끄기": "로그인 방식 변경",
     "회사 로그인 연결 시험": "회사 로그인 시험",
+    "구글·마이크로소프트 연결 정보 변경": "로그인 연결 변경",
+    "구글·마이크로소프트 연결 시험": "로그인 연결 시험",
     "팀 이름 바꾸기": "팀 이름 변경",
     "팀 지우기": "팀 삭제",
     "위 조직 정하기": "상위 조직 변경",
@@ -257,6 +263,7 @@ SWITCH_LABELS = {
         "개발 도구 로그인 켜기",
         "개발 도구 로그인 끄기",
     ),
+    "구글·마이크로소프트 로그인 켜고 끄기": ("is_on", "로그인 켜기", "로그인 끄기"),
     "계정의 팀, 직위, 사용 여부 변경": ("is_active", "계정 중지 해제", "계정 중지"),
 }
 
@@ -414,6 +421,8 @@ class Words:
             return kind, self._name(*found)
         if found := NAMED_PATH.match(path):
             return KINDS[found[1]], unquote(found[2])
+        if found := SOCIAL_PATH.match(path):
+            return "로그인", SOCIAL_NAMES[found[1]]
         if path.startswith(WHOLE):
             return "", "회사 전체"
         kind, name = (

@@ -79,7 +79,14 @@ export type LoginSettings = {
   test_name: string | null
   callback_urls: string[]
   links: { console: string; chat: string }
+  socials: Record<Social, SocialSettings>
 }
+/** 회사 로그인이 없는 회사가 쓰는 로그인 */
+export type Social = 'google' | 'microsoft'
+/** company는 우리 회사 계정인지 확인하는 값. 구글은 회사 도메인, 마이크로소프트는 테넌트 ID */
+export type SocialSettings = { is_on: boolean; client_id: string | null; has_secret: boolean; company: string | null; is_personal_allowed: boolean; tested_at: string | null; test_value: string | null; test_name: string | null }
+export type SocialConnection = { client_id: string; client_secret?: string; company: string; is_personal_allowed: boolean }
+export type LoginMethods = { password: boolean; company: boolean } & Record<Social, boolean>
 export type Connection = { issuer: string; client_id: string; client_secret?: string; match_by: MatchBy; employee_no_claim: string }
 /** 서버가 한 번에 주는 기록의 최대 건수 */
 const RECORD_LIMIT = 1000
@@ -649,10 +656,13 @@ export const consoleApi = {
   cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
   myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
   disconnectPC: (id: number) => call<void>('DELETE', `/auth/tools/logins/${id}`),
-  loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
+  loginMethods: () => call<LoginMethods>('GET', '/auth/methods'),
   loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
   setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
   setLoginMethods: (isPasswordOn: boolean, isCompanyOn: boolean) => call<LoginSettings>('PUT', '/login-settings/methods', { is_password_on: isPasswordOn, is_company_on: isCompanyOn }),
+  setSocial: (name: Social, connection: SocialConnection) => call<LoginSettings>('PUT', `/login-settings/socials/${name}`, connection),
+  switchSocial: (name: Social, isOn: boolean) => call<LoginSettings>('PUT', `/login-settings/socials/${name}/switch`, { is_on: isOn }),
+  startSocialTest: (name: Social) => call<{ url: string }>('POST', `/login-settings/socials/${name}/test`),
   startLoginTest: () => call<{ url: string }>('POST', '/login-settings/test'),
   unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
