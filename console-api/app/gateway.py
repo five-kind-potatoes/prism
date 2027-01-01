@@ -19,7 +19,7 @@ def need_pii() -> None:
     """
     try:
         if PII_URL:
-            httpx2.get(PII_URL + "/health", timeout=3).raise_for_status()
+            httpx2.get(PII_URL + "/health/security", timeout=3).raise_for_status()
             return
     except (httpx2.HTTPError, httpx2.InvalidURL):
         pass

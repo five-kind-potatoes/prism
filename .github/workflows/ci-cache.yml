@@ -30,7 +30,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       # mode=max는 중간 단계(라이브러리 설치)까지 저장한다
-      # migrate와 router-api는 중간 단계가 크고 거의 바뀌지 않아 마지막 결과만 저장한다
+      # migrate와 inference-api는 중간 단계가 크고 거의 바뀌지 않아 마지막 결과만 저장한다
       - name: 이미지를 만들고 결과 저장하기
         uses: docker/bake-action@v7
         with:
@@ -38,11 +38,10 @@ jobs:
           files: |
             compose.yml
             compose.ci.yml
-          targets: migrate,gateway-api,console-api,console-test,router-api,pii-test,fake-llm,fake-mcp,fake-company,client-app,console-web
+          targets: migrate,gateway-api,console-api,console-test,inference-api,fake-llm,fake-mcp,fake-company,client-app,console-web
           set: |
             migrate.cache-to=type=gha,scope=migrate,mode=min
-            router-api.cache-to=type=gha,scope=router-api,mode=min
-            pii-test.cache-to=type=gha,scope=pii-test,mode=max
+            inference-api.cache-to=type=gha,scope=inference-api,mode=min
             gateway-api.cache-to=type=gha,scope=gateway-api,mode=max
             console-api.cache-to=type=gha,scope=console-api,mode=max
             console-test.cache-to=type=gha,scope=console-test,mode=max

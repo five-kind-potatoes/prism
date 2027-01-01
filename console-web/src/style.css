@@ -1605,6 +1605,8 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-chart button i + i { min-height: 5px; border-top: 2px solid var(--surface); border-radius: 0; } /* 한 건만 있어도 보이는 높이 */
 .security-chart .bar-rate { color: var(--text); line-height: 20px; }
 .sort-table thead button { height: 28px; margin: -8px; padding: 0 8px; gap: 4px; border: 0; background: none; color: inherit; white-space: nowrap; }
+/* 마지막 칸은 표 밖으로 나가지 않게 한다. 나가면 안에서 스크롤하는 표에 가로 막대가 생긴다 */
+.sort-table thead th:last-child button { margin-right: 0; padding-right: 0; }
 .sort-table thead :is(button:hover, [aria-sort] button) { color: var(--text); }
 /* 누르면 걸린 질문이 한 건씩 나오는 곳 */
 .security-stats .usage-numbers strong :is(button.link, a) { color: inherit; font-size: inherit; text-decoration: none; }

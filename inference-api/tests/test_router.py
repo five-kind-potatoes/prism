@@ -1,9 +1,9 @@
 import numpy as np
 from fastapi.testclient import TestClient
 
-from app.learned import LearnedRouter
-from app.main import create_app
-from app.router import DifficultyRouter, RouteFeatures
+from main import create_app
+from router.learned import LearnedRouter
+from router.router import DifficultyRouter, RouteFeatures
 
 
 class FakeEncoder:

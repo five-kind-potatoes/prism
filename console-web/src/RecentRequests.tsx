@@ -45,7 +45,7 @@ const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
   internal_error: ['기타', 'Prism 내부 오류로 요청을 처리하지 못했어요.', '내부 오류'],
 }
 
-/** 라우터(router-api, gateway-api/router.go)가 남기는 이유 */
+/** 라우터(inference-api, gateway-api/router.go)가 남기는 이유 */
 const ROUTE_REASONS: Record<string, string> = {
   tool_use: '도구를 쓰는 요청',
   complex_input: '질문이나 자료가 긴 요청',

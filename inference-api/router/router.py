@@ -11,7 +11,7 @@ import onnxruntime as ort
 from sklearn.linear_model import LogisticRegression
 from tokenizers import Tokenizer
 
-from app.seed_data import SEED_SAMPLES
+from router.seed_data import SEED_SAMPLES
 
 ROUTER_VERSION = "e5-small-ko-v2-onnx-v1"
 
