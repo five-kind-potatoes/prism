@@ -1,6 +1,5 @@
 .env
-pii-api/model/
-pii-api/confidential-model/
+inference-api/pii/files/
 __pycache__/
 .venv/
 .DS_Store

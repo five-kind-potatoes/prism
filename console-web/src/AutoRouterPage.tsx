@@ -160,7 +160,7 @@ function Savings() {
   )
 }
 
-/** router-api/app/router.py의 규칙과 같아야 한다 */
+/** inference-api/router/router.py의 규칙과 같아야 한다 */
 const RULES = [
   ['도구 사용', '도구(tool)를 쓰는 요청'],
   ['긴 요청', '1,200자 이상'],
