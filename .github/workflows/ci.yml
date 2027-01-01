@@ -102,7 +102,7 @@ jobs:
           files: |
             compose.yml
             compose.ci.yml
-          targets: migrate,gateway-api,console-api,console-test,router-api,router-test,pii-test,fake-llm,fake-mcp,fake-company,client-app,console-web
+          targets: migrate,gateway-api,console-api,console-test,router-api,router-test,fake-llm,fake-mcp,fake-company,client-app,console-web
           load: true
 
       - name: Go 컴파일 결과 가져오기
@@ -152,9 +152,6 @@ jobs:
 
       - name: router-api 테스트하기
         run: docker compose run --rm router-test
-
-      - name: pii-api 테스트하기
-        run: docker compose run --rm pii-test
 
       - name: 전체 흐름 확인하기
         run: python3 e2e/check.py

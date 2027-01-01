@@ -1,6 +1,5 @@
 .env
-pii-api/model/
-pii-api/confidential-model/
+router-api/security-model/
 __pycache__/
 .venv/
 .DS_Store

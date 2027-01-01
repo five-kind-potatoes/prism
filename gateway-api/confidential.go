@@ -24,7 +24,7 @@ const (
 // scoreQuestion은 질문이 회사 기밀인 정도를 0~1로 매긴다. 테스트에서는 가짜 함수를 넣는다.
 type scoreQuestion func(ctx context.Context, text string) (float64, error)
 
-// newQuestionScorer는 pii-api에 묻는다. 주소가 비어 있으면 nil이고, 점수를 매기지 않는다.
+// newQuestionScorer는 router-api에 묻는다. 주소가 비어 있으면 nil이고, 점수를 매기지 않는다.
 func newQuestionScorer(baseURL string) scoreQuestion {
 	if baseURL == "" {
 		return nil
@@ -47,14 +47,14 @@ func newQuestionScorer(baseURL string) scoreQuestion {
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-			return 0, fmt.Errorf("pii-api 응답 %d", resp.StatusCode)
+			return 0, fmt.Errorf("router-api 응답 %d", resp.StatusCode)
 		}
 		var answer struct{ Score *float64 }
 		if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
 			return 0, err
 		}
 		if answer.Score == nil || *answer.Score < 0 || *answer.Score > 1 {
-			return 0, errors.New("pii-api의 답이 올바르지 않음")
+			return 0, errors.New("router-api의 답이 올바르지 않음")
 		}
 		return *answer.Score, nil
 	}

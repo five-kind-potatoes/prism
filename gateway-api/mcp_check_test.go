@@ -52,7 +52,7 @@ func TestMCPModels(t *testing.T) {
 		{"기록만", []guardrailItem{people(actLog)}, findHong, nil, in, out, "ok", "", 0, map[string]int{"이름": 2}, -1},
 		{"막기", []guardrailItem{people(actBlock)}, findHong, nil, "", "이름 1건", "blocked_guardrail", "input_personal_info_blocked", 1, nil, -1},
 		{"담지 않으면 묻지 않음", []guardrailItem{phone}, failOn(""), scored(nil), in, "담당자 홍길동 [전화번호_1]", "ok", "", 0, nil, -1},
-		{"pii-api를 두지 않은 곳", []guardrailItem{people(actBlock), secret}, nil, nil, in, out, "ok", "", 0, nil, -1},
+		{"보안 모델을 두지 않은 곳", []guardrailItem{people(actBlock), secret}, nil, nil, in, out, "ok", "", 0, nil, -1},
 		{"입력을 못 보면 부르지 않음", []guardrailItem{people(actLog)}, failOn("연락처"), nil, "", "실행을 차단", "blocked_guardrail", "privacy_check_unavailable", 0, nil, -1},
 		{"결과를 못 보면 주지 않음", []guardrailItem{people(actLog)}, failOn("담당자"), nil, in, "결과를 차단", "blocked_guardrail", "privacy_check_unavailable", 0, map[string]int{"이름": 1}, -1},
 		{"기밀은 높은 점수로 한 건", []guardrailItem{secret}, nil, scored(map[string]float64{in: 0.8, out: 0.9}), in, out, "ok", "", 0, map[string]int{kindConfidential: 1}, 0.9},

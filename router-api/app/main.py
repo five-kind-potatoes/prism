@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app import security
 from app.learned import MAX_CHARS, LearnedRouter
 from app.router import DifficultyRouter, RouteFeatures, load_router_from_env
 
@@ -49,9 +50,11 @@ def create_app(
         else:
             app.state.router = load_router_from_env()
         app.state.learned = learned or (LearnedRouter.load() if router_instance is None else None)
+        app.state.security = security.load()
         yield
 
     app = FastAPI(title="Prism Difficulty Router API", lifespan=lifespan)
+    app.include_router(security.api)
 
     @app.get("/health")
     def health() -> dict[str, object]:

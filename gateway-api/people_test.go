@@ -106,7 +106,7 @@ func TestPeopleFinder(t *testing.T) {
 	if _, err := rules.withPeople(t.Context(), fields, ask); err == nil {
 		t.Error("검사하지 못한 요청을 통과시켰다")
 	}
-	// pii-api를 두지 않은 곳에서는 이름과 기밀 질문을 건너뛰고 나머지만 검사한다
+	// 보안 모델을 두지 않은 곳에서는 이름과 기밀 질문을 건너뛰고 나머지만 검사한다
 	rules = makeGuards(t,
 		guardrailItem{Name: "이름", BuiltIn: "name", Method: "shape", Action: actBlock},
 		guardrailItem{Name: "기밀 질문", BuiltIn: "confidential", Method: "shape", Action: actLog},
