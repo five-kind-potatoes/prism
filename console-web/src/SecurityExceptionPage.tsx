@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { currentStep } from './approvalPath'
 import { ApprovalTable } from './ApprovalTable'
 import { consoleApi, type SecurityException } from './consoleApi'
 import { ExceptionDetail } from './ExceptionDetail'
@@ -6,6 +7,7 @@ import { addDays, dayLabel, today } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
+import { stateOf } from './MyExceptionCard'
 import { useToast } from './SecurityDialog'
 
 export const EXCEPTION_PAGE = '보안/보안 예외 승인'
@@ -82,6 +84,7 @@ export function SecurityExceptionPage() {
           key={status}
           hasKinds={false}
           hasMyKind={false}
+          hasReviewer
           rows={sorted(data, status).map((r) => ({
             key: String(r.id),
             kind: 'exception',
@@ -91,7 +94,8 @@ export function SecurityExceptionPage() {
             name: r.name,
             team: r.team,
             at: r.created_at,
-            state: LABEL[r.state] + (r.is_solo ? ' · 1인 결재' : ''),
+            reviewer: currentStep(r.steps),
+            state: (r.state === 'pending' ? stateOf(r) : LABEL[r.state]) + (r.is_solo ? ' · 1인 결재' : ''),
             stateStyle: STYLE[r.state],
             detail: (
               <Detail

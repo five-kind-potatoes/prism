@@ -1274,6 +1274,9 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .approval-list .filters { margin-bottom: 8px; }
 .approval-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .approval-tools input { width: 180px; height: 36px; }
+.approval-team { display: flex; align-items: center; }
+.approval-team button { height: 36px; white-space: nowrap; }
+.approval-team .icon { width: 28px; }
 .approval-period { display: flex; align-items: center; gap: 4px; }
 .approval-period > span { margin-right: 4px; white-space: nowrap; }
 .approval-period input { width: 144px; padding-inline: 8px; }
@@ -1281,7 +1284,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .approval-table { width: 100%; border-collapse: collapse; }
 .approval-table :is(th, td) { padding: 10px 16px 10px 0; vertical-align: middle; font-weight: 400; text-align: left; white-space: nowrap; }
 .approval-table :is(th, td):last-child { padding-right: 0; }
-.approval-table .title { width: 100%; max-width: 0; }
+.approval-table :is(.title, .about) { width: 50%; max-width: 0; }
 .approval-table tbody tr { position: relative; border-top: 1px solid var(--line); }
 .approval-table tbody tr:hover { background: var(--ground); }
 .approval-table .check { padding-left: 8px; }
@@ -1320,16 +1323,17 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .bulk-list { max-height: 240px; margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; }
 .bulk-list li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
 .bulk-list li > span > .small:last-child { display: block; }
-.approval-dialog .actions > :only-child { grid-column: 2; }
+:is(.approval-dialog, .team-picker) .actions > :only-child { grid-column: 2; }
 @media (max-width: 760px) {
   .approval-tools { width: 100%; }
   .todo-card .rows a { grid-template-columns: 84px minmax(0, 1fr); }
   .approval-period { width: 100%; }
   .approval-tools input { flex: 1; width: 0; }
+  .approval-team, .approval-team > :first-child { flex: 1 0 auto; }
   .approval-table thead { display: none; }
   .approval-table tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 0; }
   .approval-table tbody :is(th, td) { padding: 0; }
-  .approval-table .title { flex: 1 0 100%; order: -1; max-width: 100%; }
+  .approval-table :is(.title, .about) { flex: 1 0 100%; order: -1; max-width: 100%; }
 }
 
 /* 보안 예외 신청 창과 결재경로 */
@@ -1352,6 +1356,9 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .path-list li + li { border-top: 1px solid var(--line); }
 .path-kind { width: 80px; }
 .path-open { display: inline-flex; align-items: center; gap: 4px; }
+.team-picker { width: min(420px, calc(100vw - 32px)); }
+.team-picker input[type='search'] { width: 100%; margin: 16px 0 8px; }
+.team-picker .path-box { height: min(360px, 50dvh); }
 .path-dialog { width: min(880px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .path-dialog h2 { margin-bottom: 16px; }
 .path-dialog > p { margin: 8px 0 0; }

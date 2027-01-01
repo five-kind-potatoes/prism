@@ -1,7 +1,8 @@
-import { ShieldAlert, Wallet, X } from 'lucide-react'
+import { Building2, ShieldAlert, Wallet, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
-import { dayOf, nearDay } from './format'
+import { dayOf } from './format'
+import { type PickedTeam, TeamPicker } from './TeamPicker'
 
 export type Kind = 'exception' | 'budget'
 export const KIND_NAME: Record<Kind, string> = { exception: '보안 예외', budget: '예산' }
@@ -20,6 +21,8 @@ export type ApprovalRow = {
   /** 날짜 칸에 보이는 때 */
   at: string
   myKind?: string
+  /** 지금 차례인 사람. 끝난 신청은 마지막으로 처리한 사람 */
+  reviewer?: Reviewer
   state: string
   stateStyle: 'approved' | 'rejected' | 'canceled' | 'warn'
   /** 줄을 누르면 창에 보이는 내용 */
@@ -27,6 +30,7 @@ export type ApprovalRow = {
   /** 일괄 승인할 수 있는 신청에만 있다 */
   bulk?: Bulk
 }
+export type Reviewer = { name: string; position?: string | null }
 export type Bulk = {
   /** 승인하면 어떻게 되는지. 예: 월 한도 $5 → $15 */
   note: string
@@ -56,6 +60,7 @@ export function ApprovalTable({
   hasKinds = true,
   hasName = true,
   hasMyKind = true,
+  hasReviewer = false,
   first,
   onBulkDone,
 }: {
@@ -64,6 +69,7 @@ export function ApprovalTable({
   hasKinds?: boolean
   hasName?: boolean
   hasMyKind?: boolean
+  hasReviewer?: boolean
   /** 처음부터 열어 둘 줄의 key */
   first?: string
   /** 주면 줄마다 체크 칸이 생기고 여러 건을 한꺼번에 승인할 수 있다 */
@@ -73,6 +79,8 @@ export function ApprovalTable({
   const [text, setText] = useState('')
   const [from, setFrom] = useState('') // 찾을 기간. 한쪽만 고를 수도 있다
   const [to, setTo] = useState('')
+  const [team, setTeam] = useState<PickedTeam | null>(null) // 신청한 직원의 부서. null이면 전체
+  const [isPickingTeam, setIsPickingTeam] = useState(false)
   const [page, setPage] = useState(0)
   const [openKey, setOpenKey] = useState<string | null>(first ?? null)
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
@@ -81,7 +89,8 @@ export function ApprovalTable({
   const word = text.trim().toLowerCase()
   const found = rows.filter((r) => {
     const day = dayOf(r.at)
-    return (!from || day >= from) && (!to || day <= to) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? ''].some((value) => value.toLowerCase().includes(word))
+    if (team && !team.names.includes(r.team ?? '')) return false
+    return (!from || day >= from) && (!to || day <= to) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? '', r.reviewer?.name ?? ''].some((value) => value.toLowerCase().includes(word))
   })
   const shown = kind ? found.filter((r) => r.kind === kind) : found
   const lastPage = Math.max(Math.ceil(shown.length / PAGE_SIZE) - 1, 0)
@@ -118,6 +127,25 @@ export function ApprovalTable({
           </div>
         )}
         <div className="approval-tools">
+          {hasName && (
+            <div className="approval-team">
+              <button onClick={() => setIsPickingTeam(true)}>
+                <Building2 size={16} aria-hidden /> {team?.name ?? '전체 부서'}
+              </button>
+              {team && (
+                <button
+                  className="icon"
+                  aria-label="부서 지우기"
+                  onClick={() => {
+                    setTeam(null)
+                    setPage(0)
+                  }}
+                >
+                  <X size={16} aria-hidden />
+                </button>
+              )}
+            </div>
+          )}
           <div className="approval-period" role="group" aria-label={dateName}>
             <span className="small muted">{dateName}</span>
             {(
@@ -183,10 +211,12 @@ export function ApprovalTable({
               )}
               {hasKinds && <th>종류</th>}
               <th className="title">제목</th>
+              <th className="about">내용</th>
               {hasName && <th>신청자</th>}
               <th>{dateName}</th>
               {hasMyKind && <th>내 구분</th>}
-              <th>상태</th>
+              {hasReviewer && <th>검토자</th>}
+              <th>결재상태</th>
             </tr>
           </thead>
           <tbody>
@@ -210,16 +240,22 @@ export function ApprovalTable({
                 )}
                 <th scope="row" className="title">
                   <button className="row-open one-line" onClick={() => setOpenKey(r.key)}>
-                    {nameOf(r)} <span className="muted">{r.title ? r.about : r.reason}</span>
+                    {r.title ?? <span className="muted">제목 없음</span>}
                   </button>
                 </th>
+                <td className="about one-line">{r.about}</td>
                 {hasName && (
                   <td>
                     {r.name} <span className="small muted">{r.team}</span>
                   </td>
                 )}
-                <td>{nearDay(r.at)}</td>
+                <td>{dayOf(r.at)}</td>
                 {hasMyKind && <td>{r.myKind}</td>}
+                {hasReviewer && (
+                  <td>
+                    {r.reviewer?.name} <span className="small muted">{r.reviewer?.position}</span>
+                  </td>
+                )}
                 <td>
                   <StateBadge row={r} />
                 </td>
@@ -251,6 +287,16 @@ export function ApprovalTable({
         >
           {open.detail}
         </DetailDialog>
+      )}
+      {isPickingTeam && (
+        <TeamPicker
+          picked={team}
+          onPick={(picked) => {
+            setTeam(picked)
+            setPage(0)
+          }}
+          onClose={() => setIsPickingTeam(false)}
+        />
       )}
       {approving && onBulkDone && (
         <BulkApproval

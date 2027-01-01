@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type ApprovalRow, ApprovalTable } from './ApprovalTable'
+import { currentStep } from './approvalPath'
 import { BudgetApprovalCard, MyBudgetCard } from './BudgetCards'
 import { type BudgetRequest, consoleApi, type EmployeeUsage, type MyBudgetRequest, type MySecurityException, type ReceivedException } from './consoleApi'
 import { dollars, daysSince, today } from './format'
@@ -173,6 +174,7 @@ function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
       ...exceptionRow(r),
       ...me,
       isOpen: isExceptionOpen(r),
+      reviewer: currentStep(r.steps),
       state: stateOf(r),
       stateStyle: STATE_STYLE[r.state],
       detail: <MyExceptionCard request={r} myName={myName} onChange={retry} />,
@@ -181,7 +183,9 @@ function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
       ...budgetRow(r),
       ...me,
       isOpen: r.status === 'pending',
-      state: RESULT[r.status],
+      // 예산은 결재자를 정하지 않고, 처리한 사람의 이름만 남는다
+      reviewer: { name: r.decided_by ?? '예산 담당자' },
+      state: r.status === 'pending' ? '결재 대기' : RESULT[r.status],
       stateStyle: STATUS_STYLE[r.status],
       detail: <MyBudgetCard request={r} limit={data.usage?.limit_usd ?? null} onChange={retry} />,
     })),
@@ -190,7 +194,7 @@ function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
     <>
       {error && <Waiting {...mine} />}
       {/* 진행 중인 것부터, 그 안에서는 최근 것부터 */}
-      <ApprovalTable rows={rows.sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || newestFirst(a, b))} hasName={false} hasMyKind={false} />
+      <ApprovalTable rows={rows.sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || newestFirst(a, b))} hasName={false} hasMyKind={false} hasReviewer />
     </>
   )
 }

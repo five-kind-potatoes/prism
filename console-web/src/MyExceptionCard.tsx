@@ -1,6 +1,6 @@
 import { Plus, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { isSolo, PathDialog, PathSummary, pathBody, pathProblem, type PathStep, stepOf } from './approvalPath'
+import { currentStep, isSolo, PathDialog, PathSummary, pathBody, pathProblem, type PathStep, stepOf } from './approvalPath'
 import { consoleApi, type MySecurityException } from './consoleApi'
 import { ExceptionDetail } from './ExceptionDetail'
 import { ExceptionItemPicker } from './ExceptionItemPicker'
@@ -13,10 +13,10 @@ export type ExceptionData = Awaited<ReturnType<typeof consoleApi.mySecurityExcep
 export const isExceptionOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'scheduled' || state === 'active'
 
 export function stateOf(r: MySecurityException): string {
-  if (r.state === 'pending') return `${r.steps.find(({ status }) => status === 'pending')?.name ?? ''} 처리 대기`
-  if (r.state === 'scheduled') return `${dayLabel(r.since!)}부터 허용`
-  if (r.state === 'active') return `${dayLabel(r.through!)}까지 허용`
-  return r.state === 'rejected' ? '반려' : '종료'
+  if (r.state === 'pending') return `${currentStep(r.steps)?.kind ?? '결재'} 대기`
+  if (r.state === 'scheduled') return `승인 · ${dayLabel(r.since!)}부터`
+  if (r.state === 'active') return `승인 · ${dayLabel(r.through!)}까지`
+  return r.state === 'rejected' ? '반려' : '승인 · 종료'
 }
 
 /** 전자결재의 내 신청에 보이는 보안 예외 한 건 */

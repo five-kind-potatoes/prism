@@ -56,7 +56,7 @@ export function PathSummary({ me, path }: { me: Approver; path: PathStep[] }) {
 }
 
 /** 위 조직 바로 아래에 아래 조직이 오게 늘어놓는다. depth는 들여 쓸 칸 수 */
-function treeOf(teams: ApproverTeam[], parent: number | null = null, depth = 0): (ApproverTeam & { depth: number })[] {
+export function treeOf(teams: ApproverTeam[], parent: number | null = null, depth = 0): (ApproverTeam & { depth: number })[] {
   return teams.filter(({ parent_id }) => parent_id === parent).flatMap((team) => [{ ...team, depth }, ...treeOf(teams, team.id, depth + 1)])
 }
 
@@ -446,6 +446,9 @@ function PeopleFinder(props: { me: Approver; chosen: number[]; picked?: number; 
 }
 
 const STATUS = { waiting: '', pending: '처리 대기', approved: '승인', rejected: '반려', absent: '건너뜀' }
+
+/** 지금 차례인 단계. 끝난 신청은 마지막으로 처리한 단계 */
+export const currentStep = (steps: ApprovalStep[]) => steps.find(({ status }) => status === 'pending') ?? steps.findLast(({ status }) => status === 'approved' || status === 'rejected')
 
 /** 누가 어디까지 처리했는지를 결재칸으로 보인다. 신청한 사람과 결재하는 사람이 같은 것을 본다 */
 export function PathProgress({ drafter, request: r }: { drafter: string; request: { created_at: string; closed_at: string | null; status: string; steps: ApprovalStep[] } }) {
