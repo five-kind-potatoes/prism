@@ -206,23 +206,24 @@ export function ActionPage({ first }: { first: string }) {
     <section className="card">
       <h2 className="hidden-text">작업 기록</h2>
       <div className="action-filters" role="search">
+        {can('action.view') && (
+          <select aria-label="분류" value={kind} onChange={(event) => setKind(event.target.value)}>
+            {['', ...KINDS.map(([name]) => name)]
+              .filter((name) => name !== '기타' || data?.some((row) => row.kind === '기타'))
+              .map((name) => (
+                <option key={name} value={name}>
+                  {name || '전체 분류'}
+                  {found && ` (${count(name)})`}
+                </option>
+              ))}
+          </select>
+        )}
         <div className="action-search">
           <Search size={16} aria-hidden />
           <input type="search" aria-label="작업 기록 검색" placeholder="작업, 대상, 작업자" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         <PeriodPicker value={period} onPick={setPeriod} />
       </div>
-      {data && can('action.view') && (
-        <div className="action-kinds" role="group" aria-label="분류">
-          {['', ...KINDS.map(([name]) => name)]
-            .filter((name) => name !== '기타' || data.some((row) => row.kind === '기타'))
-            .map((name) => (
-              <button key={name} aria-pressed={kind === name} onClick={() => setKind(name)}>
-                {name || '전체'} <span className="small">{count(name)}</span>
-              </button>
-            ))}
-        </div>
-      )}
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {shown && (
         <div ref={listRef} className="action-list">
