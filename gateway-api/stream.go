@@ -75,6 +75,7 @@ func (c *conversation) relayStream(ctx context.Context, m model, body io.Reader,
 			if len(part.Error) > 0 && string(part.Error) != "null" {
 				return true, broken("provider_error", "LLM 공급사에서 오류가 발생했습니다"), nil
 			}
+			c.partial.seeText(part)
 			if part.Usage != nil {
 				c.entry.Usage = part.Usage
 				if len(part.Choices) == 0 && !c.req.WantUsage {
@@ -115,6 +116,7 @@ func (c *conversation) relayStream(ctx context.Context, m model, body io.Reader,
 		if !ok {
 			continue // 조각 사이의 빈 줄 등
 		}
+		c.partial.seeRaw(data)
 		pieces, err := translate(bytes.TrimSpace(data))
 		for _, piece := range pieces {
 			done, failed, relayErr := relay(piece)
