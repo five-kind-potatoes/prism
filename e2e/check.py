@@ -432,6 +432,7 @@ def code(body):
     return json.loads(body).get("error", {}).get("code")
 
 
+# 길이를 정하지 않은 fake-model의 최대 비용은 $0.017쯤이라 $0.1이면 5건까지 예약된다
 team_id, issued = new_team(monthly_budget_usd=0.1)
 with ThreadPoolExecutor(10) as pool:
     answers = list(pool.map(lambda _: ask(issued["key"], "[지연] 안녕하세요"), range(10)))
@@ -439,7 +440,7 @@ statuses = sorted(a[0] for a in answers)
 rejected = [a for a in answers if a[0] == 402]
 check(
     "동시에 보내도 예산만큼만 통과",
-    statuses == [200] * 3 + [402] * 7 and all(code(a[2]) == "budget_exceeded" for a in rejected),
+    statuses == [200] * 5 + [402] * 5 and all(code(a[2]) == "budget_exceeded" for a in rejected),
     statuses,
 )
 check("거부한 요청도 기록", find_log(rejected[0][1])["provider"] is None)

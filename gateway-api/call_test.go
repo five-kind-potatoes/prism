@@ -221,7 +221,7 @@ func TestStoppedModelIsNotCalled(t *testing.T) {
 	}
 }
 
-// 요청이 끝난 방식마다 예산에서 얼마를 뺐는지 확인한다. prism-fake의 최대 비용은 $0.033 정도다.
+// 요청이 끝난 방식마다 예산에서 얼마를 뺐는지 확인한다. prism-fake의 최대 비용은 $0.017 정도다.
 func TestChargesBudget(t *testing.T) {
 	ok := `{"choices":[{"message":{"content":"네"}}],"usage":{"prompt_tokens":1000,"completion_tokens":500}}`
 	tests := []struct {
@@ -238,8 +238,8 @@ func TestChargesBudget(t *testing.T) {
 			}
 			io.WriteString(w, ok)
 		}, 200_000, 200_000},
-		{"시간 초과면 최대 비용", func(_ http.ResponseWriter, r *http.Request, _ int) { <-r.Context().Done() }, 3_200_000, 3_500_000},
-		{"사용량이 없으면 최대 비용", func(w http.ResponseWriter, _ *http.Request, _ int) { io.WriteString(w, `{"choices":[]}`) }, 3_200_000, 3_500_000},
+		{"시간 초과면 최대 비용", func(_ http.ResponseWriter, r *http.Request, _ int) { <-r.Context().Done() }, 1_600_000, 1_900_000},
+		{"사용량이 없으면 최대 비용", func(w http.ResponseWriter, _ *http.Request, _ int) { io.WriteString(w, `{"choices":[]}`) }, 1_600_000, 1_900_000},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -275,17 +275,17 @@ func directGateway(t *testing.T, llm http.HandlerFunc) (*gateway, chan requestLo
 func TestOverBudget(t *testing.T) {
 	tests := []struct {
 		name, onLimit string
-		budget        money // prism-fake의 최대 비용은 $0.033 정도다
+		budget        money // prism-fake의 최대 비용은 $0.017 정도다
 		lowCost       string
 		status        int
 		model, err    string
 	}{
-		{"차단: 100%까지 원래 모델", "block", 3_800_000, "claude", 200, "fake-model", ""},
+		{"차단: 100%까지 원래 모델", "block", 2_000_000, "claude", 200, "fake-model", ""},
 		{"차단: 넘으면 거부", "block", 1, "claude", 402, "", "budget_exceeded"},
-		{"전환: 80%까지 원래 모델", "downgrade", 5_000_000, "claude", 200, "fake-model", ""},
-		{"전환: 80%를 넘으면 저비용 모델", "downgrade", 3_800_000, "claude", 200, "claude-x", ""},
+		{"전환: 80%까지 원래 모델", "downgrade", 2_600_000, "claude", 200, "fake-model", ""},
+		{"전환: 80%를 넘으면 저비용 모델", "downgrade", 2_000_000, "claude", 200, "claude-x", ""},
 		{"전환: 저비용 모델도 100%를 넘으면 거부", "downgrade", 1, "prism-fake", 402, "", "budget_exceeded"},
-		{"전환: 저비용 모델을 못 찾으면 100%까지 원래 모델", "downgrade", 3_800_000, "db-down", 200, "fake-model", ""},
+		{"전환: 저비용 모델을 못 찾으면 100%까지 원래 모델", "downgrade", 2_000_000, "db-down", 200, "fake-model", ""},
 		{"전환: 못 찾아도 100%는 지킴", "downgrade", 1, "db-down", 402, "", "budget_exceeded"},
 		{"알림만: 계속 사용", "notify", 1, "claude", 200, "fake-model", ""},
 	}

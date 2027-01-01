@@ -24,7 +24,7 @@ func TestGeminiRequest(t *testing.T) {
 		{
 			"기본값",
 			`{"model":"a","messages":[{"role":"user","content":"안녕"}],"prism":{"task":"t"},"stop":null}`,
-			`{"contents":[{"role":"user","parts":[{"text":"안녕"}]}],"generationConfig":{"maxOutputTokens":16000}}`,
+			`{"contents":[{"role":"user","parts":[{"text":"안녕"}]}],"generationConfig":{"maxOutputTokens":8000}}`,
 			"",
 		},
 		{
@@ -60,7 +60,7 @@ func TestGeminiRequest(t *testing.T) {
 						{"functionResponse":{"name":"get_leave","response":{"days":7}}},
 						{"functionResponse":{"name":"today","response":{"output":"2026-12-31"}}},
 						{"text":"고마워"}]}],
-				"generationConfig":{"maxOutputTokens":16000},
+				"generationConfig":{"maxOutputTokens":8000},
 				"tools":[{"functionDeclarations":[
 					{"name":"get_leave","description":"연차 조회","parametersJsonSchema":{"type":"object","properties":{"employee":{"type":"string"}},"additionalProperties":false}},
 					{"name":"today","parametersJsonSchema":{"type":"object","properties":{}}}]}],

@@ -37,7 +37,7 @@ func TestClaudeRequest(t *testing.T) {
 	tests := []struct{ name, in, want, ignored string }{
 		{
 			"기본값", `{"model":"a","messages":[{"role":"user","content":"안녕"}],"prism":{"task":"t"},"stop":null}`,
-			`{"model":"claude-x","max_tokens":16000,"messages":[{"role":"user","content":[{"type":"text","text":"안녕"}]}]}`, "",
+			`{"model":"claude-x","max_tokens":8000,"messages":[{"role":"user","content":[{"type":"text","text":"안녕"}]}]}`, "",
 		},
 		{
 			"조절용 값", `{"model":"a","stream":true,"stream_options":{"include_usage":true},"temperature":0.2,"top_p":0.9,"n":1,"stop":"끝",
@@ -57,7 +57,7 @@ func TestClaudeRequest(t *testing.T) {
 				"tools":[{"type":"function","function":{"name":"get_leave","description":"연차 조회","strict":true,"parameters":{"type":"object","properties":{"employee":{"type":"string"}}}}},
 					{"type":"function","function":{"name":"today"}}],
 				"tool_choice":"required","parallel_tool_calls":false}`,
-			`{"model":"claude-x","max_tokens":16000,"system":"친절하게\n\n짧게","messages":[
+			`{"model":"claude-x","max_tokens":8000,"system":"친절하게\n\n짧게","messages":[
 				{"role":"user","content":[{"type":"text","text":"연차는?"}]},
 				{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"get_leave","input":{"employee":"kim"}},{"type":"tool_use","id":"c2","name":"today","input":{}}]},
 				{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"7일"}]},{"type":"tool_result","tool_use_id":"c2"},{"type":"text","text":"고마워"}]}],

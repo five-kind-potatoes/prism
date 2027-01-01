@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +127,7 @@ func TestMaxCost(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := testModels["prism-fake"].Price
-	if got := p.maxCost(1000, req); got.String() != "0.03400000" { // 입력 2000×1 + 출력 16000×2
+	if got := p.maxCost(1000, req); got.String() != "0.01800000" { // 입력 2000×1 + 출력 8000×2
 		t.Errorf("기본 상한 = %s", got)
 	}
 	req.MaxTokens, req.Answers = 100, 3
@@ -140,9 +142,22 @@ func TestMaxCost(t *testing.T) {
 	}
 }
 
+func TestToolsKeepLongerDefault(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	for body, want := range map[string]int{
+		`{"model":"a","input":"안녕"}`:                        toolMaxTokens,
+		`{"model":"a","input":"안녕","max_output_tokens":50}`: 50,
+	} {
+		req, err := parseNativeRequest(r, []byte(body), openAIResponsesSpec())
+		if err != nil || req.MaxTokens != want {
+			t.Errorf("%s: 상한 = %d, %v", body, req.MaxTokens, err)
+		}
+	}
+}
+
 func TestOutputCapSentToBothProviders(t *testing.T) {
 	for _, tt := range []struct{ extra, want string }{
-		{``, `16000`}, {`"max_tokens":50,`, `50`}, {`"max_completion_tokens":70,`, `70`}, {`"max_completion_tokens":null,`, `16000`},
+		{``, `8000`}, {`"max_tokens":50,`, `50`}, {`"max_completion_tokens":70,`, `70`}, {`"max_completion_tokens":null,`, `8000`},
 	} {
 		req, err := parseChat([]byte(`{` + tt.extra + `"model":"a","messages":[{"role":"user","content":"안녕"}]}`))
 		if err != nil {
