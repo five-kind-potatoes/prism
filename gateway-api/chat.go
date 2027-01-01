@@ -23,14 +23,14 @@ type gateway struct {
 	findModel      findModel
 	listAliasInfos listAliasInfos
 	findFallbacks  findFallbacks
-	findKey       findProviderKey
-	check         checkNumbers
-	pickAlias     routeModel // prism-auto 요청의 난이도 라우터
-	limits        limiter
-	budget        budget
-	findEmployee  findEmployee
-	health        *health
-	save          saveLog
+	findKey        findProviderKey
+	check          checkNumbers
+	pickAlias      routeModel // prism-auto 요청의 난이도 라우터
+	limits         limiter
+	budget         budget
+	findEmployee   findEmployee
+	health         *health
+	save           saveLog
 
 	timeout         time.Duration // 요청 하나에 허용하는 최대 시간
 	firstTokenLimit time.Duration
@@ -95,6 +95,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	unpaid := g.findPayer(r.Context(), &entry)
 
 	// 3. 저장된 가드레일로 검사해 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
+	req.AccountID = entry.Caller.AccountID
 	masked, err := g.check(r.Context(), &req)
 	if err != nil {
 		var blocked errBlocked
@@ -121,7 +122,22 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3-1. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
+	entry.ExceptionIDs = masked.ExceptionIDs
+
+	// 3-1. 사내 AI로만 보내게 승인한 정보가 있으면 부른 모델 대신 사내 AI로 보낸다. 부른 모델을 쓸 수 있는 키인지는 먼저 본다
+	canUse := entry.Caller.canUse(req.Alias)
+	if masked.InternalOnly && canUse {
+		internal, failed := g.findInternal(r.Context())
+		if failed != nil {
+			entry.fail(w, failed.status, failed.code, failed.message)
+			record()
+			return
+		}
+		m, req.Alias, entry.Alias = internal, internalAlias, internalAlias
+		writeRouteHeaders(w, routeDecision{Alias: internalAlias, Reason: "security_exception"})
+	}
+
+	// 3-2. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
 	if req.Alias == autoAlias {
 		if !entry.Caller.canUse(autoAlias) {
 			entry.reject(w, http.StatusForbidden, "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
@@ -136,6 +152,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Alias = decision.Alias
 		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, decision.Alias, decision.Reason
+		canUse = entry.Caller.canUse(req.Alias)
 
 		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
 		m, err = g.findModel(findCtx, decision.Alias)
@@ -154,7 +171,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 4. 이 키로 쓸 수 있는 모델인지, 최대 비용을 계산할 수 있는지 확인한다
-	if !entry.Caller.canUse(req.Alias) {
+	if !canUse {
 		entry.reject(w, http.StatusForbidden, "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+req.Alias)
 		record()
 		return

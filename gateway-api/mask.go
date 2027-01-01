@@ -20,6 +20,8 @@ type mask struct {
 	Counts       map[string]int    // 막거나 가린 서로 다른 값의 종류별 개수. 기록에 남긴다
 	Logged       map[string]int    // "기록만" 하는 항목에 걸린 서로 다른 값의 종류별 개수
 	Confidential *float64          // 질문이 회사 기밀인 정도(0~1). 검사하지 않았으면 nil
+	ExceptionIDs []int64           // 질문을 통과시킨 보안 예외의 번호
+	InternalOnly bool              // 사내 AI로만 보내게 승인한 정보가 들어 있다
 	guards       guards            // 적용할 가드레일 항목
 	blocked      []*rule           // 걸린 항목 중에서 막는 것
 	seen         map[string]bool   // Logged에 이미 센 값
@@ -64,8 +66,8 @@ var errNumberInLabel = errors.New("prism의 task, prompt_version, user에는 개
 // 오류가 나면 요청을 보내면 안 된다. 테스트에서는 고장 난 함수를 넣는다.
 type checkNumbers func(ctx context.Context, req *chatRequest) (*mask, error)
 
-// checkWith는 저장된 가드레일로 검사한다. 설정을 읽지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
-func checkWith(load loadRules, ask findPeople, score scoreQuestion) checkNumbers {
+// checkWith는 저장된 가드레일과 직원의 보안 예외로 검사한다. 설정을 읽지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
+func checkWith(load loadRules, exceptions findExceptions, ask findPeople, score scoreQuestion) checkNumbers {
 	return func(ctx context.Context, req *chatRequest) (*mask, error) {
 		loading, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
@@ -73,7 +75,7 @@ func checkWith(load loadRules, ask findPeople, score scoreQuestion) checkNumbers
 		if err != nil {
 			return nil, fmt.Errorf("가드레일을 읽지 못함: %w", err)
 		}
-		g, err := guards(rules).withPeople(ctx, req.fields, ask)
+		g, err := guards(rules).withExceptions(ctx, req, exceptions).withPeople(ctx, req.fields, ask)
 		if err != nil {
 			return nil, err
 		}
@@ -165,6 +167,7 @@ func (m *mask) noteLabels(text, _ string) string {
 
 // hide는 글에서 막거나 가릴 값을 이름표로 바꾼다. "기록만" 하는 값은 세기만 한다.
 func (m *mask) hide(text, before string, isContent bool) string {
+	m.noteExceptions(text, before, isContent)
 	var out strings.Builder
 	done := 0
 	for _, n := range m.guards.find(text, before, isContent) {

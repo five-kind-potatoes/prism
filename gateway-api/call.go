@@ -117,8 +117,12 @@ func (g *gateway) answer(c *conversation, first model) {
 	}()
 
 	last := &failure{status: http.StatusServiceUnavailable, code: "no_provider_available", message: "지금은 이 모델에 답할 수 있는 LLM이 없습니다. 잠시 후 다시 시도하세요"}
-	queue := g.route(ctx, c.req.Alias, c.req.Prism.Task, first)
-	cheaper := false // 저비용 모델로 바꿨는지
+	internal := c.masked.InternalOnly
+	queue := []model{first} // 사내 AI로만 보낼 질문은 대체 모델이나 저비용 모델로 옮기지 않는다
+	if !internal {
+		queue = g.route(ctx, c.req.Alias, c.req.Prism.Task, first)
+	}
+	cheaper := internal // 저비용 모델로 바꿨는지. 처음부터 true면 바꾸지 않는다
 
 	for len(queue) > 0 {
 		m := queue[0]
@@ -128,6 +132,10 @@ func (g *gateway) answer(c *conversation, first model) {
 			if entry.Attempts == 0 { // 앞선 모델이 실패했다면 그 원인을 알리는 편이 낫다
 				last = failed
 			}
+			continue
+		}
+		if internal && !p.Local {
+			log.Printf("사내 AI로만 보낼 질문을 외부로 보내지 않음: id=%s provider=%s", entry.ID, m.Provider)
 			continue
 		}
 		out, size, ignored, err := p.newRequest(m, c.req, key)

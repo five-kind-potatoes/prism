@@ -234,7 +234,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 	unpaid := g.findPayer(r.Context(), &entry)
 
 	// 개인정보·API 키를 찾아 차단하거나 이름표로 가린다.
-	masked, err := g.check(r.Context(), &chatRequest{fields: req.Fields})
+	masked, err := g.check(r.Context(), &chatRequest{AccountID: entry.Caller.AccountID, fields: req.Fields})
 	if err != nil {
 		var blocked errBlocked
 		switch {
@@ -265,7 +265,15 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 			routeReq = converted
 		}
 	}
-	resolvedAlias, routed, decision := g.resolveNativeAlias(r.Context(), entry.Caller, req.Alias, routeReq)
+	entry.ExceptionIDs = masked.ExceptionIDs
+	// 사내 AI로만 보내게 승인한 정보가 있으면 라우터를 거치지 않고 사내 AI로 보낸다
+	internal := masked.InternalOnly
+	resolvedAlias, routed, decision := req.Alias, false, routeDecision{}
+	canUse := entry.Caller.canUse(req.Alias) || entry.Caller.canUse(autoAlias)
+	if !internal {
+		resolvedAlias, routed, decision = g.resolveNativeAlias(r.Context(), entry.Caller, req.Alias, routeReq)
+		canUse = entry.Caller.canUse(resolvedAlias)
+	}
 	if routed {
 		writeRouteHeaders(w, decision)
 		if decision.HasScore {
@@ -278,7 +286,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 	}
 	req.Alias = resolvedAlias
 
-	if !entry.Caller.canUse(req.Alias) {
+	if !canUse {
 		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
 		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+req.Alias)
 		record()
@@ -287,9 +295,22 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 
 	needNative := spec.requiresNative != nil && spec.requiresNative(req.Fields)
 
-	findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
-	first, err := g.findModel(findCtx, req.Alias)
-	cancelFind()
+	var first model
+	if internal {
+		found, failed := g.findInternal(r.Context())
+		if failed != nil {
+			entry.Status, entry.ErrorCode = failed.status, failed.code
+			spec.writeErr(w, failed.status, failed.kind, failed.code, failed.message)
+			record()
+			return
+		}
+		first, req.Alias, entry.Alias = found, internalAlias, internalAlias
+		writeRouteHeaders(w, routeDecision{Alias: internalAlias, Reason: "security_exception"})
+	} else {
+		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)
+		first, err = g.findModel(findCtx, req.Alias)
+		cancelFind()
+	}
 	// 기존 고정 별칭을 prism-auto로 자동 라우팅했는데 라우팅 대상 모델이 미설정(예: 공급사 키 미등록)이면
 	// 요청한 원래 별칭이 바로 사용 가능할 때 그 별칭으로 폴백한다.
 	if routed && origAlias != autoAlias && entry.Caller.canUse(origAlias) {
@@ -437,8 +458,9 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 
 	needNative := c.spec.requiresNative != nil && c.spec.requiresNative(c.req.Fields)
 	last := &failure{status: http.StatusServiceUnavailable, code: "no_provider_available", message: "지금은 이 모델에 답할 수 있는 LLM이 없습니다. 잠시 후 다시 시도하세요"}
-	queue := []model{first}
-	if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {
+	internal := c.masked.InternalOnly
+	queue := []model{first} // 사내 AI로만 보낼 질문은 대체 모델이나 저비용 모델로 옮기지 않는다
+	if !internal && (c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields)) {
 		routed := g.route(ctx, c.req.Alias, c.req.Task, first)
 		if c.spec.bridge != nil && !needNative {
 			queue = routed
@@ -446,7 +468,7 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 			queue = g.filterModels(routed, c.spec.allowProvider)
 		}
 	}
-	cheaper := false
+	cheaper := internal
 
 	for len(queue) > 0 {
 		m := queue[0]
@@ -459,6 +481,10 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 			continue
 		}
 
+		if internal && !p.Local {
+			log.Printf("사내 AI로만 보낼 질문을 외부로 보내지 않음: id=%s provider=%s", entry.ID, m.Provider)
+			continue
+		}
 		useBridge := !c.spec.allowProvider(m.Provider)
 		var out *http.Request
 		var reqSize int

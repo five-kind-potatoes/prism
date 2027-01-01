@@ -257,6 +257,8 @@ export type RequestLog = {
   model_alias: string
   /** 라우터를 거친 요청이 처음 부른 별칭(prism-auto). 거치지 않았으면 없다 */
   requested_alias: string | null
+  /** 이 질문을 통과시킨 보안 예외 신청의 번호 */
+  exception_ids: number[] | null
   /** 라우터가 model_alias를 고른 이유 */
   route_reason: string | null
   provider: string | null

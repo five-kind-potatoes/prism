@@ -21,7 +21,8 @@ SELECT = """
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
-           r.personal_info, r.logged_info, r.confidential_score, r.first_token_ms, r.latency_ms, r.created_at, r.run_id
+           r.personal_info, r.logged_info, r.confidential_score, r.first_token_ms, r.latency_ms, r.created_at, r.run_id,
+           r.exception_ids
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
     JOIN api_keys k ON k.id = r.api_key_id
@@ -60,6 +61,7 @@ class RequestLog(BaseModel):
     latency_ms: int
     created_at: datetime
     run_id: str | None = None
+    exception_ids: list[int] | None = None  # 이 질문을 통과시킨 보안 예외 신청의 번호
 
 
 @router.get("", summary="최근 요청 목록")

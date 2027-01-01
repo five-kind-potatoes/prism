@@ -4,7 +4,8 @@
 혼자 결재까지 하는 1인 결재도 된다. 결재자는 콘솔 역할이 없어도 전자결재에서 처리한다.
 결재가 모두 끝나면 보안 관리자가 승인해야 허용된다. 보안 관리자는 모든 신청을 보고,
 적용 중인 예외를 일찍 끝낼 수 있다.
-지금은 신청과 승인을 저장하기만 한다. 게이트웨이의 검사에는 아직 적용되지 않는다.
+보안 관리자는 승인하면서, 승인한 정보가 든 질문을 사내 AI와 외부 AI 중 어디로 보낼지 고른다.
+게이트웨이(gateway-api/exceptions.go)가 질문마다 승인된 예외를 읽어 적용한다.
 마지막 날이 지나면 예외는 저절로 끝난다.
 """
 
@@ -72,6 +73,25 @@ class Period(BaseModel):
     def check_length(self) -> Self:
         if not timedelta(0) <= self.end_on - self.start_on < timedelta(MAX_DAYS):
             raise ValueError(f"기간은 1일부터 {MAX_DAYS}일까지입니다")
+        return self
+
+
+SendsTo = Literal["internal", "external"]  # 사내 AI, 외부 AI
+
+
+class Approval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sends_to: SendsTo
+    start_on: date | None = None  # 비우면 신청한 기간 그대로
+    end_on: date | None = None
+
+    @model_validator(mode="after")
+    def check_period(self) -> Self:
+        if (self.start_on is None) != (self.end_on is None):
+            raise ValueError("시작일과 종료일을 함께 보내야 합니다")
+        if self.start_on and self.end_on < self.start_on:
+            raise ValueError("종료일이 시작일보다 빠릅니다")
         return self
 
 
@@ -147,6 +167,7 @@ class MyException(BaseModel):
     ]
     since: date | None  # 허용하는 첫날과 마지막 날
     through: date | None
+    sends_to: SendsTo | None  # 승인하면서 고른 보낼 곳. 승인 전이면 비어 있다
     steps: list[Step]
     is_solo: bool  # 1인 결재. 신청한 직원이 혼자 결재까지 했다
     comment: str | None  # 반려한 이유
@@ -167,6 +188,7 @@ class SecurityException(MyException):
     team: str | None
     is_requestable: bool  # 그사이 대상을 지웠거나 위험한 대상으로 바꿨으면 거짓이다
     is_expired: bool  # 승인하기 전에 종료일이 지났다
+    has_internal_ai: bool  # 사내 AI가 등록되어 있어 보낼 곳으로 고를 수 있다
 
 
 class Received(SecurityException, MyPart):
@@ -199,11 +221,18 @@ LIVE = SQL(
                  WHERE exception_id = e.id AND item_id IS NOT NULL))
     """
 ).format(TODAY)
+# 게이트웨이가 사내 AI를 찾는 별칭(gateway-api/exceptions.go의 internalAlias)과 같아야 한다
+HAS_INTERNAL_AI = SQL(
+    """
+    EXISTS (SELECT 1 FROM model_aliases alias JOIN models m ON m.id = alias.model_id
+            WHERE alias.alias = 'prism-local' AND m.provider = 'local' AND m.is_enabled)
+    """
+)
 COLUMNS = SQL(
     """
-    e.id, e.start_on, e.end_on, e.title, e.reason, e.status, e.since, e.through, e.comment,
+    e.id, e.start_on, e.end_on, e.title, e.reason, e.status, e.since, e.through, e.sends_to, e.comment,
     e.decided_by, e.created_at, e.closed_at, e.stopped_at, e.stopped_by,
-    e.end_on < {today} AS is_expired,
+    e.end_on < {today} AS is_expired, {has_internal_ai} AS has_internal_ai,
     CASE WHEN {is_reviewing} THEN 'review'
          WHEN e.status <> 'approved' THEN e.status
          WHEN NOT {live} THEN 'ended'
@@ -214,7 +243,13 @@ COLUMNS = SQL(
     a.id AS account_id, a.employee_no, a.name,
     (SELECT name FROM teams WHERE id = a.team_id) AS team
     """
-).format(today=TODAY, live=LIVE, is_reviewing=STEPS.is_reviewing, steps=STEPS.as_json)
+).format(
+    today=TODAY,
+    live=LIVE,
+    has_internal_ai=HAS_INTERNAL_AI,
+    is_reviewing=STEPS.is_reviewing,
+    steps=STEPS.as_json,
+)
 APPROVER = SQL(
     """
     SELECT m.id, m.name, t.name AS team, p.name AS position
@@ -589,16 +624,19 @@ def lock_review(conn: Connection, exception_id: int) -> SecurityException:
 
 @router.post("/{exception_id}/approve", summary="보안 예외 관리자 승인")
 def approve_review(
-    exception_id: ExceptionId, request: Request, body: Period | None = None
+    exception_id: ExceptionId, request: Request, body: Approval
 ) -> SecurityException:
     """결재가 끝난 신청을 허용한다.
 
     기간은 신청한 기간 안에서 줄일 수 있다. 시작일이 지났으면 오늘부터 허용한다.
+    승인한 정보가 든 질문을 보낼 곳도 여기서 정한다.
     """
     with connect() as conn:
         found = lock_review(conn, exception_id)
         check_allowable(found)
-        allowed = body or found
+        if body.sends_to == "internal" and not found.has_internal_ai:
+            raise HTTPException(409, "사내 AI가 등록되어 있지 않습니다")
+        allowed = body if body.start_on else found
         if allowed.start_on < found.start_on or allowed.end_on > found.end_on:
             raise HTTPException(422, "신청한 기간 안에서만 승인할 수 있습니다")
         today = conn.execute(SQL("SELECT {}").format(TODAY)).fetchone()[0]
@@ -606,10 +644,11 @@ def approve_review(
             raise HTTPException(422, "종료일은 오늘부터 고를 수 있습니다")
         conn.execute(
             "UPDATE security_exceptions SET status = 'approved', closed_at = now(),"
-            " since = %s, through = %s, decided_by = %s WHERE id = %s",
+            " since = %s, through = %s, sends_to = %s, decided_by = %s WHERE id = %s",
             (
                 max(allowed.start_on, today),
                 allowed.end_on,
+                body.sends_to,
                 request.state.actor.name,
                 exception_id,
             ),

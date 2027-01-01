@@ -164,6 +164,7 @@ NUMBERS = {
     "days": ("기간", "일"),
 }
 CHOICES = {
+    "sends_to": ("보낼 곳", {"internal": "사내 AI", "external": "외부 AI"}),
     "role": (
         "역할",
         {
@@ -473,10 +474,12 @@ class Words:
     def summary(self, action: dict) -> str:
         """목록의 내용 칸에 적을 한 줄. 예: 월 $1,500 · 초과 시 chat-fast 전환"""
         read = self._read(action)
-        if not read and action["action"] == "보안 예외 관리자 승인":
-            # 기간을 줄이지 않고 승인하면 아무것도 보내지 않는다
-            failed = failure_of(action["status_code"])
-            read = [] if failed else [("start_on", "기간", "신청한 기간 그대로")]
+        if action["action"] == "보안 예외 관리자 승인" and not (
+            failure_of(action["status_code"])
+            or any(field == "start_on" for field, _, _ in read)
+        ):
+            # 기간을 줄이지 않고 승인하면 기간을 보내지 않는다
+            read = [("start_on", "기간", "신청한 기간 그대로"), *read]
         fields = {field for field, _, _ in read}
         items = self._exception_items(action)
         words = [items] if items else []
