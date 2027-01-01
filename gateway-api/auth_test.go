@@ -150,3 +150,40 @@ func TestFindCallerByToolToken(t *testing.T) {
 	exec(`DELETE FROM tool_logins WHERE account_id = $1`, id)
 	check("로그아웃", false)
 }
+
+// 직원용 키는 계정을 중지한 동안만 막히고, 서비스의 키는 영향을 받지 않는다.
+func TestSuspendedEmployeeKey(t *testing.T) {
+	b, c := testDB(t)
+	id, _ := hire(t, b, c)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := b.db.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mine, service = "test-suspended-mine", "test-suspended-service"
+	exec(`INSERT INTO api_keys (team_id, service_id, name, key_prefix, key_hash, account_id)
+		VALUES ($1, $2, '내 키', 'test', sha256($3::text::bytea), $5), ($1, $2, '서비스 키', 'test', sha256($4::text::bytea), NULL)`, c.TeamID, c.ServiceID, mine, service, id)
+	open := requireKey(findCallerInDB(b.db), requireActive(func(w http.ResponseWriter, r *http.Request) {}))
+	check := func(name, key string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/mcp", nil)
+		r.Header.Set("Authorization", "Bearer "+key)
+		w := httptest.NewRecorder()
+		open(w, r)
+		if w.Code != want {
+			t.Errorf("%s: 상태 = %d, 본문 = %s", name, w.Code, w.Body)
+		}
+	}
+	check("중지 전", mine, http.StatusOK)
+	exec(`UPDATE login_accounts SET is_active = false WHERE id = $1`, id)
+	check("중지된 직원", mine, http.StatusForbidden)
+	check("같은 팀 서비스의 키", service, http.StatusOK)
+	exec(`UPDATE login_accounts SET suspended_through = (now() AT TIME ZONE 'Asia/Seoul')::date WHERE id = $1`, id)
+	check("중지 마지막 날", mine, http.StatusForbidden)
+	exec(`UPDATE login_accounts SET suspended_through = (now() AT TIME ZONE 'Asia/Seoul')::date - 1 WHERE id = $1`, id)
+	check("중지 기간이 끝남", mine, http.StatusOK)
+	if got := resolveActiveAccountID(t.Context(), b.db, caller{AccountID: id}, ""); got != id {
+		t.Errorf("중지가 풀린 직원의 MCP 계정 = %d", got)
+	}
+}

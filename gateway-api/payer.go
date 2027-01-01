@@ -32,7 +32,7 @@ type findEmployee func(ctx context.Context, id int64, no string) (employee, erro
 func findEmployeeInDB(db *pgxpool.Pool) findEmployee {
 	const query = `
 		SELECT a.id, a.employee_no,
-		       a.is_active OR COALESCE(a.suspended_through < (now() AT TIME ZONE 'Asia/Seoul')::date, false),
+		       ` + canLogIn + `,
 		       COALESCE(t.id, 0), COALESCE(t.name, ''),
 		       COALESCE((t.monthly_budget_usd * 100000000)::bigint, 0), COALESCE(t.on_limit, ''), COALESCE(t.low_cost_alias, ''),
 		       (COALESCE(a.monthly_limit_usd, t.default_user_limit_usd) * 100000000)::bigint,
@@ -75,7 +75,7 @@ func (g *gateway) findPayer(ctx context.Context, e *requestLog) *failure {
 		log.Printf("직원 확인 실패: id=%s: %v", e.ID, err)
 		return &failure{status: http.StatusServiceUnavailable, kind: "server_error", code: "employee_check_unavailable", message: "지금은 직원을 확인할 수 없습니다. 잠시 후 다시 시도하세요"}
 	case !who.IsActive:
-		return refuse(http.StatusForbidden, "employee_inactive", "사용이 중지된 직원입니다. 관리자에게 문의하세요")
+		return refuse(http.StatusForbidden, "employee_inactive", suspendedMessage)
 	case who.TeamID == 0:
 		return refuse(http.StatusForbidden, "employee_team_missing", "소속 팀이 없어 비용을 낼 곳이 없습니다. 관리자에게 팀을 정해 달라고 요청하세요")
 	}
