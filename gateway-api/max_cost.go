@@ -8,7 +8,12 @@ import (
 
 // defaultMaxTokens는 서비스가 답변 길이 상한을 보내지 않았을 때 쓴다.
 // 상한이 없으면 최대 비용을 계산할 수 없어 모든 요청에 적용한다.
-const defaultMaxTokens = 16_000
+// 짧을수록 먼저 잡는 예산과 분당 토큰이 줄지만, 너무 짧으면 답변이 잘린다.
+const defaultMaxTokens = 8_000
+
+// toolMaxTokens는 개발 도구(/v1/responses, /v1/messages)가 상한을 보내지 않았을 때 쓴다.
+// OpenAI로 그대로 보낼 때는 이 상한을 덧붙이지 않아 답변이 더 길 수 있으므로, 일반 채팅보다 넉넉하게 잡는다.
+const toolMaxTokens = 16_000
 
 // hiddenTokens는 공급사가 요청에 덧붙이는 토큰의 여유분이다. 역할 표시나 도구 사용 안내 등이다.
 const hiddenTokens = 1_000

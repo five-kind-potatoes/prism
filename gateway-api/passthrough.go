@@ -83,7 +83,7 @@ func parseNativeRequest(r *http.Request, body []byte, spec nativeSpec) (nativeRe
 	if raw, ok := req.Fields["stream"]; ok && !isNull(raw) && json.Unmarshal(raw, &req.Stream) != nil {
 		return req, errors.New("stream은 true 또는 false여야 합니다")
 	}
-	req.MaxTokens = defaultMaxTokens
+	req.MaxTokens = toolMaxTokens
 	for _, field := range spec.maxTokensFields {
 		if raw := req.Fields[field]; !isNull(raw) {
 			if json.Unmarshal(raw, &req.MaxTokens) != nil || req.MaxTokens < 1 || req.MaxTokens > 1_000_000 {

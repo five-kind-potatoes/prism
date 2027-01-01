@@ -43,7 +43,7 @@ type failure struct {
 
 	next    next
 	down    bool // 공급사 장애로 센다
-	charged bool // 공급사가 요금을 청구했을 수 있다. 금액을 모르므로 최대 비용을 쓴 것으로 본다
+	charged bool // 공급사가 요금을 청구했을 수 있다. 사용량을 모르므로 partialAnswer로 어림하거나 최대 비용을 쓴 것으로 본다
 	quiet   bool // LLM을 부르기 전의 설정 문제라 기록하지 않는다
 }
 
@@ -61,6 +61,8 @@ type conversation struct {
 	opened   bool // 스트리밍 답변을 보내기 시작했다. 이제 상태 코드를 바꿀 수 없다
 	restarts bool // 다음 글자를 보내기 전에 재시작 신호를 보내야 한다
 	quiet    bool // 기록하지 않는다
+
+	partial partialAnswer // 지금 호출에서 받은 답변. 끊기면 이것으로 비용을 어림한다
 }
 
 // findFallbacks는 별칭과 업무에 정해 둔 대체 모델을 순서대로 찾는다.
@@ -189,6 +191,7 @@ func (g *gateway) answer(c *conversation, first model) {
 			}
 
 			entry.Model, entry.Usage = m, nil
+			c.partial = newPartialAnswer(p, m, c.req)
 			entry.Attempts++
 			c.w.Header().Del("X-Prism-Ignored-Params")
 			if len(ignored) > 0 {
@@ -199,8 +202,11 @@ func (g *gateway) answer(c *conversation, first model) {
 			case entry.Usage != nil:
 				charged += m.Price.cost(*entry.Usage)
 				tokens += int64(entry.Usage.PromptTokens + entry.Usage.CompletionTokens)
-			case failed == nil || failed.charged:
+			case failed == nil:
 				charged += most
+				known = false
+			case failed.charged:
+				charged += c.partial.cost(m.Price, size, most, time.Since(c.partial.start))
 				known = false
 			}
 			if failed == nil {
