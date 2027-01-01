@@ -15,7 +15,7 @@ const TIERS = [
   { alias: 'prism-smart', name: '고성능', use: '어려운 질문과 아래 규칙에 걸린 요청' },
 ]
 const METHODS = [
-  { name: '임베딩 분류', note: '질문의 뜻을 보고 저비용으로 충분한지 판단해요.', isOn: true },
+  { name: '특징 분류', note: '질문의 길이·조건·단어 같은 특징을 보고 저비용으로 충분한지 판단해요.', isOn: true },
   { name: '키워드 규칙', note: '정한 낱말이 있으면 지정한 모델로 보내요.', isOn: false },
   { name: 'LLM 분류', note: '작은 LLM에게 난이도를 물어봐요.', isOn: false },
 ]
@@ -168,7 +168,7 @@ const RULES = [
   ['긴 참고 자료', '2,000자 이상'],
 ]
 const REASONS: Record<string, string> = {
-  learned_router: '임베딩 분류',
+  learned_router: '특징 분류',
   embedding_router: '임베딩 분류',
   tool_use: '도구 사용 규칙',
   complex_input: '긴 요청·코드 규칙',
