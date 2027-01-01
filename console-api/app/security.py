@@ -36,7 +36,7 @@ SERIOUS_CHECKS = {"rrn", "passport", "license", "card", "password", "key"}
 
 Result = Literal[
     "확인 완료",
-    "개인정보 맞음",
+    "개인정보 맞음",  # 이것과 아래는 전에 남긴 기록에만 있다
     "개인정보 아님",
     "계정 중지",
     "꺼진 상태 유지",
@@ -44,7 +44,7 @@ Result = Literal[
 ]
 # 처리할 일의 종류마다 고를 수 있는 판단
 CHOICES: dict[str, set[str]] = {
-    "info": {"개인정보 맞음", "개인정보 아님", "계정 중지"},
+    "info": {"확인 완료", "계정 중지"},
     "login": {"확인 완료", "계정 중지"},
     "guard": {"꺼진 상태 유지"},
 }
@@ -100,9 +100,7 @@ class Overview(BaseModel):
 class NewReview(BaseModel):
     task_id: Annotated[str, Field(max_length=500)]
     seen_until: datetime | None = None  # 화면에 보인 Task.at을 그대로 보낸다
-    result: Literal[
-        "확인 완료", "개인정보 맞음", "개인정보 아님", "계정 중지", "꺼진 상태 유지"
-    ]
+    result: Literal["확인 완료", "계정 중지", "꺼진 상태 유지"]
     # 아래 두 칸은 계정 중지에만 쓴다. 마지막 날을 비우면 풀 때까지다
     reason: text(100, 1) | None = None
     suspended_through: date | None = None

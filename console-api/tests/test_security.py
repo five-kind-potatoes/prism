@@ -162,12 +162,12 @@ def test_직원을_모르면_서비스로_모으고_계정을_중지할_수_없�
 def test_판단을_남기면_빠지고_또_막히면_다시_나온다(employee):
     block(employee, 3)
     (task,) = tasks(employee[0])
-    done = review(task, "개인정보 맞음")
+    done = review(task, "확인 완료")
     assert done.status_code == 201, done.text
     assert done.json()["task"]["title"] == task["title"]
     assert done.json()["name"] == "관리자 토큰"
     assert tasks(employee[0]) == []
-    assert review(task, "개인정보 아님").status_code == 409, "두 번 처리하지 못한다"
+    assert review(task, "확인 완료").status_code == 409, "두 번 처리하지 못한다"
     block(employee, 3)
     (again,) = tasks(employee[0])
     assert (again["count"], again["past_reviews"]) == (3, 1)
@@ -177,14 +177,14 @@ def test_화면을_연_뒤에_막힌_것은_판단에_넣지_않는다(employee)
     block(employee, 3)
     (task,) = tasks(employee[0])
     block(employee, 3)
-    assert review(task, "개인정보 맞음").json()["task"]["count"] == 3
+    assert review(task, "확인 완료").json()["task"]["count"] == 3
     assert tasks(employee[0])[0]["count"] == 3
 
 
 def test_다시_열면_처리할_일로_돌아온다(employee):
     block(employee, 3)
     (task,) = tasks(employee[0])
-    done = review(task, "개인정보 아님").json()
+    done = review(task, "확인 완료").json()
     assert done["can_reopen"]
     reopened = root.post(f"/security/reviews/{done['id']}/reopen")
     assert reopened.status_code == 201, reopened.text
@@ -195,7 +195,7 @@ def test_다시_열면_처리할_일로_돌아온다(employee):
         for r in root.get("/security/reviews").json()
         if r["task"]["id"] == task["id"]
     ]
-    assert results == ["다시 열기", "개인정보 아님"]
+    assert results == ["다시 열기", "확인 완료"]
     # 나눠 받아도 빠지지 않는다
     found = root.get("/security/reviews?limit=2").json()
     rest = root.get(f"/security/reviews?limit=1&before={found[0]['id']}").json()
@@ -254,7 +254,7 @@ def test_로그인이_잠기면_처리할_일이_된다(employee):
     (task,) = tasks(f"login:{employee[1]}:")
     assert task["title"] == f"홍길동 로그인 {MAX_FAILURES}회 실패"
     assert task["level"] == "주의"
-    assert review(task, "개인정보 맞음").status_code == 422
+    assert review(task, "꺼진 상태 유지").status_code == 422
     assert review(task, "확인 완료").status_code == 201
     assert tasks(f"login:{employee[1]}:") == []
 
