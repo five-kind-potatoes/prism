@@ -5,6 +5,7 @@ import { BUDGET_REQUEST_PAGE } from './BudgetRequestPage'
 import { consoleApi, type TeamUsage } from './consoleApi'
 import { dollars } from './format'
 import { GatewayNumbers } from './GatewayNumbers'
+import { APPROVAL_PAGE } from './ApprovalPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
 import { Meter, stepOf } from './Meter'
@@ -17,11 +18,18 @@ import { loadMonth, USAGE_PAGE } from './UsagePage'
 export const HOME_PAGE = '홈/홈'
 
 /** 홈. 서버가 저장하는 값만 보여준다: 운영 지표, 예산, 주요 이슈, 모델 상태, 가장 많이 쓴 모델. 권한이 없는 칸은 뺀다 */
-export function HomePage() {
+export function HomePage({ waiting }: { waiting: number }) {
   const [seesStats, seesBudget, seesRecords, seesModels] = [can('stats.view'), can('budget.view'), can('record.view'), can('model.view')]
-  if (!seesStats && !seesBudget && !seesRecords && !seesModels) return <p className="muted">왼쪽 메뉴에서 할 일을 골라 주세요.</p>
+  if (!seesStats && !seesBudget && !seesRecords && !seesModels)
+    return (
+      <>
+        <WaitingNotice count={waiting} />
+        <p className="muted">왼쪽 메뉴에서 할 일을 골라 주세요.</p>
+      </>
+    )
   return (
     <>
+      <WaitingNotice count={waiting} />
       {seesStats && <GatewayNumbers />}
       {(seesBudget || seesRecords) && (
         <div className="home-two">
@@ -38,6 +46,14 @@ export function HomePage() {
     </>
   )
 }
+
+/** 내가 결재할 신청이 있을 때만 보인다 */
+const WaitingNotice = ({ count }: { count: number }) =>
+  count > 0 && (
+    <p className="notice info">
+      <a href={pageLink(APPROVAL_PAGE)}>결재대기 {count}건</a>
+    </p>
+  )
 
 function BudgetCard() {
   const usage = useLoad(consoleApi.usage)

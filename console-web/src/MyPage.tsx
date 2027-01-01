@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { type ConnectedPC, consoleApi, type MyBudgetRequest, type MyUsage } from './consoleApi'
 import { dayLabel, dollars, timeLabel } from './format'
 import { useSend } from './KeyPage'
@@ -7,12 +7,13 @@ import { useLoad, Waiting } from './load'
 import { Meter, stepOf } from './Meter'
 import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
-export const MY_PAGE = '내 페이지/내 페이지'
+export const MY_PAGE = '내 페이지/내 정보'
 
-/** 직원이 자기 것만 보는 화면. 콘솔 역할이 없어도 쓴다. 챗봇의 한도 신청 링크도 여기로 온다 */
-export function MyPage() {
+/** 직원이 자기 것만 보는 화면. 콘솔 역할이 없어도 쓴다. 챗봇의 한도 신청 링크도 여기로 온다. children은 맨 위에 보인다 */
+export function MyPage({ children }: { children: ReactNode }) {
   return (
     <div className="my-page">
+      {children}
       <UsageCard />
       <ToolCard />
     </div>

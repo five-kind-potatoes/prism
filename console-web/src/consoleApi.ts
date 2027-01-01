@@ -255,6 +255,57 @@ export type MyBudgetRequest = {
   created_at: string
   closed_at: string | null
 }
+/** 보안 예외를 신청할 때 한꺼번에 고르는 가드레일. refused는 신청할 수 없어 들어가지 않는 대상의 이름 */
+export type ExceptionRail = { id: number; name: string; item_ids: number[]; refused: string[] }
+export type PathKind = '검토' | '협조' | '결재' | '전결' | '대결' | '전대결' | '공석'
+export type Absence = '연가' | '출장' | '교육'
+/** 저장해 둔 결재경로(보고경로그룹). missing은 계정이 중지돼 빠진 사람의 이름 */
+export type ApprovalGroup = { id: number; name: string; created_at: string; steps: (Approver & { kind: PathKind; absence: Absence | null })[]; missing: string[] }
+export type ApproverTeam = { id: number; name: string; parent_id: number | null }
+export type Approver = { id: number; name: string; team: string | null; position: string | null }
+/** 결재 한 단계. waiting은 앞사람을 기다리는 것, absent는 자리에 없어 건너뛰는 사람 */
+export type ApprovalStep = Omit<Approver, 'id'> & { kind: PathKind; absence: Absence | null; status: 'waiting' | 'pending' | 'approved' | 'rejected' | 'absent'; at: string | null }
+/** 다른 사람이 보는 보안 예외 신청 */
+export type SecurityException = MySecurityException & {
+  employee_no: string
+  name: string
+  team: string | null
+  /** 거짓이면 그사이 대상이 지워졌거나 위험한 대상이 되어 승인할 수 없다 */
+  is_requestable: boolean
+  /** 승인하기 전에 종료일이 지났다 */
+  is_expired: boolean
+}
+/** 내가 결재할 신청. is_final이면 승인할 때 보안 관리자에게 넘어간다 */
+export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean; my_kind: PathKind; my_at: string | null }
+/** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
+export type MySecurityException = {
+  id: number
+  /** 신청했을 때의 검사 대상. 그사이 지웠으면 번호가 없다 */
+  items: { id: number | null; name: string }[]
+  /** 신청한 기간 */
+  start_on: string
+  end_on: string
+  /** 제목 없이 낸 신청이면 null */
+  title: string | null
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'canceled'
+  /** 기다리는 것은 결재 중(pending)과 결재가 끝나 보안 관리자를 기다리는 것(review), 승인한 것은 시작 전(scheduled), 적용 중(active), 끝난 것(ended)으로 나뉜다 */
+  state: 'pending' | 'review' | 'scheduled' | 'active' | 'ended' | 'rejected' | 'canceled'
+  /** 허용하는 첫날과 마지막 날 */
+  since: string | null
+  through: string | null
+  steps: ApprovalStep[]
+  /** 1인 결재. 신청한 직원이 혼자 결재까지 했다 */
+  is_solo: boolean
+  /** 승인하거나 반려한 보안 관리자. 결재자가 반려했으면 null */
+  decided_by: string | null
+  /** 반려한 이유 */
+  comment: string | null
+  created_at: string
+  closed_at: string | null
+  stopped_at: string | null
+  stopped_by: string | null
+}
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
 export type Sum = {
@@ -408,6 +459,20 @@ export const consoleApi = {
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
   myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
   sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
+  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; guardrails: ExceptionRail[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
+  sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; title: string; reason: string }) =>
+    call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', body),
+  approvalGroups: () => call<ApprovalGroup[]>('GET', '/auth/me/security-exceptions/groups?app=console'),
+  saveApprovalGroup: (name: string, path: { account_id: number; kind: PathKind; absence: Absence | null }[]) => call<null>('POST', '/auth/me/security-exceptions/groups?app=console', { name, path }),
+  deleteApprovalGroup: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/groups/${id}?app=console`),
+  approverTeams: () => call<ApproverTeam[]>('GET', '/auth/me/security-exceptions/teams?app=console'),
+  /** 조직 번호나 찾을 글자 */
+  findApprovers: (by: number | string) =>
+    call<Approver[]>('GET', `/auth/me/security-exceptions/approvers?app=console&${typeof by === 'number' ? `team_id=${by}` : `q=${encodeURIComponent(by)}`}`),
+  receivedExceptions: () => call<ReceivedException[]>('GET', '/auth/me/security-exceptions/received?app=console'),
+  approveReceivedException: (id: number) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/approve?app=console`),
+  rejectReceivedException: (id: number, comment: string) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/reject?app=console`, { comment }),
+  cancelSecurityException: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/${id}?app=console`),
   cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
   myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
   disconnectPC: (id: number) => call<void>('DELETE', `/auth/tools/logins/${id}`),
@@ -452,6 +517,12 @@ export const consoleApi = {
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
+  securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
+  /** 결재가 끝난 신청을 보안 관리자가 처리한다. 기간을 보내지 않으면 신청한 기간 그대로 허용한다 */
+  approveSecurityException: (id: number, period?: { start: string; end: string }) =>
+    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
+  rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
+  stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
