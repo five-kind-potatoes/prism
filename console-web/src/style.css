@@ -3,7 +3,7 @@
   글자 크기 4가지: 24 핵심 숫자, 16 화면과 영역 제목, 14 본문, 12 보조 설명
   굵기 2가지: 600은 제목, 핵심 숫자, 지금 위치, 주요 버튼, 상태 표시에만 쓴다. 나머지는 400
   간격: 4의 배수(4, 8, 12, 16, 24, 32)
-  색: 바탕, 메뉴, 버튼, 정상 상태는 무채색이다. 포인트는 맑은 파랑(--blue) 하나이고 금액 막대와 링크에 쓴다
+  색: 바탕, 메뉴, 버튼은 무채색이다. 상태는 정상·켜짐에 초록 점만 찍고 글자는 무채색이다. 빨강은 꺼짐과 문제에만 쓴다(.state, .over). 포인트는 맑은 파랑(--blue) 하나이고 금액 막대와 링크에 쓴다
   노랑, 주황, 빨강은 사람이 봐야 하는 한도와 경고에만 쓴다. 보라, 형광색, 아이콘의 색 배경은 쓰지 않는다
   --part 색(파랑, 청록, 장미, 올리브)은 모델을 구분할 때만 쓴다. 모델마다 색이 정해져 있어 어느 화면에서나 같다
 */
@@ -482,7 +482,8 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
 .ai-card { margin-bottom: 16px; }
 .ai-headline { display: flex; align-items: center; gap: 8px; }
 .ai-headline svg { flex: none; }
-.ai-headline.ok svg, .ai-state.ok { color: var(--muted); }
+.ai-headline.ok svg, .ai-state.ok svg { color: var(--green-fill); }
+.ai-state.ok { color: var(--muted); }
 .ai-headline.back svg, .ai-state.back { color: var(--amber); }
 .ai-headline.stop, .ai-state.stop { color: var(--red); }
 .ai-note { margin: 4px 0 16px; }
@@ -1637,3 +1638,20 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .sort-table thead th { padding: 0; }
   .sort-table thead button { margin: 0 -8px; }
 }
+
+/* 켜짐·꺼짐, 정상·문제 표시. 색만으로 뜻을 전하지 않도록 늘 글자와 함께 쓴다 */
+.state { display: inline-flex; flex: none; align-items: center; gap: 6px; font-weight: var(--strong); white-space: nowrap; }
+.state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--gray-fill); }
+.state.on::before { background: var(--green-fill); }
+.state.off { color: var(--red); }
+.state.off::before { background: var(--red-fill); }
+
+/* 메뉴 즐겨찾기 */
+.nav-row { display: flex; align-items: center; }
+.nav-row > a { flex: 1; min-width: 0; }
+nav button.star { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; opacity: 0; }
+.nav-row:hover button.star, nav button.star:focus-visible, nav button.star[aria-pressed='true'] { opacity: 1; }
+nav button.star[aria-pressed='true'] svg { color: var(--amber-fill); fill: var(--amber-fill); }
+@media (hover: none) { nav button.star { opacity: 1; } }
+.favorites { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.favorites > .small { padding: 0 12px 4px; }

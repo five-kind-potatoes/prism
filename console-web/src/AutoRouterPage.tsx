@@ -38,7 +38,7 @@ function Settings() {
         {settings && (
           <label className="router-switch">
             <input type="checkbox" checked={settings.is_on} disabled={!canEdit || isSending} onChange={(event) => save({ ...settings, is_on: event.target.checked })} />
-            {settings.is_on ? '켜짐' : '꺼짐 (모두 고성능)'}
+            <span className={`state ${settings.is_on ? 'on' : 'off'}`}>{settings.is_on ? '켜짐' : '꺼짐 (모두 고성능)'}</span>
           </label>
         )}
       </div>

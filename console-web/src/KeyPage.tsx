@@ -149,7 +149,7 @@ function State({ keyInfo: key }: { keyInfo: TeamKey }) {
   const note = { '사용 중': left > 7 ? '' : left > 0 ? `${left}일 뒤 만료` : '오늘 만료', 교체됨: expires && `${minute(expires)}까지 동작`, 만료됨: '', 폐기됨: key.revoked_at && day(key.revoked_at) }[state]
   return (
     <span className="small">
-      {state}
+      <span className={`state ${isWorking(key) ? 'on' : ''}`}>{state}</span>
       {note && <span className={`policy-note ${state === '사용 중' ? 'step-text-80' : 'muted'}`}>{note}</span>}
     </span>
   )
