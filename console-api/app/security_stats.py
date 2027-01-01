@@ -88,7 +88,7 @@ class GuardHits(BaseModel):
     hits: list[GuardHit]  # 최근 것부터 MAX_HITS건까지
 
 
-MAX_HITS = 300
+MAX_HITS = 2000
 
 # 팀은 직원의 소속 팀이다. 여러 팀이 함께 쓰는 서비스가 있어 돈을 낸 팀으로는 알 수 없다.
 # 직원을 모르면 돈을 낸 팀으로 센다
@@ -233,7 +233,7 @@ def list_hits(
     end: date,
     result: Literal["found", "blocked", "masked", "logged"] = "found",
     kind: Annotated[str | None, Query(max_length=100)] = None,
-    team: Annotated[str | None, Query(max_length=200)] = None,
+    team: Annotated[list[str] | None, Query(max_length=1000)] = None,  # 부서 이름들
     source: Source | None = None,
 ) -> GuardHits:
     """보안통계의 숫자를 이루는 질문과 MCP 호출. 세는 방법이 같아 total이 통계의 숫자와 맞는다.
@@ -242,7 +242,7 @@ def list_hits(
     질문일 수도 있다.
     """
     count_days(start, end)
-    for value in (kind, team):
+    for value in (kind, *(team or [])):
         if value and "\x00" in value:
             raise HTTPException(422, "쓸 수 없는 글자가 있습니다")
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -263,7 +263,7 @@ def list_hits(
               AND (%(kind)s::text IS NULL OR jsonb_exists(
                   CASE WHEN %(result)s::text = 'logged'
                        THEN logged_info ELSE personal_info END, %(kind)s::text))
-              AND (%(team)s::text IS NULL OR team = %(team)s)
+              AND (%(teams)s::text[] IS NULL OR team = ANY(%(teams)s))
             ORDER BY l.created_at DESC, l.id LIMIT %(limit)s
             """,
             {
@@ -272,7 +272,7 @@ def list_hits(
                 "until": end + timedelta(days=1),
                 "result": result,
                 "kind": kind,
-                "team": team,
+                "teams": team,
                 "source": source,
                 "limit": MAX_HITS,
             },

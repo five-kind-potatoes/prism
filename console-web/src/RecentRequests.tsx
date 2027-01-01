@@ -1,16 +1,19 @@
-import { Ban, Check, ChevronLeft, Copy, Maximize2, RotateCw, X } from 'lucide-react'
+import { Ban, Check, ChevronLeft, Copy, Maximize2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { consoleApi, ConsoleError, type Privacy, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
-import { addDays, daysSince, exactTime, timeLabel, today } from './format'
+import { consoleApi, ConsoleError, type Privacy, type RequestLog, type RequestSearch, type TeamKey } from './consoleApi'
+import { addDays, daysSince, exactTime, shortTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
-import { ifCan } from './login'
+import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
+import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { HitList } from './SecurityHits'
+import { type Column, PagedTable, type Sort } from './SortTable'
+import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
-/** 요청 분류. 재시도와 마스킹이 함께 있었던 요청은 두 분류에 모두 들어간다 */
+/** 요청 분류. 서버의 app/requests.py와 같아야 한다. 재시도와 마스킹이 함께 있었던 요청은 두 분류에 모두 들어간다 */
 const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '직원 한도 초과', '조직 예산 초과', '응답 실패', '기타'] as const
 type Kind = (typeof KINDS)[number]
 
@@ -174,9 +177,9 @@ export function IssuesCard({ team }: { team?: string }) {
   )
 }
 
-/** 거르기 단추와 요청 목록. 큰 창과 AI 사용 기록 화면이 함께 쓴다 */
-function RequestTable({ requests, team, first }: { requests: RequestLog[]; team?: string; first?: Kind }) {
-  const [kind, setKind] = useState(first) // 비어 있으면 전체
+/** 거르기 단추와 최근 요청 목록. 홈의 큰 창이 쓴다 */
+function RequestTable({ requests, team }: { requests: RequestLog[]; team?: string }) {
+  const [kind, setKind] = useState<Kind>() // 비어 있으면 전체
   const items = ofTeam(requests, team)
   const shown = items.filter((r) => !kind || result(r).kinds.includes(kind))
   return (
@@ -228,40 +231,105 @@ let listLink = pageLink(REQUEST_PAGE)
 
 /** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
 export function RequestsPage({ id, section }: { id?: string; section?: string }) {
-  // 보안통계에서 온 목록에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
+  // 보안통계와 보안총괄에서 누른 조건의 목록. 개발자는 볼 수 없다
+  const isHits = can('security_record.view') && section?.startsWith('hits?') === true
+  // 그 목록에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
   useEffect(() => {
-    if (id === undefined) listLink = section?.startsWith('hits?') ? location.hash : pageLink(REQUEST_PAGE)
-  }, [id, section])
+    if (id === undefined) listLink = isHits ? location.hash : pageLink(REQUEST_PAGE)
+  }, [id, section, isHits])
   if (id !== undefined) return <RequestDetailPage key={id} id={id} />
-  if (section?.startsWith('hits?')) return <HitList section={section} />
+  if (isHits)
+    return (
+      <>
+        <a className="back-link" href={pageLink(REQUEST_PAGE)}>
+          <ChevronLeft size={16} aria-hidden />
+          전체 기록
+        </a>
+        <HitList section={section!} />
+      </>
+    )
   return section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
 }
 
 /** 보안총괄의 막음과 가림. 누르면 AI 사용 기록이 이 종류만 고른 채로 열린다 */
 export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '가림' }
 const PRIVACY_KIND: Record<Privacy, Kind> = { blocked: '개인정보 차단', masked: '개인정보 마스킹' }
-const privacyStart = () => addDays(today(), -6)
 
-/** 최근 100건에 최근 7일의 막은(가린) 요청을 더한다. 요청이 많은 날에도 보안총괄에서 센 요청이 빠지지 않는다 */
-async function withPrivacy(privacy: Privacy): Promise<RequestLog[]> {
-  const [recent, found] = await Promise.all([consoleApi.requests(), consoleApi.privacyRequests(privacy, privacyStart())])
-  const ids = new Set(recent.map((r) => r.id))
-  return [...recent, ...found.filter((r) => !ids.has(r.id))].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-}
+const COLUMNS: (Column<RequestLog> & { sort: RequestSearch['sort'] })[] = [
+  { name: '요청 ID', sort: 'id', value: (r) => r.id, show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
+  { name: '직원', sort: 'person', value: nameOf, show: (r) => nameOf(r) ?? <span className="muted">미입력</span> },
+  { name: '부서', sort: 'place', value: (r) => r.place, show: (r) => r.place },
+  { name: '서비스', sort: 'service', value: (r) => r.service, show: (r) => <b className="two-lines">{r.service}</b> },
+  {
+    name: '응답 모델',
+    sort: 'model',
+    value: (r) => r.provider_model,
+    show: (r) => (
+      <span className="two-lines">
+        {r.provider_model ?? <span className="muted">모델 미호출</span>}
+        {r.requested_alias && ' (자동 선택)'}
+      </span>
+    ),
+  },
+  { name: '결과', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
+  { name: '시각', sort: 'at', value: (r) => Date.parse(r.created_at), show: (r) => shortTime(r.created_at) },
+]
+type ListState = { query: string; kind: string; place: PickedTeam | null; period: { start: string; end: string }; sort: Sort; page: number }
+const NEWEST: Sort = { name: '시각', isDown: true }
+/** 마지막으로 찾은 조건. 상세를 보고 돌아와도 그대로 보인다 */
+let lastSearch: ListState = { query: '', kind: '', place: null, period: { start: '', end: '' }, sort: NEWEST, page: 0 }
 
+/** 남아 있는 모든 요청에서 찾는다. 건수가 많아서 거르고 정렬하고 쪽을 나누는 일을 서버가 한다 */
 function RequestListPage({ privacy }: { privacy?: Privacy }) {
-  const requests = useLoad(() => (privacy ? withPrivacy(privacy) : consoleApi.requests()))
-  const { data, error, retry } = requests
+  const [state, setState] = useState<ListState>(privacy ? { query: '', kind: PRIVACY_KIND[privacy], place: null, period: { start: addDays(today(), -6), end: today() }, sort: NEWEST, page: 0 } : lastSearch)
+  const [query, setQuery] = useState(state.query) // 적는 중인 글자. 잠깐 멈추면 찾는다
+  const [rowCount, listRef] = useRowsThatFit()
+  const { kind, place, period, sort, page } = state
+  const change = (next: Partial<ListState>) => setState((before) => ({ ...before, page: 0, ...next }))
+  useEffect(() => {
+    lastSearch = state
+  }, [state])
+  useEffect(() => {
+    if (query === state.query) return
+    const timer = setTimeout(() => change({ query }), 300)
+    return () => clearTimeout(timer)
+  }, [query, state.query])
+  const search: RequestSearch = { query: state.query, kind, place: place?.names ?? [], ...period, sort: COLUMNS.find(({ name }) => name === sort.name)!.sort, is_down: sort.isDown, limit: rowCount, offset: page * rowCount }
+  const loaded = useLoad(() => consoleApi.searchRequests(search), JSON.stringify(search))
+  const [data, setData] = useState(loaded.data)
+  // 다음 것을 읽는 동안 앞의 목록을 그대로 둬서 화면이 깜빡이지 않게 한다
+  if (loaded.data && loaded.data !== data) setData(loaded.data)
+  const last = data ? Math.max(0, Math.ceil(data.total / rowCount) - 1) : 0
+  useEffect(() => {
+    // 창이 커져 쪽이 줄었으면 마지막 쪽을 보인다
+    if (loaded.data && page > last) setState((before) => ({ ...before, page: last }))
+  }, [loaded.data, page, last])
   return (
     <section className="card">
-      <div className="request-head">
-        <p className="muted">{privacy ? `최근 요청 ${REQUEST_LIMIT}건과 최근 7일의 ${PRIVACY_KIND[privacy]} 기록을 보여줘요.` : `최근 요청을 ${REQUEST_LIMIT}건까지 보여줘요.`}</p>
-        <button className="icon" aria-label="새로 고침" title="새로 고침" onClick={retry}>
-          <RotateCw size={16} aria-hidden />
-        </button>
+      <h2 className="hidden-text">AI 사용 기록</h2>
+      <RecordFilters name="AI 사용 기록" hint="직원, 서비스, 모델, 요청 ID" query={query} onQuery={setQuery} period={period} onPeriod={(next) => change({ period: next })}>
+        <TeamButton picked={place} onPick={(next) => change({ place: next })} />
+        <Choice name="결과" value={kind} options={KINDS} onPick={(next) => change({ kind: next })} />
+      </RecordFilters>
+      {(!data || loaded.error) && <Waiting {...loaded} />}
+      <div ref={listRef} className="action-list by-request" aria-busy={!loaded.data}>
+        {data && data.total > 0 && (
+          <PagedTable
+            rows={data.requests}
+            columns={COLUMNS}
+            keyOf={(r) => r.id}
+            onPick={(r) => {
+              location.hash = link(r)
+            }}
+            sort={sort}
+            onSort={(next) => change({ sort: next })}
+            page={Math.min(page, last)}
+            last={last}
+            onPage={(next) => change({ page: next })}
+          />
+        )}
+        {data?.total === 0 && <p className="muted home-empty">기록 없음</p>}
       </div>
-      {(!data || error) && <Waiting {...requests} />}
-      {data && <RequestTable requests={data} first={privacy && PRIVACY_KIND[privacy]} />}
     </section>
   )
 }
@@ -332,6 +400,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
             ...(r.requested_alias ? ([['자동 선택', `${r.requested_alias} · ${routeReason(r)}`]] as [string, ReactNode][]) : []),
             ['업무 이름', r.task_name ?? '없음'],
             ['직원', nameOf(r) ?? '미입력'],
+            ['부서', r.place],
             ['직원 ID', r.user_id ?? '미입력'],
             ['프롬프트 버전', r.prompt_version ?? '없음'],
           ]}

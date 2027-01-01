@@ -1,7 +1,7 @@
 import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, ShieldCheck, Wallet } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
-import { dayLabel, dayOf, daysSince, exactTime, timeLabel } from './format'
+import { dayLabel, dayOf, exactTime, shortTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, isAdmin } from './login'
@@ -9,6 +9,7 @@ import { pageLink } from './menu'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { Frame, Hits, useToast, whereLabel } from './SecurityDialog'
 import { type Column, SortTable } from './SortTable'
+import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const ACTION_PAGE = '감사/작업 기록'
 /** 보안 기록만 고른 작업 기록 */
@@ -147,14 +148,22 @@ function KindTag({ kind }: { kind: string }) {
     </span>
   )
 }
-/** 칸 너비가 늘 같도록 오래된 날짜는 짧게 적는다. 예: 오늘 14:37, 2026.12.30 22:38 */
-const shortTime = (at: string) => (daysSince(at) < 2 ? timeLabel(at) : exactTime(at).slice(0, 16).replaceAll('-', '.'))
 const Nothing = () => <span className="muted">-</span>
 
 const COLUMNS: Column<Row>[] = [
   { name: '분류', value: (row) => row.kind, show: (row) => <KindTag kind={row.kind} /> },
   { name: '작업자', value: (row) => row.by, show: (row) => row.by },
-  { name: '작업', value: (row) => row.label, show: (row) => <b>{row.label}</b> },
+  {
+    name: '작업',
+    value: (row) => row.label,
+    show: (row) => (
+      <>
+        <b>{row.label}</b>
+        {/* 창이 좁아 결과 칸이 숨었을 때만 보인다 */}
+        {row.failure && <span className="small over action-failed">실패</span>}
+      </>
+    ),
+  },
   { name: '대상', value: (row) => row.target, show: (row) => (row.target ? <span className="two-lines">{row.target}</span> : <Nothing />) },
   { name: '내용', value: (row) => row.summary || null, show: (row) => (row.summary ? <span className="two-lines">{row.summary}</span> : <Nothing />) },
   {
@@ -177,7 +186,7 @@ export function ActionPage({ first }: { first: string }) {
   const loaded = useLoad(loadRows)
   const [rowCount, listRef] = useRowsThatFit()
   const [kind, setKind] = useState(first)
-  const [team, setTeam] = useState('')
+  const [team, setTeam] = useState<PickedTeam | null>(null)
   const [query, setQuery] = useState('')
   const [period, setPeriod] = useState(WHOLE_PERIOD)
   const [open, setOpen] = useState<Row | null>(null)
@@ -186,25 +195,24 @@ export function ActionPage({ first }: { first: string }) {
   const words = query.trim().toLowerCase().split(/\s+/)
   const shown = data?.filter((row) => {
     const day = dayOf(row.at)
-    if ((team && row.team !== team) || (kind && row.kind !== kind)) return false
+    if ((team && !team.names.includes(row.team)) || (kind && row.kind !== kind)) return false
     if (day < period.start || (period.end && day > period.end)) return false
     const text = [row.kind, row.label, row.targetKind, row.target, row.summary, row.by, row.no, row.team, row.failure, ...row.facts.flat()].join(' ').toLowerCase()
     return words.every((word) => text.includes(word))
   })
-  const teams = [...new Set(data?.map((row) => row.team))].sort((a, b) => Number(a === NO_TEAM) - Number(b === NO_TEAM) || a.localeCompare(b, 'ko'))
   const kinds = KINDS.map(([name]) => name).filter((name) => name !== '기타' || data?.some((row) => row.kind === name))
   return (
     <section className="card">
       <h2 className="hidden-text">작업 기록</h2>
       <RecordFilters name="작업 기록" hint="작업, 대상, 작업자" query={query} onQuery={setQuery} period={period} onPeriod={setPeriod}>
-        <Choice name="부서" value={team} options={teams} onPick={setTeam} />
+        <TeamButton picked={team} onPick={setTeam} />
         {can('action.view') && <Choice name="분류" value={kind} options={kinds} onPick={setKind} />}
       </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {shown && (
-        <div ref={listRef} className="action-list">
+        <div ref={listRef} className="action-list by-action">
           {shown.length > 0 ? (
-            <SortTable key={[kind, team, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
+            <SortTable key={[kind, team?.name, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
           ) : (
             <p className="muted home-empty">기록 없음</p>
           )}

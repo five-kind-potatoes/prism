@@ -243,6 +243,8 @@ export type RequestLog = {
   user_id: string | null
   /** 직원 명단에 있는 이름. 명단에 없으면 null */
   employee: string | null
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   task_name: string | null
   prompt_version: string | null
   model_alias: string
@@ -471,7 +473,7 @@ export type SecurityStats = {
 
 /** 직원의 질문인지 AI가 부른 MCP 도구인지. 비어 있으면 둘 다다 */
 export type GuardSource = '' | 'question' | 'mcp'
-/** 걸린 질문과 MCP 호출을 고르는 조건. found는 막거나 가린 것이다. 비워 두면 전체다 */
+/** 걸린 질문과 MCP 호출을 고르는 조건. found는 막거나 가린 것이다. 비워 두면 전체다. team은 부서 이름들을 줄바꿈으로 이은 것이고 첫 줄이 고른 부서다 */
 export type HitFilter = { start: string; end: string; result: 'found' | 'blocked' | 'masked' | 'logged'; kind: string; team: string; source: GuardSource }
 /** 걸린 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다 */
 export type GuardHit = {
@@ -610,6 +612,9 @@ export type SecurityReview = {
   can_reopen: boolean
 }
 
+export type RequestSearch = { query: string; kind: string; /** 부서 이름들. 비어 있으면 전체 */ place: string[]; start: string; end: string; sort: 'id' | 'service' | 'place' | 'person' | 'model' | 'kind' | 'at'; is_down: boolean; limit: number; offset: number }
+/** 고른 조건에 맞는 요청의 한 쪽 */
+export type RequestPage = { total: number; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -694,8 +699,7 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
-  privacyRequests: (privacy: Privacy, start: string) => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}&privacy=${privacy}&start=${start}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
@@ -726,7 +730,7 @@ export const consoleApi = {
   /** 기간은 stats와 같다 */
   securityStats: (start: string, end: string, source: GuardSource) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}${source && `&source=${source}`}`),
   /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
-  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).filter(([, value]) => value))}`),
+  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).flatMap(([name, value]) => (value ? value.split('\n').map((one) => [name, one]) : [])))}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),

@@ -56,3 +56,6 @@ export function nextMonths(): string[] {
   const [year, month] = today().split('-').map(Number)
   return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(year, month - 1 + i, 1)).toISOString().slice(0, 7))
 }
+
+/** 칸 너비가 늘 같도록 오래된 날짜는 짧게 적는다. 예: 오늘 14:37, 2026.12.30 22:38 */
+export const shortTime = (at: string) => (daysSince(at) < 2 ? timeLabel(at) : exactTime(at).slice(0, 16).replaceAll('-', '.'))

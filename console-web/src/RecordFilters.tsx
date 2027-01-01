@@ -22,11 +22,11 @@ export function useRowsThatFit() {
 }
 
 /** 기록 화면의 조회 줄. 드롭다운(children), 기간, 검색 순서다 */
-export function RecordFilters({ name, hint, query, onQuery, period, onPeriod, children, action }: { name: string; /** 무엇으로 찾는지 */ hint: string; query: string; onQuery: (query: string) => void; period: Period; onPeriod: (period: Period) => void; children?: ReactNode; /** 검색 뒤에 두는 단추 */ action?: ReactNode }) {
+export function RecordFilters({ name, hint, query, onQuery, period, onPeriod, maxDays, children, action }: { name: string; /** 무엇으로 찾는지 */ hint: string; query: string; onQuery: (query: string) => void; period: Period; onPeriod: (period: Period) => void; maxDays?: number; children?: ReactNode; /** 검색 뒤에 두는 단추 */ action?: ReactNode }) {
   return (
     <div className="action-filters" role="search">
       {children}
-      <PeriodPicker value={period} onPick={onPeriod} />
+      <PeriodPicker value={period} onPick={onPeriod} maxDays={maxDays} />
       <div className="action-search">
         <Search size={16} aria-hidden />
         <input type="search" aria-label={`${name} 검색`} placeholder={hint} value={query} onChange={(event) => onQuery(event.target.value)} />
