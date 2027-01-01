@@ -185,9 +185,7 @@ const KIND_COLUMNS: Column<KindRow>[] = [
 function Kinds({ kinds, onOpen }: { kinds: KindRow[]; onOpen: Open }) {
   return (
     <section className="card">
-      <h2>
-        민감정보 종류별 탐지 현황 <span className="muted">전체 {kinds.length}종</span>
-      </h2>
+      <h2>민감정보 종류별 탐지 현황</h2>
       <div className="security-scroll" tabIndex={0} role="group" aria-label="종류 목록">
         <SortTable rows={kinds} columns={KIND_COLUMNS} first="탐지" keyOf={(k) => k.name} onPick={(k) => onOpen({ kind: k.name, result: found(k) === 0 && k.logged > 0 ? 'logged' : 'found' })} />
       </div>
