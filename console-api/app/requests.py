@@ -155,7 +155,7 @@ SEARCH = """
     ), picked AS MATERIALIZED (
         SELECT * FROM logs
         WHERE (%(kind)s::text IS NULL OR %(kind)s = ANY(kinds))
-          AND (%(place)s::text IS NULL OR place = %(place)s)
+          AND (%(places)s::text[] IS NULL OR place = ANY(%(places)s))
           AND NOT EXISTS (
               SELECT 1 FROM unnest(%(words)s::text[]) word
               WHERE strpos(lower(concat_ws(' ', id, service, place, person, user_id,
@@ -163,7 +163,6 @@ SEARCH = """
                            word) = 0)
     )
     SELECT (SELECT count(*) FROM picked) AS total,
-           ARRAY(SELECT DISTINCT place FROM logs ORDER BY place) AS places,
            ARRAY(SELECT id FROM picked ORDER BY {order}, at DESC, id
                  LIMIT %(limit)s OFFSET %(offset)s) AS ids
 """
@@ -180,7 +179,6 @@ SORTS = {
 
 class RequestPage(BaseModel):
     total: int  # 고른 조건에 맞는 요청. requests는 그중 한 쪽이다
-    places: list[str]  # 이 기간에 요청한 부서. 다른 조건으로는 거르지 않는다
     requests: list[RequestLog]
 
 
@@ -189,7 +187,7 @@ def search_requests(
     teams: AllowedTeams,
     query: Annotated[str, Query(max_length=200)] = "",
     kind: Annotated[str | None, Query(max_length=100)] = None,
-    place: Annotated[str | None, Query(max_length=200)] = None,
+    place: Annotated[list[str] | None, Query(max_length=1000)] = None,  # 부서 이름들
     start: date | None = None,
     end: date | None = None,
     sort: Literal["id", "service", "place", "person", "model", "kind", "at"] = "at",
@@ -202,7 +200,7 @@ def search_requests(
     query는 띄어 쓴 낱말이 모두 들어 있는 요청을 찾는다. start와 end는 한국 시각이고
     비우면 그쪽으로 끝이 없다. 값이 없는 칸은 어느 쪽으로 정렬해도 맨 뒤로 간다.
     """
-    if any(value and "\x00" in value for value in (query, kind, place)):
+    if any(value and "\x00" in value for value in (query, kind, *(place or []))):
         raise HTTPException(422, "쓸 수 없는 글자가 있습니다")
     if end == date.max:
         end = None
@@ -217,7 +215,7 @@ def search_requests(
                 "until": end and end + timedelta(days=1),
                 "words": query.lower().split(),
                 "kind": kind,
-                "place": place,
+                "places": place,
                 "limit": limit,
                 "offset": offset,
             },

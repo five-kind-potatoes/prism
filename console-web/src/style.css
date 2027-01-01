@@ -940,6 +940,8 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .action-filters > select { flex: none; width: 152px; }
 .action-filters > button:not(.primary) { border-color: var(--field); }
 .action-filters > button { flex: none; height: 40px; white-space: nowrap; }
+.action-filters > .team-button { justify-content: flex-start; width: 152px; }
+.team-button .one-line { font-weight: 400; }
 /* 여러 칸을 한 칸처럼 묶은 것. 안의 칸에 들어가면 묶음에 테두리를 두른다 */
 .action-search, .period-field { display: flex; align-items: center; height: 40px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); }
 .action-search:focus-within, .period-field:has(input:focus) { outline: 2px solid var(--blue); outline-offset: 1px; }
@@ -989,7 +991,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .table-pages { gap: 0; }
   .table-pages > * { min-width: 34px; padding: 0 4px; }
   .action-filters { flex-wrap: wrap; }
-  .action-filters > select { flex: 1; }
+  .action-filters > :is(select, .team-button) { flex: 1; }
   .action-search { flex-basis: 100%; }
   .action-filters:has(> .primary) .action-search { flex-basis: 50%; }
   .period { flex: 1 0 100%; }
@@ -1025,10 +1027,10 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 }
 /* 탐지 내역은 드롭다운이 많아 칸을 줄이고, 일찍 두 줄이 된다 */
 @media (min-width: 1276px) {
-  .card:has(> .by-hit) .action-filters > select { width: clamp(112px, 100vw - 1168px, 128px); }
+  .card:has(> .by-hit) .action-filters > :is(select, .team-button) { width: clamp(112px, 100vw - 1168px, 128px); }
 }
 @media (min-width: 761px) and (max-width: 1275px) {
-  .card:has(> .by-hit) .action-filters > select { flex: 1 1 96px; width: 96px; }
+  .card:has(> .by-hit) .action-filters > :is(select, .team-button) { flex: 1 1 96px; width: 96px; }
   .card:has(> .by-hit) .action-filters { flex-wrap: wrap; }
   .card:has(> .by-hit) .action-search { flex-basis: 100%; }
   .by-hit { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
@@ -1040,7 +1042,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-list { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
 }
 @media (min-width: 761px) and (max-width: 910px) {
-  .action-filters > select { flex: 1; }
+  .action-filters > :is(select, .team-button) { flex: 1; }
   .action-list { height: max(312px, calc(100dvh - 370px - var(--tabs, 0px))); }
 }
 @media (min-width: 761px) and (max-width: 1000px) {

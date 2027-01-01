@@ -1,3 +1,4 @@
+import { Building2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { treeOf } from './approvalPath'
 import { consoleApi } from './consoleApi'
@@ -6,8 +7,21 @@ import { useLoad, Waiting } from './load'
 /** 고른 부서. names에는 아래 부서의 이름도 들어간다(부서 이름은 겹치지 않는다) */
 export type PickedTeam = { name: string; names: string[] }
 
+/** 고른 부서를 보이는 단추. 누르면 부서를 찾는 팝업이 열린다 */
+export function TeamButton({ picked, onPick }: { picked: PickedTeam | null; onPick: (team: PickedTeam | null) => void }) {
+  const [isOpen, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="team-button" aria-label={`부서: ${picked?.name ?? '전체'}`} title={picked?.name} onClick={() => setOpen(true)}>
+        <Building2 size={16} aria-hidden /> <span className="one-line">{picked?.name ?? '전체 부서'}</span>
+      </button>
+      {isOpen && <TeamPicker picked={picked} onPick={onPick} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
 /** 조직도에서 부서 하나를 고르는 팝업. 누르면 바로 골라지고 닫힌다 */
-export function TeamPicker({ picked, onPick, onClose }: { picked: PickedTeam | null; onPick: (team: PickedTeam | null) => void; onClose: () => void }) {
+function TeamPicker({ picked, onPick, onClose }: { picked: PickedTeam | null; onPick: (team: PickedTeam | null) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const teams = useLoad(consoleApi.approverTeams)
   const [text, setText] = useState('')

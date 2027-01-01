@@ -1,9 +1,9 @@
-import { ArrowDown, ArrowUp, Building2, ChevronsUpDown, ShieldAlert, Wallet, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronsUpDown, ShieldAlert, Wallet, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
 import { dayOf } from './format'
 import { Choice, RecordFilters } from './RecordFilters'
-import { type PickedTeam, TeamPicker } from './TeamPicker'
+import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export type Kind = 'exception' | 'budget'
 export const KIND_NAME: Record<Kind, string> = { exception: '보안 예외', budget: '예산' }
@@ -98,7 +98,6 @@ export function ApprovalTable({
   const [text, setText] = useState('')
   const [period, setPeriod] = useState({ start: '', end: '' }) // 찾을 기간. 한쪽만 고를 수도 있다
   const [team, setTeam] = useState<PickedTeam | null>(null) // 신청한 직원의 부서. null이면 전체
-  const [isPickingTeam, setIsPickingTeam] = useState(false)
   const [sort, setSort] = useState<Sort | null>(null)
   const [page, setPage] = useState(0)
   const [openKey, setOpenKey] = useState<string | null>(first ?? null)
@@ -161,9 +160,13 @@ export function ApprovalTable({
         }
       >
         {hasName && (
-          <button onClick={() => setIsPickingTeam(true)}>
-            <Building2 size={16} aria-hidden /> {team?.name ?? '전체 부서'}
-          </button>
+          <TeamButton
+            picked={team}
+            onPick={(picked) => {
+              setTeam(picked)
+              setPage(0)
+            }}
+          />
         )}
         {hasKinds && (
           <Choice
@@ -278,16 +281,6 @@ export function ApprovalTable({
         >
           {open.detail}
         </DetailDialog>
-      )}
-      {isPickingTeam && (
-        <TeamPicker
-          picked={team}
-          onPick={(picked) => {
-            setTeam(picked)
-            setPage(0)
-          }}
-          onClose={() => setIsPickingTeam(false)}
-        />
       )}
       {approving && onBulkDone && (
         <BulkApproval
