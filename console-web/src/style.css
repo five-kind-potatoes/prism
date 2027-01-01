@@ -1653,9 +1653,10 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .security-tables > section { display: flex; flex-direction: column; min-height: 0; }
   .security-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 4px; }
   .security-scroll .usage-table :is(th, td) { padding-block: 8px; }
-  .security-home { grid-template-rows: minmax(0, 2fr) auto minmax(0, 3fr); height: calc(100dvh - 136px); }
+  .security-home { grid-template-rows: minmax(0, 1fr) auto fit-content(45%); height: calc(100dvh - 136px); } /* 키가 적으면 남는 높이를 처리할 일에 준다 */
   .security-home .card { padding: 16px 24px; }
-  .security-home .security { grid-template-rows: minmax(0, 1fr); }
+  .security-home .security { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .security-home .security-task { padding-block: 10px; }
   .security-home .security > section { display: flex; flex-direction: column; min-height: 0; }
   .security-home :is(.security-tasks, .security-short) { flex: 1; min-height: 0; max-height: none; margin-block: 0; }
   .security-home .security-week { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 32px; }
