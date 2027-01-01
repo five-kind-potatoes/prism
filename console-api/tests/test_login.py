@@ -755,6 +755,16 @@ def test_관리자_토큰으로_한_일은_사람과_구분된다(make):
     assert first["status_code"] == 201
 
 
+def test_작업_기록에_작업한_사람의_부서가_보인다(org, make):
+    account, password = make("admin")
+    browser, _ = log_in(account, password)
+    root.patch(f"/accounts/{account['id']}", json={"team_id": org[0]})
+    browser.post("/teams", json={"name": "a\x00b"})
+    mine, by_token = root.get("/admin-actions?limit=2").json()
+    assert mine["team"].startswith("본부-")
+    assert by_token["team"] is None
+
+
 def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams):
     account, password = make()
     browser, _ = log_in(account, password, to="chat")
@@ -873,7 +883,7 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
     root.put("/accounts/roles", json=[1])
 
     # 지워진 신청의 번호를 직원 번호로 잘못 읽지 않게 한다
-    gone = f"보안 예외 신청 {10**17}번(지금 없음)"
+    gone = f"보안 예외 신청 {10**17}번"
     found = root.get("/admin-actions?limit=6").json()
     assert [(a["target"], a["facts"], a["failure"]) for a in reversed(found)] == [
         ("시험", [["월 한도", "$20.50"]], "대상 없음"),

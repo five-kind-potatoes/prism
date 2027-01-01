@@ -127,6 +127,7 @@ class Review(BaseModel):
     suspended_through: date | None
     employee_no: str | None  # 비어 있으면 관리자 토큰을 쓴 프로그램이다
     name: str
+    team: str | None  # 처리한 사람이 지금 속한 부서
     created_at: datetime
     # 판단만 남긴 것은 다시 열 수 있다. 계정 중지는 사용자관리에서 푼다
     can_reopen: bool
@@ -376,7 +377,10 @@ def read_reviews(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT *, result NOT IN ('계정 중지', '다시 열기')
+            SELECT *,
+                (SELECT t.name FROM login_accounts a JOIN teams t ON t.id = a.team_id
+                 WHERE a.employee_no = r.employee_no) AS team,
+                result NOT IN ('계정 중지', '다시 열기')
                 AND NOT EXISTS (SELECT 1 FROM security_reviews later
                                 WHERE later.task_id = r.task_id AND later.id > r.id)
                 AND (task_id LIKE 'guard:%%'

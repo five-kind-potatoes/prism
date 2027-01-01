@@ -397,7 +397,7 @@ class Words:
         }
 
     def _name(self, kind: str, key: int) -> str:
-        gone = f"{GONE_KINDS.get(kind, KINDS[kind])} {key}번(지금 없음)"
+        gone = f"{GONE_KINDS.get(kind, KINDS[kind])} {key}번"
         return self.names.get((kind, key)) or gone
 
     def target(self, action: dict) -> tuple[str, str] | None:

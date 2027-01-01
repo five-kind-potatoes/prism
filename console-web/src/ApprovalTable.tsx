@@ -161,18 +161,6 @@ export function ApprovalTable({
               <button onClick={() => setIsPickingTeam(true)}>
                 <Building2 size={16} aria-hidden /> {team?.name ?? '전체 부서'}
               </button>
-              {team && (
-                <button
-                  className="icon"
-                  aria-label="부서 지우기"
-                  onClick={() => {
-                    setTeam(null)
-                    setPage(0)
-                  }}
-                >
-                  <X size={16} aria-hidden />
-                </button>
-              )}
             </div>
           )}
           <div className="approval-period" role="group" aria-label={dateName}>

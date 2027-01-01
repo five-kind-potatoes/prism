@@ -98,6 +98,8 @@ export type AdminAction = {
   /** 비어 있으면 사람이 아니라 관리자 토큰을 쓴 프로그램이다 */
   employee_no: string | null
   name: string
+  /** 작업한 사람이 지금 속한 부서 */
+  team: string | null
   action: string
   method: string
   path: string
@@ -426,7 +428,7 @@ export type SavedGuardrail = { id: number; name: string; version: number; items:
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
 export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
 /** guardrail_id가 비어 있으면 가드레일이 아니라 검사 대상을 바꾼 기록이다 */
-export type GuardrailRecord = { id: number; guardrail_id: number | null; guardrail: string; summary: string; reason: string | null; employee_no: string | null; name: string; created_at: string }
+export type GuardrailRecord = { id: number; guardrail_id: number | null; guardrail: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
 export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
@@ -469,6 +471,7 @@ export type SecurityReview = {
   /** 비어 있으면 관리자 토큰을 쓴 프로그램이다 */
   employee_no: string | null
   name: string
+  team: string | null
   created_at: string
   can_reopen: boolean
 }
