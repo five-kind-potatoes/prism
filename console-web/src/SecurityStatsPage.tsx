@@ -1,8 +1,11 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
-import { consoleApi, type GuardSum, type Judged, type SecurityStats } from './consoleApi'
-import { addDays, dayLabel, shortNumber, today } from './format'
+import { useState } from 'react'
+import { securityRecordsLink } from './AccountPage'
+import { consoleApi, type GuardSum, type HitFilter, type Judged, type SecurityStats } from './consoleApi'
+import { DateRange, type Range } from './DateRange'
+import { dayLabel, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
+import { hitsLink } from './SecurityHits'
+import { type Column, SortTable } from './SortTable'
 import { tickStep } from './UsageCards'
 import { count, Figure, percent, PERIODS } from './UsagePage'
 
@@ -12,31 +15,22 @@ export const SECURITY_STATS_PAGE = '통계/보안통계'
 const ENOUGH = 20
 const found = (s: { blocked: number; masked: number }) => s.blocked + s.masked
 
-/** 서버가 한 번에 세는 가장 긴 기간(stats.py의 MAX_DAYS) */
-const MAX_DAYS = 92
-type Range = { start: string; end: string }
 const rangeOf = (period: string): Range => ({ start: PERIODS[period](), end: today() })
 
-/** 고른 날짜로 셀 수 없으면 그 이유. 셀 수 있으면 비어 있다 */
-function wrongRange({ start, end }: Range): string {
-  if (!start || !end) return '시작일과 종료일 입력 필요'
-  if (start > end) return '종료일은 시작일 이후로 선택 필요'
-  if (end > today()) return '오늘까지만 선택 가능'
-  return addDays(start, MAX_DAYS) <= end ? `최대 ${MAX_DAYS}일까지 선택 가능` : ''
-}
+type Open = (filter: Partial<HitFilter>) => void
 
 /** 통계 > 보안통계. 요청 기록과 보안총괄의 판단을 서버가 더한 값이다 */
 export function SecurityStatsPage() {
   const [period, setPeriod] = useState('최근 7일') // 보안총괄의 "최근 7일"에서 넘어오면 같은 숫자가 보인다. 날짜를 직접 고르면 비어 있다
-  const [picked, setPicked] = useState(() => rangeOf(period)) // 날짜 칸에 보이는 값
-  const [range, setRange] = useState(picked) // 통계를 불러온 기간. 날짜를 고치는 동안에는 바꾸지 않는다
-  const error = wrongRange(picked)
+  const [range, setRange] = useState(() => rangeOf(period))
   const loaded = useLoad(() => consoleApi.securityStats(range.start, range.end), `${range.start}|${range.end}`)
   const { data } = loaded
+  const open: Open = (filter) => {
+    location.hash = hitsLink({ ...range, result: 'found', kind: '', team: '', ...filter })
+  }
   function pick(next: Range, name = '') {
     setPeriod(name)
-    setPicked(next)
-    if (!wrongRange(next)) setRange(next)
+    setRange(next)
   }
   return (
     <>
@@ -48,25 +42,16 @@ export function SecurityStatsPage() {
             </button>
           ))}
         </div>
-        <div className="date-range" role="group" aria-label="기간 직접 선택">
-          <input type="date" aria-label="시작일" aria-invalid={error !== ''} max={picked.end || today()} value={picked.start} onChange={(event) => pick({ ...picked, start: event.target.value })} />
-          <span aria-hidden>~</span>
-          <input type="date" aria-label="종료일" aria-invalid={error !== ''} min={picked.start} max={today()} value={picked.end} onChange={(event) => pick({ ...picked, end: event.target.value })} />
-        </div>
+        <DateRange {...range} onPick={pick} />
       </div>
-      {error && (
-        <p role="alert" className="notice danger">
-          {error}
-        </p>
-      )}
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
         <div className="security-stats">
-          <Total stats={data} />
-          <Daily days={data.days} />
+          <Total stats={data} onOpen={open} />
+          <Daily days={data.days} onOpen={open} />
           <div className="security-tables">
-            <Kinds kinds={data.kinds} />
-            <Teams teams={data.teams} />
+            <Kinds kinds={data.kinds} onOpen={open} />
+            <Teams teams={data.teams} onOpen={open} />
           </div>
         </div>
       )}
@@ -81,22 +66,30 @@ function change(now: number, before: number, asked: number): string {
   return `${count(before)} · ${count(Math.abs(now - before))} ${now > before ? '증가' : '감소'}`
 }
 
-function Total({ stats: { current, previous, days } }: { stats: SecurityStats }) {
+function Total({ stats: { current, previous, days }, onOpen }: { stats: SecurityStats; onOpen: Open }) {
   const before = `직전 ${days.length}일`
   return (
     <section className="card gateway-card" aria-label="합계">
       <dl className="gateway-numbers usage-numbers">
         <Figure label="막음" note={`${before} ${change(current.blocked, previous.blocked, previous.requests)}`}>
-          {count(current.blocked)}
+          <button className="link" title="AI 사용 기록 보기" onClick={() => onOpen({ result: 'blocked' })}>
+            {count(current.blocked)}
+          </button>
         </Figure>
         <Figure label="가림" note={`${before} ${change(current.masked, previous.masked, previous.requests)}`}>
-          {count(current.masked)}
+          <button className="link" title="AI 사용 기록 보기" onClick={() => onOpen({ result: 'masked' })}>
+            {count(current.masked)}
+          </button>
         </Figure>
         <Figure label="걸린 비율" note={`질문 ${count(current.requests)} · ${before} ${previous.requests ? percent(found(previous), previous.requests) : '기록 없음'}`}>
-          {percent(found(current), current.requests)}
+          <button className="link" title="AI 사용 기록 보기" onClick={() => onOpen({})}>
+            {percent(found(current), current.requests)}
+          </button>
         </Figure>
         <Figure label="잘못 막은 비율" note={current.judged ? `판단 ${count(current.judged)} 중 ${count(current.wrong)}` : '판단한 일 없음'}>
-          {percent(current.wrong, current.judged)}
+          <a href={securityRecordsLink} title="처리 기록 보기">
+            {percent(current.wrong, current.judged)}
+          </a>
         </Figure>
       </dl>
     </section>
@@ -113,7 +106,7 @@ const VIEWS = {
 type View = keyof typeof VIEWS
 
 /** 하루별 막대. 아래부터 막음, 가림, 그 외 질문을 쌓아 그날 전체에서 얼마나 걸렸는지 보인다. 비율은 걸린 것만 크게 본다 */
-function Daily({ days }: { days: Day[] }) {
+function Daily({ days, onOpen }: { days: Day[]; onOpen: Open }) {
   const [view, setView] = useState<View>('all')
   const { of, tick, least } = VIEWS[view]
   const most = Math.max(...days.map((d) => of(view === 'all' ? d.requests : found(d), d)))
@@ -152,7 +145,7 @@ function Daily({ days }: { days: Day[] }) {
             const rate = percent(found(d), d.requests)
             return (
               <li key={d.day}>
-                <button aria-label={`${dayLabel(d.day)} 질문 ${count(d.requests)}, 막음 ${count(d.blocked)}, 가림 ${count(d.masked)}, 걸린 비율 ${rate}`}>
+                <button onClick={() => onOpen({ start: d.day, end: d.day })} aria-label={`${dayLabel(d.day)} 질문 ${count(d.requests)}, 막음 ${count(d.blocked)}, 가림 ${count(d.masked)}, 걸린 비율 ${rate}`}>
                   {!isLong && d.requests > 0 && <span className="small bar-rate">{rate}</span>}
                   {Object.entries(parts).map(([name, part]) => part > 0 && <i key={name} className={name} style={{ height: `${(of(part, d) / (step * tickCount)) * 100}%` }} />)}
                   <span className="tip small">
@@ -178,63 +171,19 @@ function Daily({ days }: { days: Day[] }) {
   )
 }
 
-/** value는 정렬할 때 견주는 값이다. null은 늘 맨 뒤로 간다 */
-type Column<T> = { name: string; value: (row: T) => string | number | null; show: (row: T) => ReactNode }
-
-/** 칸 이름을 눌러 정렬하는 표. 글자는 가나다순부터, 숫자는 큰 것부터 보인다 */
-function SortTable<T extends { name: string }>({ rows, columns, first }: { rows: T[]; columns: Column<T>[]; first: string }) {
-  const [sort, setSort] = useState({ name: first, isDown: true })
-  const { value } = columns.find(({ name }) => name === sort.name)!
-  const shown = rows.toSorted((a, b) => {
-    const [x, y] = [value(a), value(b)]
-    if (x === null || y === null) return Number(x === null) - Number(y === null)
-    const order = typeof x === 'number' ? x - Number(y) : x.localeCompare(String(y), 'ko', { numeric: true })
-    return sort.isDown ? -order : order
-  })
-  return (
-    <table className="usage-table sort-table">
-      <thead>
-        <tr className="small muted">
-          {columns.map(({ name }, n) => {
-            const isSorted = sort.name === name
-            const Icon = !isSorted ? ChevronsUpDown : sort.isDown ? ArrowDown : ArrowUp
-            return (
-              <th key={name} aria-sort={!isSorted ? undefined : sort.isDown ? 'descending' : 'ascending'}>
-                <button onClick={() => setSort({ name, isDown: isSorted ? !sort.isDown : n > 0 })}>
-                  {name}
-                  <Icon size={13} aria-hidden />
-                </button>
-              </th>
-            )
-          })}
-        </tr>
-      </thead>
-      <tbody>
-        {shown.map((row) => (
-          <tr key={row.name}>
-            {columns.map(({ name, show }, n) =>
-              n === 0 ? (
-                <th key={name} scope="row">
-                  {show(row)}
-                </th>
-              ) : (
-                <td key={name} data-label={name}>
-                  {show(row)}
-                </td>
-              ),
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
 const number = <T,>(name: string, value: (row: T) => number): Column<T> => ({ name, value, show: (row) => value(row).toLocaleString('ko-KR') })
 const wrongRate = (k: Judged) => (k.judged ? k.wrong / k.judged : null)
 type KindRow = SecurityStats['kinds'][number]
 const KIND_COLUMNS: Column<KindRow>[] = [
-  { name: '종류', value: (k) => k.name, show: (k) => k.name },
+  {
+    name: '종류',
+    value: (k) => k.name,
+    show: (k) => (
+      <>
+        {k.name} {!k.is_checked && <span className="small muted">검사 안 함</span>}
+      </>
+    ),
+  },
   number('걸림', found),
   number('막음', (k) => k.blocked),
   number('가림', (k) => k.masked),
@@ -247,11 +196,15 @@ const KIND_COLUMNS: Column<KindRow>[] = [
   { name: '잘못 막음', value: wrongRate, show: (k) => (k.judged ? `${k.wrong}/${k.judged}` : '-') },
 ]
 
-function Kinds({ kinds }: { kinds: KindRow[] }) {
+function Kinds({ kinds, onOpen }: { kinds: KindRow[]; onOpen: Open }) {
   return (
     <section className="card">
-      <h2>많이 걸린 종류</h2>
-      {kinds.length === 0 ? <p className="muted home-empty">걸린 질문 없음</p> : <SortTable rows={kinds} columns={KIND_COLUMNS} first="걸림" />}
+      <h2>
+        많이 걸린 종류 <span className="muted">전체 {kinds.length}종</span>
+      </h2>
+      <div className="security-scroll" tabIndex={0} role="group" aria-label="종류 목록">
+        <SortTable rows={kinds} columns={KIND_COLUMNS} first="걸림" keyOf={(k) => k.name} onPick={(k) => onOpen({ kind: k.name, result: found(k) === 0 && k.logged > 0 ? 'logged' : 'found' })} />
+      </div>
     </section>
   )
 }
@@ -270,13 +223,15 @@ const TEAM_COLUMNS: Column<TeamRow>[] = [
   { name: '주요 종류', value: (t) => t.top_kind, show: (t) => t.top_kind ?? '-' },
 ]
 
-function Teams({ teams }: { teams: TeamRow[] }) {
+function Teams({ teams, onOpen }: { teams: TeamRow[]; onOpen: Open }) {
   return (
     <section className="card">
       <h2>
         팀별 현황 <span className="muted">질문 {ENOUGH}건 미만은 비율 제외</span>
       </h2>
-      {teams.length === 0 ? <p className="muted home-empty">질문 없음</p> : <SortTable rows={teams} columns={TEAM_COLUMNS} first="걸린 비율" />}
+      <div className="security-scroll" tabIndex={0} role="group" aria-label="팀 목록">
+        {teams.length === 0 ? <p className="muted home-empty">질문 없음</p> : <SortTable rows={teams} columns={TEAM_COLUMNS} first="걸린 비율" keyOf={(t) => t.name} onPick={(t) => onOpen({ team: t.name })} />}
+      </div>
     </section>
   )
 }

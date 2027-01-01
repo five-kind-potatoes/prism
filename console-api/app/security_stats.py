@@ -1,13 +1,17 @@
 """보안통계. 가드레일에 걸린 질문을 날짜, 종류, 팀별로 센다."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
+from app import gateway
 from app.auth import require_admin
 from app.db import connect
+from app.guardrails import LOG_NAMES, NEED_PII
 from app.stats import count_days
 
 router = APIRouter(
@@ -46,6 +50,7 @@ class Kind(Judged):
     masked: int = 0
     logged: int = 0  # 그대로 보내고 기록만 한 질문
     previous: int = 0  # 앞 기간에 막거나 가린 질문
+    is_checked: bool = False  # 지금 검사하는지. 아니면 0건이 안전하다는 뜻이 아니다
 
 
 class GuardTeam(GuardSum):
@@ -57,15 +62,37 @@ class SecurityStats(BaseModel):
     current: PeriodSum
     previous: PeriodSum  # 바로 앞의 같은 날짜 수
     days: list[GuardDay]  # 질문이 없는 날도 0으로 넣는다
-    kinds: list[Kind]
+    kinds: list[Kind]  # 등록한 검사 대상은 걸리지 않았어도 넣는다
     teams: list[GuardTeam]
 
+
+class GuardHit(BaseModel):
+    """걸린 질문 하나. 질문 원문은 저장하지 않으므로 없다."""
+
+    id: UUID
+    at: datetime
+    user_id: str | None
+    employee: str | None  # 직원 명단에 없으면 비어 있다
+    team: str
+    service: str
+    is_blocked: bool
+    personal_info: dict[str, int] | None  # 막거나 가린 값의 종류와 개수
+    logged_info: dict[str, int] | None  # 기록만 한 값의 종류와 개수
+
+
+class GuardHits(BaseModel):
+    total: int
+    hits: list[GuardHit]  # 최근 것부터 MAX_HITS건까지
+
+
+MAX_HITS = 300
 
 # 팀은 직원의 소속 팀이다. 여러 팀이 함께 쓰는 서비스가 있어 돈을 낸 팀으로는 알 수 없다.
 # 직원을 모르면 돈을 낸 팀으로 센다
 LOGS = """
     WITH logs AS MATERIALIZED (
-        SELECT day, day >= %(start)s::date AS is_current, t.name AS team,
+        SELECT r.id, r.created_at, r.api_key_id, r.user_id, a.name AS employee,
+               day, day >= %(start)s::date AS is_current, t.name AS team,
                r.personal_info, r.logged_info,
                r.error_code IS NOT DISTINCT FROM 'personal_info_blocked' AS is_blocked,
                r.personal_info IS NOT NULL
@@ -149,6 +176,19 @@ def get_security_stats(start: date, end: date) -> SecurityStats:
             period,
         )
         kinds = {row["name"]: Kind(**row) for row in cur}
+        # AI 판단 항목은 저장만 하고 아직 검사하지 않는다
+        cur.execute(
+            """
+            SELECT name, built_in, method <> 'ai' AND EXISTS (
+                SELECT 1 FROM guardrail_members WHERE item_id = i.id) AS is_checked
+            FROM guardrail_items i
+            """
+        )
+        for row in cur:
+            name = LOG_NAMES.get(row["built_in"], row["name"])
+            kind = kinds.setdefault(name, Kind(name=name))
+            is_off = row["built_in"] in NEED_PII and not gateway.PII_URL
+            kind.is_checked |= row["is_checked"] and not is_off
         cur.execute(JUDGED, period)
         judged = cur.fetchall()
 
@@ -175,4 +215,58 @@ def get_security_stats(start: date, end: date) -> SecurityStats:
         days=[by_day.get(day) or GuardDay(day=day) for day in every_day],
         kinds=sorted(kinds.values(), key=lambda k: (-k.blocked - k.masked, k.name)),
         teams=teams,
+    )
+
+
+@router.get("/security/requests", summary="가드레일에 걸린 질문 목록")
+def list_hits(
+    start: date,
+    end: date,
+    result: Literal["found", "blocked", "masked", "logged"] = "found",
+    kind: Annotated[str | None, Query(max_length=100)] = None,
+    team: Annotated[str | None, Query(max_length=200)] = None,
+) -> GuardHits:
+    """보안통계의 숫자를 이루는 질문. 세는 방법이 같아 total이 통계의 숫자와 맞는다.
+
+    found는 막거나 가린 질문이다. logged는 기록만 한 값이 있는 질문이고, 막거나 가린
+    질문일 수도 있다.
+    """
+    count_days(start, end)
+    for value in (kind, team):
+        if value and "\x00" in value:
+            raise HTTPException(422, "쓸 수 없는 글자가 있습니다")
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            {LOGS}
+            SELECT l.*, l.created_at AS at, COALESCE(s.name, k.name) AS service,
+                   count(*) OVER () AS total
+            FROM logs l
+            JOIN api_keys k ON k.id = l.api_key_id
+            LEFT JOIN services s ON s.id = k.service_id
+            WHERE CASE %(result)s::text
+                      WHEN 'blocked' THEN is_blocked
+                      WHEN 'masked' THEN is_masked
+                      WHEN 'logged' THEN logged_info IS NOT NULL
+                      ELSE is_blocked OR is_masked
+                  END
+              AND (%(kind)s::text IS NULL OR jsonb_exists(
+                  CASE WHEN %(result)s::text = 'logged'
+                       THEN logged_info ELSE personal_info END, %(kind)s::text))
+              AND (%(team)s::text IS NULL OR team = %(team)s)
+            ORDER BY l.created_at DESC, l.id LIMIT %(limit)s
+            """,
+            {
+                "before": start,
+                "start": start,
+                "until": end + timedelta(days=1),
+                "result": result,
+                "kind": kind,
+                "team": team,
+                "limit": MAX_HITS,
+            },
+        )
+        rows = cur.fetchall()
+    return GuardHits(
+        total=rows[0]["total"] if rows else 0, hits=[GuardHit(**row) for row in rows]
     )

@@ -1259,11 +1259,10 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 /* 보안통계. 막음은 빨강, 가림은 파랑으로 보안총괄과 같다 */
 .security-stats, .security-tables { display: grid; gap: 16px; }
 .security-stats .gateway-card { margin: 0; }
-.security-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.security-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filters:has(.date-range) { justify-content: flex-start; }
-.date-range { display: flex; align-items: center; gap: 8px; }
+.date-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .date-range input { width: 152px; height: 36px; }
-.filters + .notice { margin-bottom: 16px; }
 .security-legend { display: flex; gap: 16px; }
 .security-legend span { display: flex; align-items: center; gap: 8px; }
 .security-legend span::before { content: ''; width: 12px; height: 12px; border-radius: 3px; background: var(--blue); }
@@ -1278,9 +1277,30 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-chart .bar-rate { color: var(--text); line-height: 20px; }
 .sort-table thead button { height: 28px; margin: -8px; padding: 0 8px; gap: 4px; border: 0; background: none; color: inherit; white-space: nowrap; }
 .sort-table thead :is(button:hover, [aria-sort] button) { color: var(--text); }
+/* 누르면 걸린 질문이 한 건씩 나오는 곳 */
+.security-stats .usage-numbers strong :is(button.link, a) { color: inherit; font-size: inherit; text-decoration: none; }
+.security-stats .usage-numbers strong :is(button.link, a):hover { text-decoration: underline; }
+.security-chart button { cursor: pointer; }
+/* 검사 안 함 */
+.sort-table .pickable button.link .small { margin-left: 6px; font-weight: 400; }
+.sort-table .pickable { cursor: pointer; }
+.sort-table .pickable:hover { background: var(--ground); }
+.sort-table .pickable button.link { color: inherit; font-weight: inherit; text-align: left; }
+/* 두 카드는 긴 쪽에 높이를 맞추고, 더 길면 안에서 스크롤한다 */
+.security-scroll { max-height: 560px; margin-top: 12px; overflow-y: auto; }
+.security-scroll .usage-table { margin-top: 0; }
+.security-scroll thead { position: sticky; top: 0; background: var(--surface); }
+/* AI 사용 기록에서 보안통계의 조건으로 거른 목록 */
+.hit-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.hit-filters select { width: 160px; height: 36px; }
+.hit-list .usage-table :is(th, td) { text-align: left; }
+.hit-list tbody th { font-weight: 400; white-space: nowrap; }
 @media (max-width: 1160px) { .security-tables { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   .security-chart .bar-rate { display: none; }
+  .hit-filters select { width: calc(50% - 4px); height: 44px; }
+  .security-scroll { max-height: 480px; }
+  .security-scroll thead { z-index: 1; }
   .sort-table thead { display: block; }
   .sort-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .sort-table thead th { padding: 0; }

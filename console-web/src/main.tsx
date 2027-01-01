@@ -110,7 +110,7 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|hits\?.*)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }

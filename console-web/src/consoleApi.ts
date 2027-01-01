@@ -283,8 +283,23 @@ export type SecurityStats = {
   current: GuardSum & Judged
   previous: GuardSum & Judged
   days: (GuardSum & { day: string })[]
-  kinds: (Judged & { name: string; blocked: number; masked: number; logged: number; previous: number })[]
+  kinds: (Judged & { name: string; blocked: number; masked: number; logged: number; previous: number; /** 지금 검사하는지 */ is_checked: boolean })[]
   teams: (GuardSum & { name: string; top_kind: string | null })[]
+}
+
+/** 걸린 질문을 고르는 조건. found는 막거나 가린 질문이다. 비워 두면 전체다 */
+export type HitFilter = { start: string; end: string; result: 'found' | 'blocked' | 'masked' | 'logged'; kind: string; team: string }
+/** 걸린 질문 하나. 질문 원문은 저장하지 않으므로 없다 */
+export type GuardHit = {
+  id: string
+  at: string
+  user_id: string | null
+  employee: string | null
+  team: string
+  service: string
+  is_blocked: boolean
+  personal_info: Record<string, number> | null
+  logged_info: Record<string, number> | null
 }
 
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
@@ -499,6 +514,8 @@ export const consoleApi = {
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
   /** 기간은 stats와 같다 */
   securityStats: (start: string, end: string) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}`),
+  /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
+  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).filter(([, value]) => value))}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),

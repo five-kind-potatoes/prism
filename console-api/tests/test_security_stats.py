@@ -3,6 +3,8 @@
 import json
 import os
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -125,13 +127,17 @@ def test_이번_기간과_앞_기간을_나누어_센다(teams):
 
 
 def test_종류마다_걸린_질문과_잘못_막은_일을_센다(teams):
-    kinds = {k.pop("name"): tuple(k.values()) for k in read().json()["kinds"]}
-    # judged, wrong, blocked, masked, logged, previous
-    assert kinds == {
+    kinds = {k["name"]: k for k in read().json()["kinds"]}
+    names = ("judged", "wrong", "blocked", "masked", "logged", "previous")
+    counts = {name: tuple(k[n] for n in names) for name, k in kinds.items()}
+    assert {name: found for name, found in counts.items() if any(found)} == {
         "전화번호": (1, 1, 1, 2, 0, 0),
         "카드번호": (2, 1, 1, 0, 0, 1),
         "고객번호": (0, 0, 0, 0, 1, 0),
     }
+    # 걸리지 않은 검사 대상도 나오고, 가드레일에 담지 않은 것은 검사하지 않는다고 알린다
+    assert kinds["주민등록번호"]["is_checked"] and kinds["API 키"]["is_checked"]
+    assert not kinds["고객번호"]["is_checked"]
 
 
 def test_직원의_팀으로_세고_직원을_모르면_돈을_낸_팀으로_센다(teams):
@@ -140,12 +146,46 @@ def test_직원의_팀으로_세고_직원을_모르면_돈을_낸_팀으로_센
     assert found == {own: (3, 1, 2, "전화번호"), payer: (1, 0, 0, None)}
 
 
+@pytest.mark.parametrize(
+    ("picked", "times"),
+    [
+        ({}, ["03-03 23:59", "03-02 12:00", "03-02 00:00"]),
+        ({"result": "blocked"}, ["03-02 00:00"]),
+        ({"result": "masked"}, ["03-03 23:59", "03-02 12:00"]),
+        ({"result": "logged"}, ["03-02 12:00"]),
+        ({"result": "logged", "kind": "고객번호"}, ["03-02 12:00"]),
+        ({"kind": "카드번호"}, ["03-02 00:00"]),
+        ({"kind": "고객번호"}, []),
+        ({"start": "2019-03-03"}, ["03-03 23:59"]),
+        ({"team": "없는 팀"}, []),
+    ],
+)
+def test_걸린_질문을_골라_본다(teams, picked, times):
+    found = client.get(
+        "/stats/security/requests",
+        params={"start": "2019-03-02", "end": "2019-03-03"} | picked,
+    ).json()
+    korea = ZoneInfo("Asia/Seoul")
+    assert found["total"] == len(times)
+    assert [
+        datetime.fromisoformat(h["at"]).astimezone(korea).strftime("%m-%d %H:%M")
+        for h in found["hits"]
+    ] == times
+    for hit in found["hits"]:
+        assert (hit["employee"], hit["team"], hit["service"]) == (
+            "김직원",
+            teams[1],
+            "챗봇",
+        )
+
+
 def test_기록이_없으면_모두_0이다():
     found = read("2018-01-01", "2018-01-03").json()
     assert found["current"] == found["previous"]
     assert set(found["current"].values()) == {0}
     assert len(found["days"]) == 3
-    assert found["kinds"] == found["teams"] == []
+    assert not any(k["blocked"] + k["masked"] for k in found["kinds"])
+    assert found["teams"] == []
 
 
 @pytest.mark.parametrize(

@@ -1,11 +1,12 @@
 import { Ban, Check, ChevronLeft, Copy, Maximize2, RotateCw, X } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { consoleApi, ConsoleError, type Privacy, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
 import { addDays, daysSince, exactTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
+import { HitList } from './SecurityHits'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
@@ -222,9 +223,17 @@ function RequestTable({ requests, team, first }: { requests: RequestLog[]; team?
   )
 }
 
+/** 마지막으로 본 목록의 주소 */
+let listLink = pageLink(REQUEST_PAGE)
+
 /** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
 export function RequestsPage({ id, section }: { id?: string; section?: string }) {
+  // 보안통계에서 온 목록에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
+  useEffect(() => {
+    if (id === undefined) listLink = section?.startsWith('hits?') ? location.hash : pageLink(REQUEST_PAGE)
+  }, [id, section])
   if (id !== undefined) return <RequestDetailPage key={id} id={id} />
+  if (section?.startsWith('hits?')) return <HitList section={section} />
   return section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
 }
 
@@ -268,7 +277,7 @@ function RequestDetailPage({ id }: { id: string }) {
   const request: Loading<{ found: RequestLog | null }> = useLoad(() => findRequest(id).then((found) => ({ found })))
   return (
     <>
-      <a className="back-link" href={pageLink(REQUEST_PAGE)}>
+      <a className="back-link" href={listLink}>
         <ChevronLeft size={16} aria-hidden />
         요청 목록
       </a>
