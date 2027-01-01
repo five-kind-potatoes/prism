@@ -1,9 +1,9 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { PathProgress } from './approvalPath'
 import { consoleApi, type ReceivedException } from './consoleApi'
+import { ExceptionDetail } from './ExceptionDetail'
 import { today } from './format'
 import { useSend } from './KeyPage'
-import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
+import { itemNames, PeriodFields } from './SecurityExceptionPage'
 
 /** 결재자가 보는 보안 예외 한 건. onDone을 주면 승인하거나 반려할 수 있다 */
 export function ReceivedCard({ request: r, onDone }: { request: ReceivedException; onDone?: () => void }) {
@@ -11,30 +11,16 @@ export function ReceivedCard({ request: r, onDone }: { request: ReceivedExceptio
   const problem = !r.is_requestable ? '예외 불가 검사 대상 포함 · 반려만 가능' : r.is_expired ? '신청 기간 만료 · 반려만 가능' : ''
   return (
     <>
-      <div className="my-request">
-        <div>
-          <h3>
-            {r.name} <span className="muted small">{r.team}</span>
-          </h3>
-          <p>
-            {itemNames(r)}
-            <br />
-            {r.since ? `허용 ${periodLabel(r.since, r.through!)}` : `신청 ${periodLabel(r.start_on, r.end_on)}`}
-          </p>
-          <blockquote>{r.reason}</blockquote>
-          <PathProgress drafter={r.name} request={r} />
-          {r.comment && <p>반려 사유: {r.comment}</p>}
-          {onDone && problem && <p className="notice warn">{problem}</p>}
-          {onDone && (
-            <div className="actions">
-              <button onClick={() => setIsApproval(false)}>반려</button>
-              <button className="primary" disabled={problem !== ''} onClick={() => setIsApproval(true)}>
-                승인
-              </button>
-            </div>
-          )}
+      <ExceptionDetail request={r} drafter={r.name} place={r.team ?? undefined} />
+      {onDone && problem && <p className="notice warn">{problem}</p>}
+      {onDone && (
+        <div className="paper-actions">
+          <button onClick={() => setIsApproval(false)}>반려</button>
+          <button className="primary" disabled={problem !== ''} onClick={() => setIsApproval(true)}>
+            승인
+          </button>
         </div>
-      </div>
+      )}
       {onDone && isApproval !== null && (
         <DecisionDialog
           request={r}

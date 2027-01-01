@@ -6,6 +6,7 @@ import { dollars, daysSince, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
 import { ExceptionDialog, isExceptionOpen, MyExceptionCard, stateOf } from './MyExceptionCard'
+import { pageLink } from './menu'
 import { BudgetDialog } from './MyPage'
 import { ReceivedCard } from './ReceivedCard'
 import { itemNames, periodLabel } from './SecurityExceptionPage'
@@ -35,11 +36,16 @@ const loadMine = async () => {
 type Mine = Awaited<ReturnType<typeof loadMine>>
 
 /** 신청하는 일과 결재하는 일을 모두 하는 화면. 모든 직원이 쓴다. 받은 결재는 메뉴의 건수와 함께 쓰려고 main.tsx에서 읽는다 */
-export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading<Inbox> }) {
-  const [picked, setPicked] = useState<Tab | null>(null)
+export function ApprovalPage({ myName, inbox, first }: { myName: string; inbox: Loading<Inbox>; /** 주소에 적힌 결재대기 한 건. 바로 연다 */ first?: string }) {
+  const [openFirst, setOpenFirst] = useState(first)
+  const [picked, setPicked] = useState<Tab | null>(first ? 'waiting' : null)
   const [asking, setAsking] = useState<'kind' | 'exception' | 'budget' | null>(null)
   const mine = useLoad(loadMine)
   const waiting = waitingCount(inbox.data)
+  useEffect(() => {
+    // 창을 닫은 뒤 새로고침하거나 탭을 다시 눌렀을 때 또 열리지 않게 주소를 되돌린다
+    if (first) location.replace(pageLink(APPROVAL_PAGE))
+  }, [first])
   // 고르기 전에는, 기다리는 결재가 있으면 그것부터 보인다
   const tab = picked ?? (waiting > 0 ? 'waiting' : 'mine')
   function closeForm() {
@@ -53,7 +59,14 @@ export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading
       <div className="filters">
         <div className="tabs" role="group" aria-label="화면 고르기">
           {TABS.map(([value, label]) => (
-            <button key={value} aria-pressed={value === tab} onClick={() => setPicked(value)}>
+            <button
+              key={value}
+              aria-pressed={value === tab}
+              onClick={() => {
+                setPicked(value)
+                setOpenFirst(undefined)
+              }}
+            >
               {label} {value === 'waiting' && waiting > 0 && <span className="count">{waiting}</span>}
             </button>
           ))}
@@ -65,6 +78,7 @@ export function ApprovalPage({ myName, inbox }: { myName: string; inbox: Loading
       {tab === 'waiting' && (
         <WaitingList
           inbox={inbox}
+          first={openFirst}
           onDone={() => {
             setPicked('waiting') // 마지막 한 건을 처리해도 다른 탭으로 넘어가지 않게 한다
             inbox.retry()
@@ -128,15 +142,19 @@ function waitState(since: string, canApprove: boolean): Pick<ApprovalRow, 'state
   return { state: days > 0 ? `${days}일째 대기` : '대기', stateStyle: 'canceled' }
 }
 
-function WaitingList({ inbox, onDone }: { inbox: Loading<Inbox>; onDone: () => void }) {
+/** 내가 결재할 차례인 신청. 오래 기다린 것부터 */
+export function waitingRows({ exceptions, budgets, people }: Inbox, onDone = () => {}): ApprovalRow[] {
+  const rows = [...exceptions.filter((r) => r.is_my_turn).map((r) => waitingException(r, onDone)), ...budgets.map((r) => waitingBudget(r, people.get(r.account_id), onDone))]
+  return rows.sort((a, b) => newestFirst(b, a))
+}
+
+function WaitingList({ inbox, first, onDone }: { inbox: Loading<Inbox>; first?: string; onDone: () => void }) {
   const { data, error } = inbox
   if (!data) return <Waiting {...inbox} />
-  const rows = [...data.exceptions.filter((r) => r.is_my_turn).map((r) => waitingException(r, onDone)), ...data.budgets.map((r) => waitingBudget(r, data.people.get(r.account_id), onDone))]
   return (
     <>
       {error && <Waiting {...inbox} />}
-      {/* 오래 기다린 것부터 */}
-      <ApprovalTable rows={rows.sort((a, b) => newestFirst(b, a))} onBulkDone={onDone} />
+      <ApprovalTable rows={waitingRows(data, onDone)} first={first} onBulkDone={onDone} />
     </>
   )
 }

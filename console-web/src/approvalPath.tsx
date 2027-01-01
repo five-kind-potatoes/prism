@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronUp, Minus, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronUp, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { type Absence, type ApprovalGroup, type Approver, type ApproverTeam, type ApprovalStep, consoleApi, type PathKind } from './consoleApi'
 import { dayLabel, timeLabel } from './format'
@@ -447,35 +447,31 @@ function PeopleFinder(props: { me: Approver; chosen: number[]; picked?: number; 
 
 const STATUS = { waiting: '', pending: '처리 대기', approved: '승인', rejected: '반려', absent: '건너뜀' }
 
-/** 누가 어디까지 처리했는지. 신청한 사람과 결재하는 사람이 같은 것을 본다 */
+/** 누가 어디까지 처리했는지를 결재칸으로 보인다. 신청한 사람과 결재하는 사람이 같은 것을 본다 */
 export function PathProgress({ drafter, request: r }: { drafter: string; request: { created_at: string; closed_at: string | null; status: string; steps: ApprovalStep[] } }) {
   return (
-    <ol className="steps">
-      <li className="done">
-        <Check size={12} aria-hidden />
-        <div>
-          기안 {drafter} <span className="muted small">{timeLabel(r.created_at)}</span>
-        </div>
-      </li>
-      {r.steps.map((step, i) => {
-        const isAbsent = step.status === 'absent'
-        return (
-          <li key={i} className={{ pending: 'current', approved: 'done', rejected: 'stopped', waiting: '', absent: 'skipped' }[step.status]}>
-            {step.status === 'approved' ? <Check size={12} aria-hidden /> : step.status === 'rejected' ? <X size={12} aria-hidden /> : isAbsent ? <Minus size={12} aria-hidden /> : <i />}
-            <div>
-              {kindLabel(step)} {step.name} <span className="muted small">{[placeOf(step), STATUS[step.status], step.at && timeLabel(step.at)].filter(Boolean).join(' · ')}</span>
-            </div>
-          </li>
-        )
-      })}
-      {r.status === 'canceled' && (
-        <li className="stopped">
-          <X size={12} aria-hidden />
-          <div>
-            신청 취소 <span className="muted small">{timeLabel(r.closed_at!)}</span>
-          </div>
-        </li>
-      )}
+    <ol className="sign-boxes" aria-label="결재경로">
+      <SignBox kind="기안" name={drafter} status="approved" label="신청" at={r.created_at} />
+      {r.steps.map((step, i) => (
+        <SignBox key={i} kind={kindLabel(step)} name={step.name} place={placeOf(step)} status={step.status} label={STATUS[step.status]} at={step.at} />
+      ))}
+      {r.status === 'canceled' && <SignBox kind="기안" name={drafter} status="rejected" label="신청 취소" at={r.closed_at} />}
     </ol>
+  )
+}
+
+function SignBox({ kind, name, place, status, label, at }: { kind: string; name: string; place?: string; status: ApprovalStep['status']; label: string; at: string | null }) {
+  return (
+    <li className={status} aria-current={status === 'pending' ? 'step' : undefined}>
+      <span className="sign-kind">{kind}</span>
+      <b>{name}</b>
+      <span className="small muted">{place}</span>
+      <span className="small sign-state">
+        {status === 'approved' && <Check size={14} aria-hidden />}
+        {status === 'rejected' && <X size={14} aria-hidden />}
+        {label}
+      </span>
+      <span className="small muted">{at && timeLabel(at)}</span>
+    </li>
   )
 }

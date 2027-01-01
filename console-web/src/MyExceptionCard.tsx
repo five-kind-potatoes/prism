@@ -1,11 +1,12 @@
 import { Plus, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { isSolo, PathDialog, PathProgress, PathSummary, pathBody, pathProblem, type PathStep, stepOf } from './approvalPath'
+import { isSolo, PathDialog, PathSummary, pathBody, pathProblem, type PathStep, stepOf } from './approvalPath'
 import { consoleApi, type MySecurityException } from './consoleApi'
+import { ExceptionDetail } from './ExceptionDetail'
 import { ExceptionItemPicker } from './ExceptionItemPicker'
-import { addDays, dayLabel, timeLabel, today } from './format'
+import { addDays, dayLabel, today } from './format'
 import { useSend } from './KeyPage'
-import { itemNames, PeriodFields, periodLabel } from './SecurityExceptionPage'
+import { PeriodFields } from './SecurityExceptionPage'
 
 export type ExceptionData = Awaited<ReturnType<typeof consoleApi.mySecurityExceptions>>
 
@@ -22,32 +23,22 @@ export function stateOf(r: MySecurityException): string {
 export function MyExceptionCard({ request: r, myName, onChange }: { request: MySecurityException; myName: string; onChange: () => void }) {
   const { isSending, error, send } = useSend()
   return (
-    <div className="my-request">
-      <div>
-        <h3>
-          {itemNames(r)} · {stateOf(r)}
-          {r.is_solo && ' · 1인 결재'}
-        </h3>
-        <p className="muted small">
-          {r.since ? `허용 ${periodLabel(r.since, r.through!)}` : `신청 ${periodLabel(r.start_on, r.end_on)}`}
-          {r.stopped_at && ` · ${timeLabel(r.stopped_at)} 종료`}
+    <>
+      <ExceptionDetail request={r} drafter={myName} />
+      {error && (
+        <p role="alert" className="notice danger">
+          {error}
         </p>
-        <p>{r.reason}</p>
-        <PathProgress drafter={myName} request={r} />
-        {r.comment && <p>반려 사유: {r.comment}</p>}
-        {error && (
-          <p role="alert" className="notice danger">
-            {error}
-          </p>
-        )}
-      </div>
-      {r.state === 'pending' && (
-        // 그사이 처리됐어도 새 상태를 보여 준다
-        <button disabled={isSending} onClick={() => void send(() => consoleApi.cancelSecurityException(r.id).finally(onChange))}>
-          신청 취소
-        </button>
       )}
-    </div>
+      {r.state === 'pending' && (
+        <div className="paper-actions">
+          {/* 그사이 처리됐어도 새 상태를 보여 준다 */}
+          <button disabled={isSending} onClick={() => void send(() => consoleApi.cancelSecurityException(r.id).finally(onChange))}>
+            신청 취소
+          </button>
+        </div>
+      )}
+    </>
   )
 }
 

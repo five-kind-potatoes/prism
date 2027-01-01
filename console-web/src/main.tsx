@@ -30,6 +30,7 @@ import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
 import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
+import { TodoCard } from './TodoCard'
 import { USAGE_PAGE, UsagePage } from './UsagePage'
 import { PermissionPage } from './RolePage'
 import { roleName } from './roles'
@@ -47,8 +48,12 @@ type PageProps = {
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: ({ inbox }) => <HomePage waiting={waitingCount(inbox.data)} />,
-  [MY_PAGE]: () => <MyPage />,
-  [APPROVAL_PAGE]: ({ me, inbox }) => <ApprovalPage myName={me.name} inbox={inbox} />,
+  [MY_PAGE]: ({ inbox }) => (
+    <MyPage>
+      <TodoCard inbox={inbox} />
+    </MyPage>
+  ),
+  [APPROVAL_PAGE]: ({ me, inbox, section }) => <ApprovalPage myName={me.name} inbox={inbox} first={section} />,
   [USAGE_PAGE]: () => <UsagePage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
@@ -116,7 +121,7 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|[eb]\d+)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }

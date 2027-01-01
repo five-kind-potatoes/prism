@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApprovalTable } from './ApprovalTable'
-import { PathProgress } from './approvalPath'
 import { consoleApi, type SecurityException } from './consoleApi'
-import { addDays, dayLabel, timeLabel, today } from './format'
+import { ExceptionDetail } from './ExceptionDetail'
+import { addDays, dayLabel, today } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
@@ -115,50 +115,13 @@ const sorted = (requests: SecurityException[], status: Status) => (status === 'p
 
 function Detail({ request: r, onStop }: { request: SecurityException; onStop: (isDone: boolean) => void }) {
   const [isStopping, setIsStopping] = useState(false)
-  const facts: [string, string][] = [
-    ['검사 대상', itemNames(r)],
-    ['신청 기간', periodLabel(r.start_on, r.end_on)],
-  ]
-  if (r.since) facts.push(['허용 기간', periodLabel(r.since, r.through!)])
-  if (r.stopped_at) facts.push(['중도 종료', `${r.stopped_by} · ${timeLabel(r.stopped_at)}`])
   return (
     <>
-      <section>
-        <div className="card-head">
-          <h2>
-            {r.name}
-            <span className="muted">{[r.team, r.employee_no].filter(Boolean).join(' · ')}</span>
-          </h2>
-          {r.state !== 'pending' && <span className={`status request-${STYLE[r.state]}`}>{LABEL[r.state]}</span>}
-        </div>
-        <dl className="facts">
-          {facts.map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="muted small quote-label">신청 사유</p>
-        <blockquote>{r.reason}</blockquote>
-        {r.comment && (
-          <>
-            <p className="muted small quote-label">반려 사유</p>
-            <blockquote>{r.comment}</blockquote>
-          </>
-        )}
-      </section>
-      <section>
-        <h2>결재 진행 {r.is_solo && <span className="status request-canceled">1인 결재</span>}</h2>
-        <PathProgress drafter={r.name} request={r} />
-      </section>
+      <ExceptionDetail request={r} drafter={r.name} place={[r.team, r.employee_no].filter(Boolean).join(' · ')} />
       {(r.state === 'active' || r.state === 'scheduled') && can('security.edit') && (
-        <section>
-          <div className="actions">
-            <span />
-            <button onClick={() => setIsStopping(true)}>예외 종료</button>
-          </div>
-        </section>
+        <div className="paper-actions">
+          <button onClick={() => setIsStopping(true)}>예외 종료</button>
+        </div>
       )}
       {isStopping && (
         <StopDialog

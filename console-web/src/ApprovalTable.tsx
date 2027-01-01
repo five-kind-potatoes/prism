@@ -56,6 +56,7 @@ export function ApprovalTable({
   hasKinds = true,
   hasName = true,
   hasMyKind = true,
+  first,
   onBulkDone,
 }: {
   rows: ApprovalRow[]
@@ -63,6 +64,8 @@ export function ApprovalTable({
   hasKinds?: boolean
   hasName?: boolean
   hasMyKind?: boolean
+  /** 처음부터 열어 둘 줄의 key */
+  first?: string
   /** 주면 줄마다 체크 칸이 생기고 여러 건을 한꺼번에 승인할 수 있다 */
   onBulkDone?: () => void
 }) {
@@ -71,7 +74,7 @@ export function ApprovalTable({
   const [from, setFrom] = useState('') // 찾을 기간. 한쪽만 고를 수도 있다
   const [to, setTo] = useState('')
   const [page, setPage] = useState(0)
-  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(first ?? null)
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const [approving, setApproving] = useState<ApprovalRow[] | null>(null)
 
@@ -218,7 +221,7 @@ export function ApprovalTable({
                 <td>{nearDay(r.at)}</td>
                 {hasMyKind && <td>{r.myKind}</td>}
                 <td>
-                  <span className={`status request-${r.stateStyle}`}>{r.state}</span>
+                  <StateBadge row={r} />
                 </td>
               </tr>
             ))}
@@ -239,7 +242,13 @@ export function ApprovalTable({
         </nav>
       )}
       {open && (
-        <DetailDialog key={open.key} kind={open.kind} title={open.title ?? `${KIND_NAME[open.kind]} 신청`} onClose={() => setOpenKey(null)}>
+        <DetailDialog
+          key={open.key}
+          kind={open.kind}
+          title={open.title ?? `${KIND_NAME[open.kind]} 신청`}
+          badge={open.kind === 'exception' && <StateBadge row={open} />}
+          onClose={() => setOpenKey(null)}
+        >
           {open.detail}
         </DetailDialog>
       )}
@@ -258,7 +267,9 @@ export function ApprovalTable({
   )
 }
 
-function DetailDialog({ kind, title, onClose, children }: { kind: Kind; title: string; onClose: () => void; children: ReactNode }) {
+const StateBadge = ({ row }: { row: ApprovalRow }) => <span className={`status request-${row.stateStyle}`}>{row.state}</span>
+
+function DetailDialog({ kind, title, badge, onClose, children }: { kind: Kind; title: string; badge: ReactNode; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -268,7 +279,7 @@ function DetailDialog({ kind, title, onClose, children }: { kind: Kind; title: s
     <dialog ref={dialog} className="approval-dialog" onClose={(event) => event.target === event.currentTarget && onClose()} aria-labelledby="approval-title">
       <div className="row">
         <h2 id="approval-title">
-          <KindTag kind={kind} /> {title}
+          <KindTag kind={kind} /> {title} {badge}
         </h2>
         <button className="icon" aria-label="닫기" onClick={() => dialog.current?.close()}>
           <X size={20} aria-hidden />
