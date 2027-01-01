@@ -1051,7 +1051,7 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-link a:hover { background: var(--ground); }
 .security-link svg { color: var(--muted); }
 .security-week .security-link { margin-bottom: 8px; }
-.security-week ul { display: flex; gap: 16px; margin: 0 -8px; padding: 0; list-style: none; }
+.security-week ul { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0 -8px; padding: 0; list-style: none; }
 .card.security-week li a { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; color: var(--muted); text-decoration: none; }
 .security-week li a:hover { background: var(--ground); }
 .security-week li a::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
@@ -1443,4 +1443,67 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .path-kinds { grid-template-columns: repeat(4, 1fr); }
   .path-box { height: 160px; }
   .path-table :is(th, td) { padding-inline: 8px; }
+}
+
+/* 보안통계. 막음은 빨강, 가림은 파랑으로 보안총괄과 같다 */
+.security-stats, .security-tables { display: grid; gap: 16px; }
+.security-stats .gateway-card { margin: 0; }
+.security-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.date-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.date-range input { width: 152px; height: 36px; }
+.chart-head:has(.security-legend) { align-items: center; }
+.security-legend { display: flex; gap: 16px; margin-right: auto; padding-left: 8px; }
+.security-legend span { display: flex; align-items: center; gap: 8px; }
+.security-legend span::before { content: ''; width: 12px; height: 12px; border-radius: 3px; background: var(--blue); }
+.security-legend .blocked::before { background: var(--red-fill); }
+.security-legend .rest::before { background: var(--gray-fill); }
+.security-chart { margin-top: 32px; }
+.security-chart button { flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; }
+.security-chart button i { flex: none; width: 24px; }
+.security-chart button i.blocked { background: var(--red-fill); }
+.security-chart button i.rest { background: var(--gray-fill); }
+.security-chart button i + i { min-height: 5px; border-top: 2px solid var(--surface); border-radius: 0; } /* 한 건만 있어도 보이는 높이 */
+.security-chart .bar-rate { color: var(--text); line-height: 20px; }
+.sort-table thead button { height: 28px; margin: -8px; padding: 0 8px; gap: 4px; border: 0; background: none; color: inherit; white-space: nowrap; }
+.sort-table thead :is(button:hover, [aria-sort] button) { color: var(--text); }
+/* 누르면 걸린 질문이 한 건씩 나오는 곳 */
+.security-stats .usage-numbers strong :is(button.link, a) { color: inherit; font-size: inherit; text-decoration: none; }
+.security-stats .usage-numbers strong :is(button.link, a):hover { text-decoration: underline; }
+.security-chart button { cursor: pointer; }
+/* 미검사 */
+.sort-table .pickable button.link .small { margin-left: 6px; font-weight: 400; }
+.sort-table .pickable { cursor: pointer; }
+.sort-table .pickable:hover { background: var(--ground); }
+.sort-table .pickable button.link { color: inherit; font-weight: inherit; text-align: left; }
+/* 두 카드는 긴 쪽에 높이를 맞추고, 더 길면 안에서 스크롤한다 */
+.security-scroll { max-height: 560px; margin-top: 12px; overflow-y: auto; }
+.security-scroll .usage-table { margin-top: 0; }
+.security-scroll thead { position: sticky; top: 0; background: var(--surface); }
+/* AI 사용 기록에서 보안통계의 조건으로 거른 목록 */
+.hit-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.hit-filters select { width: 140px; height: 36px; }
+.hit-list .usage-table :is(th, td) { text-align: left; }
+.hit-list tbody th { font-weight: 400; white-space: nowrap; }
+/* 화면이 충분히 크면 왼쪽 메뉴와 밑단을 맞춰 한 화면에 담고, 표는 안에서 스크롤한다 */
+.content:has(.security-stats) { padding-bottom: 16px; }
+@media (min-width: 1161px) and (min-height: 800px) {
+  .security-stats { grid-template-rows: auto auto minmax(0, 1fr); height: calc(100dvh - 188px); } /* 위의 머리와 기간 칸 172px, 아래 16px */
+  .security-stats .card { padding: 16px 24px; }
+  .security-stats .security-chart { margin-top: 24px; }
+  .security-stats .security-chart :is(button, .ticks) { height: clamp(120px, calc(44dvh - 236px), 320px); }
+  .security-tables { grid-template-rows: minmax(0, 1fr); }
+  .security-tables > section { display: flex; flex-direction: column; min-height: 0; }
+  .security-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 4px; }
+  .security-scroll .usage-table :is(th, td) { padding-block: 8px; }
+}
+@media (max-width: 1160px) { .security-tables { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .security-chart .bar-rate { display: none; }
+  .hit-filters select { width: calc(50% - 4px); height: 44px; }
+  .security-scroll { max-height: 480px; }
+  .security-scroll thead { z-index: 1; }
+  .sort-table thead { display: block; }
+  .sort-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .sort-table thead th { padding: 0; }
+  .sort-table thead button { margin: 0 -8px; }
 }

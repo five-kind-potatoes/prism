@@ -164,6 +164,9 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
+    # 보안 관리자는 사용량을 볼 수 없으므로 통계 권한과 나눈다
+    ("GET", "/stats/security"): "security_record.view",
+    ("GET", "/stats/security/requests"): "security_record.view",
     ("GET", "/mcp/presets"): "model.view",
     ("GET", "/mcp/servers"): "model.view",
     ("POST", "/mcp/servers"): "model.edit",

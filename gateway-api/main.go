@@ -90,7 +90,7 @@ func main() {
 		retryWaits:      retryWaits,
 	}
 	g.health = newHealth(store, g.probe)
-	mcpGW := newMCPGateway(listMCPServersInDB(db, box), rules, saveMCPLogInDB(db))
+	mcpGW := newMCPGateway(listMCPServersInDB(db, box), rules, ask, score, saveMCPLogInDB(db))
 	go limits.watch(ctx)
 	go budget.watch(ctx)
 	go g.health.watch(ctx)
@@ -120,6 +120,7 @@ func main() {
 	if err := server.Shutdown(wait); err != nil {
 		log.Printf("답변을 다 마치지 못하고 종료합니다: %v", err)
 	}
+	mcpGW.saving.Wait() // 기밀 점수를 기다리는 MCP 기록까지 저장한다
 }
 
 // maxRequestTime은 요청 하나에 허용하는 최대 시간이다.
