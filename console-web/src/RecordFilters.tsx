@@ -21,34 +21,28 @@ export function useRowsThatFit() {
   return [count, ref] as const
 }
 
-/** 기록 화면의 조회 줄. 검색, 드롭다운(children), 기간 순서다 */
+/** 기록 화면의 조회 줄. 드롭다운(children), 기간, 검색 순서다 */
 export function RecordFilters({ name, hint, query, onQuery, period, onPeriod, children }: { name: string; /** 무엇으로 찾는지 */ hint: string; query: string; onQuery: (query: string) => void; period: Period; onPeriod: (period: Period) => void; children: ReactNode }) {
   return (
     <div className="action-filters" role="search">
+      {children}
+      <PeriodPicker value={period} onPick={onPeriod} />
       <div className="action-search">
         <Search size={16} aria-hidden />
         <input type="search" aria-label={`${name} 검색`} placeholder={hint} value={query} onChange={(event) => onQuery(event.target.value)} />
       </div>
-      {children}
-      <PeriodPicker value={period} onPick={onPeriod} />
     </div>
   )
 }
 
-/** 건수를 함께 보이는 드롭다운. 고르지 않으면 빈 글자다 */
-export function Choice({ name, value, options, onPick }: { name: string; value: string; options: { name: string; count: number }[]; onPick: (value: string) => void }) {
-  const total = options.reduce((sum, { count }) => sum + count, 0)
+/** 고르지 않으면 빈 글자고 "전체 부서"처럼 보인다 */
+export function Choice({ name, value, options, onPick }: { name: string; value: string; options: readonly string[]; onPick: (value: string) => void }) {
   return (
     <select aria-label={name} value={value} onChange={(event) => onPick(event.target.value)}>
-      <option value="">
-        전체 {name} ({total.toLocaleString('ko-KR')})
-      </option>
+      <option value="">전체 {name}</option>
       {options.map((option) => (
-        <option key={option.name} value={option.name}>
-          {option.name} ({option.count.toLocaleString('ko-KR')})
-        </option>
+        <option key={option}>{option}</option>
       ))}
-      {value && !options.some((option) => option.name === value) && <option value={value}>{value} (0)</option>}
     </select>
   )
 }

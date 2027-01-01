@@ -184,23 +184,21 @@ export function ActionPage({ first }: { first: string }) {
   const [toast, setMessage] = useToast()
   const { data } = loaded
   const words = query.trim().toLowerCase().split(/\s+/)
-  const found = data?.filter((row) => {
+  const shown = data?.filter((row) => {
     const day = dayOf(row.at)
+    if ((team && row.team !== team) || (kind && row.kind !== kind)) return false
     if (day < period.start || (period.end && day > period.end)) return false
     const text = [row.kind, row.label, row.targetKind, row.target, row.summary, row.by, row.no, row.team, row.failure, ...row.facts.flat()].join(' ').toLowerCase()
     return words.every((word) => text.includes(word))
   })
-  const ofKind = found?.filter((row) => !kind || row.kind === kind)
-  const ofTeam = found?.filter((row) => !team || row.team === team)
-  const shown = ofKind?.filter((row) => !team || row.team === team)
   const teams = [...new Set(data?.map((row) => row.team))].sort((a, b) => Number(a === NO_TEAM) - Number(b === NO_TEAM) || a.localeCompare(b, 'ko'))
   const kinds = KINDS.map(([name]) => name).filter((name) => name !== '기타' || data?.some((row) => row.kind === name))
   return (
     <section className="card">
       <h2 className="hidden-text">작업 기록</h2>
       <RecordFilters name="작업 기록" hint="작업, 대상, 작업자" query={query} onQuery={setQuery} period={period} onPeriod={setPeriod}>
-        <Choice name="부서" value={team} options={teams.map((name) => ({ name, count: ofKind?.filter((row) => row.team === name).length ?? 0 }))} onPick={setTeam} />
-        {can('action.view') && <Choice name="분류" value={kind} options={kinds.map((name) => ({ name, count: ofTeam?.filter((row) => row.kind === name).length ?? 0 }))} onPick={setKind} />}
+        <Choice name="부서" value={team} options={teams} onPick={setTeam} />
+        {can('action.view') && <Choice name="분류" value={kind} options={kinds} onPick={setKind} />}
       </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {shown && (
