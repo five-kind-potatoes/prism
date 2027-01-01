@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 
@@ -60,4 +61,16 @@ func openKey(box cipher.AEAD, provider string, sealed []byte) (string, error) {
 		return "", errors.New("공급사 키를 풀 수 없음. 마스터 키가 등록할 때와 다른지 확인하세요")
 	}
 	return string(key), nil
+}
+
+// sealKey는 openKey와 같은 방식(AES-256-GCM + AAD)으로 토큰을 암호화한다.
+func sealKey(box cipher.AEAD, aad, plain string) ([]byte, error) {
+	if box == nil {
+		return nil, errNoProviderKey
+	}
+	nonce := make([]byte, box.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return box.Seal(nonce, nonce, []byte(plain), []byte(aad)), nil
 }

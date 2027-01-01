@@ -72,15 +72,15 @@ func insertLog(ctx context.Context, db execer, e requestLog) error {
 				model_alias, provider, provider_model, is_streaming,
 				status_code, error_code, input_tokens, output_tokens, cost_usd,
 				first_token_ms, latency_ms, user_id, personal_info, budget_usd, attempts,
-				requested_alias, route_reason, logged_info, account_id, confidential_score
+				requested_alias, route_reason, logged_info, account_id, confidential_score, run_id
 			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
 				NULLIF($17, ''), $18::jsonb, $19::numeric, $20,
-				NULLIF($21, ''), NULLIF($22, ''), $23::jsonb, NULLIF($24::bigint, 0), $25)`,
+				NULLIF($21, ''), NULLIF($22, ''), $23::jsonb, NULLIF($24::bigint, 0), $25, NULLIF($26, ''))`,
 		e.ID, e.Caller.TeamID, e.Caller.KeyID, e.Prism.Task, e.Prism.PromptVersion,
 		e.Alias, e.Model.Provider, e.Model.Name, e.Stream,
 		e.Status, e.ErrorCode, input, output, cost,
 		e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts,
-		e.Requested, e.RouteReason, logged, e.Caller.AccountID, e.Confidential)
+		e.Requested, e.RouteReason, logged, e.Caller.AccountID, e.Confidential, e.Prism.RunID)
 	return err
 }
 

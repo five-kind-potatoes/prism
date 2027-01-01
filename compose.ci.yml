@@ -11,6 +11,7 @@ services:
   router-test:  {image: prism-router-test,  build: {cache_from: ["type=gha,scope=router-api"]}}   # router-api와 앞 단계가 같다
   pii-test:     {image: prism-pii-test,     build: {cache_from: ["type=gha,scope=pii-test"]}}
   fake-llm:     {image: prism-fake-llm,     build: {cache_from: ["type=gha,scope=fake-llm"]}}
+  fake-mcp:     {image: prism-fake-mcp,     build: {cache_from: ["type=gha,scope=fake-mcp"]}}
   fake-company: {image: prism-fake-company, build: {cache_from: ["type=gha,scope=fake-company"]}}
   client-app:   {image: prism-client-app,   build: {cache_from: ["type=gha,scope=client-app"]}}
   console-web:  {image: prism-console-web,  build: {cache_from: ["type=gha,scope=console-web"]}}

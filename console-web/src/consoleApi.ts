@@ -103,6 +103,109 @@ export type RouterSettings = { is_on: boolean; level: number }
 /** 최근 30일의 prism-auto 요청. 금액은 달러 */
 export type RouterSavings = { requests: number; fast_requests: number; cost_usd: string; saved_usd: string }
 
+export type McpAuthType = 'none' | 'bearer' | 'header'
+export type McpCredentialScope = 'shared' | 'per_user_oauth' | 'per_user_token'
+export type McpPreset = {
+  id: string
+  category: 'dev' | 'collab' | 'infra' | 'biz' | 'internal'
+  category_label: string
+  auth_mode: 'no_auth' | 'api_token' | 'oauth_or_token'
+  name: string
+  display_name: string
+  description: string
+  url: string
+  auth_type: McpAuthType
+  auth_header_name: string
+  extra_headers: Record<string, string>
+  recommended_denied_tools: string[]
+  token_hint: string
+}
+export type McpToolSummary = { name: string; description?: string }
+export type McpServer = {
+  id: number
+  name: string
+  display_name: string
+  description: string
+  url: string
+  auth_type: McpAuthType
+  auth_header_name: string
+  has_token: boolean
+  credential_scope: McpCredentialScope
+  oauth_client_id: string | null
+  has_oauth_secret: boolean
+  oauth_scopes: string
+  extra_headers: Record<string, string>
+  enabled: boolean
+  timeout_ms: number
+  cached_tools: McpToolSummary[]
+  last_synced_at: string | null
+  last_sync_error: string | null
+  created_at: string
+  updated_at: string
+}
+export type McpPermission = {
+  id: number
+  server_id: number
+  server_name: string
+  server_display_name: string
+  team_id: number | null
+  team_name: string | null
+  api_key_id: number | null
+  api_key_name: string | null
+  allowed_tools: string[]
+  denied_tools: string[]
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+export type McpCallLog = {
+  id: string
+  run_id: string | null
+  team: string
+  service: string
+  user_id: string | null
+  employee: string | null
+  server_id: number | null
+  server_name: string
+  tool_name: string
+  status: string
+  error_code: string | null
+  personal_info: Record<string, number> | null
+  logged_info: Record<string, number> | null
+  latency_ms: number
+  created_at: string
+}
+export type AgentRunSummary = {
+  run_id: string
+  team: string
+  user_id: string | null
+  employee: string | null
+  llm_calls: number
+  mcp_calls: number
+  blocked_calls: number
+  masked_calls: number
+  total_cost_usd: string
+  started_at: string
+  finished_at: string
+}
+export type AgentRunEvent = {
+  kind: 'llm' | 'mcp'
+  id: string
+  created_at: string
+  latency_ms: number
+  status: string
+  error_code: string | null
+  personal_info: Record<string, number> | null
+  model_alias: string | null
+  provider_model: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  cost_usd: string | null
+  server_name: string | null
+  tool_name: string | null
+}
+export type AgentRunDetail = { summary: AgentRunSummary; events: AgentRunEvent[] }
+
 /** 요청 기록 하나. 콘솔 GET /requests의 응답과 이름이 같다 */
 export type RequestLog = {
   /** 응답 헤더 X-Request-ID와 같다 */
@@ -544,4 +647,61 @@ export const consoleApi = {
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
   setToolLogin: (teamId: number, isOn: boolean) => call<Team>('PUT', `/teams/${teamId}/tool-login`, { is_on: isOn }),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
+
+  mcpPresets: () => call<McpPreset[]>('GET', '/mcp/presets'),
+  mcpServers: () => call<McpServer[]>('GET', '/mcp/servers'),
+  createMcpServer: (body: {
+    name: string
+    display_name: string
+    description?: string
+    url: string
+    auth_type: McpAuthType
+    auth_header_name?: string
+    token?: string
+    credential_scope?: McpCredentialScope
+    oauth_client_id?: string
+    oauth_client_secret?: string
+    oauth_scopes?: string
+    extra_headers?: Record<string, string>
+    enabled?: boolean
+    timeout_ms?: number
+    create_default_permission?: boolean
+    denied_tools?: string[]
+  }) => call<McpServer>('POST', '/mcp/servers', body),
+  updateMcpServer: (
+    id: number,
+    body: Partial<{
+      display_name: string
+      description: string
+      url: string
+      auth_type: McpAuthType
+      auth_header_name: string
+      token: string
+      clear_token: boolean
+      credential_scope: McpCredentialScope
+      oauth_client_id: string
+      oauth_client_secret: string
+      oauth_scopes: string
+      extra_headers: Record<string, string>
+      enabled: boolean
+      timeout_ms: number
+    }>,
+  ) => call<McpServer>('PATCH', `/mcp/servers/${id}`, body),
+  deleteMcpServer: (id: number) => call<void>('DELETE', `/mcp/servers/${id}`),
+  syncMcpServer: (id: number) => call<McpServer>('POST', `/mcp/servers/${id}/sync`),
+  mcpPermissions: () => call<McpPermission[]>('GET', '/mcp/permissions'),
+  createMcpPermission: (body: {
+    server_id: number
+    team_id: number | null
+    api_key_id: number | null
+    allowed_tools: string[]
+    denied_tools: string[]
+    enabled: boolean
+  }) => call<McpPermission>('POST', '/mcp/permissions', body),
+  updateMcpPermission: (id: number, body: { allowed_tools?: string[]; denied_tools?: string[]; enabled?: boolean }) =>
+    call<McpPermission>('PUT', `/mcp/permissions/${id}`, body),
+  deleteMcpPermission: (id: number) => call<void>('DELETE', `/mcp/permissions/${id}`),
+  mcpLogs: (limit = 40) => call<McpCallLog[]>('GET', `/mcp/logs?limit=${limit}`),
+  agentRuns: (limit = 20) => call<AgentRunSummary[]>('GET', `/mcp/runs?limit=${limit}`),
+  agentRun: (runId: string) => call<AgentRunDetail>('GET', `/mcp/runs/${encodeURIComponent(runId)}`),
 }
