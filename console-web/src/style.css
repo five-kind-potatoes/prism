@@ -780,6 +780,8 @@ dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .key-label { display: none; }
 .key-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .key-close { grid-template-columns: 1fr; }
+.key-state { min-width: 96px; }
+.key-state .policy-switch { flex-direction: row; height: 32px; margin: -4px 0; padding: 0; font-size: inherit; font-weight: var(--strong); white-space: nowrap; }
 .key-secret { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .key-secret .request-id { word-break: break-all; user-select: all; }
 @media (max-width: 1000px) {

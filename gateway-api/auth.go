@@ -46,12 +46,13 @@ var (
 	errKeyNotFound = errors.New("등록되지 않은 키")
 	errKeyRevoked  = errors.New("폐기된 키")
 	errKeyExpired  = errors.New("만료된 키")
+	errKeyDisabled = errors.New("꺼진 키")
 )
 
 // findCaller는 키의 해시로 팀과 서비스를 찾는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
 type findCaller func(ctx context.Context, keyHash []byte) (caller, error)
 
-// findCallerInDB는 요청마다 DB에서 키를 찾는다. 그래서 키를 폐기하면 다음 요청부터 거부한다.
+// findCallerInDB는 요청마다 DB에서 키를 찾는다. 그래서 키를 폐기하거나 끄면 다음 요청부터 거부한다.
 func findCallerInDB(db *pgxpool.Pool) findCaller {
 	return func(ctx context.Context, keyHash []byte) (caller, error) {
 		c, err := findCallerBy(ctx, db, `api_keys.key_hash = $1`, keyHash)
@@ -77,11 +78,11 @@ const byToolToken = `api_keys.id = (
 
 func findCallerBy(ctx context.Context, db *pgxpool.Pool, where string, hash []byte) (caller, error) {
 	var c caller
-	var revoked, expired bool
+	var revoked, expired, disabled bool
 	l := &c.Limits
 	err := db.QueryRow(ctx, `
 			SELECT api_keys.id, teams.id, teams.name, COALESCE(services.id, 0), api_keys.name, api_keys.allowed_aliases,
-			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false),
+			       api_keys.revoked_at IS NOT NULL, COALESCE(api_keys.expires_at <= now(), false), api_keys.disabled_at IS NOT NULL,
 			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
 			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute,
 			       (services.monthly_limit_usd * 100000000)::bigint, COALESCE(services.billed_to, ''), COALESCE(api_keys.account_id, 0),
@@ -92,7 +93,7 @@ func findCallerBy(ctx context.Context, db *pgxpool.Pool, where string, hash []by
 			JOIN teams ON teams.id = api_keys.team_id
 			LEFT JOIN services ON services.id = api_keys.service_id
 			WHERE `+where, hash,
-	).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
+	).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired, &disabled,
 		&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg,
 		&c.Saving.Reuse, &c.Saving.ReuseMinutes, &c.Saving.ReuseVersion, &c.Saving.KeepTurns, &c.Suspended)
 	c.OwnerID = c.TeamID
@@ -103,6 +104,8 @@ func findCallerBy(ctx context.Context, db *pgxpool.Pool, where string, hash []by
 		return caller{}, errKeyRevoked
 	case err == nil && expired:
 		return caller{}, errKeyExpired
+	case err == nil && disabled:
+		return caller{}, errKeyDisabled
 	}
 	return c, err
 }
@@ -143,6 +146,9 @@ func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
 			return
 		case errors.Is(err, errKeyExpired):
 			rejectKeyFor(w, r, "만료된 Prism 키입니다. 관리자에게 키 교체를 요청하세요")
+			return
+		case errors.Is(err, errKeyDisabled):
+			rejectKeyFor(w, r, "꺼져 있는 Prism 키입니다. 관리자에게 문의하세요")
 			return
 		}
 		if err != nil {

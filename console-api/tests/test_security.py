@@ -362,6 +362,10 @@ def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(
     [task] = tasks(no)
     assert browser.get("/keys").status_code == 200  # 키는 보기만 한다
     assert browser.post(f"/teams/{team}/keys/{key}/revoke").status_code == 403
+    switch = browser.patch(
+        f"/teams/{team}/keys/{key}/enabled", json={"is_enabled": False}
+    )
+    assert switch.status_code == 403
     body = {
         "task_id": task["id"],
         "seen_until": task["at"],
@@ -390,10 +394,11 @@ def test_확인할_키를_까닭과_함께_보여_준다(employee):
             row = {"created": "now()", "expires": "now() + '60 days'"} | values
             return conn.execute(
                 "INSERT INTO api_keys (team_id, name, key_prefix, key_hash, account_id,"
-                " created_at, expires_at, replaced_at, revoked_at)"
+                " created_at, expires_at, replaced_at, revoked_at, disabled_at)"
                 " VALUES (%s, %s, 'secret-start', sha256(%s), %s,"
                 f" {row['created']}, {row['expires']}, {row.get('replaced', 'NULL')},"
-                f" {row.get('revoked', 'NULL')}) RETURNING id",
+                f" {row.get('revoked', 'NULL')}, {row.get('disabled', 'NULL')})"
+                " RETURNING id",
                 (team, name, uuid.uuid4().bytes, row.get("account")),
             ).fetchone()[0]
 
@@ -406,6 +411,7 @@ def test_확인할_키를_까닭과_함께_보여_준다(employee):
             "오래전 만료": key("오래전 만료", created=before, expires=before),
             "교체": key("교체", expires="now() + interval '1 day'", replaced="now()"),
             "폐기": key("폐기", created=before, revoked="now()"),
+            "꺼짐": key("꺼짐", created=before, disabled="now()"),
             "안 씀": key("안 씀", created=before),
             "씀": key("씀", created=before),
         }

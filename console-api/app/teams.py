@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
 from app.db import connect
@@ -80,12 +80,18 @@ class Rotation(BaseModel):
     expires_in_days: ExpiresInDays = 90  # 새 키의 만료일
 
 
+class KeySwitch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_enabled: StrictBool
+
+
 class Key(BaseModel):
     id: int
     name: str
     employee: str | None  # 직원용 키의 주인. 서비스의 키면 비어 있다
     key_prefix: str
-    status: str  # 사용 중, 교체됨(만료 전까지 동작), 만료됨, 폐기됨
+    status: str  # 사용 중, 교체됨(만료 전까지 동작), 꺼짐, 만료됨, 폐기됨
     allowed_aliases: list[str] | None
     requests_per_minute: int
     tokens_per_minute: int
@@ -98,6 +104,7 @@ class TeamKey(Key):
     team: str
     replaced_at: datetime | None
     revoked_at: datetime | None
+    disabled_at: datetime | None  # 끈 시각. 켜져 있으면 비어 있다
 
 
 class IssuedKey(Key):
@@ -119,6 +126,7 @@ KEY_COLUMNS = SQL(
     (SELECT a.name FROM login_accounts a WHERE a.id = account_id) AS employee,
     CASE WHEN revoked_at IS NOT NULL THEN '폐기됨'
          WHEN expires_at <= now() THEN '만료됨'
+         WHEN disabled_at IS NOT NULL THEN '꺼짐'
          WHEN replaced_at IS NOT NULL THEN '교체됨'
          ELSE '사용 중' END AS status
     """
@@ -358,6 +366,37 @@ def revoke_key(team_id: TeamId, key_id: KeyId) -> Key:
     return Key(**row)
 
 
+@router.patch(
+    "/{team_id}/keys/{key_id}/enabled", tags=["Prism 키"], summary="키 켜고 끄기"
+)
+def switch_key(team_id: TeamId, key_id: KeyId, body: KeySwitch) -> Key:
+    """끄면 다음 요청부터 바로 거부하고, 켜면 같은 키를 그대로 다시 쓴다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SQL(
+                """
+                UPDATE api_keys SET disabled_at =
+                    CASE WHEN %s THEN NULL ELSE COALESCE(disabled_at, now()) END
+                WHERE id = %s AND team_id = %s AND tool IS NULL AND revoked_at IS NULL
+                  AND (expires_at IS NULL OR expires_at > now())
+                RETURNING {}
+                """
+            ).format(KEY_COLUMNS),
+            (body.is_enabled, key_id, team_id),
+        )
+        row = cur.fetchone()
+        if row is None:
+            cur.execute(
+                "SELECT 1 FROM api_keys"
+                " WHERE id = %s AND team_id = %s AND tool IS NULL",
+                (key_id, team_id),
+            )
+            if cur.fetchone() is None:
+                raise HTTPException(404, "키를 찾을 수 없습니다")
+            raise HTTPException(409, "만료되거나 폐기한 키는 켜고 끌 수 없습니다")
+    return Key(**row)
+
+
 @router.post(
     "/{team_id}/keys/{key_id}/rotate",
     status_code=201,
@@ -369,7 +408,7 @@ def rotate_key(
 ) -> IssuedKey:
     """같은 이름, 모델 제한, 분당 한도로 새 키를 발급한다.
 
-    이전 키는 overlap_hours 동안 함께 동작하다가 만료된다.
+    이전 키는 overlap_hours 동안 함께 동작하다가 만료된다. 꺼 둔 키는 바로 만료된다.
     """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         # 동시에 두 번 교체하지 않도록, 이미 교체하거나 폐기한 키는 고르지 않는다
@@ -377,7 +416,8 @@ def rotate_key(
             """
             UPDATE api_keys
             SET replaced_at = now(),
-                expires_at = LEAST(expires_at, now() + make_interval(hours => %s))
+                expires_at = LEAST(expires_at, CASE WHEN disabled_at IS NULL
+                    THEN now() + make_interval(hours => %s) ELSE now() END)
             WHERE id = %s AND team_id = %s AND tool IS NULL
               AND revoked_at IS NULL AND replaced_at IS NULL
             RETURNING name, allowed_aliases, requests_per_minute, tokens_per_minute,
@@ -440,7 +480,7 @@ def list_all_keys(teams: AllowedTeams) -> list[TeamKey]:
         cur.execute(
             SQL(
                 """
-                SELECT {}, team_id, replaced_at, revoked_at,
+                SELECT {}, team_id, replaced_at, revoked_at, disabled_at,
                        (SELECT t.name FROM teams t WHERE t.id = team_id) AS team
                 FROM api_keys
                 -- 로그인으로 쓰는 개발 도구는 사람이 발급한 키가 아니다
