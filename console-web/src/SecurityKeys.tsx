@@ -80,7 +80,9 @@ export function SecurityKeys({ keys }: { keys: SecurityOverview['keys'] }) {
         {to_check.length === 0 ? (
           <p className="muted home-empty">확인할 키 없음</p>
         ) : (
-          <SortTable rows={to_check} columns={COLUMNS} first="확인할 점" pageSize={5} keyOf={({ id }) => String(id)} onPick={can('key.view') ? ({ id }) => void (location.hash = pageLink(KEY_PAGE, id)) : undefined} />
+          <div className="security-scroll" tabIndex={0} aria-label="확인할 키 목록">
+            <SortTable rows={to_check} columns={COLUMNS} first="확인할 점" keyOf={({ id }) => String(id)} onPick={can('key.view') ? ({ id }) => void (location.hash = pageLink(KEY_PAGE, id)) : undefined} />
+          </div>
         )}
       </section>
       <section className="card">

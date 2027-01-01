@@ -1180,7 +1180,7 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-guard svg { color: var(--green); }
 .security-guard.off svg { color: var(--amber); }
 .security-guard > :last-child { text-align: right; }
-.security-week, .security-keys { margin-top: 16px; }
+.security-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .security-problems { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .key-table li.focused { background: var(--ground); }
 .security-link { margin-bottom: 12px; }
@@ -1643,7 +1643,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-scroll .usage-table { margin-top: 0; }
 .security-scroll thead { position: sticky; top: 0; background: var(--surface); }
 /* 화면이 충분히 크면 왼쪽 메뉴와 밑단을 맞춰 한 화면에 담고, 표는 안에서 스크롤한다 */
-.content:has(.security-stats) { padding-bottom: 16px; }
+.content:has(.security-stats, .security-home) { padding-bottom: 16px; }
 @media (min-width: 1161px) and (min-height: 800px) {
   .security-stats { grid-template-rows: auto auto minmax(0, 1fr); height: calc(100dvh - 188px); } /* 위의 머리와 기간 칸 172px, 아래 16px */
   .security-stats .card { padding: 16px 24px; }
@@ -1653,6 +1653,17 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .security-tables > section { display: flex; flex-direction: column; min-height: 0; }
   .security-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 4px; }
   .security-scroll .usage-table :is(th, td) { padding-block: 8px; }
+  .security-home { grid-template-rows: minmax(0, 2fr) auto minmax(0, 3fr); height: calc(100dvh - 136px); }
+  .security-home .card { padding: 16px 24px; }
+  .security-home .security { grid-template-rows: minmax(0, 1fr); }
+  .security-home .security > section { display: flex; flex-direction: column; min-height: 0; }
+  .security-home :is(.security-tasks, .security-short) { flex: 1; min-height: 0; max-height: none; margin-block: 0; }
+  .security-home .security-week { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 32px; }
+  .security-week .security-bar { flex-basis: 100%; }
+  .security-home .security-week .security-link { margin-bottom: 0; }
+  .security-home .security-link { margin-bottom: 8px; }
+  .security-home .security-facts { flex: none; margin-top: 4px; }
+  .security-home .security-facts > div { padding-block: 8px; }
 }
 @media (max-width: 1160px) { .security-tables { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {

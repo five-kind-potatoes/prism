@@ -22,56 +22,58 @@ export function SecurityPage({ myNo }: { myNo: string }) {
     <>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
-        <div className="security">
-          <section className="card">
-            <Title to={securityRecordsLink} hint="처리 기록 보기">
-              처리할 일 <span className="muted">{data.tasks.length}</span>
-            </Title>
-            {data.tasks.length === 0 && <p className="muted home-empty">처리할 일 없음</p>}
-            <ul className="rows security-tasks" tabIndex={0} aria-label="처리할 일 목록">
-              {data.tasks.map((task) => (
-                <li key={task.id} className="security-task">
-                  <LevelLabel level={task.level} />
-                  <span>
-                    <b>{task.title}</b>
-                    <span className="small muted">{whereLabel(task)}</span>
-                  </span>
-                  <button aria-label={`${task.title} 검토`} onClick={() => setReview(task)}>
-                    검토
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className="card">
-            <Title to={pageLink('보안/가드레일')} hint="가드레일 보기">
-              보호 상태
-            </Title>
-            <dl className="security-facts">
-              <Fact name="가드레일" value={`${data.guardrails.length}개`} />
-              <Fact name="꺼진 검사" value={`${data.off_checks.length}개`} />
-            </dl>
-            <ul className="rows security-short" tabIndex={0} aria-label="보호 상태 목록">
-              {data.off_checks.map((check) => (
-                <li key={check} className="security-guard off">
-                  <TriangleAlert size={16} aria-hidden />
-                  <span>{check}</span>
-                </li>
-              ))}
-              {/* 팀마다 다르게 적용하는 정책이 아직 없어서 가드레일은 모든 팀에 적용된다 */}
-              {data.guardrails.map(({ name, checks, log_only }) => (
-                <li key={name} className={`security-guard ${checks ? '' : 'off'}`}>
-                  {checks ? <CircleCheck size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}
-                  <span>{name}</span>
-                  <span className="muted">{checks ? `${checks}개 검사 · 전체 팀` : log_only ? '기록만 함' : '검사 없음'}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
+        <div className="security-home">
+          <div className="security">
+            <section className="card">
+              <Title to={securityRecordsLink} hint="처리 기록 보기">
+                처리할 일 <span className="muted">{data.tasks.length}</span>
+              </Title>
+              {data.tasks.length === 0 && <p className="muted home-empty">처리할 일 없음</p>}
+              <ul className="rows security-tasks" tabIndex={0} aria-label="처리할 일 목록">
+                {data.tasks.map((task) => (
+                  <li key={task.id} className="security-task">
+                    <LevelLabel level={task.level} />
+                    <span>
+                      <b>{task.title}</b>
+                      <span className="small muted">{whereLabel(task)}</span>
+                    </span>
+                    <button aria-label={`${task.title} 검토`} onClick={() => setReview(task)}>
+                      검토
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section className="card">
+              <Title to={pageLink('보안/가드레일')} hint="가드레일 보기">
+                보호 상태
+              </Title>
+              <dl className="security-facts">
+                <Fact name="가드레일" value={`${data.guardrails.length}개`} />
+                <Fact name="꺼진 검사" value={`${data.off_checks.length}개`} />
+              </dl>
+              <ul className="rows security-short" tabIndex={0} aria-label="보호 상태 목록">
+                {data.off_checks.map((check) => (
+                  <li key={check} className="security-guard off">
+                    <TriangleAlert size={16} aria-hidden />
+                    <span>{check}</span>
+                  </li>
+                ))}
+                {/* 팀마다 다르게 적용하는 정책이 아직 없어서 가드레일은 모든 팀에 적용된다 */}
+                {data.guardrails.map(({ name, checks, log_only }) => (
+                  <li key={name} className={`security-guard ${checks ? '' : 'off'}`}>
+                    {checks ? <CircleCheck size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}
+                    <span>{name}</span>
+                    <span className="muted">{checks ? `${checks}개 검사 · 전체 팀` : log_only ? '기록만 함' : '검사 없음'}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+          <Week week={data.week} />
+          <SecurityKeys keys={data.keys} />
         </div>
       )}
-      {data && <Week week={data.week} />}
-      {data && <SecurityKeys keys={data.keys} />}
       {review && (
         <ReviewDialog
           task={review}
