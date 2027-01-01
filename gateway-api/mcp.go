@@ -21,14 +21,19 @@ type mcpGateway struct {
 	client      *mcpHTTPClient
 	listServers listMCPServersFunc
 	loadRules   loadRules
+	ask         findPeople    // 이름과 주소를 찾는 모델. 채팅과 같은 pii-api다
+	score       scoreQuestion // 기밀 점수를 매기는 모델
 	saveLog     saveMCPLogFunc
+	saving      sync.WaitGroup // 기밀 점수를 기다리느라 아직 저장하지 못한 기록
 }
 
-func newMCPGateway(list listMCPServersFunc, rules loadRules, save saveMCPLogFunc) *mcpGateway {
+func newMCPGateway(list listMCPServersFunc, rules loadRules, ask findPeople, score scoreQuestion, save saveMCPLogFunc) *mcpGateway {
 	return &mcpGateway{
 		client:      newMCPHTTPClient(),
 		listServers: list,
 		loadRules:   rules,
+		ask:         ask,
+		score:       score,
 		saveLog:     save,
 	}
 }
@@ -209,9 +214,24 @@ func (m *mcpGateway) handleCallTool(w http.ResponseWriter, r *http.Request, id j
 		ServerName: serverName,
 		ToolName:   toolName,
 	}
+	var scores []<-chan *float64
 	finish := func() {
 		entry.LatencyMS = time.Since(start).Milliseconds()
-		m.record(r.Context(), entry)
+		if len(scores) == 0 {
+			m.record(r.Context(), entry)
+			return
+		}
+		saved := entry
+		m.saving.Go(func() {
+			saved.addScores(scores)
+			m.record(r.Context(), saved)
+		})
+	}
+	// 가리면 글이 바뀌므로 검사하기 전의 글로 점수를 매긴다
+	scoreText := func(rules guards, text string) {
+		if done := m.startScore(r.Context(), rules, text); done != nil {
+			scores = append(scores, done)
+		}
 	}
 
 	// 1. 서버 조회 및 팀/키 권한 검사
@@ -279,12 +299,16 @@ func (m *mcpGateway) handleCallTool(w http.ResponseWriter, r *http.Request, id j
 		argsRaw = json.RawMessage(`{}`)
 	}
 	inFields := map[string]json.RawMessage{"input": argsRaw}
-	inMask, inErr := maskFields(inFields, rules)
+	scoreText(rules, valuesText(argsRaw))
+	inMask, inErr := m.checkFields(r.Context(), inFields, rules)
 	mergeCounts(&entry.PersonalInfo, inMask.Counts)
 	mergeCounts(&entry.LoggedInfo, inMask.Logged)
 	if inErr != nil {
 		var blocked errBlocked
 		entry.Status, entry.ErrorCode = "blocked_guardrail", "input_personal_info_blocked"
+		if !errors.As(inErr, &blocked) {
+			entry.ErrorCode = "privacy_check_unavailable" // 걸린 것이 아니라 검사를 못 했다
+		}
 		w.Header().Set("X-Prism-MCP-Status", "blocked_guardrail")
 		finish()
 		if errors.As(inErr, &blocked) {
@@ -316,12 +340,16 @@ func (m *mcpGateway) handleCallTool(w http.ResponseWriter, r *http.Request, id j
 	if len(callRes.StructuredContent) > 0 {
 		outFields["input"] = callRes.StructuredContent
 	}
-	outMask, outErr := maskFields(outFields, rules)
+	scoreText(rules, resultText(callRes))
+	outMask, outErr := m.checkFields(r.Context(), outFields, rules)
 	mergeCounts(&entry.PersonalInfo, outMask.Counts)
 	mergeCounts(&entry.LoggedInfo, outMask.Logged)
 	if outErr != nil {
 		var blocked errBlocked
 		entry.Status, entry.ErrorCode = "blocked_guardrail", "output_personal_info_blocked"
+		if !errors.As(outErr, &blocked) {
+			entry.ErrorCode = "privacy_check_unavailable" // 걸린 것이 아니라 검사를 못 했다
+		}
 		w.Header().Set("X-Prism-MCP-Status", "blocked_guardrail")
 		finish()
 		if errors.As(outErr, &blocked) {
