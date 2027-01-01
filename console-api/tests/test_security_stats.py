@@ -244,9 +244,12 @@ def test_질문과_MCP를_함께_세고_나누어_본다(teams, source, sums, to
     ]
 
 
-@pytest.mark.parametrize(("source", "is_checked"), [("question", True), ("mcp", False)])
-def test_MCP에서는_이름을_검사하지_않는다고_알린다(monkeypatch, source, is_checked):
-    monkeypatch.setattr("app.gateway.PII_URL", "http://pii")
+@pytest.mark.parametrize("source", ["question", "mcp"])
+@pytest.mark.parametrize(("url", "is_checked"), [("http://pii", True), ("", False)])
+def test_이름을_찾는_서버가_없으면_검사하지_않는다고_알린다(
+    monkeypatch, source, url, is_checked
+):
+    monkeypatch.setattr("app.gateway.PII_URL", url)
     with connect() as conn:
         made = conn.execute(
             "INSERT INTO guardrail_items (name, built_in, method)"

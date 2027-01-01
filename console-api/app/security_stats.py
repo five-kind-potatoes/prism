@@ -194,10 +194,8 @@ def get_security_stats(
         for row in cur:
             name = LOG_NAMES.get(row["built_in"], row["name"])
             kind = kinds.setdefault(name, Kind(name=name))
-            # 이름, 주소, 기밀을 찾는 서버는 아직 질문에만 쓴다
-            is_off = row["built_in"] in NEED_PII and (
-                source == "mcp" or not gateway.PII_URL
-            )
+            # 이름, 주소, 기밀은 찾는 서버가 연결되어 있어야 검사한다
+            is_off = row["built_in"] in NEED_PII and not gateway.PII_URL
             kind.is_checked |= row["is_checked"] and not is_off
         if source is None:
             cur.execute(JUDGED, period)
