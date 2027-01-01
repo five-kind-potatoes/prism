@@ -1,6 +1,7 @@
 """켜져 있는 서버로 전체 흐름을 확인한다. 가짜 LLM만 써서 비용이 들지 않는다.
 
 실행: python3 e2e/check.py
+서버를 켤 때 PROVIDER_KEY_SECRET이 있어야 한다. 없으면 답변을 암호화할 수 없어 저장한 답변을 다시 쓰지 않는다.
 """
 
 import json
