@@ -140,6 +140,8 @@ export type RequestLog = {
   user_id: string | null
   /** 직원 명단에 있는 이름. 명단에 없으면 null */
   employee: string | null
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   task_name: string | null
   prompt_version: string | null
   model_alias: string
@@ -355,6 +357,39 @@ export type DaySum = Sum & { day: string }
 export type NamedSum = Sum & { name: string | null; team: string | null; employee: string | null; employee_team: string | null }
 export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: NamedSum[]; models: NamedSum[]; users: NamedSum[] }
 
+/** 가드레일에 걸린 질문의 수. requests는 걸리지 않은 것까지 더한 전체다 */
+export type GuardSum = { requests: number; blocked: number; masked: number }
+/** 보안총괄에서 개인정보가 맞는지 판단한 일. wrong은 "개인정보 아님"으로 판단한 것이다 */
+export type Judged = { judged: number; wrong: number }
+/** 콘솔 GET /stats/security의 응답과 이름이 같다. previous는 바로 앞의 같은 날짜 수다 */
+export type SecurityStats = {
+  current: GuardSum & Judged
+  previous: GuardSum & Judged
+  days: (GuardSum & { day: string })[]
+  kinds: (Judged & { name: string; blocked: number; masked: number; logged: number; previous: number; /** 지금 검사하는지 */ is_checked: boolean })[]
+  teams: (GuardSum & { name: string; top_kind: string | null })[]
+}
+
+/** 직원의 질문인지 AI가 부른 MCP 도구인지. 비어 있으면 둘 다다 */
+export type GuardSource = '' | 'question' | 'mcp'
+/** 걸린 질문과 MCP 호출을 고르는 조건. found는 막거나 가린 것이다. 비워 두면 전체다 */
+export type HitFilter = { start: string; end: string; result: 'found' | 'blocked' | 'masked' | 'logged'; kind: string; team: string; source: GuardSource }
+/** 걸린 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다 */
+export type GuardHit = {
+  id: string
+  source: 'question' | 'mcp'
+  at: string
+  user_id: string | null
+  employee: string | null
+  team: string
+  service: string
+  /** MCP에서 부른 도구 */
+  tool: string | null
+  is_blocked: boolean
+  personal_info: Record<string, number> | null
+  logged_info: Record<string, number> | null
+}
+
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
 export type Key = {
   id: number
@@ -476,6 +511,9 @@ export type SecurityReview = {
   can_reopen: boolean
 }
 
+export type RequestSearch = { query: string; kind: string; place: string; start: string; end: string; sort: 'id' | 'service' | 'place' | 'person' | 'model' | 'kind' | 'at'; is_down: boolean; limit: number; offset: number }
+/** 고른 조건에 맞는 요청의 한 쪽. places는 고를 수 있는 부서다 */
+export type RequestPage = { total: number; places: string[]; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -560,8 +598,7 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
-  privacyRequests: (privacy: Privacy, start: string) => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}&privacy=${privacy}&start=${start}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => (value === '' ? [] : [[name, String(value)]])))}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
@@ -589,6 +626,9 @@ export const consoleApi = {
   setDefaultLimit: (teamId: number, limit: string | null) => call<Team>('PUT', `/teams/${teamId}/employee-limit`, { default_user_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
+  securityStats: (start: string, end: string, source: GuardSource) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}${source && `&source=${source}`}`),
+  /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
+  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).filter(([, value]) => value))}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}&limit=500`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),

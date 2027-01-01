@@ -37,7 +37,7 @@ function readDay(text: string): string {
 const textOf = ({ start, end }: Period): Period => ({ start: dots(start), end: dots(end) })
 
 /** 시작일과 종료일을 바로 입력하거나, 달력에서 차례로 눌러 기간을 고른다 */
-export function PeriodPicker({ value, onPick }: { value: Period; onPick: (period: Period) => void }) {
+export function PeriodPicker({ value, onPick, maxDays }: { value: Period; onPick: (period: Period) => void; /** 주면 시작일과 종료일이 모두 있어야 하고 이보다 길게 고를 수 없다 */ maxDays?: number }) {
   const box = useRef<HTMLDivElement>(null)
   const inputs = { start: useRef<HTMLInputElement>(null), end: useRef<HTMLInputElement>(null) }
   const [text, setText] = useState(textOf(value))
@@ -48,7 +48,7 @@ export function PeriodPicker({ value, onPick }: { value: Period; onPick: (period
   useEffect(() => {
     setText(textOf(value))
     setError('')
-  }, [value])
+  }, [value.start, value.end])
   const typed: Period = { start: readDay(text.start), end: readDay(text.end) }
 
   function open(name: keyof Period) {
@@ -56,9 +56,22 @@ export function PeriodPicker({ value, onPick }: { value: Period; onPick: (period
     setMonth((typed[name] || value.end || today()).slice(0, 7))
     setOpen(true)
   }
-  function finish({ start, end }: Period) {
-    // 늦은 날을 먼저 적었으면 바꿔 준다
-    const period = start && end && end < start ? { start: end, end: start } : { start, end }
+  /** 늦은 날을 먼저 적었으면 바꿔 준다 */
+  const inOrder = ({ start, end }: Period): Period => (start && end && end < start ? { start: end, end: start } : { start, end })
+  function limitError(days: Period): string {
+    if (!maxDays) return ''
+    const { start, end } = inOrder(days)
+    if (!start || !end) return '시작일과 종료일 모두 필요'
+    return addDays(start, maxDays - 1) < end ? `최대 ${maxDays}일` : ''
+  }
+  function finish(days: Period) {
+    const period = inOrder(days)
+    const problem = limitError(period)
+    if (problem) {
+      setText(textOf(period))
+      setError(problem)
+      return setOpen(true)
+    }
     if (!isSame(period, value)) onPick(period)
     setText(textOf(period))
     setError('')
@@ -99,7 +112,7 @@ export function PeriodPicker({ value, onPick }: { value: Period; onPick: (period
   function leave(event: FocusEvent) {
     if (box.current?.contains(event.relatedTarget)) return
     const isGood = (['start', 'end'] as const).every((name) => text[name].trim() === '' || (typed[name] !== '' && typed[name] <= today()))
-    finish(isGood ? typed : value)
+    finish(isGood && !limitError(typed) ? typed : value)
   }
   useEffect(() => {
     if (!isOpen) return
@@ -157,7 +170,7 @@ export function PeriodPicker({ value, onPick }: { value: Period; onPick: (period
       {isOpen && (
         <div className="period-panel" role="group" aria-label="기간 선택">
           <div className="period-quick">
-            {QUICK.map(([name, period]) => (
+            {QUICK.filter(([, period]) => !limitError(period())).map(([name, period]) => (
               <button key={name} type="button" aria-pressed={isSame(period(), typed)} onClick={() => finish(period())}>
                 {name}
               </button>

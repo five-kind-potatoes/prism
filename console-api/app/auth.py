@@ -162,8 +162,12 @@ NEEDED: dict[tuple[str, str], str] = {
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
     ("PUT", "/teams/{team_id}/tool-login"): "key.edit",
     ("GET", "/requests"): "record.view",
+    ("GET", "/requests/search"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
+    # 보안 관리자는 사용량을 볼 수 없으므로 통계 권한과 나눈다
+    ("GET", "/stats/security"): "security_record.view",
+    ("GET", "/stats/security/requests"): "security_record.view",
 }
 
 # 주소에 팀 번호가 없지만, AllowedTeams로 볼 수 있는 팀만 골라 보내는 주소.
@@ -178,6 +182,7 @@ FILTERED = {
     "/key-owners",
     "/keys",
     "/requests",
+    "/requests/search",
     "/requests/{request_id}",
     "/stats/usage",
 }

@@ -1,7 +1,7 @@
 import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, ShieldCheck, Wallet } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
-import { dayLabel, dayOf, daysSince, exactTime, timeLabel } from './format'
+import { dayLabel, dayOf, exactTime, shortTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, isAdmin } from './login'
@@ -147,14 +147,22 @@ function KindTag({ kind }: { kind: string }) {
     </span>
   )
 }
-/** 칸 너비가 늘 같도록 오래된 날짜는 짧게 적는다. 예: 오늘 14:37, 2026.12.30 22:38 */
-const shortTime = (at: string) => (daysSince(at) < 2 ? timeLabel(at) : exactTime(at).slice(0, 16).replaceAll('-', '.'))
 const Nothing = () => <span className="muted">-</span>
 
 const COLUMNS: Column<Row>[] = [
   { name: '분류', value: (row) => row.kind, show: (row) => <KindTag kind={row.kind} /> },
   { name: '작업자', value: (row) => row.by, show: (row) => row.by },
-  { name: '작업', value: (row) => row.label, show: (row) => <b>{row.label}</b> },
+  {
+    name: '작업',
+    value: (row) => row.label,
+    show: (row) => (
+      <>
+        <b>{row.label}</b>
+        {/* 창이 좁아 결과 칸이 숨었을 때만 보인다 */}
+        {row.failure && <span className="small over action-failed">실패</span>}
+      </>
+    ),
+  },
   { name: '대상', value: (row) => row.target, show: (row) => (row.target ? <span className="two-lines">{row.target}</span> : <Nothing />) },
   { name: '내용', value: (row) => row.summary || null, show: (row) => (row.summary ? <span className="two-lines">{row.summary}</span> : <Nothing />) },
   {
@@ -202,7 +210,7 @@ export function ActionPage({ first }: { first: string }) {
       </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {shown && (
-        <div ref={listRef} className="action-list">
+        <div ref={listRef} className="action-list by-action">
           {shown.length > 0 ? (
             <SortTable key={[kind, team, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
           ) : (

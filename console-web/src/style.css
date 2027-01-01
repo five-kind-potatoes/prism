@@ -950,6 +950,9 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .action-kind { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .action-list tbody th { font-weight: 400; }
 .action-list .usage-table { margin-top: 0; }
+.action-failed { display: none; margin-left: 8px; }
+.action-tabs { margin-bottom: 16px; }
+.action-tabs + .card { --tabs: 52px; }
 /* 기간을 고르는 칸과 달력 */
 .period { position: relative; flex: none; }
 .period-field { padding-left: 4px; }
@@ -997,38 +1000,75 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 @media (min-width: 761px) {
   .action-list td:last-child { white-space: nowrap; }
   /* 스크롤하지 않고 들어가는 만큼만 보인다(ActionPage의 ROW, REST). 너비와 높이를 고정해 쪽을 넘겨도 칸과 틀이 움직이지 않는다 */
-  .action-list { display: flex; flex-direction: column; height: max(312px, calc(100dvh - 274px)); }
+  .action-list { display: flex; flex-direction: column; height: max(312px, calc(100dvh - 274px - var(--tabs, 0px))); }
   .action-list .usage-table { table-layout: fixed; }
   .action-list .usage-table tbody :is(th, td) { height: 52px; padding-block: 0; }
-  .action-list thead th:nth-child(1) { width: 104px; }
-  .action-list thead th:nth-child(2) { width: 80px; }
-  .action-list thead th:nth-child(3) { width: 208px; }
-  .action-list thead th:nth-child(5) { width: 24%; }
-  .action-list thead th:nth-child(6) { width: 136px; }
-  .action-list thead th:nth-child(7) { width: 144px; }
+  .by-action thead th:nth-child(1) { width: 104px; }
+  .by-action thead th:nth-child(2) { width: 80px; }
+  .by-action thead th:nth-child(3) { width: 208px; }
+  .by-action thead th:nth-child(5) { width: 24%; }
+  .by-action thead th:nth-child(6) { width: 136px; }
+  .by-action thead th:nth-child(7) { width: 144px; }
+  .by-request thead th:nth-child(1) { width: 96px; }
+  .by-request thead th:nth-child(2) { width: 96px; }
+  .by-request thead th:nth-child(3) { width: 136px; }
+  .by-request thead th:nth-child(6) { width: 208px; }
+  .by-request thead th:nth-child(7) { width: 144px; }
+  .by-hit thead th:nth-child(1) { width: 80px; }
+  .by-hit thead th:nth-child(2) { width: 96px; }
+  .by-hit thead th:nth-child(3) { width: 136px; }
+  .by-hit thead th:nth-child(5) { width: 88px; }
+  .by-hit thead th:nth-child(7) { width: 144px; }
   /* 두 줄까지만 보이고 나머지는 눌러서 본다 */
   .action-list .two-lines { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-list .table-pages { margin-top: auto; }
+}
+/* 탐지 내역은 드롭다운이 많아 칸을 줄이고, 일찍 두 줄이 된다 */
+@media (min-width: 1276px) {
+  .card:has(> .by-hit) .action-filters > select { width: clamp(112px, 100vw - 1168px, 128px); }
+}
+@media (min-width: 761px) and (max-width: 1275px) {
+  .card:has(> .by-hit) .action-filters > select { flex: 1 1 96px; width: 96px; }
+  .card:has(> .by-hit) .action-filters { flex-wrap: wrap; }
+  .card:has(> .by-hit) .action-search { flex-basis: 100%; }
+  .by-hit { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
 }
 @media (min-width: 761px) and (max-width: 1160px) {
   .action-filters { flex-wrap: wrap; }
   .action-search { flex-basis: 100%; }
   .action-filters:has(> .primary) .action-search { flex-basis: 50%; }
-  .action-list { height: max(312px, calc(100dvh - 322px)); }
+  .action-list { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
 }
 @media (min-width: 761px) and (max-width: 910px) {
   .action-filters > select { flex: 1; }
-  .action-list { height: max(312px, calc(100dvh - 370px)); }
+  .action-list { height: max(312px, calc(100dvh - 370px - var(--tabs, 0px))); }
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  .action-list.by-hit { height: max(312px, calc(100dvh - 370px - var(--tabs, 0px))); }
 }
 /* 창이 좁으면 옆으로 밀지 않고 덜 중요한 칸부터 뺀다. 뺀 내용은 줄을 누르면 보인다 */
 @media (min-width: 761px) and (max-width: 1400px) {
-  .action-list :is(th, td):nth-child(5) { display: none; }
+  .by-action :is(th, td):nth-child(5) { display: none; }
+  .by-request :is(th, td):nth-child(1) { display: none; }
 }
 @media (min-width: 761px) and (max-width: 1140px) {
-  .action-list :is(th, td):is(:nth-child(2), :nth-child(6)) { display: none; }
+  .by-action :is(th, td):is(:nth-child(2), :nth-child(6)) { display: none; }
+  .action-failed { display: inline; }
+  .by-request :is(th, td):nth-child(5) { display: none; }
+  .by-request thead th:nth-child(6) { width: 176px; }
+  .by-hit :is(th, td):nth-child(1) { display: none; }
 }
 @media (min-width: 761px) and (max-width: 940px) {
-  .action-list :is(th, td):nth-child(1) { display: none; }
+  .by-action :is(th, td):nth-child(1) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1020px) {
+  :is(.by-request, .by-hit) :is(th, td):nth-child(3) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 860px) {
+  .by-request thead th:nth-child(2) { width: 80px; }
+  .by-request thead th:nth-child(6) { width: 136px; }
+  :is(.by-request, .by-hit) thead th:nth-child(7) { width: 128px; }
+  .by-hit :is(th, td):nth-child(4) { display: none; }
 }
 
 /* 정책관리 */

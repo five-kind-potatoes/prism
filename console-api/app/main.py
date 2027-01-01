@@ -21,6 +21,7 @@ from app import (
     roster,
     security,
     security_exceptions,
+    security_stats,
     services,
     stats,
     teams,
@@ -58,6 +59,7 @@ app.include_router(security_exceptions.my_router)
 app.include_router(security_exceptions.router)
 app.include_router(requests.router)
 app.include_router(stats.router)
+app.include_router(security_stats.router)
 
 
 @app.exception_handler(psycopg.OperationalError)
