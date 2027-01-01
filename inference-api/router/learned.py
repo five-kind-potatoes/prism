@@ -91,3 +91,14 @@ class LearnedRouter:
         """0~1. 높을수록 저비용 모델로 충분할 가능성이 크다."""
         x = (features(text.strip()[:MAX_CHARS]) - self.mean) / self.scale
         return float(1 / (1 + np.exp(-(self.weights @ x + self.intercept))))
+
+    def factors(self, text: str) -> dict[str, float]:
+        """점수를 움직인 특징과 그 크기. 양수는 저비용 쪽, 음수는 고성능 쪽이다.
+
+        글에 있는 특징만 담는다. 길이는 모든 글에 있으므로 보통 길이보다 길거나 짧은 만큼만 센다.
+        특징의 이름과 크기뿐이라 질문 내용은 들어 있지 않다.
+        """
+        base = np.zeros(len(FEATURES))
+        base[FEATURES.index("글 길이")] = self.mean[FEATURES.index("글 길이")]
+        moved = self.weights * (features(text.strip()[:MAX_CHARS]) - base) / self.scale
+        return {name: round(float(v), 2) for name, v in zip(FEATURES, moved, strict=True) if abs(v) >= 0.01}

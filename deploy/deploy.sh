@@ -23,9 +23,12 @@ optional() {
 }
 LOCAL_LLM_URL=$(optional LOCAL_LLM_URL)
 [[ -n "$LOCAL_LLM_URL" ]] || echo "== /prism/LOCAL_LLM_URL이 없어 사내 LLM 없이 배포합니다"
+# 콘솔이 게이트웨이를 부를 때 쓰는 Prism 키. 콘솔에서 발급해 넣는다
+CONSOLE_PRISM_KEY=$(optional CONSOLE_PRISM_KEY)
+[[ -n "$CONSOLE_PRISM_KEY" ]] || echo "== /prism/CONSOLE_PRISM_KEY가 없어 가드레일의 문장 시험과 AI 추천을 쓸 수 없습니다"
 # 보안 모델의 스위치. 모델을 둔 S3 폴더(s3://버킷/폴더)를 적으면 켜지고, 지우고 다시 배포하면 꺼진다
 SECURITY_MODEL_S3=$(optional SECURITY_MODEL_S3)
-export DATABASE_URL REDIS_URL PROVIDER_KEY_SECRET ADMIN_TOKEN LOCAL_LLM_URL
+export DATABASE_URL REDIS_URL PROVIDER_KEY_SECRET ADMIN_TOKEN LOCAL_LLM_URL CONSOLE_PRISM_KEY
 
 REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
 export REGISTRY

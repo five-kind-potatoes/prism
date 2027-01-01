@@ -15,9 +15,14 @@ func saveTo(logs chan requestLog) saveLog {
 }
 
 func chatDirectly(g *gateway, c caller, body string) *httptest.ResponseRecorder {
+	return streamDirectly(context.Background(), g, c, body)
+}
+
+// streamDirectly는 ctx를 취소해 서비스가 도중에 연결을 끊은 것처럼 만들 수 있다.
+func streamDirectly(ctx context.Context, g *gateway, c caller, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
 	w := httptest.NewRecorder()
-	g.chat(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+	g.chat(w, r.WithContext(context.WithValue(ctx, callerKey{}, c)))
 	return w
 }
 

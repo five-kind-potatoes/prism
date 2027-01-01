@@ -13,7 +13,7 @@ export const ON_LIMIT: Record<Team['on_limit'], [label: string, note: string]> =
 
 const PAYER: Record<Service['billed_to'], [label: string, note: string]> = {
   owner_team: ['운영하는 팀', '누가 질문해도 이 서비스를 운영하는 팀의 예산에서 나가요.'],
-  user_team: ['질문한 직원의 팀', '질문한 직원이 속한 팀의 예산에서 나가고, 직원 한도에도 들어가요. 사번이 없거나 직원 명단에 없는 사람의 요청은 거절해요.'],
+  user_team: ['질문한 직원의 팀', '질문한 직원이 속한 팀의 예산에서 나가고, 직원 한도에도 들어가요. 사번이 없거나 직원 명단에 없는 사람의 요청은 거절해요. 서버가 로그인을 확인하고 사번을 넣는 서비스에만 켜세요.'],
 }
 /** 위에 있는 예산이 얼마나 남았는지. 이 금액만 올려서는 더 쓸 수 없다는 것을 정하기 전에 알려준다 */
 const AboveNote = ({ above }: { above: Left }) =>

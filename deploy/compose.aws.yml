@@ -54,6 +54,8 @@ services:
       ROUTER_URL: http://inference-api:8000   # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
       ROUTER_USE_LEARNED: "true"
       PII_URL: ${PII_URL:-}
+      GATEWAY_URL: http://gateway-api:8000   # 가드레일의 문장 시험과 AI 추천이 쓴다
+      CONSOLE_PRISM_KEY: ${CONSOLE_PRISM_KEY:-}   # 비어 있으면 두 기능만 쓸 수 없다
     ports: ["8001:8000"]
 
   # prism-auto 요청을 prism-fast와 prism-smart 중 어디로 보낼지 고르는 난이도 라우터. 보안 모델도 함께 돌린다. 밖에서는 접속할 수 없다

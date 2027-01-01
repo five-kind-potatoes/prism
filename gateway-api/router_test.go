@@ -177,11 +177,14 @@ func TestAutoRoutingFallsBackToSmartWhenRouterFails(t *testing.T) {
 	if got := rec.Header().Get("X-Prism-Routed-Alias"); got != "prism-smart" {
 		t.Fatalf("폴백 별칭은 prism-smart여야 함, 실제 %q", got)
 	}
-	if got := rec.Header().Get("X-Prism-Route-Reason"); got != "router_fallback" {
-		t.Fatalf("폴백 사유는 router_fallback이어야 함, 실제 %q", got)
+	if got := rec.Header().Get("X-Prism-Route-Reason"); got != "router_timeout" {
+		t.Fatalf("폴백 사유는 router_timeout이어야 함, 실제 %q", got)
 	}
-	if logged.Requested != "prism-auto" || logged.Alias != "prism-smart" || logged.RouteReason != "router_fallback" {
+	if logged.Requested != "prism-auto" || logged.Alias != "prism-smart" || logged.RouteReason != "router_timeout" {
 		t.Errorf("폴백이 기록되지 않음: %+v", logged)
+	}
+	if logged.Route == nil || logged.Route.Picked != "prism-smart" || logged.Route.Took < 30*time.Millisecond {
+		t.Errorf("판단에 걸린 시간이 기록되지 않음: %+v", logged.Route)
 	}
 }
 

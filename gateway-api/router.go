@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -33,6 +34,13 @@ type routeDecision struct {
 	Judged       string  // 라우터가 고른 별칭. 기록만 할 때는 실제로 보낸 Alias와 다를 수 있다
 	LearnedAlias string  // 학습한 라우터가 고른 별칭. 참고용
 	LearnedScore float64 // 높을수록 저비용 모델로 충분할 가능성이 크다
+
+	// 아래는 라우팅 기록(route_logs)에 남기는 판단 근거다. 질문 내용은 담지 않는다
+	Picked    string             // 라우터와 설정이 고른 별칭. 키의 권한이나 공급사 때문에 실제로 보낸 Alias와 다를 수 있다
+	Threshold *float64           // 저비용으로 보낸 기준값. 점수가 이 값 이상이면 저비용이다
+	Factors   map[string]float64 // 점수를 움직인 특징과 크기. 양수는 저비용 쪽이다
+	Version   string             // 학습한 라우터의 버전
+	Took      time.Duration      // 판단에 걸린 시간
 }
 
 // routeModel은 질문을 보고 저비용(prism-fast)과 고성능(prism-smart) 중 하나를 고른다.
@@ -58,11 +66,14 @@ func (g *gateway) chooseAlias(ctx context.Context, req chatRequest) routeDecisio
 	if g.pickAlias == nil {
 		return routeDecision{
 			Alias:      defaultSmartAlias,
+			Picked:     defaultSmartAlias,
 			Difficulty: "hard",
 			Reason:     "router_unconfigured",
 		}
 	}
+	start := time.Now()
 	decision := g.pickAlias(ctx, req)
+	decision.Took = time.Since(start)
 	if decision.Alias == "" {
 		decision.Alias = defaultSmartAlias
 		decision.Difficulty = "hard"
@@ -70,6 +81,7 @@ func (g *gateway) chooseAlias(ctx context.Context, req chatRequest) routeDecisio
 			decision.Reason = "router_fallback"
 		}
 	}
+	decision.Picked = decision.Alias
 	return decision
 }
 
@@ -182,6 +194,9 @@ func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *ht
 		resp, err := client.Do(httpReq)
 		if err != nil {
 			log.Printf("라우터 호출 실패, 고성능 모델(%s)로 폴백합니다: %v", smartAlias, err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				return fallback("router_timeout")
+			}
 			return fallback("router_fallback")
 		}
 		defer resp.Body.Close()
@@ -202,8 +217,11 @@ func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *ht
 			PFast      float64 `json:"p_fast"`
 			Reason     string  `json:"reason"`
 
-			LearnedAlias string  `json:"learned_alias"`
-			LearnedScore float64 `json:"learned_score"`
+			LearnedAlias string             `json:"learned_alias"`
+			LearnedScore float64            `json:"learned_score"`
+			Threshold    *float64           `json:"learned_threshold"`
+			Factors      map[string]float64 `json:"learned_factors"`
+			Version      string             `json:"learned_version"`
 		}
 		if err := json.Unmarshal(raw, &parsed); err != nil || !validLabel(parsed.Alias) || parsed.Alias == "" {
 			return fallback("router_fallback")
@@ -222,6 +240,9 @@ func newHTTPRouter(baseURL, smartAlias string, timeout time.Duration, client *ht
 			Judged:       parsed.Alias,
 			LearnedAlias: parsed.LearnedAlias,
 			LearnedScore: parsed.LearnedScore,
+			Threshold:    parsed.Threshold,
+			Factors:      parsed.Factors,
+			Version:      parsed.Version,
 		}
 	}
 }

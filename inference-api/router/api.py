@@ -35,6 +35,8 @@ class RouteResponse(BaseModel):
     learned_alias: str | None = None
     learned_score: float | None = None
     learned_version: str | None = None
+    learned_threshold: float | None = None  # 점수가 이 값 이상이면 저비용
+    learned_factors: dict[str, float] | None = None  # 점수를 움직인 특징. 양수는 저비용 쪽
 
 
 api = APIRouter()
@@ -68,6 +70,8 @@ def route(body: RouteRequest, request: Request) -> RouteResponse:
             "learned_alias": r.fast_alias if score >= model.threshold else r.smart_alias,
             "learned_score": round(score, 4),
             "learned_version": model.version,
+            "learned_threshold": model.threshold,
+            "learned_factors": model.factors(body.query),
         }
     decision = r.route(
         body.query,
