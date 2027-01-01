@@ -53,7 +53,7 @@ export type Item = {
 /** 가드레일에 담은 항목. 처리는 가드레일마다 정한다 */
 export type Member = Item & { act: Act }
 type Ready = Record<BuiltIn, [body: string, rule: string, act: Act, name: string, category: Category]>
-/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리, 이름, 카테고리. 이름은 서버의 BUILT_IN_NAMES와 같다. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있고, 이름과 주소, 기밀 질문은 pii-api의 모델이 찾는다 */
+/** 기본 제공 항목의 예시와 설명, 처음 담을 때의 처리, 이름, 카테고리. 이름은 서버의 BUILT_IN_NAMES와 같다. 찾는 코드는 게이트웨이(numbers.go, keys.go, sensitive.go, password.go)에 있고, 이름과 주소, 기밀 질문은 router-api의 모델이 찾는다 */
 const READY: Ready = {
   rrn: [
     '900101-1234567, 외국인등록번호 포함',

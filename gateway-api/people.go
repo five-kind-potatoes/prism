@@ -19,7 +19,7 @@ const (
 	kindAddress = "주소"
 )
 
-// peopleKinds는 pii-api가 쓰는 종류와 검사 항목 이름의 짝이다.
+// peopleKinds는 router-api가 쓰는 종류와 검사 항목 이름의 짝이다.
 var peopleKinds = map[string]string{"name": kindName, "address": kindAddress}
 
 // peopleTimeout은 모델의 답을 기다리는 시간이다. 짧은 질문은 0.1초도 걸리지 않고, 긴 문서를 붙이면 몇 초 걸린다.
@@ -28,8 +28,8 @@ const peopleTimeout = 10 * time.Second
 // findPeople은 글마다 이름과 주소의 자리를 찾는다. 테스트에서는 가짜 함수를 넣는다.
 type findPeople func(ctx context.Context, texts []string) ([][]foundNumber, error)
 
-// newPeopleFinder는 pii-api에 묻는다. 답을 받지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
-// 주소가 비어 있으면 pii-api를 두지 않은 곳이라 nil이고, 이름과 주소를 검사하지 않는다. 콘솔은 사용 안 함으로 보여준다.
+// newPeopleFinder는 router-api에 묻는다. 답을 받지 못하면 오류를 돌려줘 요청이 나가지 않게 한다.
+// 주소가 비어 있으면 보안 모델을 두지 않은 곳이라 nil이고, 이름과 주소를 검사하지 않는다. 콘솔은 사용 안 함으로 보여준다.
 func newPeopleFinder(baseURL string) findPeople {
 	if baseURL == "" {
 		return nil
@@ -52,7 +52,7 @@ func newPeopleFinder(baseURL string) findPeople {
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-			return nil, fmt.Errorf("pii-api 응답 %d", resp.StatusCode)
+			return nil, fmt.Errorf("router-api 응답 %d", resp.StatusCode)
 		}
 		var answer struct {
 			Found [][]struct {
@@ -64,7 +64,7 @@ func newPeopleFinder(baseURL string) findPeople {
 			return nil, err
 		}
 		if len(answer.Found) != len(texts) {
-			return nil, errors.New("pii-api가 답한 글의 수가 다름")
+			return nil, errors.New("router-api가 답한 글의 수가 다름")
 		}
 		found := make([][]foundNumber, len(texts))
 		for i, spans := range answer.Found {
@@ -72,7 +72,7 @@ func newPeopleFinder(baseURL string) findPeople {
 			for _, s := range spans {
 				kind := peopleKinds[s.Kind]
 				if kind == "" || s.Start < last || s.End <= s.Start || s.End > len(texts[i]) {
-					return nil, errors.New("pii-api의 답이 올바르지 않음")
+					return nil, errors.New("router-api의 답이 올바르지 않음")
 				}
 				found[i] = append(found[i], foundNumber{Kind: kind, Start: s.Start, End: s.End})
 				last = s.End

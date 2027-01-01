@@ -22,4 +22,4 @@ push gateway-api gateway-api
 push console-api console-api
 push fake-llm fake-llm
 push console-web . --file console-web/Dockerfile --build-arg "PRISM_GATEWAY_URL=${PRISM_GATEWAY_URL:-https://api.prism-gateway.site}" --build-arg "PRISM_CONSOLE_URL=${PRISM_CONSOLE_URL:-https://console.prism-gateway.site}"
-push router-api router-api
+push router-api inference-api   # 난이도 라우터와 보안 모델. ECR 저장소 이름은 처음 만든 router-api 그대로 쓴다

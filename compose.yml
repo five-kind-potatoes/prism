@@ -42,7 +42,7 @@ services:
       CHAT_URL: http://localhost:3000
       # 가드레일의 문장 시험과 AI 추천이 쓴다. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       GATEWAY_URL: http://gateway:80
-      PII_URL: http://pii-api:8000   # 켜져 있을 때만 이름, 주소, 기밀 질문을 가드레일에 담을 수 있다. gateway-api와 같은 값이어야 한다
+      PII_URL: http://router-api:8000   # 켜져 있을 때만 이름, 주소, 기밀 질문을 가드레일에 담을 수 있다. gateway-api와 같은 값이어야 한다
       CONSOLE_PRISM_KEY: ${CONSOLE_PRISM_KEY:-prism-local-console}
       # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
       ROUTER_URL: http://router-api:8000
@@ -109,7 +109,7 @@ services:
       ROUTER_TIMEOUT_MS: ${ROUTER_TIMEOUT_MS:-200}
       ROUTER_RECORD_ONLY: ${ROUTER_RECORD_ONLY:-}   # true면 라우터의 판단은 기록만 하고 모두 prism-smart로 보낸다
       ROUTER_USE_LEARNED: ${ROUTER_USE_LEARNED:-}   # true면 학습한 라우터의 판단대로 보낸다
-      PII_URL: http://pii-api:8000   # 가드레일에 이름, 주소, 기밀 질문을 담았을 때만 부른다. 비어 있으면 세 가지를 검사하지 않는다
+      PII_URL: http://router-api:8000   # 가드레일에 이름, 주소, 기밀 질문을 담았을 때만 부른다. 비어 있으면 세 가지를 검사하지 않는다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}
@@ -117,38 +117,24 @@ services:
       redis: {condition: service_healthy}
 
   # 질문 난이도에 따라 prism-fast / prism-smart를 고르는 경량 ONNX 임베딩 라우터
+  # 코드는 inference-api 폴더에 있다. 서비스 이름은 AWS에서 이미 쓰고 있어 router-api로 둔다
+  # 보안 모델(이름, 주소, 기밀 질문)도 여기서 함께 돌린다. 따로 띄우는 것보다 메모리를 적게 쓴다
+  # 모델 파일(model.onnx, tokenizer.json, words.json, labels.json, fields.json, chars.txt)은 저장소에 없어 따로 받아
+  # inference-api/pii/files에 둔다. 다른 폴더에 두었으면 .env의 PII_MODEL_DIR에 적는다. 파일이 없어도 라우터는 켜지고, 콘솔에서 세 항목을 가드레일에 담을 수만 없다
+  # 이름이나 주소를 담은 뒤에 모델이 꺼지면 검사하지 못한 질문이 나가지 않게 모든 질문을 막는다. 기밀은 기록만 해 막지 않는다
   router-api:
-    build: ./router-api
+    build: ./inference-api
     environment:
       ROUTER_FAST_ALIAS: prism-fast
       ROUTER_SMART_ALIAS: prism-smart
       ROUTER_THREADS: 4
+    volumes: ["${PII_MODEL_DIR:-./inference-api/pii/files}:/security-model:ro"]
     ports: ["127.0.0.1:8004:8000"]
 
   # docker compose run --rm --build router-test 로 실행할 때만 켜진다
   router-test:
     profiles: [test]
-    build: {context: ./router-api, target: test}
-
-  # 글에서 이름과 주소를 찾는 모델. 모델 파일(model.onnx, tokenizer.json)은 저장소에 없어 따로 받아야 한다
-  # .env에 COMPOSE_PROFILES=pii와 PII_MODEL_DIR(파일이 있는 폴더)를 적으면 함께 켜진다
-  # 처음에는 가드레일에 담겨 있지 않아 켜지 않아도 질문이 막히지 않고, 꺼져 있으면 콘솔에서 담을 수 없다
-  # 담은 뒤에 꺼지면 검사하지 못한 질문이 나가지 않게 모든 질문을 막는다
-  # 기밀 질문의 점수도 매긴다. 모델 파일(model.onnx, tokenizer.json, words.json)이 있는 폴더를 CONFIDENTIAL_MODEL_DIR에 적는다
-  # 이 점수는 기록만 하므로 파일이 없거나 꺼져 있어도 질문을 막지 않는다
-  pii-api:
-    profiles: [pii]
-    build: ./pii-api
-    environment:
-      PII_THREADS: 4
-    volumes:
-      - ${PII_MODEL_DIR:-./pii-api/model}:/model:ro
-      - ${CONFIDENTIAL_MODEL_DIR:-./pii-api/confidential-model}:/confidential:ro
-
-  # docker compose run --rm --build pii-test 로 실행할 때만 켜진다. 모델 파일이 없어도 된다
-  pii-test:
-    profiles: [test]
-    build: {context: ./pii-api, target: test}
+    build: {context: ./inference-api, target: test}
 
   # 두 gateway-api의 입구. 살아 있는 서버로 요청을 보낸다. AWS에서는 ALB가 이 일을 한다
   gateway:
