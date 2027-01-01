@@ -310,6 +310,10 @@ export function ItemForm({
   const { trial, error: trialError } = useTrial([{ ...g, act: 'block' }], bad || g.how === 'ai' ? '' : sentence)
   const hits = trial?.result.parts.filter(({ item }) => item !== null).length ?? 0
   async function recommend() {
+    if (!g.name.trim()) {
+      setError('대상 이름 입력 필요')
+      return document.getElementById('rail-name')?.focus()
+    }
     setError('')
     setIsWriting(true)
     await consoleApi.suggestItem(g.name.trim()).then(
@@ -385,7 +389,7 @@ export function ItemForm({
                     {BODY[g.how][0]}
                   </label>
                   {g.how === 'ai' && (
-                    <button type="button" disabled={!g.name.trim() || isWriting} onClick={() => void recommend()}>
+                    <button type="button" disabled={isWriting} onClick={() => void recommend()}>
                       <Sparkles size={16} aria-hidden /> {isWriting ? '작성 중' : 'AI 자동추천'}
                     </button>
                   )}
