@@ -274,7 +274,7 @@ export function DeleteDialog({
 const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', prompt: PROMPT, week: 0 }
 const BODY: Record<How, [label: string, hint: string]> = {
   shape: ['번호 예시', 'AB-12345'],
-  word: ['단어 (쉼표나 줄바꿈으로 구분)', '한빛상사, 인수합병'],
+  word: ['단어 (쉼표나 줄바꿈으로 구분)', ''],
   regex: ['정규식', 'PRJ-[0-9]{4}'],
   ai: ['판단 기준', '채용 합격 여부를 묻는 질문'],
 }
