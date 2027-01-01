@@ -33,7 +33,7 @@ services:
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. 실제 사용자를 받기 전에 지운다
       LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}   # GPU 서버의 vLLM 주소. 비어 있으면 사내 LLM을 쓰지 않는다
-      ROUTER_URL: http://router-api:8000   # prism-auto의 난이도를 묻는 곳. 답이 없으면 prism-smart로 보낸다
+      ROUTER_URL: http://inference-api:8000   # prism-auto의 난이도를 묻는 곳. 답이 없으면 prism-smart로 보낸다
       PII_URL: ${PII_URL:-}   # 비어 있으면 이름, 주소, 기밀 질문을 검사하지 않는다
       ROUTER_USE_LEARNED: "true"   # 학습한 라우터의 판단대로 보낸다. ROUTER_RECORD_ONLY: "true"를 넣으면 다시 모두 prism-smart로 간다
     ports: ["8002:8000"]
@@ -51,15 +51,15 @@ services:
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET}   # gateway-api와 같은 값이어야 한다
       CONSOLE_URL: https://console.prism-gateway.site   # 회사 로그인(SSO)을 마치고 돌아올 주소
       CHAT_URL: https://ai.junglecompany.site   # 시연용 챗봇의 주소. 챗봇은 deploy/demo로 따로 배포한다
-      ROUTER_URL: http://router-api:8000   # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
+      ROUTER_URL: http://inference-api:8000   # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
       ROUTER_USE_LEARNED: "true"
       PII_URL: ${PII_URL:-}
     ports: ["8001:8000"]
 
   # prism-auto 요청을 prism-fast와 prism-smart 중 어디로 보낼지 고르는 난이도 라우터. 보안 모델도 함께 돌린다. 밖에서는 접속할 수 없다
-  router-api:
+  inference-api:
     <<: *common
-    image: ${REGISTRY}/prism/router-api:${TAG}
+    image: ${REGISTRY}/prism/inference-api:${TAG}
     environment:
       ROUTER_THREADS: 2   # 같은 서버의 게이트웨이가 CPU를 쓸 수 있게 로컬(4)보다 적게 쓴다
     volumes: ["./models/${SECURITY_MODEL:-none}:/security-model:ro"]

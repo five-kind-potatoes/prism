@@ -55,7 +55,7 @@ BUILT_IN_NAMES: dict[str, str] = {
     "address": "주소",
     "confidential": "기밀 질문",
 }
-# router-api의 보안 모델이 찾는 항목
+# inference-api의 보안 모델이 찾는 항목
 NEED_PII = ("name", "address", "confidential")
 # request_logs.personal_info에는 게이트웨이가 정한 이름으로 남는다. 키만 이름이 다르다
 LOG_NAMES = BUILT_IN_NAMES | {"key": "API 키"}
