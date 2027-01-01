@@ -99,3 +99,112 @@ def test_없는_요청은_404를_보낸다():
 def test_관리자만_볼_수_있다():
     assert TestClient(app).get("/requests").status_code == 401
     assert TestClient(app).get(f"/requests/{uuid.uuid4()}").status_code == 401
+
+
+def add(team, key, **values):
+    """request_log과 같은 팀에 요청을 하나 더 넣는다."""
+    row = {
+        "id": str(uuid.uuid4()),
+        "team_id": team["id"],
+        "api_key_id": key,
+        "model_alias": "prism-fast",
+        "is_streaming": False,
+        "status_code": 200,
+        "latency_ms": 10,
+    } | values
+    with connect() as conn:
+        conn.execute(
+            f"INSERT INTO request_logs ({', '.join(row)})"
+            f" VALUES ({', '.join(['%s'] * len(row))})",
+            list(row.values()),
+        )
+    return row["id"]
+
+
+@pytest.fixture
+def many_logs(request_log):
+    """가린 요청 하나(request_log)에 여러 결과의 요청을 더한다."""
+    team = request_log["team"]
+    with connect() as conn:
+        key = conn.execute(
+            "SELECT api_key_id FROM request_logs WHERE id = %s", (request_log["id"],)
+        ).fetchone()[0]
+    korea = ZoneInfo("Asia/Seoul")
+    made = {
+        "가림": request_log["id"],
+        "자정 앞": add(
+            team, key, created_at=datetime(2020, 1, 1, 23, 59, tzinfo=korea)
+        ),
+        "자정 뒤": add(
+            team,
+            key,
+            created_at=datetime(2020, 1, 2, 0, 0, tzinfo=korea),
+            attempts=2,
+            personal_info='{"이메일": 1}',
+            provider_model="Model-B",
+        ),
+        "막음": add(
+            team,
+            key,
+            created_at=datetime(2020, 1, 3, tzinfo=korea),
+            error_code="personal_info_blocked",
+            personal_info='{"이메일": 1}',
+            provider_model="model-a",
+        ),
+        "공급사 오류": add(
+            team,
+            key,
+            created_at=datetime(2020, 1, 4, tzinfo=korea),
+            error_code="provider_timeout",
+            personal_info='{"이메일": 1}',
+        ),
+    }
+
+    def search(**params):
+        found = client.get(
+            "/requests/search", params={"place": team["name"], "limit": 100} | params
+        ).json()
+        names = {request_id: name for name, request_id in made.items()}
+        return [names[r["id"]] for r in found["requests"]], found
+
+    return team["name"], search
+
+
+def test_모든_요청에서_결과와_날짜로_찾는다(many_logs):
+    team, search = many_logs
+    names, found = search()
+    assert names == ["가림", "공급사 오류", "막음", "자정 뒤", "자정 앞"]
+    assert found["total"] == 5
+    assert team in found["places"]
+    picked = {
+        "개인정보 마스킹": ["가림", "공급사 오류", "자정 뒤"],
+        "개인정보 차단": ["막음"],
+        "응답 실패": ["공급사 오류"],
+        "응답 완료": ["자정 앞"],
+        "재시도 후 응답": ["자정 뒤"],
+        "기타": [],
+    }
+    for kind, expected in picked.items():
+        names, found = search(kind=kind)
+        assert (names, found["total"]) == (expected, len(expected))
+
+    assert search(start="2020-01-02", end="2020-01-03")[0] == ["막음", "자정 뒤"]
+    assert search(end="2020-01-01")[0] == ["자정 앞"]
+    assert search(end="9999-12-31")[1]["total"] == 5
+
+
+def test_모든_요청을_정렬해_한_쪽씩_준다(many_logs):
+    _, search = many_logs
+    names, found = search(limit=2, offset=2)
+    assert (names, found["total"]) == (["막음", "자정 뒤"], 5)
+    # 모델을 부르지 않은 요청은 어느 쪽으로 정렬해도 맨 뒤다
+    assert search(sort="model", is_down=False)[0][:2] == ["막음", "자정 뒤"]
+    assert search(sort="model")[0][:2] == ["자정 뒤", "막음"]
+
+
+def test_여러_낱말이_모두_들어_있는_요청을_찾는다(many_logs):
+    _, search = many_logs
+    assert search(query="챗봇 MODEL-b")[0] == ["자정 뒤"]
+    assert search(query="챗봇 차단")[0] == ["막음"]
+    assert search(query="100%_없음")[1]["total"] == 0
+    assert client.get("/requests/search", params={"query": "a\x00"}).status_code == 422

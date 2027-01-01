@@ -243,6 +243,8 @@ export type RequestLog = {
   user_id: string | null
   /** 직원 명단에 있는 이름. 명단에 없으면 null */
   employee: string | null
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   task_name: string | null
   prompt_version: string | null
   model_alias: string
@@ -610,6 +612,9 @@ export type SecurityReview = {
   can_reopen: boolean
 }
 
+export type RequestSearch = { query: string; kind: string; place: string; start: string; end: string; sort: 'id' | 'service' | 'place' | 'person' | 'model' | 'kind' | 'at'; is_down: boolean; limit: number; offset: number }
+/** 고른 조건에 맞는 요청의 한 쪽. places는 고를 수 있는 부서다 */
+export type RequestPage = { total: number; places: string[]; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -694,8 +699,7 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
-  privacyRequests: (privacy: Privacy, start: string) => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}&privacy=${privacy}&start=${start}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => (value === '' ? [] : [[name, String(value)]])))}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),

@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { consoleApi, type GuardHit, type GuardSource, type HitFilter } from './consoleApi'
-import { DateRange } from './DateRange'
-import { addDays, exactTime, today } from './format'
+import { addDays, shortTime, today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
+import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { type Column, SortTable } from './SortTable'
 
 /** RecentRequests.tsx가 이 파일을 쓰므로 거기서 가져오지 않고 적는다 */
@@ -20,17 +21,19 @@ const kindsOf = (hit: GuardHit) => [listOf(hit.personal_info), hit.logged_info &
 const whereOf = (hit: GuardHit) => hit.tool ?? hit.service
 
 const COLUMNS: Column<GuardHit>[] = [
-  { name: '시각', value: (h) => h.at, show: (h) => exactTime(h.at) },
   { name: '구분', value: (h) => SOURCES[h.source], show: (h) => SOURCES[h.source] },
-  { name: '직원', value: (h) => h.employee ?? h.user_id, show: (h) => h.employee ?? h.user_id ?? '미입력' },
-  { name: '팀', value: (h) => h.team, show: (h) => h.team },
-  { name: '서비스·도구', value: whereOf, show: whereOf },
+  { name: '직원', value: (h) => h.employee ?? h.user_id, show: (h) => h.employee ?? h.user_id ?? <span className="muted">미입력</span> },
+  { name: '부서', value: (h) => h.team, show: (h) => h.team },
+  { name: '서비스·도구', value: whereOf, show: (h) => <b className="two-lines">{whereOf(h)}</b> },
   { name: '처리', value: resultOf, show: (h) => <span className={h.is_blocked ? 'over' : undefined}>{resultOf(h)}</span> },
-  { name: '종류', value: kindsOf, show: kindsOf },
+  { name: '종류', value: kindsOf, show: (h) => <span className="two-lines">{kindsOf(h)}</span> },
+  { name: '시각', value: (h) => Date.parse(h.at), show: (h) => shortTime(h.at) },
 ]
+/** 서버가 한 번에 셀 수 있는 날짜 수. stats.py의 MAX_DAYS와 같아야 한다 */
+const MAX_DAYS = 92
 
 /** AI 사용 기록을 이 조건으로 거른 주소 */
-export const hitsLink = (filter: HitFilter) => `${pageLink(REQUEST_PAGE)}/hits?${new URLSearchParams(filter)}`
+export const hitsLink = (filter: HitFilter, query = '') => `${pageLink(REQUEST_PAGE)}/hits?${new URLSearchParams(query ? { ...filter, query } : filter)}`
 
 /** 탭으로 바로 열 때의 조건. 보안통계를 처음 열었을 때와 같은 기간이다 */
 export const firstHitsLink = () => hitsLink({ start: addDays(today(), -6), end: today(), result: 'found', kind: '', team: '', source: '' })
@@ -47,27 +50,33 @@ function readFilter(section: string): HitFilter {
 export function HitList({ section }: { section: string }) {
   const filter = readFilter(section)
   const { start, end, result, kind, team, source } = filter
-  const loaded = useLoad(() => consoleApi.securityHits(filter), section)
-  const stats = useLoad(() => consoleApi.securityStats(start, end, source), `${start}|${end}|${source}`) // 고를 수 있는 종류와 팀
+  const [query, setQuery] = useState(() => new URLSearchParams(section.slice('hits?'.length)).get('query') ?? '')
+  const [rowCount, listRef] = useRowsThatFit()
+  const search = JSON.stringify(filter)
+  const loaded = useLoad(() => consoleApi.securityHits(filter), search)
+  const stats = useLoad(() => consoleApi.securityStats(start, end, source), `${start}|${end}|${source}`) // 고를 수 있는 종류와 부서
   const { data } = loaded
-  const change = (next: Partial<HitFilter>) => location.replace(hitsLink({ ...filter, ...next }))
+  const word = query.trim().toLowerCase()
+  const shown = data?.hits.filter((h) => [h.employee ?? '', h.user_id ?? '', h.service, h.tool ?? '', h.team, resultOf(h), kindsOf(h)].some((text) => text.toLowerCase().includes(word)))
+  const change = (next: Partial<HitFilter>) => location.replace(hitsLink({ ...filter, ...next }, query))
   const namesOf = (rows: { name: string }[] | undefined, picked: string) => [...new Set([...(rows ?? []).map(({ name }) => name), ...(picked ? [picked] : [])])]
   return (
     <section className="card">
-      <div className="request-head">
-        <h2>
-          탐지 내역 <span className="muted">{data && `${data.total.toLocaleString('ko-KR')}건${data.total > data.hits.length ? ` 중 최근 ${data.hits.length}건` : ''}`}</span>
-        </h2>
-      </div>
-      <div className="hit-filters">
-        <DateRange start={start} end={end} onPick={change} />
-        <select aria-label="구분" value={source} onChange={(event) => change({ source: event.target.value as GuardSource })}>
-          {Object.entries(SOURCES).map(([value, name]) => (
-            <option key={value} value={value}>
-              {value ? name : '질문·MCP'}
-            </option>
-          ))}
-        </select>
+      <h2 className="hidden-text">탐지 내역</h2>
+      <RecordFilters
+        name="탐지 내역"
+        hint="직원, 서비스, 도구, 종류"
+        query={query}
+        onQuery={(next) => {
+          setQuery(next)
+          location.replace(hitsLink(filter, next))
+        }}
+        period={{ start, end }}
+        onPeriod={change}
+        maxDays={MAX_DAYS}
+      >
+        <Choice name="부서" value={team} options={namesOf(stats.data?.teams, team)} onPick={(next) => change({ team: next })} />
+        <Choice name="구분" value={source && SOURCES[source]} options={[SOURCES.question, SOURCES.mcp]} onPick={(next) => change({ source: next === SOURCES.mcp ? 'mcp' : next ? 'question' : '' })} />
         <select aria-label="처리" value={result} onChange={(event) => change({ result: event.target.value as HitFilter['result'] })}>
           {Object.entries(RESULTS).map(([value, name]) => (
             <option key={value} value={value}>
@@ -75,35 +84,27 @@ export function HitList({ section }: { section: string }) {
             </option>
           ))}
         </select>
-        <select aria-label="종류" value={kind} onChange={(event) => change({ kind: event.target.value })}>
-          <option value="">모든 종류</option>
-          {namesOf(stats.data?.kinds, kind).map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-        <select aria-label="직원 소속 팀" value={team} onChange={(event) => change({ team: event.target.value })}>
-          <option value="">모든 팀</option>
-          {namesOf(stats.data?.teams, team).map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-      </div>
+        <Choice name="종류" value={kind} options={namesOf(stats.data?.kinds, kind)} onPick={(next) => change({ kind: next })} />
+      </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data?.total === 0 && <p className="muted home-empty">탐지 내역 없음</p>}
-      {data && data.total > 0 && (
-        <div className="hit-list">
+      {data && data.total > data.hits.length && <p className="small muted">최근 {data.hits.length.toLocaleString('ko-KR')}건만 표시</p>}
+      <div ref={listRef} className="action-list by-hit">
+        {shown && shown.length > 0 && (
           <SortTable
-            rows={data.hits}
+            key={`${search}|${word}`}
+            rows={shown}
             columns={COLUMNS}
             first="시각"
+            pageSize={rowCount}
             keyOf={(h) => h.id}
             canPick={(h) => h.source === 'question'} // MCP 호출은 상세 화면이 없고 이 줄에 적힌 것이 전부다
             onPick={(h) => {
               location.hash = pageLink(REQUEST_PAGE, h.id)
             }}
           />
-        </div>
-      )}
+        )}
+        {shown?.length === 0 && <p className="muted home-empty">탐지 내역 없음</p>}
+      </div>
     </section>
   )
 }

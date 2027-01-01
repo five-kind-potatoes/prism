@@ -1,4 +1,5 @@
-from datetime import date, datetime
+import json
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -15,7 +16,8 @@ router = APIRouter(
 )
 
 SELECT = """
-    SELECT r.id, t.name AS team, COALESCE(s.name, k.name) AS service, r.user_id, a.name AS employee, r.task_name, r.prompt_version,
+    SELECT r.id, t.name AS team, COALESCE(s.name, k.name) AS service, r.user_id, a.name AS employee,
+           COALESCE(mine.name, t.name) AS place, r.task_name, r.prompt_version,
            r.model_alias, r.requested_alias, r.route_reason, r.provider, r.provider_model, r.is_streaming,
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
@@ -25,6 +27,7 @@ SELECT = """
     JOIN api_keys k ON k.id = r.api_key_id
     LEFT JOIN services s ON s.id = k.service_id
     LEFT JOIN login_accounts a ON a.employee_no = r.user_id
+    LEFT JOIN teams mine ON mine.id = a.team_id
 """
 
 
@@ -34,6 +37,7 @@ class RequestLog(BaseModel):
     service: str
     user_id: str | None  # 서비스가 보낸 직원의 내부 ID
     employee: str | None  # 직원 명단에 있는 이름. 명단에 없으면 비어 있다
+    place: str  # 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀
     task_name: str | None
     prompt_version: str | None
     model_alias: str
@@ -95,6 +99,137 @@ def list_requests(
             },
         )
         return [RequestLog(**row) for row in cur]
+
+
+# error_code마다 정한 분류. 콘솔 화면의 RecentRequests.tsx와 같아야 한다.
+# 여기 없는 것은 모델 공급사의 오류라 "응답 실패"다
+ERROR_KINDS = {
+    "personal_info_blocked": "개인정보 차단",
+    "model_not_allowed": "모델 권한 없음",
+    "rate_limited": "호출 한도 초과",
+    "request_exceeds_rate_limit": "호출 한도 초과",
+    "budget_exceeded": "예산 한도 초과",
+    "service_limit_exceeded": "서비스 한도 초과",
+    "employee_limit_exceeded": "직원 한도 초과",
+    "org_budget_exceeded": "조직 예산 초과",
+} | dict.fromkeys(
+    [
+        *("employee_required", "employee_not_found", "employee_inactive"),
+        *("employee_team_missing", "employee_check_unavailable"),
+        *("client_disconnected", "privacy_check_unavailable"),
+        *("limit_check_unavailable", "cost_not_predictable"),
+        *("unsupported_parameter", "internal_error"),
+    ],
+    "기타",
+)
+
+# 조건에 맞는 요청을 한 번만 읽어 건수와 한 쪽을 함께 구한다
+SEARCH = """
+    WITH logs AS (
+        SELECT r.id, r.created_at AS at, r.user_id,
+               COALESCE(s.name, k.name) AS service,
+               COALESCE(mine.name, t.name) AS place,
+               COALESCE(a.name, r.user_id) AS person, r.provider_model AS model,
+               array_remove(CASE
+                   WHEN r.error_code IS NOT NULL THEN ARRAY[
+                       COALESCE(%(error_kinds)s::jsonb ->> r.error_code, '응답 실패'),
+                       CASE WHEN r.personal_info IS NOT NULL
+                                 AND r.error_code <> 'personal_info_blocked'
+                            THEN '개인정보 마스킹' END]
+                   WHEN r.attempts > 1 OR r.personal_info IS NOT NULL THEN ARRAY[
+                       CASE WHEN r.attempts > 1 THEN '재시도 후 응답' END,
+                       CASE WHEN r.personal_info IS NOT NULL
+                            THEN '개인정보 마스킹' END]
+                   ELSE ARRAY['응답 완료']
+               END, NULL) AS kinds
+        FROM request_logs r
+        JOIN teams t ON t.id = r.team_id
+        JOIN api_keys k ON k.id = r.api_key_id
+        LEFT JOIN services s ON s.id = k.service_id
+        LEFT JOIN login_accounts a ON a.employee_no = r.user_id
+        LEFT JOIN teams mine ON mine.id = a.team_id
+        WHERE (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
+          AND (%(start)s::date IS NULL OR r.created_at
+               >= %(start)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+          AND (%(until)s::date IS NULL OR r.created_at
+               < %(until)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+    ), picked AS MATERIALIZED (
+        SELECT * FROM logs
+        WHERE (%(kind)s::text IS NULL OR %(kind)s = ANY(kinds))
+          AND (%(place)s::text IS NULL OR place = %(place)s)
+          AND NOT EXISTS (
+              SELECT 1 FROM unnest(%(words)s::text[]) word
+              WHERE strpos(lower(concat_ws(' ', id, service, place, person, user_id,
+                                           model, array_to_string(kinds, ' '))),
+                           word) = 0)
+    )
+    SELECT (SELECT count(*) FROM picked) AS total,
+           ARRAY(SELECT DISTINCT place FROM logs ORDER BY place) AS places,
+           ARRAY(SELECT id FROM picked ORDER BY {order}, at DESC, id
+                 LIMIT %(limit)s OFFSET %(offset)s) AS ids
+"""
+SORTS = {
+    "id": "id",
+    "service": "lower(service)",
+    "place": "lower(place)",
+    "person": "lower(person)",
+    "model": "lower(model)",
+    "kind": "kinds[1]",
+    "at": "at",
+}
+
+
+class RequestPage(BaseModel):
+    total: int  # 고른 조건에 맞는 요청. requests는 그중 한 쪽이다
+    places: list[str]  # 이 기간에 요청한 부서. 다른 조건으로는 거르지 않는다
+    requests: list[RequestLog]
+
+
+@router.get("/search", summary="요청 찾기")
+def search_requests(
+    teams: AllowedTeams,
+    query: Annotated[str, Query(max_length=200)] = "",
+    kind: Annotated[str | None, Query(max_length=100)] = None,
+    place: Annotated[str | None, Query(max_length=200)] = None,
+    start: date | None = None,
+    end: date | None = None,
+    sort: Literal["id", "service", "place", "person", "model", "kind", "at"] = "at",
+    is_down: bool = True,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, lt=2**31)] = 0,
+) -> RequestPage:
+    """남아 있는 모든 요청에서 찾아 한 쪽씩 준다.
+
+    query는 띄어 쓴 낱말이 모두 들어 있는 요청을 찾는다. start와 end는 한국 시각이고
+    비우면 그쪽으로 끝이 없다. 값이 없는 칸은 어느 쪽으로 정렬해도 맨 뒤로 간다.
+    """
+    if any(value and "\x00" in value for value in (query, kind, place)):
+        raise HTTPException(422, "쓸 수 없는 글자가 있습니다")
+    if end == date.max:
+        end = None
+    order = f"{SORTS[sort]} {'DESC' if is_down else 'ASC'} NULLS LAST"
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            SEARCH.format(order=order),
+            {
+                "error_kinds": json.dumps(ERROR_KINDS),
+                "teams": teams,
+                "start": start,
+                "until": end and end + timedelta(days=1),
+                "words": query.lower().split(),
+                "kind": kind,
+                "place": place,
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+        found = cur.fetchone()
+        ids = found.pop("ids")
+        cur.execute(
+            SELECT + "WHERE r.id = ANY(%(ids)s) ORDER BY array_position(%(ids)s, r.id)",
+            {"ids": ids},
+        )
+        return RequestPage(**found, requests=[RequestLog(**row) for row in cur])
 
 
 @router.get("/{request_id}", summary="요청 하나 보기")

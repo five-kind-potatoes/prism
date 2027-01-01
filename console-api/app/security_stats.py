@@ -88,7 +88,7 @@ class GuardHits(BaseModel):
     hits: list[GuardHit]  # 최근 것부터 MAX_HITS건까지
 
 
-MAX_HITS = 300
+MAX_HITS = 2000
 
 # 팀은 직원의 소속 팀이다. 여러 팀이 함께 쓰는 서비스가 있어 돈을 낸 팀으로는 알 수 없다.
 # 직원을 모르면 돈을 낸 팀으로 센다
