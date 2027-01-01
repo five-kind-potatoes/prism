@@ -1,26 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import { type ApprovalRow, ApprovalTable } from './ApprovalTable'
-import { currentStep } from './approvalPath'
+import { reviewerOf } from './approvalPath'
 import { BudgetApprovalCard, MyBudgetCard } from './BudgetCards'
-import { type BudgetRequest, consoleApi, type EmployeeUsage, type MyBudgetRequest, type MySecurityException, type ReceivedException } from './consoleApi'
-import { dollars, daysSince, today } from './format'
+import { type BudgetRequest, consoleApi, type EmployeeUsage, type MyBudgetRequest, type MySecurityException, type ReceivedException, type SecurityException } from './consoleApi'
+import { dollars, daysSince } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
 import { ExceptionDialog, isExceptionOpen, MyExceptionCard, stateOf } from './MyExceptionCard'
 import { pageLink } from './menu'
 import { BudgetDialog } from './MyPage'
-import { ReceivedCard } from './ReceivedCard'
-import { itemNames, periodLabel } from './SecurityExceptionPage'
+import { nextOf, ReceivedCard } from './ReceivedCard'
+import { itemNames } from './SecurityExceptionPage'
 
 export const APPROVAL_PAGE = '내 페이지/전자결재'
 
-/** 결재자로서 받은 것. exceptions에는 처리한 것도 있고, budgets에는 기다리는 것만 있다 */
-export type Inbox = { exceptions: ReceivedException[]; budgets: BudgetRequest[]; people: Map<number, EmployeeUsage> }
+/** 결재자로서 받은 것. exceptions에는 처리한 것도 있고, budgets에는 기다리는 것만 있다. reviews는 결재가 끝나 보안 관리자의 승인을 기다리는 것 */
+export type Inbox = { exceptions: ReceivedException[]; reviews: SecurityException[]; budgets: BudgetRequest[]; people: Map<number, EmployeeUsage> }
 export async function loadInbox(): Promise<Inbox> {
-  const [exceptions, pending] = await Promise.all([consoleApi.receivedExceptions(), ifCan('budget.edit', () => consoleApi.budgetRequests('pending'), [])])
+  const [exceptions, unfinished, pending] = await Promise.all([
+    consoleApi.receivedExceptions(),
+    ifCan('security.edit', () => consoleApi.securityExceptions('pending'), []),
+    ifCan('budget.edit', () => consoleApi.budgetRequests('pending'), []),
+  ])
   const budgets = pending.filter((r) => can('budget.edit', r.team_id))
   const employees = budgets.length > 0 ? await consoleApi.employeeLimits() : []
-  return { exceptions, budgets, people: new Map(employees.map((e) => [e.id, e])) }
+  return { exceptions, reviews: unfinished.filter((r) => r.state === 'review'), budgets, people: new Map(employees.map((e) => [e.id, e])) }
 }
 export const waitingCount = (inbox: Inbox | null) => (inbox ? inbox.exceptions.filter((r) => r.is_my_turn).length + inbox.budgets.length : 0)
 
@@ -100,9 +104,8 @@ const RESULT = { pending: '승인 대기', approved: '승인', rejected: '반려
 const exceptionRow = (r: MySecurityException) => ({ key: `e${r.id}`, kind: 'exception' as const, title: r.title, about: itemNames(r), reason: r.reason, at: r.created_at })
 const budgetRow = (r: MyBudgetRequest) => ({ key: `b${r.id}`, kind: 'budget' as const, title: r.title, about: dollars(r.approved_usd ?? r.amount_usd), reason: r.reason, at: r.created_at })
 
-export function waitingException(r: ReceivedException, onDone: () => void): ApprovalRow {
+function waitingException(r: ReceivedException, onDone: () => void): ApprovalRow {
   const canApprove = r.is_requestable && !r.is_expired
-  const next = r.steps.slice(r.steps.findIndex(({ status }) => status === 'pending') + 1).find(({ status }) => status === 'waiting')
   return {
     ...exceptionRow(r),
     name: r.name,
@@ -112,8 +115,8 @@ export function waitingException(r: ReceivedException, onDone: () => void): Appr
     detail: <ReceivedCard request={r} onDone={onDone} />,
     bulk: canApprove
       ? {
-          note: r.is_final ? `허용 ${periodLabel(r.start_on < today() ? today() : r.start_on, r.end_on)}` : `다음 결재자 ${next?.kind} ${next?.name}`,
-          approve: () => consoleApi.approveReceivedException(r.id, null), // 신청한 기간 그대로
+          note: `다음 차례 ${nextOf(r)}`,
+          approve: () => consoleApi.approveReceivedException(r.id),
         }
       : undefined,
   }
@@ -160,7 +163,7 @@ function WaitingList({ inbox, first, onDone }: { inbox: Loading<Inbox>; first?: 
   )
 }
 
-const STATE_STYLE = { pending: 'canceled', scheduled: 'approved', active: 'approved', ended: 'canceled', rejected: 'rejected', canceled: 'canceled' } as const
+const STATE_STYLE = { pending: 'canceled', review: 'canceled', scheduled: 'approved', active: 'approved', ended: 'canceled', rejected: 'rejected', canceled: 'canceled' } as const
 const STATUS_STYLE = { pending: 'canceled', approved: 'approved', rejected: 'rejected', canceled: 'canceled' } as const
 
 function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
@@ -174,7 +177,7 @@ function MyList({ mine, myName }: { mine: Loading<Mine>; myName: string }) {
       ...exceptionRow(r),
       ...me,
       isOpen: isExceptionOpen(r),
-      reviewer: currentStep(r.steps),
+      reviewer: reviewerOf(r),
       state: stateOf(r),
       stateStyle: STATE_STYLE[r.state],
       detail: <MyExceptionCard request={r} myName={myName} onChange={retry} />,
@@ -218,7 +221,7 @@ function DoneList({ myName, inbox }: { myName: string; inbox: Loading<Inbox> }) 
         name: r.name,
         team: r.team,
         myKind: r.my_kind,
-        state: r.state === 'pending' ? '진행 중' : RESULT[r.status],
+        state: r.status === 'pending' ? stateOf(r) : RESULT[r.status],
         stateStyle: STATUS_STYLE[r.status],
         detail: <ReceivedCard request={r} />,
       })),

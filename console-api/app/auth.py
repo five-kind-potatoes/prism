@@ -139,6 +139,8 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/security/reviews"): "security_record.view",
     ("GET", "/guardrails/changes"): "security_record.view",
     ("GET", "/security-exceptions"): "security_record.view",
+    ("POST", "/security-exceptions/{exception_id}/approve"): "security.edit",
+    ("POST", "/security-exceptions/{exception_id}/reject"): "security.edit",
     ("POST", "/security-exceptions/{exception_id}/stop"): "security.edit",
     ("GET", "/guardrails"): "guardrail.edit",
     ("POST", "/guardrails"): "guardrail.edit",

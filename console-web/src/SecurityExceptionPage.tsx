@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { currentStep } from './approvalPath'
-import { type Inbox, waitingException } from './ApprovalPage'
+import { reviewerOf } from './approvalPath'
+import { type Inbox } from './ApprovalPage'
 import { ApprovalTable } from './ApprovalTable'
 import { consoleApi, type SecurityException } from './consoleApi'
 import { ExceptionDetail } from './ExceptionDetail'
@@ -9,22 +9,25 @@ import { useSend } from './KeyPage'
 import { type Loading, useLoad, Waiting } from './load'
 import { can } from './login'
 import { stateOf } from './MyExceptionCard'
+import { Decision } from './ReceivedCard'
 import { useToast } from './SecurityDialog'
 
 export const EXCEPTION_PAGE = '보안/보안 예외 승인'
 
-type Status = SecurityException['status']
+type Tab = 'review' | SecurityException['status']
 /** 시작일을 넣어 최대 며칠까지 신청할 수 있는지. 서버와 같아야 한다 */
 const MAX_DAYS = 30
-const TABS: [Status, string][] = [
-  ['pending', '승인 대기'],
+const TABS: [Tab, string][] = [
+  ['review', '승인 대기'],
+  ['pending', '결재 중'],
   ['approved', '승인'],
   ['rejected', '반려'],
   ['canceled', '취소'],
 ]
-const LABEL: Record<SecurityException['state'], string> = { pending: '승인 대기', scheduled: '시작 전', active: '적용 중', ended: '종료', rejected: '반려', canceled: '취소' }
+const LABEL: Record<SecurityException['state'], string> = { pending: '결재 중', review: '관리자 승인 대기', scheduled: '시작 전', active: '적용 중', ended: '종료', rejected: '반려', canceled: '취소' }
 const STYLE: Record<SecurityException['state'], 'approved' | 'rejected' | 'canceled'> = {
   pending: 'canceled',
+  review: 'canceled',
   scheduled: 'approved',
   active: 'approved',
   ended: 'canceled',
@@ -62,39 +65,41 @@ export function PeriodFields({ period, limit, onChange }: { period: Period; limi
   )
 }
 
-/** 직원들이 낸 보안 예외 신청을 모두 본다. 내가 결재할 차례인 것은 전자결재와 똑같이 여기서도 처리하고, 적용 중인 예외는 일찍 끝낼 수 있다 */
+/** 직원들이 낸 보안 예외 신청을 모두 본다. 결재는 신청한 직원이 정한 사람이 전자결재에서 하고, 결재가 끝나면 보안 관리자가 여기서 승인해야 허용된다 */
 export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
-  const [status, setStatus] = useState<Status>('pending')
+  const [tab, setTab] = useState<Tab>('review')
+  const status = tab === 'review' ? 'pending' : tab // 결재 중인 것과 승인 대기를 서버는 함께 준다
   const loaded = useLoad(() => consoleApi.securityExceptions(status), status)
   const { data } = loaded
   const [toast, setMessage] = useToast()
-  const myTurn = new Map(inbox.data?.exceptions.filter((r) => r.is_my_turn).map((r) => [r.id, r]))
+  const canEdit = can('security.edit')
+  const waiting = inbox.data?.reviews.length ?? 0
+  const rows = data?.filter((r) => status !== 'pending' || r.state === tab)
   function refresh() {
     loaded.retry()
-    inbox.retry() // 메뉴의 결재대기 건수
+    inbox.retry() // 메뉴의 건수
   }
   return (
     <>
       <div className="filters">
         <div className="tabs" role="group" aria-label="상태">
           {TABS.map(([value, label]) => (
-            <button key={value} aria-pressed={value === status} onClick={() => setStatus(value)}>
-              {label}
+            <button key={value} aria-pressed={value === tab} onClick={() => setTab(value)}>
+              {label} {value === 'review' && waiting > 0 && <span className="count">{waiting}</span>}
             </button>
           ))}
         </div>
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data && (
+      {rows && (
         <ApprovalTable
-          key={status}
+          key={tab}
           hasKinds={false}
           hasMyKind={false}
           hasReviewer
-          onBulkDone={status === 'pending' ? refresh : undefined}
-          rows={sorted(data, status).map((r) => {
-            const received = r.state === 'pending' && myTurn.get(r.id)
-            const mine = received && waitingException(received, refresh)
+          onBulkDone={tab === 'review' && canEdit ? refresh : undefined}
+          rows={sorted(rows, status).map((r) => {
+            const canApprove = r.is_requestable && !r.is_expired
             return {
               key: String(r.id),
               kind: 'exception',
@@ -104,21 +109,26 @@ export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
               name: r.name,
               team: r.team,
               at: r.created_at,
-              reviewer: currentStep(r.steps),
-              state: (r.state === 'pending' ? (mine && !mine.bulk ? mine.state : stateOf(r)) : LABEL[r.state]) + (r.is_solo ? ' · 1인 결재' : ''),
-              stateStyle: STYLE[r.state],
-              bulk: mine ? mine.bulk : undefined,
-              detail: mine ? (
-                mine.detail
-              ) : (
+              reviewer: reviewerOf(r),
+              state: (r.state === 'pending' ? stateOf(r) : r.state === 'review' && !canApprove ? '반려만 가능' : LABEL[r.state]) + (r.is_solo ? ' · 1인 결재' : ''),
+              stateStyle: r.state === 'review' && !canApprove ? 'warn' : STYLE[r.state],
+              detail: (
                 <Detail
                   request={r}
+                  onDecide={refresh}
                   onStop={(isDone) => {
                     if (isDone) setMessage('예외 종료')
                     loaded.retry() // 그만둔 까닭이 다른 사람이 먼저 끝내서일 수 있다
                   }}
                 />
               ),
+              bulk:
+                r.state === 'review' && canApprove
+                  ? {
+                      note: `허용 ${periodLabel(r.start_on < today() ? today() : r.start_on, r.end_on)}`,
+                      approve: () => consoleApi.approveSecurityException(r.id), // 신청한 기간 그대로
+                    }
+                  : undefined,
             }
           })}
         />
@@ -128,14 +138,16 @@ export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
   )
 }
 
-/** 서버는 최근 것부터 준다. 승인 대기는 오래 기다린 것부터 보인다 */
-const sorted = (requests: SecurityException[], status: Status) => (status === 'pending' ? [...requests].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)) : requests)
+/** 서버는 최근 것부터 준다. 기다리는 것은 오래된 것부터 보인다 */
+const sorted = (requests: SecurityException[], status: SecurityException['status']) =>
+  status === 'pending' ? [...requests].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)) : requests
 
-function Detail({ request: r, onStop }: { request: SecurityException; onStop: (isDone: boolean) => void }) {
+function Detail({ request: r, onDecide, onStop }: { request: SecurityException; onDecide: () => void; onStop: (isDone: boolean) => void }) {
   const [isStopping, setIsStopping] = useState(false)
   return (
     <>
       <ExceptionDetail request={r} drafter={r.name} place={[r.team, r.employee_no].filter(Boolean).join(' · ')} />
+      {r.state === 'review' && can('security.edit') && <Decision request={r} isAdmin onDone={onDecide} />}
       {(r.state === 'active' || r.state === 'scheduled') && can('security.edit') && (
         <div className="paper-actions">
           <button onClick={() => setIsStopping(true)}>예외 종료</button>

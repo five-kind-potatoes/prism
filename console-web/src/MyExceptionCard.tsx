@@ -1,6 +1,6 @@
 import { Plus, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { currentStep, isSolo, PathDialog, PathSummary, pathBody, pathProblem, type PathStep, stepOf } from './approvalPath'
+import { isSolo, PathDialog, PathSummary, pathBody, pathProblem, pendingStep, type PathStep, stepOf } from './approvalPath'
 import { consoleApi, type MySecurityException } from './consoleApi'
 import { ExceptionDetail } from './ExceptionDetail'
 import { ExceptionItemPicker } from './ExceptionItemPicker'
@@ -10,10 +10,11 @@ import { PeriodFields } from './SecurityExceptionPage'
 
 export type ExceptionData = Awaited<ReturnType<typeof consoleApi.mySecurityExceptions>>
 
-export const isExceptionOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'scheduled' || state === 'active'
+export const isExceptionOpen = ({ state }: MySecurityException) => state === 'pending' || state === 'review' || state === 'scheduled' || state === 'active'
 
 export function stateOf(r: MySecurityException): string {
-  if (r.state === 'pending') return `${currentStep(r.steps)?.kind ?? '결재'} 대기`
+  if (r.state === 'pending') return `${pendingStep(r.steps)?.kind ?? '결재'} 대기`
+  if (r.state === 'review') return '관리자 승인 대기'
   if (r.state === 'scheduled') return `승인 · ${dayLabel(r.since!)}부터`
   if (r.state === 'active') return `승인 · ${dayLabel(r.through!)}까지`
   return r.state === 'rejected' ? '반려' : '승인 · 종료'
@@ -30,7 +31,7 @@ export function MyExceptionCard({ request: r, myName, onChange }: { request: MyS
           {error}
         </p>
       )}
-      {r.state === 'pending' && (
+      {r.status === 'pending' && (
         <div className="paper-actions">
           {/* 그사이 처리됐어도 새 상태를 보여 준다 */}
           <button disabled={isSending} onClick={() => void send(() => consoleApi.cancelSecurityException(r.id).finally(onChange))}>

@@ -277,7 +277,7 @@ export type SecurityException = MySecurityException & {
   /** 승인하기 전에 종료일이 지났다 */
   is_expired: boolean
 }
-/** 내가 결재할 신청. is_final이면 승인할 때 바로 허용되고 기간을 줄일 수 있다 */
+/** 내가 결재할 신청. is_final이면 승인할 때 보안 관리자에게 넘어간다 */
 export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean; my_kind: PathKind; my_at: string | null }
 /** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
 export type MySecurityException = {
@@ -291,14 +291,16 @@ export type MySecurityException = {
   title: string | null
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
-  /** 승인한 것은 시작 전(scheduled), 적용 중(active), 끝난 것(ended)으로 나뉜다 */
-  state: 'pending' | 'scheduled' | 'active' | 'ended' | 'rejected' | 'canceled'
+  /** 기다리는 것은 결재 중(pending)과 결재가 끝나 보안 관리자를 기다리는 것(review), 승인한 것은 시작 전(scheduled), 적용 중(active), 끝난 것(ended)으로 나뉜다 */
+  state: 'pending' | 'review' | 'scheduled' | 'active' | 'ended' | 'rejected' | 'canceled'
   /** 허용하는 첫날과 마지막 날 */
   since: string | null
   through: string | null
   steps: ApprovalStep[]
-  /** 1인 결재. 신청한 직원이 혼자 최종 승인까지 했다 */
+  /** 1인 결재. 신청한 직원이 혼자 결재까지 했다 */
   is_solo: boolean
+  /** 승인하거나 반려한 보안 관리자. 결재자가 반려했으면 null */
+  decided_by: string | null
   /** 반려한 이유 */
   comment: string | null
   created_at: string
@@ -470,9 +472,7 @@ export const consoleApi = {
   findApprovers: (by: number | string) =>
     call<Approver[]>('GET', `/auth/me/security-exceptions/approvers?app=console&${typeof by === 'number' ? `team_id=${by}` : `q=${encodeURIComponent(by)}`}`),
   receivedExceptions: () => call<ReceivedException[]>('GET', '/auth/me/security-exceptions/received?app=console'),
-  /** 기간은 최종 승인할 때만 보낸다 */
-  approveReceivedException: (id: number, period: { start: string; end: string } | null) =>
-    call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/approve?app=console`, period ? { start_on: period.start, end_on: period.end } : undefined),
+  approveReceivedException: (id: number) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/approve?app=console`),
   rejectReceivedException: (id: number, comment: string) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/reject?app=console`, { comment }),
   cancelSecurityException: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/${id}?app=console`),
   cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
@@ -520,6 +520,10 @@ export const consoleApi = {
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
   securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
+  /** 결재가 끝난 신청을 보안 관리자가 처리한다. 기간을 보내지 않으면 신청한 기간 그대로 허용한다 */
+  approveSecurityException: (id: number, period?: { start: string; end: string }) =>
+    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
+  rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 

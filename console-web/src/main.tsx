@@ -172,7 +172,8 @@ function App({ me }: { me: Me }) {
   const [menuName, pageName] = page.split('/')
   const [openMenus, setOpenMenus] = useState([menuName]) // 펼쳐 둔 큰 메뉴. 다른 화면으로 가도 접지 않는다
   const inbox = useLoad(loadInbox)
-  const waiting = waitingCount(inbox.data)
+  // 메뉴 옆에 보이는 기다리는 건수
+  const counts: Record<string, number> = { [APPROVAL_PAGE]: waitingCount(inbox.data), [EXCEPTION_PAGE]: inbox.data?.reviews.length ?? 0 }
   useEffect(() => {
     inbox.retry() // 그사이 온 결재가 있을 수 있어, 화면을 옮길 때마다 다시 읽는다
     setIsMenuOpen(false)
@@ -214,11 +215,11 @@ function App({ me }: { me: Me }) {
                 <summary>
                   <Icon size={17} aria-hidden />
                   <span>{name}</span>
-                  {/* 접혀 있을 때만. 펼치면 전자결재 옆에 보인다 */}
-                  {APPROVAL_PAGE.startsWith(`${name}/`) && !openMenus.includes(name) && <WaitingBadge count={waiting} />}
+                  {/* 접혀 있을 때만. 펼치면 그 화면 이름 옆에 보인다 */}
+                  {!openMenus.includes(name) && <WaitingBadge count={pages.reduce((sum, child) => sum + (counts[`${name}/${child}`] ?? 0), 0)} />}
                 </summary>
                 {pages.map((child) => (
-                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} count={`${name}/${child}` === APPROVAL_PAGE ? waiting : 0} />
+                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} count={counts[`${name}/${child}`] ?? 0} />
                 ))}
               </details>
             )

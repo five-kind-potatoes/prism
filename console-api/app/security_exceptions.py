@@ -2,7 +2,8 @@
 
 결재자와 순서, 구분(검토, 결재, 전결 등)은 신청하는 직원이 정한다.
 혼자 결재까지 하는 1인 결재도 된다. 결재자는 콘솔 역할이 없어도 전자결재에서 처리한다.
-보안 관리자는 모든 신청을 보고, 적용 중인 예외를 일찍 끝낼 수 있다.
+결재가 모두 끝나면 보안 관리자가 승인해야 허용된다. 보안 관리자는 모든 신청을 보고,
+적용 중인 예외를 일찍 끝낼 수 있다.
 지금은 신청과 승인을 저장하기만 한다. 게이트웨이의 검사에는 아직 적용되지 않는다.
 마지막 날이 지나면 예외는 저절로 끝난다.
 """
@@ -45,7 +46,9 @@ MAX_DAYS = 30
 
 # 결재경로의 구분. 맨 앞의 기안은 신청한 직원이라 저장하지 않는다
 PassKind = Literal["검토", "협조"]  # 확인하고 다음 사람에게 넘긴다
-FinalKind = Literal["결재", "전결", "대결", "전대결"]  # 승인하면 바로 허용된다
+FinalKind = Literal[
+    "결재", "전결", "대결", "전대결"
+]  # 결재를 끝내고 보안 관리자에게 넘긴다
 ABSENT = "공석"  # 자리에 없는 사람. 차례를 건너뛴다
 Absence = Literal["연가", "출장", "교육"]
 Kind = PassKind | FinalKind | Literal["공석"]
@@ -166,12 +169,18 @@ class MyException(BaseModel):
     title: str | None  # 제목을 받기 전에 낸 신청이면 비어 있다
     reason: str
     status: Status
-    state: Literal["pending", "scheduled", "active", "ended", "rejected", "canceled"]
+    # pending은 결재 중, review는 결재가 끝나 보안 관리자를 기다리는 것
+    state: Literal[
+        "pending", "review", "scheduled", "active", "ended", "rejected", "canceled"
+    ]
     since: date | None  # 허용하는 첫날과 마지막 날
     through: date | None
     steps: list[Step]
-    is_solo: bool  # 1인 결재. 신청한 직원이 혼자 최종 승인까지 했다
+    is_solo: bool  # 1인 결재. 신청한 직원이 혼자 결재까지 했다
     comment: str | None  # 반려한 이유
+    decided_by: (
+        str | None
+    )  # 승인하거나 반려한 보안 관리자. 결재자가 반려했으면 비어 있다
     created_at: datetime
     closed_at: datetime | None
     stopped_at: datetime | None
@@ -190,7 +199,7 @@ class SecurityException(MyException):
 
 class Received(SecurityException):
     is_my_turn: bool
-    is_final: bool  # 최종 승인하는 사람. 승인하면 바로 허용된다
+    is_final: bool  # 마지막 결재자. 승인하면 보안 관리자에게 넘어간다
     my_kind: Kind  # 결재경로에서 내 구분
     my_at: datetime | None  # 내가 처리한 때
 
@@ -224,9 +233,13 @@ LIVE = SQL(
 COLUMNS = SQL(
     """
     e.id, e.start_on, e.end_on, e.title, e.reason, e.status, e.since, e.through, e.comment,
-    e.created_at, e.closed_at, e.stopped_at, e.stopped_by,
+    e.decided_by, e.created_at, e.closed_at, e.stopped_at, e.stopped_by,
     e.end_on < {today} AS is_expired,
-    CASE WHEN e.status <> 'approved' THEN e.status
+    CASE WHEN e.status = 'pending' AND NOT EXISTS (
+             SELECT 1 FROM security_exception_steps
+             WHERE exception_id = e.id AND status IS NULL AND kind <> {absent})
+         THEN 'review'
+         WHEN e.status <> 'approved' THEN e.status
          WHEN NOT {live} THEN 'ended'
          WHEN e.since > {today} THEN 'scheduled' ELSE 'active' END AS state,
     (SELECT json_agg(json_build_object('id', item_id, 'name', item) ORDER BY item)
@@ -410,22 +423,22 @@ def list_mine(account_id: MyAccount) -> MyExceptions:
 def check_path(path: list[PathStep], account_id: int) -> None:
     people = [step.account_id for step in path]
     if any(step.account_id == account_id and step.kind not in FINAL for step in path):
-        raise HTTPException(422, "본인은 최종 승인하는 사람으로만 넣을 수 있습니다")
+        raise HTTPException(422, "본인은 최종 결재하는 사람으로만 넣을 수 있습니다")
     if len(set(people)) < len(people):
         raise HTTPException(422, "같은 사람을 두 번 넣을 수 없습니다")
     working = [step.kind for step in path if step.kind != ABSENT]
     if sum(kind in FINAL for kind in working) != 1:
         names = ", ".join(FINAL)
-        raise HTTPException(422, f"최종 승인할 사람({names})을 한 명 넣어 주세요")
+        raise HTTPException(422, f"최종 결재할 사람({names})을 한 명 넣어 주세요")
     if working[-1] not in FINAL:
-        raise HTTPException(422, "최종 승인할 사람 뒤에는 검토나 협조를 둘 수 없습니다")
+        raise HTTPException(422, "최종 결재할 사람 뒤에는 검토나 협조를 둘 수 없습니다")
 
 
 @my_router.post("", status_code=201, summary="보안 예외 신청")
 def create(body: NewException, account_id: MyAccount) -> MyException:
     """기다리는 신청이나 끝나지 않은 예외에 같은 대상이 있으면 받지 않는다.
 
-    1인 결재는 바로 허용한다. 화면에서 한 번 더 물어보고 보낸다.
+    1인 결재는 바로 보안 관리자에게 넘긴다. 화면에서 한 번 더 물어보고 보낸다.
     """
     with connect() as conn:
         # 같은 사람이 동시에 두 번 보내도 아래 확인을 차례로 거친다
@@ -495,7 +508,6 @@ def create(body: NewException, account_id: MyAccount) -> MyException:
         [row] = read(conn, SQL("WHERE e.id = %(id)s"), {"id": number})
         if row["is_solo"]:
             finish_step(conn, number, account_id, "approved")
-            allow(conn, number, body.start_on, body.end_on)
             [row] = read(conn, SQL("WHERE e.id = %(id)s"), {"id": number})
         return MyException(**row)
 
@@ -611,6 +623,13 @@ def list_received(account_id: MyAccount) -> list[Received]:
         return [received(row, account_id) for row in rows]
 
 
+def check_allowable(found: SecurityException) -> None:
+    if not found.is_requestable:
+        raise HTTPException(409, "지금은 예외를 줄 수 없는 검사 대상이 있습니다")
+    if found.is_expired:
+        raise HTTPException(409, "신청한 기간이 지났습니다")
+
+
 def lock_turn(conn: Connection, exception_id: int, account_id: int) -> Received:
     """처리할 신청을 잠그고 내 차례인지 확인한다. 동시에 눌러도 한 번만 처리된다."""
     conn.execute(
@@ -625,14 +644,6 @@ def lock_turn(conn: Connection, exception_id: int, account_id: int) -> Received:
     if not found.is_my_turn:
         raise HTTPException(409, "지금은 처리할 차례가 아닙니다")
     return found
-
-
-def allow(conn: Connection, exception_id: int, since: date, through: date) -> None:
-    conn.execute(
-        "UPDATE security_exceptions SET status = 'approved', closed_at = now(),"
-        " since = %s, through = %s WHERE id = %s",
-        (since, through, exception_id),
-    )
 
 
 def finish_step(
@@ -651,30 +662,12 @@ def read_received(conn: Connection, exception_id: int, account_id: int) -> Recei
 
 
 @my_router.post("/received/{exception_id}/approve", summary="보안 예외 결재 승인")
-def approve(
-    exception_id: ExceptionId, account_id: MyAccount, body: Period | None = None
-) -> Received:
-    """다음 결재자에게 넘긴다. 최종 승인하는 사람이 승인하면 허용한다.
-
-    기간은 최종 승인하는 사람만 신청한 기간 안에서 줄일 수 있다. 시작일이 지났으면 오늘부터 허용한다.
-    """
+def approve(exception_id: ExceptionId, account_id: MyAccount) -> Received:
+    """다음 결재자에게 넘긴다. 마지막 결재자가 승인하면 보안 관리자에게 넘어간다."""
     with connect() as conn:
         found = lock_turn(conn, exception_id, account_id)
-        if not found.is_requestable:
-            raise HTTPException(409, "지금은 예외를 줄 수 없는 검사 대상이 있습니다")
-        if found.is_expired:
-            raise HTTPException(409, "신청한 기간이 지났습니다")
-        if body and not found.is_final:
-            raise HTTPException(422, "기간은 최종 승인하는 사람만 바꿀 수 있습니다")
+        check_allowable(found)
         finish_step(conn, exception_id, account_id, "approved")
-        if found.is_final:
-            allowed = body or found
-            if allowed.start_on < found.start_on or allowed.end_on > found.end_on:
-                raise HTTPException(422, "신청한 기간 안에서만 승인할 수 있습니다")
-            today = conn.execute(SQL("SELECT {}").format(TODAY)).fetchone()[0]
-            if allowed.end_on < today:
-                raise HTTPException(422, "종료일은 오늘부터 고를 수 있습니다")
-            allow(conn, exception_id, max(allowed.start_on, today), allowed.end_on)
         return read_received(conn, exception_id, account_id)
 
 
@@ -711,6 +704,71 @@ def list_exceptions(
         return [SecurityException(**row) for row in rows]
 
 
+def read_one(conn: Connection, exception_id: int) -> SecurityException:
+    rows = read(conn, SQL("WHERE e.id = %(id)s"), {"id": exception_id})
+    if not rows:
+        raise HTTPException(404, "신청을 찾을 수 없습니다")
+    return SecurityException(**rows[0])
+
+
+def lock_review(conn: Connection, exception_id: int) -> SecurityException:
+    """보안 관리자가 처리할 신청을 잠그고 결재가 끝났는지 확인한다."""
+    conn.execute(
+        "SELECT 1 FROM security_exceptions WHERE id = %s FOR UPDATE", (exception_id,)
+    )
+    found = read_one(conn, exception_id)
+    if found.status != "pending":
+        raise HTTPException(409, "이미 끝난 신청입니다")
+    if found.state != "review":
+        raise HTTPException(409, "아직 결재 중인 신청입니다")
+    return found
+
+
+@router.post("/{exception_id}/approve", summary="보안 예외 관리자 승인")
+def approve_review(
+    exception_id: ExceptionId, request: Request, body: Period | None = None
+) -> SecurityException:
+    """결재가 끝난 신청을 허용한다.
+
+    기간은 신청한 기간 안에서 줄일 수 있다. 시작일이 지났으면 오늘부터 허용한다.
+    """
+    with connect() as conn:
+        found = lock_review(conn, exception_id)
+        check_allowable(found)
+        allowed = body or found
+        if allowed.start_on < found.start_on or allowed.end_on > found.end_on:
+            raise HTTPException(422, "신청한 기간 안에서만 승인할 수 있습니다")
+        today = conn.execute(SQL("SELECT {}").format(TODAY)).fetchone()[0]
+        if allowed.end_on < today:
+            raise HTTPException(422, "종료일은 오늘부터 고를 수 있습니다")
+        conn.execute(
+            "UPDATE security_exceptions SET status = 'approved', closed_at = now(),"
+            " since = %s, through = %s, decided_by = %s WHERE id = %s",
+            (
+                max(allowed.start_on, today),
+                allowed.end_on,
+                request.state.actor.name,
+                exception_id,
+            ),
+        )
+        return read_one(conn, exception_id)
+
+
+@router.post("/{exception_id}/reject", summary="보안 예외 관리자 반려")
+def reject_review(
+    exception_id: ExceptionId, body: Rejection, request: Request
+) -> SecurityException:
+    """결재가 끝난 신청을 허용하지 않는다. 이유는 신청한 직원에게 보인다."""
+    with connect() as conn:
+        lock_review(conn, exception_id)
+        conn.execute(
+            "UPDATE security_exceptions SET status = 'rejected', closed_at = now(),"
+            " comment = %s, decided_by = %s WHERE id = %s",
+            (body.comment, request.state.actor.name, exception_id),
+        )
+        return read_one(conn, exception_id)
+
+
 @router.post("/{exception_id}/stop", summary="보안 예외 바로 끝내기")
 def stop(exception_id: ExceptionId, request: Request) -> SecurityException:
     """마지막 날을 기다리지 않고 끝낸다. 아직 시작하지 않은 예외도 끝낼 수 있다."""
@@ -722,9 +780,7 @@ def stop(exception_id: ExceptionId, request: Request) -> SecurityException:
             ).format(LIVE),
             (request.state.actor.name, exception_id),
         )
-        rows = read(conn, SQL("WHERE e.id = %(id)s"), {"id": exception_id})
-        if not rows:
-            raise HTTPException(404, "신청을 찾을 수 없습니다")
+        found = read_one(conn, exception_id)
         if done.rowcount == 0:
             raise HTTPException(409, "적용 중인 예외가 아닙니다")
-        return SecurityException(**rows[0])
+        return found

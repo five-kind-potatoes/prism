@@ -143,6 +143,17 @@ def decide(browser, request, kind="approve", **body):
     return browser.post(f"{path}?app=console", json=body or None)
 
 
+def review(browser, request, kind="approve", **body):
+    """보안 관리자가 처리한다"""
+    return browser.post(f"{ALL}/{request['id']}/{kind}", json=body or None)
+
+
+def allow(boss, request, **body):
+    """결재를 마치고 보안 관리자가 승인한다"""
+    assert decide(boss, request).json()["state"] == "review"
+    return review(root, request, **body)
+
+
 def stop(browser, request):
     return browser.post(f"{ALL}/{request['id']}/stop")
 
@@ -159,8 +170,9 @@ def steps_of(found):
     return [(step["name"], step["status"]) for step in found["steps"]]
 
 
-def test_고른_결재자가_순서대로_승인해야_허용된다(world):
+def test_결재가_순서대로_끝나고_관리자가_승인해야_허용된다(world):
     mine, first, second = hire(), hire("박결재"), hire("최결재")
+    guard, auditor = hire("정보안", role="security_admin"), hire(role="auditor")
     made = ask(mine, [first, second], world["가림"], world["막음"])
     assert made.status_code == 201, made.text
     request = made.json()
@@ -173,7 +185,7 @@ def test_고른_결재자가_순서대로_승인해야_허용된다(world):
     assert TestClient(app).get(MINE).status_code == 401
     [found] = received(first)
     assert found["is_my_turn"] and not found["is_final"] and found["name"] == "김직원"
-    assert decide(first, request, **period(0, 1)).status_code == 422
+    assert review(guard, request).status_code == 409  # 결재 중에는 승인하지 못한다
     assert decide(first, request).status_code == 200
     assert not received(first)[0]["is_my_turn"]
     assert decide(first, request).status_code == 409
@@ -183,11 +195,22 @@ def test_고른_결재자가_순서대로_승인해야_허용된다(world):
     assert found["title"] == "연락처 정리"
     assert (found["my_kind"], found["my_at"]) == ("검토", None)
     assert received(first)[0]["my_at"] is not None  # 처리한 결재는 처리한 때를 보인다
-    assert decide(second, request, **period(0, 7)).status_code == 422
-    assert steps_of(last(mine))[1] == ("최결재", "pending")  # 거부된 승인은 남지 않는다
-    done = decide(second, request, **period(0, 1))
+    assert review(guard, request).status_code == 409
+    assert decide(second, request).json()["state"] == "review"
+    assert decide(second, request).status_code == 409
+    waiting = last(mine)
+    assert (waiting["status"], waiting["state"]) == ("pending", "review")
+    assert (waiting["since"], waiting["decided_by"]) == (None, None)
+    for other, code in ((mine, 401), (second, 401), (auditor, 403)):
+        assert review(other, request).status_code == code
+        assert review(other, request, "reject", comment="확인").status_code == code
+    assert review(guard, request, **period(0, 7)).status_code == 422
+    assert last(mine)["state"] == "review"  # 거부된 승인은 남지 않는다
+    done = review(guard, request, **period(0, 1))
     assert done.status_code == 200, done.text
+    assert review(guard, request).status_code == 409
     done = last(mine)
+    assert done["decided_by"] == "정보안"
     assert (done["since"], done["through"]) == tuple(period(0, 1).values())
     assert (done["state"], done["end_on"]) == ("active", period(0, 6)["end_on"])
 
@@ -202,6 +225,24 @@ def test_반려하면_뒤로_넘기지_않고_이유를_보인다(world):
     assert steps_of(done) == [("박결재", "rejected"), ("최결재", "waiting")]
     assert received(second) == []
     assert decide(second, request).status_code == 409
+
+
+def test_관리자가_반려하면_이유를_보인다(world):
+    mine, boss = hire(), hire("박결재")
+    guard = hire("정보안", role="security_admin")
+    request = ask(mine, [boss], world["가림"]).json()
+    early = review(guard, request, "reject", comment="사유 부족")
+    assert early.status_code == 409
+    decide(boss, request)
+    assert review(guard, request, "reject", comment=" ").status_code == 422
+    done = review(guard, request, "reject", comment="사유 부족")
+    assert done.status_code == 200, done.text
+    done = last(mine)
+    assert (done["state"], done["comment"]) == ("rejected", "사유 부족")
+    assert done["decided_by"] == "정보안"
+    assert steps_of(done) == [("박결재", "approved")]  # 결재한 기록은 그대로 둔다
+    assert review(guard, request).status_code == 409
+    assert review(guard, {"id": 2**62}).status_code == 404
 
 
 def test_일하지_않는_직원은_결재자가_될_수_없다(world):
@@ -235,11 +276,11 @@ def test_자리에_없는_사람은_건너뛰고_대신하는_사람이_최종_�
     assert not received(second)[0]["is_final"]
     decide(second, request)
     assert received(last_one)[0]["is_final"]
-    assert decide(last_one, request).json()["state"] == "active"
+    assert decide(last_one, request).json()["state"] == "review"
     # 자리에 없는 사람은 맨 뒤에 적어도 된다
     path = [(last_one, "전대결"), (away, "출장")]
     request = ask(hire(), path, world["가림"]).json()
-    assert decide(last_one, request).json()["state"] == "active"
+    assert allow(last_one, request).json()["state"] == "active"
 
 
 def test_최종_승인하는_사람은_한_명이고_마지막에_처리한다(world):
@@ -261,12 +302,14 @@ def test_최종_승인하는_사람은_한_명이고_마지막에_처리한다(w
         decide(a, request.json(), "reject", comment="확인")
 
 
-def test_1인_결재는_바로_허용되고_보안_관리자에게_표시된다(world):
+def test_1인_결재는_바로_보안_관리자에게_넘어간다(world):
     mine, other = hire(), hire()
     done = ask(mine, [(other, "출장"), (mine, "전결")], world["가림"], end=2)
     assert done.status_code == 201, done.text
     done = done.json()
-    assert done["is_solo"] and done["state"] == "active"
+    assert done["is_solo"] and done["state"] == "review"
+    done = review(root, done).json()
+    assert done["state"] == "active"
     assert (done["since"], done["through"]) == tuple(period(0, 2).values())
     assert (
         ask(mine, [mine], world["위험"]).status_code == 409
@@ -278,7 +321,7 @@ def test_1인_결재는_바로_허용되고_보안_관리자에게_표시된다(
     request = ask(mine, [other, mine], world["가림"]).json()
     assert (request["state"], request["is_solo"]) == ("pending", False)
     decide(other, request)
-    assert decide(mine, request).json()["state"] == "active"
+    assert decide(mine, request).json()["state"] == "review"
 
 
 def test_가까운_윗사람을_먼저_넣어_두고_이름과_팀으로_찾는다(world, teams):
@@ -348,6 +391,8 @@ def test_같은_대상은_끝난_뒤에_다시_신청한다(world):
     again = ask(mine, [boss], world["막음"], world["가림"])
     assert again.status_code == 409 and "막음" in again.json()["detail"]
     decide(boss, request)
+    assert ask(mine, [boss], world["가림"]).status_code == 409  # 관리자를 기다린다
+    review(root, request)
     assert ask(mine, [boss], world["가림"]).status_code == 409  # 적용 중이다
     assert stop(root, request).json()["state"] == "ended"
     assert ask(mine, [boss], world["가림"]).status_code == 201
@@ -362,8 +407,8 @@ def test_기간은_오늘부터_30일까지_자유롭게_고른다(world):
     request = ask(mine, [boss], item, start=2, end=31)
     assert request.status_code == 201, request.text
     request = request.json()
-    assert decide(boss, request, **period(1, 5)).status_code == 422
-    done = decide(boss, request, **period(3, 9)).json()
+    assert allow(boss, request, **period(1, 5)).status_code == 422
+    done = review(root, request, **period(3, 9)).json()
     assert (done["state"], done["since"]) == ("scheduled", period(3)["start_on"])
     assert ask(mine, [boss], item).status_code == 409  # 시작을 기다리는 중이다
     assert stop(root, request).json()["state"] == "ended"
@@ -372,8 +417,10 @@ def test_기간은_오늘부터_30일까지_자유롭게_고른다(world):
 def test_시작일이_지난_뒤_승인하면_오늘부터_허용한다(world):
     mine, boss = hire(), hire()
 
-    def ask_before(days):
+    def ask_before(days, is_decided=False):
         request = ask(mine, [boss], world["가림"], end=4).json()
+        if is_decided:
+            decide(boss, request)
         with connect() as conn:
             conn.execute(
                 "UPDATE security_exceptions SET start_on = start_on - %s,"
@@ -383,19 +430,22 @@ def test_시작일이_지난_뒤_승인하면_오늘부터_허용한다(world):
         return request
 
     request = ask_before(2)
-    done = decide(boss, request).json()
+    done = allow(boss, request).json()
     assert (done["since"], done["through"]) == tuple(period(0, 2).values())
     stop(root, request)
     request = ask_before(5)
     assert received(boss)[0]["is_expired"]
     assert decide(boss, request).status_code == 409
     assert decide(boss, request, "reject", comment="기간 지남").status_code == 200
+    request = ask_before(5, is_decided=True)  # 관리자를 기다리다 지났다
+    assert review(root, request).status_code == 409
+    assert review(root, request, "reject", comment="기간 지남").status_code == 200
 
 
 def test_마지막_날이_지나면_저절로_끝난다(world):
     mine, boss = hire(), hire()
     request = ask(mine, [boss], world["가림"]).json()
-    assert decide(boss, request, **period(0, 2)).json()["state"] == "active"
+    assert allow(boss, request, **period(0, 2)).json()["state"] == "active"
     with connect() as conn:
         conn.execute(
             "UPDATE security_exceptions SET since = since - 3, through = through - 3"
@@ -459,6 +509,13 @@ def test_취소는_본인이_기다리는_동안만_한다(world):
     assert mine.delete(path).status_code == 409
     assert received(boss) == []
     assert decide(boss, request).status_code == 409
+    # 결재가 끝나도 관리자가 승인하기 전에는 취소한다
+    request = ask(mine, [boss], world["가림"]).json()
+    decide(boss, request)
+    path = f"/auth/me/security-exceptions/{request['id']}?app=console"
+    assert mine.delete(path).status_code == 204
+    assert last(mine)["state"] == "canceled"
+    assert review(root, request).status_code == 409
 
 
 def test_보안_관리자는_모두_보고_일찍_끝낸다(world):
@@ -471,6 +528,8 @@ def test_보안_관리자는_모두_보고_일찍_끝낸다(world):
     assert mine.get(ALL).status_code == 401
     assert stop(guard, request).status_code == 409  # 아직 허용되지 않았다
     decide(boss, request)
+    assert stop(guard, request).status_code == 409
+    review(guard, request)
     assert stop(auditor, request).status_code == 403
     assert stop(guard, request).json()["stopped_by"] == "정보안"
     assert stop(guard, request).status_code == 409
@@ -487,3 +546,4 @@ def test_동시에_승인하거나_신청해도_한_번만_된다(world):
     assert times(lambda: ask(mine, [boss], world["가림"])) == [201, 409, 409, 409]
     request = last(mine)
     assert times(lambda: decide(boss, request)) == [200, 409, 409, 409]
+    assert times(lambda: review(root, request)) == [200, 409, 409, 409]
