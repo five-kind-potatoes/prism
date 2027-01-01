@@ -16,6 +16,7 @@ from app.db import connect
 from app.guard_logs import GUARD_LOGS
 from app.guardrails import BUILT_IN_NAMES, text
 from app.login import MAX_FAILURES
+from app.security_keys import KeyStatus, read_keys
 
 router = APIRouter(
     prefix="/security", dependencies=[Depends(require_admin)], tags=["보안총괄"]
@@ -95,6 +96,7 @@ class Overview(BaseModel):
     guardrails: list[GuardrailState]
     off_checks: list[str]  # 꺼진 기본 검사
     week: Week
+    keys: KeyStatus
 
 
 class NewReview(BaseModel):
@@ -444,6 +446,7 @@ def read_overview() -> Overview:
                 for check, state in off_checks(cur).items()
             ],
             tasks=find_tasks(conn),
+            keys=read_keys(cur),
         )
 
 

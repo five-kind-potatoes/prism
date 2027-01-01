@@ -119,8 +119,8 @@ func resolveActiveAccountID(ctx context.Context, db *pgxpool.Pool, c caller, use
 	var id int64
 	if c.AccountID != 0 {
 		err := db.QueryRow(ctx, `
-			SELECT id FROM login_accounts
-			WHERE id = $1 AND is_active = true AND left_at IS NULL`, c.AccountID).Scan(&id)
+			SELECT id FROM login_accounts a
+			WHERE id = $1 AND `+canLogIn+` AND left_at IS NULL`, c.AccountID).Scan(&id)
 		if err == nil {
 			return id
 		}
@@ -131,8 +131,8 @@ func resolveActiveAccountID(ctx context.Context, db *pgxpool.Pool, c caller, use
 		return 0
 	}
 	err := db.QueryRow(ctx, `
-		SELECT id FROM login_accounts
-		WHERE employee_no = lower($1) AND is_active = true AND left_at IS NULL`, userID).Scan(&id)
+		SELECT id FROM login_accounts a
+		WHERE employee_no = lower($1) AND `+canLogIn+` AND left_at IS NULL`, userID).Scan(&id)
 	if err == nil {
 		return id
 	}

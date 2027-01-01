@@ -42,6 +42,8 @@ import { roleName } from './roles'
 // 지금 서버와 연결한 화면만 넣는다. 여기 없는 세부 메뉴는 "준비 중"으로 보인다.
 // 다른 화면의 코드는 src에 있지만 예시 데이터나 아직 없는 API를 쓰므로, 하나씩 연결할 때 넣는다.
 type PageProps = {
+  /** 주소 끝의 번호 */
+  id?: number
   /** 주소 끝의 요청 ID(UUID) */
   requestId?: string
   /** 주소 끝에 적힌 화면 안의 탭 */
@@ -70,7 +72,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ROUTER_PAGE]: ({ me }) => <AutoRouterPage isAdmin={me.role === 'admin'} />,
   [ROUTE_LOG_PAGE]: () => <RouteLogPage />,
   [MCP_PAGE]: () => <McpPage />,
-  [KEY_PAGE]: () => <KeyPage />,
+  [KEY_PAGE]: ({ id }) => <KeyPage key={id} focusId={id} />,
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
   [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
@@ -205,7 +207,7 @@ function App({ me }: { me: Me }) {
   const [menus] = useState(() => menuFor(me))
   const [allPages] = useState(() => pagesOf(menus))
   const { favorites, toggle } = useFavorites(me.employee_no, allPages)
-  const { page, link, requestId, section } = usePage(allPages)
+  const { page, link, id, requestId, section } = usePage(allPages)
   const [isMenuHidden, setIsMenuHidden] = useState(() => localStorage.getItem('prism-menu') === 'hidden') // 넓은 화면에서만 쓴다
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
   const [menuName, pageName] = page.split('/')
@@ -314,7 +316,7 @@ function App({ me }: { me: Me }) {
             </div>
           </header>
         </div>
-        <div className="content">{READY[page]?.({ requestId, section, me, inbox }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
+        <div className="content">{READY[page]?.({ id, requestId, section, me, inbox }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )

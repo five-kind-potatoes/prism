@@ -822,6 +822,7 @@ def test_보안_관리자는_회사_전체의_보안을_맡는다(make, two_team
         "security_record.view": None,
         "guardrail.edit": None,
         "record.view": None,
+        "key.view": None,
     }
     for path in (
         "/security",
@@ -830,11 +831,12 @@ def test_보안_관리자는_회사_전체의_보안을_맡는다(make, two_team
         "/guardrails/items",
         "/guardrails/changes",
         "/requests",
+        "/keys",
     ):
         assert browser.get(path).status_code == 200, path
     # 권한은 통과하고, 없는 가드레일이라 거부된다
     assert browser.delete(f"/guardrails/{2**62}?reason=x").status_code == 404
-    for path in ("/admin-actions", "/stats/usage", "/usage", "/keys", "/accounts"):
+    for path in ("/admin-actions", "/stats/usage", "/usage", "/accounts"):
         assert browser.get(path).status_code == 403, path
 
 

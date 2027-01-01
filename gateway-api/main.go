@@ -98,14 +98,14 @@ func main() {
 	go g.health.watch(ctx)
 	go watchUsage(ctx, db)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
-	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
-	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
+	mux.HandleFunc("GET /v1/key", requireKey(find, requireActive(showKey)))
+	mux.HandleFunc("GET /v1/models", requireKey(find, requireActive(showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db)))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
-	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, tryGuardrails(ask, score)))
+	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, requireActive(tryGuardrails(ask, score))))
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
-	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
+	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, requireActive(g.countTokens)))
 	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
-	mux.HandleFunc("/mcp", requireKey(find, mcpGW.handle))
+	mux.HandleFunc("/mcp", requireKey(find, requireActive(mcpGW.handle)))
 
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
