@@ -236,3 +236,13 @@ func TestReuseSkipsFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimmedTurnsAreLogged(t *testing.T) {
+	g, _, _, logs := reuseGateway(t)
+	c := reusing("off")
+	c.Saving.KeepTurns = 5
+	w := chatDirectly(g, c, `{"model":"prism-fake","messages":`+string(talk(12))+`}`)
+	if e := <-logs; e.TrimmedTurns != 5 || w.Header().Get("X-Prism-Trimmed-Turns") != "5" {
+		t.Errorf("뺀 질문 = %d, 헤더 = %v", e.TrimmedTurns, w.Header())
+	}
+}

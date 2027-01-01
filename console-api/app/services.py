@@ -32,7 +32,7 @@ SELECT = SQL(
            round(COALESCE(u.used_usd, 0) * 100 / NULLIF(s.monthly_limit_usd, 0), 1)
                AS used_percent,
            COALESCE(u.requests, 0) AS requests,
-           s.answer_reuse, s.answer_reuse_minutes,
+           s.answer_reuse, s.answer_reuse_minutes, s.keep_turns,
            COALESCE(u.reused, 0) AS reused, COALESCE(u.saved_usd, 0) AS saved_usd
     FROM services s
     JOIN teams t ON t.id = s.team_id
@@ -64,6 +64,7 @@ class Service(BaseModel):
     requests: int
     answer_reuse: AnswerReuse
     answer_reuse_minutes: int  # 답변을 저장해 두는 시간(분)
+    keep_turns: int | None  # 긴 대화에서 남길 최근 질문 수. 비어 있으면 줄이지 않는다
     reused: int  # 저장한 답변을 다시 쓴 요청
     saved_usd: Decimal  # 다시 써서 아낀 금액
     created_at: datetime
@@ -86,6 +87,7 @@ class Saving(BaseModel):
 
     answer_reuse: AnswerReuse
     answer_reuse_minutes: Annotated[int, Field(ge=10, le=1440)] = 60
+    keep_turns: Annotated[int, Field(ge=5, le=100)] | None = None
 
 
 @router.get("/services", summary="서비스 목록과 이번 달 사용량")
@@ -150,10 +152,15 @@ def set_saving(service_id: ServiceId, body: Saving) -> Service:
         cur.execute(
             """
             UPDATE services SET answer_reuse = %s, answer_reuse_minutes = %s,
-                   answer_reuse_version = answer_reuse_version + 1
+                   keep_turns = %s, answer_reuse_version = answer_reuse_version + 1
             WHERE id = %s
             """,
-            (body.answer_reuse, body.answer_reuse_minutes, service_id),
+            (
+                body.answer_reuse,
+                body.answer_reuse_minutes,
+                body.keep_turns,
+                service_id,
+            ),
         )
         cur.execute(SELECT, {"id": service_id, "teams": None})
         return Service(**cur.fetchone())

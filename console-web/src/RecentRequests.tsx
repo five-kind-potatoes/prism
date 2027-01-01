@@ -414,6 +414,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ['응답 모델', r.provider_model ?? '모델 미호출'],
             ['모델 호출 횟수', r.attempts === null ? '기록 없음' : `${r.attempts}회`],
+            ...(r.trimmed_turns === null ? [] : [['긴 대화 줄이기', `앞부분의 질문 ${r.trimmed_turns}개를 빼고 보냄`] as [string, string]]),
             ['첫 토큰 응답 시간', seconds(r.first_token_ms)],
             ['총 응답 시간', seconds(r.latency_ms)],
           ]}

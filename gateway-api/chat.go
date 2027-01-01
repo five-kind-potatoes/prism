@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -96,6 +97,12 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 
 	// 돈을 낼 팀을 먼저 찾아, 막은 요청도 그 팀의 기록에 남긴다. 실패는 번호 검사를 통과한 뒤에 알린다
 	unpaid := g.findPayer(r.Context(), &entry)
+
+	// 2-1. 긴 대화를 줄이는 서비스면 오래된 앞부분을 뺀다. 보내지 않을 글은 검사하지 않아도 된다
+	if raw, dropped := trimTurns(req.fields["messages"], entry.Caller.Saving.KeepTurns); dropped > 0 {
+		req.fields["messages"], entry.TrimmedTurns = raw, dropped
+		w.Header().Set("X-Prism-Trimmed-Turns", strconv.Itoa(dropped))
+	}
 
 	// 3. 저장된 가드레일로 검사해 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
 	req.AccountID = entry.Caller.AccountID

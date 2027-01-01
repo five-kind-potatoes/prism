@@ -164,6 +164,7 @@ NUMBERS = {
     "expires_in_days": ("사용 기간", "일"),
     "overlap_hours": ("이전 키 유지", "시간"),
     "answer_reuse_minutes": ("답변 저장", "분"),
+    "keep_turns": ("긴 대화에서 남길 질문", "개"),
     "level": ("단계", ""),
     "days": ("기간", "일"),
 }

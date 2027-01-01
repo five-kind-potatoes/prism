@@ -112,9 +112,9 @@ def test_없거나_다른_팀의_서비스는_한도를_바꿀_수_없다(team):
 def test_비용_줄이기를_정하고_저장한_답변을_비운다(team):
     key = issue(team)
     [service] = services(team)
-    assert service["answer_reuse"] == "off"
+    assert (service["answer_reuse"], service["keep_turns"]) == ("off", None)
     path = f"/services/{service['id']}"
-    body = {"answer_reuse": "similar", "answer_reuse_minutes": 360}
+    body = {"answer_reuse": "similar", "answer_reuse_minutes": 360, "keep_turns": 20}
     changed = client.put(f"{path}/saving", json=body).json()
     assert changed == service | body
 
@@ -153,6 +153,7 @@ def test_비용_줄이기를_정하고_저장한_답변을_비운다(team):
         {"answer_reuse": "all"},
         {"answer_reuse": "same", "answer_reuse_minutes": 5},
         {"answer_reuse": "same", "answer_reuse_minutes": 2000},
+        {"answer_reuse": "off", "keep_turns": 1},
         {},
     ],
 )
@@ -170,6 +171,7 @@ def test_직원용_키와_없는_서비스는_답변을_다시_쓸_수_없다(te
         ).fetchone()[0]
     path = f"/services/{service}/saving"
     assert client.put(path, json={"answer_reuse": "same"}).status_code == 422
+    assert client.put(path, json={"answer_reuse": "off", "keep_turns": 10}).is_success
     gone = f"/services/{2**63 - 1}"
     assert client.put(f"{gone}/saving", json={"answer_reuse": "off"}).status_code == 404
     assert client.post(f"{gone}/saved-answers/clear").status_code == 404

@@ -263,5 +263,3 @@ func (g *gateway) keepAnswer(c *conversation, m model) {
 		return err
 	})
 }
-
-func isInstruction(role string) bool { return role == "system" || role == "developer" }

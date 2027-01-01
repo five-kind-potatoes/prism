@@ -310,6 +310,8 @@ export type RequestLog = {
   /** 저장한 답변을 다시 썼는지. AI를 불렀으면 비어 있다 */
   answer_reuse: 'same' | 'similar' | null
   saved_usd: string | null
+  /** 대화가 길어 AI에 보내지 않은 앞부분의 질문 수 */
+  trimmed_turns: number | null
   created_at: string
 }
 
@@ -384,12 +386,14 @@ export type Service = {
   answer_reuse: 'off' | 'same' | 'similar'
   /** 답변을 저장해 두는 시간(분) */
   answer_reuse_minutes: number
+  /** 긴 대화에서 남길 최근 질문 수. 비어 있으면 줄이지 않는다 */
+  keep_turns: number | null
   /** 이번 달에 저장한 답변을 다시 쓴 요청과 아낀 금액 */
   reused: number
   saved_usd: string
   created_at: string
 }
-export type Saving = Pick<Service, 'answer_reuse' | 'answer_reuse_minutes'>
+export type Saving = Pick<Service, 'answer_reuse' | 'answer_reuse_minutes' | 'keep_turns'>
 /** 직원용 키를 받을 수 있는 직원 */
 export type KeyOwner = { id: number; employee_no: string; name: string; team_id: number }
 /** 직원의 한도와 이번 달 사용량. 질문한 직원의 팀이 비용을 내는 서비스와 직원용 키만 센다 */

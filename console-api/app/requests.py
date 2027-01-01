@@ -22,7 +22,7 @@ SELECT = """
            r.status_code, r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
            r.budget_usd, r.attempts,
            r.personal_info, r.logged_info, r.confidential_score, r.first_token_ms, r.latency_ms, r.created_at, r.run_id,
-           r.exception_ids, r.answer_reuse, r.saved_usd
+           r.exception_ids, r.answer_reuse, r.saved_usd, r.trimmed_turns
     FROM request_logs r
     JOIN teams t ON t.id = r.team_id
     JOIN api_keys k ON k.id = r.api_key_id
@@ -64,6 +64,7 @@ class RequestLog(BaseModel):
     exception_ids: list[int] | None = None  # 이 질문을 통과시킨 보안 예외 신청의 번호
     answer_reuse: Literal["same", "similar"] | None = None  # 저장한 답변을 다시 썼는지
     saved_usd: Decimal | None = None  # 다시 써서 아낀 금액
+    trimmed_turns: int | None = None  # 대화가 길어 보내지 않은 앞부분의 질문 수
 
 
 @router.get("", summary="최근 요청 목록")

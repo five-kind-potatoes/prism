@@ -15,16 +15,18 @@ const MINUTES: [minutes: number, label: string][] = [
   [360, '6시간'],
   [1440, '하루'],
 ]
+const TURNS = [10, 20, 30, 50]
 
 /** 목록에서 켜 둔 것과 이번 달에 아낀 금액을 한 줄로 보여준다 */
 export const savingNote = (s: Service) =>
-  [s.answer_reuse !== 'off' && '답변 재사용 켜짐', s.reused > 0 && `이번 달 ${s.reused}건 재사용, ${dollars(s.saved_usd)} 아낌`].filter(Boolean).join(' · ')
+  [s.answer_reuse !== 'off' && '답변 재사용 켜짐', s.reused > 0 && `이번 달 ${s.reused}건 재사용, ${dollars(s.saved_usd)} 아낌`, s.keep_turns !== null && '긴 대화 줄이기 켜짐'].filter(Boolean).join(' · ')
 
 /** 서비스마다 정하는 비용 줄이기. 답변을 저장하는 일이라 전체 관리자만 연다 */
 export function SavingDialog({ service, onClose }: { service: Service; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [reuse, setReuse] = useState(service.answer_reuse)
   const [minutes, setMinutes] = useState(service.answer_reuse_minutes)
+  const [turns, setTurns] = useState(service.keep_turns)
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
@@ -36,9 +38,10 @@ export function SavingDialog({ service, onClose }: { service: Service; onClose: 
     })
   function save(event: FormEvent) {
     event.preventDefault()
-    run(() => consoleApi.setSaving(service, { answer_reuse: reuse, answer_reuse_minutes: minutes }))
+    run(() => consoleApi.setSaving(service, { answer_reuse: reuse, answer_reuse_minutes: minutes, keep_turns: turns }))
   }
   const choices = MINUTES.some(([value]) => value === minutes) ? MINUTES : [...MINUTES, [minutes, `${minutes}분`] as [number, string]]
+  const turnChoices = turns === null || TURNS.includes(turns) ? TURNS : [...TURNS, turns].sort((a, b) => a - b)
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="saving-title">
       <form onSubmit={save} onChange={() => setError('')}>
@@ -84,6 +87,18 @@ export function SavingDialog({ service, onClose }: { service: Service; onClose: 
             </button>
           </p>
         )}
+        <label>
+          긴 대화 줄이기
+          <select value={turns ?? ''} onChange={(event) => setTurns(event.target.value ? Number(event.target.value) : null)}>
+            <option value="">줄이지 않음</option>
+            {turnChoices.map((value) => (
+              <option key={value} value={value}>
+                최근 질문 {value}개는 꼭 남기기
+              </option>
+            ))}
+          </select>
+          <span className="small muted">{turns === null ? '대화 전체를 매번 AI에 보내요.' : `질문이 ${turns * 2}개가 되면 오래된 질문과 답변 ${turns}개를 빼고 보내요. AI는 뺀 내용을 기억하지 못해요.`}</span>
+        </label>
         <p className="small muted">저장하면 다음 요청부터 바로 적용되고, 그동안 저장한 답변은 쓰지 않아요.</p>
         {error && (
           <p role="alert" className="notice danger">
