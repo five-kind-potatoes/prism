@@ -24,6 +24,7 @@ import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
 import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
+import { SECURITY_STATS_PAGE, SecurityStatsPage } from './SecurityStatsPage'
 import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
@@ -44,6 +45,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [HOME_PAGE]: () => <HomePage />,
   [MY_PAGE]: () => <MyPage />,
   [USAGE_PAGE]: () => <UsagePage />,
+  [SECURITY_STATS_PAGE]: () => <SecurityStatsPage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
   [BUDGET_REQUEST_PAGE]: () => <BudgetRequestPage />,
@@ -65,6 +67,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
 const NEEDED: Record<string, Permission> = {
   [USAGE_PAGE]: 'stats.view',
+  [SECURITY_STATS_PAGE]: 'security_record.view',
   [REQUEST_PAGE]: 'record.view',
   [BUDGET_PAGE]: 'budget.view',
   [BUDGET_REQUEST_PAGE]: 'budget.view',

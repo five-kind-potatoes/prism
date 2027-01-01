@@ -2,10 +2,10 @@ import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { consoleApi, type Privacy, type SecurityTask } from './consoleApi'
 import { useLoad, Waiting } from './load'
-import { isAdmin } from './login'
 import { pageLink } from './menu'
 import { PRIVACY, REQUEST_PAGE } from './RecentRequests'
 import { securityRecordsLink } from './AccountPage'
+import { SECURITY_STATS_PAGE } from './SecurityStatsPage'
 import { Fact, LevelLabel, ReviewDialog, useToast, whereLabel } from './SecurityDialog'
 
 export const SECURITY_PAGE = '보안/보안총괄'
@@ -105,8 +105,9 @@ function Week({ week }: { week: Record<Privacy, number> }) {
   const kinds = Object.keys(PRIVACY) as Privacy[]
   return (
     <section className="card security-week">
-      {/* 보안통계는 전체 관리자의 메뉴에만 있다 */}
-      <Title {...(isAdmin() ? { to: pageLink('통계/보안통계'), hint: '보안통계 보기' } : { to: pageLink(REQUEST_PAGE), hint: 'AI 사용 기록 보기' })}>최근 7일</Title>
+      <Title to={pageLink(SECURITY_STATS_PAGE)} hint="보안통계 보기">
+        최근 7일
+      </Title>
       <ul>
         {kinds.map((id) => (
           <li key={id}>

@@ -409,7 +409,7 @@ def read_overview() -> Overview:
             """
         )
         guardrails = [GuardrailState(**row) for row in cur.fetchall()]
-        # 보안 관리자는 통계를 볼 수 없어 여기서 함께 보낸다
+        # 보안총괄에는 합계만 보인다. 자세한 것은 security_stats.py에 있다
         cur.execute(
             """
             SELECT count(*) FILTER (WHERE error_code = 'personal_info_blocked')

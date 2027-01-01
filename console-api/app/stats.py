@@ -115,6 +115,16 @@ QUERY = """
 """
 
 
+def count_days(start: date, end: date) -> int:
+    """start부터 end까지의 날짜 수. 셀 수 없는 기간이면 거절한다."""
+    days = (end - start).days + 1
+    if not 1 <= days <= MAX_DAYS:
+        raise HTTPException(422, f"기간은 1일부터 {MAX_DAYS}일까지 고를 수 있습니다")
+    if end == date.max:
+        raise HTTPException(422, "날짜를 확인해 주세요")
+    return days
+
+
 @router.get("/usage", summary="기간별 사용량 합계")
 def get_stats(
     teams: AllowedTeams,
@@ -126,11 +136,7 @@ def get_stats(
 
     전체, 날짜, 팀, 서비스, 모델, 직원별 합계를 비용이 큰 순서로 보낸다.
     """
-    days = (end - start).days + 1
-    if not 1 <= days <= MAX_DAYS:
-        raise HTTPException(422, f"기간은 1일부터 {MAX_DAYS}일까지 고를 수 있습니다")
-    if end == date.max:
-        raise HTTPException(422, "날짜를 확인해 주세요")
+    days = count_days(start, end)
     found: dict[str, list[dict]] = {name: [] for name in GROUPS.values()}
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(

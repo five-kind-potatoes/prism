@@ -20,6 +20,7 @@ from app import (
     requests,
     roster,
     security,
+    security_stats,
     services,
     stats,
     teams,
@@ -55,6 +56,7 @@ app.include_router(guardrails.router)
 app.include_router(security.router)
 app.include_router(requests.router)
 app.include_router(stats.router)
+app.include_router(security_stats.router)
 
 
 @app.exception_handler(psycopg.OperationalError)

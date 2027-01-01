@@ -274,6 +274,19 @@ export type DaySum = Sum & { day: string }
 export type NamedSum = Sum & { name: string | null; team: string | null; employee: string | null; employee_team: string | null }
 export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: NamedSum[]; models: NamedSum[]; users: NamedSum[] }
 
+/** 가드레일에 걸린 질문의 수. requests는 걸리지 않은 것까지 더한 전체다 */
+export type GuardSum = { requests: number; blocked: number; masked: number }
+/** 보안총괄에서 개인정보가 맞는지 판단한 일. wrong은 "개인정보 아님"으로 판단한 것이다 */
+export type Judged = { judged: number; wrong: number }
+/** 콘솔 GET /stats/security의 응답과 이름이 같다. previous는 바로 앞의 같은 날짜 수다 */
+export type SecurityStats = {
+  current: GuardSum & Judged
+  previous: GuardSum & Judged
+  days: (GuardSum & { day: string })[]
+  kinds: (Judged & { name: string; blocked: number; masked: number; logged: number; previous: number })[]
+  teams: (GuardSum & { name: string; top_kind: string | null })[]
+}
+
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
 export type Key = {
   id: number
@@ -484,6 +497,8 @@ export const consoleApi = {
   setDefaultLimit: (teamId: number, limit: string | null) => call<Team>('PUT', `/teams/${teamId}/employee-limit`, { default_user_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
+  /** 기간은 stats와 같다 */
+  securityStats: (start: string, end: string) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
