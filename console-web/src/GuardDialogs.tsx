@@ -345,11 +345,18 @@ export function ItemForm({
     )
     setWriting(null)
   }
-  const aiButton = (part: Part, label: string) => (
-    <button type="button" disabled={writing !== null} aria-label={`${label} AI 자동추천`} onClick={() => void recommend(part)}>
-      <Sparkles size={16} aria-hidden /> {writing === part ? '작성 중' : 'AI 자동추천'}
-    </button>
-  )
+  /** 칸 안 오른쪽에 AI 추천 아이콘을 둔다 */
+  const withAi = (part: Part, label: string, field: ReactNode) => {
+    const name = writing === part ? 'AI 추천 작성 중' : 'AI 자동추천'
+    return (
+      <div className="rail-ai">
+        {field}
+        <button type="button" className="icon" disabled={writing !== null} aria-busy={writing === part} aria-label={`${label} ${name}`} title={name} onClick={() => void recommend(part)}>
+          <Sparkles size={18} aria-hidden />
+        </button>
+      </div>
+    )
+  }
   return (
     <>
       <form
@@ -378,11 +385,12 @@ export function ItemForm({
               {/* 이름, 주소, 기밀 질문은 번호가 아니라 예시를 더할 수 없다 */}
               {g.built !== 'name' && g.built !== 'address' && g.built !== 'confidential' && (
               <div className="rail-field">
-                <div className="row">
-                  <label htmlFor="rail-more">추가할 번호 예시</label>
-                  {aiButton('more', '추가할 번호 예시')}
-                </div>
-                <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />
+                <label htmlFor="rail-more">추가할 번호 예시</label>
+                {withAi(
+                  'more',
+                  '추가할 번호 예시',
+                  <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />,
+                )}
                 {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
               </div>
               )}
@@ -415,20 +423,21 @@ export function ItemForm({
                     ))}
                   </div>
                 )}
-                <div className="row">
-                  <label className="small muted" htmlFor="rail-body">
-                    {BODY[g.how][0]}
-                  </label>
-                  {aiButton('find', '찾는 규칙')}
-                </div>
-                <textarea
-                  id="rail-body"
-                  rows={2}
-                  maxLength={2000}
-                  value={g.body}
-                  placeholder={BODY[g.how][1]}
-                  onChange={(e) => set({ body: e.target.value })}
-                />
+                <label className="small muted" htmlFor="rail-body">
+                  {BODY[g.how][0]}
+                </label>
+                {withAi(
+                  'find',
+                  '찾는 규칙',
+                  <textarea
+                    id="rail-body"
+                    rows={2}
+                    maxLength={2000}
+                    value={g.body}
+                    placeholder={BODY[g.how][1]}
+                    onChange={(e) => set({ body: e.target.value })}
+                  />,
+                )}
                 {g.how === 'shape' && g.body.trim() && <span className="small muted">{listOf(g.body).map(shapeText).join(' / ')}</span>}
               </fieldset>
             </>
@@ -456,17 +465,18 @@ export function ItemForm({
           )}
           {g.built !== 'confidential' && (
             <div className="rail-field">
-              <div className="row">
-                <label htmlFor="rail-skip">제외할 값</label>
-                {aiButton('skip', '제외할 값')}
-              </div>
-              <input
-                id="rail-skip"
-                maxLength={500}
-                value={g.skip}
-                placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
-                onChange={(e) => set({ skip: e.target.value })}
-              />
+              <label htmlFor="rail-skip">제외할 값</label>
+              {withAi(
+                'skip',
+                '제외할 값',
+                <input
+                  id="rail-skip"
+                  maxLength={500}
+                  value={g.skip}
+                  placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
+                  onChange={(e) => set({ skip: e.target.value })}
+                />,
+              )}
             </div>
           )}
           {g.how === 'ai' && (
@@ -485,11 +495,12 @@ export function ItemForm({
           )}
           {g.how !== 'ai' && g.built !== 'confidential' && (
             <div className="rail-field">
-              <div className="row">
-                <label htmlFor="rail-try">시험 문장</label>
-                {aiButton('sentence', '시험 문장')}
-              </div>
-              <textarea id="rail-try" rows={2} maxLength={1000} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />
+              <label htmlFor="rail-try">시험 문장</label>
+              {withAi(
+                'sentence',
+                '시험 문장',
+                <textarea id="rail-try" rows={2} maxLength={1000} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />,
+              )}
               {sentence && (
                 <span className="rail-live" role="status" ref={show}>
                   {bad || trialError || !trial ? (
