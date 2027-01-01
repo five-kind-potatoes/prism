@@ -158,6 +158,7 @@ class AdminAction(BaseModel):
     id: int
     employee_no: str | None
     name: str
+    team: str | None  # 작업한 사람이 지금 속한 부서
     action: str
     method: str
     path: str
@@ -538,7 +539,13 @@ def list_actions(
     """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT * FROM admin_actions WHERE id < %s ORDER BY id DESC LIMIT %s",
+            """
+            SELECT l.*, t.name AS team
+            FROM admin_actions l
+            LEFT JOIN login_accounts a ON a.employee_no = l.employee_no
+            LEFT JOIN teams t ON t.id = a.team_id
+            WHERE l.id < %s ORDER BY l.id DESC LIMIT %s
+            """,
             (before, limit),
         )
         rows = [

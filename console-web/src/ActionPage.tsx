@@ -1,12 +1,12 @@
-import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, Search, ShieldCheck, Wallet } from 'lucide-react'
-import { Fragment, useCallback, useState } from 'react'
+import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, ShieldCheck, Wallet } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
 import { dayLabel, dayOf, daysSince, exactTime, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, isAdmin } from './login'
 import { pageLink } from './menu'
-import { PeriodPicker } from './PeriodPicker'
+import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { Frame, Hits, useToast, whereLabel } from './SecurityDialog'
 import { type Column, SortTable } from './SortTable'
 
@@ -27,6 +27,8 @@ const KINDS: [string, LucideIcon][] = [
 ]
 const ICONS = Object.fromEntries(KINDS)
 
+const NO_TEAM = '소속 없음'
+
 type Row = {
   key: string
   kind: string
@@ -37,6 +39,8 @@ type Row = {
   by: string
   /** 사번 */
   no: string | null
+  /** 작업자의 부서 */
+  team: string
   at: string
   result: '완료' | '실패' | '확인 불가'
   failure: string | null
@@ -56,6 +60,7 @@ const actionRow = (action: AdminAction): Row => ({
   summary: action.summary,
   by: action.name,
   no: action.employee_no,
+  team: action.team ?? NO_TEAM,
   at: action.created_at,
   result: action.status_code === null ? '확인 불가' : action.failure ? '실패' : '완료',
   failure: action.failure,
@@ -80,6 +85,7 @@ function reviewRow(review: SecurityReview): Row {
     summary: line(isReopened ? null : result, period, reason),
     by: review.name,
     no: review.employee_no,
+    team: review.team ?? NO_TEAM,
     at: review.created_at,
     facts: factsOf([
       ['처리', isReopened ? null : result],
@@ -94,8 +100,8 @@ function reviewRow(review: SecurityReview): Row {
 const short = (names: string[]) => names.slice(0, 2).join(', ') + (names.length > 2 ? ` 외 ${names.length - 2}` : '')
 
 /** 서버는 바꾼 내용을 한 줄로 남긴다. 예: 주소 추가, 이메일 추가 / 주소 변경: 분류, 찾을 값 / 새로 만듦 */
-function guardRow({ id, guardrail_id, guardrail, summary, reason, name, employee_no, created_at }: GuardrailRecord): Row {
-  const row = { ...DONE, key: `guard-${id}`, by: name, no: employee_no, at: created_at }
+function guardRow({ id, guardrail_id, guardrail, summary, reason, name, employee_no, team, created_at }: GuardrailRecord): Row {
+  const row = { ...DONE, key: `guard-${id}`, by: name, no: employee_no, team: team ?? NO_TEAM, at: created_at }
   if (guardrail_id === null) {
     const item = { ...row, targetKind: '검사 대상' }
     const edited = summary.match(/^(.*?) 변경: (.*)$/s)
@@ -164,23 +170,6 @@ const COLUMNS: Column<Row>[] = [
   { name: '시각', value: (row) => Date.parse(row.at), show: (row) => shortTime(row.at) },
 ]
 
-/** 한 줄의 높이와 표의 머리·쪽 번호 자리. style.css의 .action-list와 같아야 한다 */
-const ROW = 52
-const REST = 104
-
-/** 스크롤 없이 들어가는 줄 수. 휴대폰에서는 한 줄이 길어 10건씩 본다 */
-function useRowsThatFit() {
-  const [count, setCount] = useState(10)
-  const ref = useCallback((list: HTMLDivElement) => {
-    const measure = () => setCount(matchMedia('(max-width: 760px)').matches ? 10 : Math.max(1, Math.floor((list.clientHeight - REST) / ROW)))
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(list)
-    return () => observer.disconnect()
-  }, [])
-  return [count, ref] as const
-}
-
 const WHOLE_PERIOD = { start: '', end: '' }
 
 /** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다. first는 처음에 고를 분류 */
@@ -188,6 +177,7 @@ export function ActionPage({ first }: { first: string }) {
   const loaded = useLoad(loadRows)
   const [rowCount, listRef] = useRowsThatFit()
   const [kind, setKind] = useState(first)
+  const [team, setTeam] = useState('')
   const [query, setQuery] = useState('')
   const [period, setPeriod] = useState(WHOLE_PERIOD)
   const [open, setOpen] = useState<Row | null>(null)
@@ -197,38 +187,26 @@ export function ActionPage({ first }: { first: string }) {
   const found = data?.filter((row) => {
     const day = dayOf(row.at)
     if (day < period.start || (period.end && day > period.end)) return false
-    const text = [row.kind, row.label, row.targetKind, row.target, row.summary, row.by, row.no, row.failure, ...row.facts.flat()].join(' ').toLowerCase()
+    const text = [row.kind, row.label, row.targetKind, row.target, row.summary, row.by, row.no, row.team, row.failure, ...row.facts.flat()].join(' ').toLowerCase()
     return words.every((word) => text.includes(word))
   })
-  const shown = found?.filter((row) => !kind || row.kind === kind)
-  const count = (name: string) => found?.filter((row) => !name || row.kind === name).length.toLocaleString('ko-KR')
+  const ofKind = found?.filter((row) => !kind || row.kind === kind)
+  const ofTeam = found?.filter((row) => !team || row.team === team)
+  const shown = ofKind?.filter((row) => !team || row.team === team)
+  const teams = [...new Set(data?.map((row) => row.team))].sort((a, b) => Number(a === NO_TEAM) - Number(b === NO_TEAM) || a.localeCompare(b, 'ko'))
+  const kinds = KINDS.map(([name]) => name).filter((name) => name !== '기타' || data?.some((row) => row.kind === name))
   return (
     <section className="card">
       <h2 className="hidden-text">작업 기록</h2>
-      <div className="action-filters" role="search">
-        {can('action.view') && (
-          <select aria-label="분류" value={kind} onChange={(event) => setKind(event.target.value)}>
-            {['', ...KINDS.map(([name]) => name)]
-              .filter((name) => name !== '기타' || data?.some((row) => row.kind === '기타'))
-              .map((name) => (
-                <option key={name} value={name}>
-                  {name || '전체 분류'}
-                  {found && ` (${count(name)})`}
-                </option>
-              ))}
-          </select>
-        )}
-        <div className="action-search">
-          <Search size={16} aria-hidden />
-          <input type="search" aria-label="작업 기록 검색" placeholder="작업, 대상, 작업자" value={query} onChange={(event) => setQuery(event.target.value)} />
-        </div>
-        <PeriodPicker value={period} onPick={setPeriod} />
-      </div>
+      <RecordFilters name="작업 기록" hint="작업, 대상, 작업자" query={query} onQuery={setQuery} period={period} onPeriod={setPeriod}>
+        <Choice name="부서" value={team} options={teams.map((name) => ({ name, count: ofKind?.filter((row) => row.team === name).length ?? 0 }))} onPick={setTeam} />
+        {can('action.view') && <Choice name="분류" value={kind} options={kinds.map((name) => ({ name, count: ofTeam?.filter((row) => row.kind === name).length ?? 0 }))} onPick={setKind} />}
+      </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {shown && (
         <div ref={listRef} className="action-list">
           {shown.length > 0 ? (
-            <SortTable key={[kind, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
+            <SortTable key={[kind, team, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
           ) : (
             <p className="muted home-empty">기록 없음</p>
           )}
@@ -257,6 +235,7 @@ function Detail({ row, onClose, onReopen }: { row: Row; onClose: () => void; onR
   const facts: [string, string][] = [
     ['결과', row.failure ? `실패 · ${row.failure}` : row.result],
     ['작업자', [row.by, row.no].filter(Boolean).join(' ')],
+    ['부서', row.team],
     ['시각', exactTime(row.at)],
     ...row.facts,
   ]
