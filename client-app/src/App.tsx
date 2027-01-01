@@ -771,17 +771,27 @@ export function App({ employee }: { employee: Employee }) {
                   ...m,
                   meta: m.meta ? { ...m.meta, runId: String(payload.runId || "") } : undefined,
                 }));
+              } else if (eventName === "status") {
+                const statusMsg = String(payload.message || "");
+                patchAssistant((m) => ({
+                  ...m,
+                  meta: m.meta ? { ...m.meta, agentStatus: statusMsg } : undefined,
+                }));
               } else if (eventName === "tools_loaded") {
                 setMcpToolCount(Number(payload.count || 0));
               } else if (eventName === "tool_call") {
                 const callId = String(payload.callId || `${Date.now()}_${Math.random()}`);
                 const name = String(payload.name || "");
+                const args =
+                  payload.arguments && typeof payload.arguments === "object"
+                    ? (payload.arguments as Record<string, unknown>)
+                    : undefined;
                 patchAssistant((m) => ({
                   ...m,
                   meta: m.meta
                     ? {
                         ...m.meta,
-                        mcpSteps: [...(m.meta.mcpSteps ?? []), { callId, name, status: "running" }],
+                        mcpSteps: [...(m.meta.mcpSteps ?? []), { callId, name, status: "running", arguments: args }],
                       }
                     : undefined,
                 }));
@@ -792,13 +802,15 @@ export function App({ employee }: { employee: Employee }) {
                 const isError = Boolean(payload.isError);
                 const masked = (payload.masked as Record<string, number> | null) ?? null;
                 const preview = String(payload.preview || "");
+                const latencyMs = typeof payload.latencyMs === "number" ? payload.latencyMs : undefined;
+                const cached = Boolean(payload.cached);
                 patchAssistant((m) => ({
                   ...m,
                   meta: m.meta
                     ? {
                         ...m.meta,
                         mcpSteps: (m.meta.mcpSteps ?? []).map((s) =>
-                          s.callId === callId ? { ...s, status, isError, masked, preview } : s,
+                          s.callId === callId ? { ...s, status, isError, masked, preview, latencyMs, cached } : s,
                         ),
                       }
                     : undefined,
@@ -806,7 +818,11 @@ export function App({ employee }: { employee: Employee }) {
                 scrollToBottom();
               } else if (eventName === "answer") {
                 const content = String(payload.content || "");
-                patchAssistant((m) => ({ ...m, content }));
+                patchAssistant((m) => ({
+                  ...m,
+                  content,
+                  meta: m.meta ? { ...m.meta, agentStatus: undefined } : undefined,
+                }));
                 scrollToBottom();
               } else if (eventName === "error") {
                 agentErr = {
@@ -821,6 +837,7 @@ export function App({ employee }: { employee: Employee }) {
                   meta: m.meta
                     ? {
                         ...m.meta,
+                        agentStatus: undefined,
                         usage: pt + ct > 0 ? { prompt_tokens: pt, completion_tokens: ct, total_tokens: pt + ct } : m.meta.usage,
                       }
                     : undefined,

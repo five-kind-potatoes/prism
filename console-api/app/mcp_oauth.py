@@ -30,6 +30,19 @@ CHAT_URL = os.environ.get("CHAT_URL", "http://localhost:3000").rstrip("/")
 RESOURCE_META_RE = re.compile(r'resource_metadata="([^"]+)"')
 SCOPE_RE = re.compile(r'scope="([^"]+)"')
 STATE_TTL = timedelta(minutes=10)
+DEFAULT_SLACK_USER_SCOPES = (
+    "channels:read,channels:history,groups:read,groups:history,"
+    "search:read.public,users:read"
+)
+
+
+def _is_slack_oauth(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return host == "slack.com" or host.endswith(".slack.com")
 
 
 class MyMcpServer(BaseModel):
@@ -244,9 +257,19 @@ def exchange_oauth_code(
         if data.get("error"):
             err_msg = data.get("error_description") or data.get("error")
             raise RuntimeError(f"OAuth 토큰 발급 거부 ({err_msg})")
-        if not data.get("access_token"):
+        authed_user = (
+            data.get("authed_user") if isinstance(data.get("authed_user"), dict) else {}
+        )
+        access_token = data.get("access_token") or authed_user.get("access_token")
+        if not access_token:
             raise RuntimeError("OAuth 응답에 access_token이 없습니다")
-        return data
+        normalized = dict(data)
+        normalized["access_token"] = access_token
+        if not normalized.get("refresh_token") and authed_user.get("refresh_token"):
+            normalized["refresh_token"] = authed_user["refresh_token"]
+        if not normalized.get("expires_in") and authed_user.get("expires_in"):
+            normalized["expires_in"] = authed_user["expires_in"]
+        return normalized
 
 
 def _require_box():
@@ -382,7 +405,8 @@ def start_mcp_oauth(server_id: int, account: ChatAccount) -> OAuthStartResponse:
             ),
         )
 
-    scopes = (srv["oauth_scopes"] or "").strip() or meta.get("scopes") or ""
+    raw_scopes = (srv["oauth_scopes"] or "").strip()
+    is_slack = _is_slack_oauth(meta["authorization_endpoint"])
     params: dict[str, str] = {
         "response_type": "code",
         "client_id": client_id,
@@ -392,8 +416,15 @@ def start_mcp_oauth(server_id: int, account: ChatAccount) -> OAuthStartResponse:
         "code_challenge_method": "S256",
         "resource": meta["resource"],
     }
-    if scopes:
-        params["scope"] = scopes
+    if is_slack:
+        slack_raw = raw_scopes or DEFAULT_SLACK_USER_SCOPES
+        slack_parts = [s.strip() for s in re.split(r"[\s,]+", slack_raw) if s.strip()]
+        if slack_parts:
+            params["user_scope"] = ",".join(slack_parts)
+    else:
+        scopes = raw_scopes or meta.get("scopes") or ""
+        if scopes:
+            params["scope"] = scopes
 
     sep = "&" if "?" in meta["authorization_endpoint"] else "?"
     return OAuthStartResponse(
@@ -485,6 +516,12 @@ def complete_mcp_oauth(
         else None
     )
 
+    team_info = token_data.get("team")
+    team_name = (
+        str(team_info.get("name") or "").strip() if isinstance(team_info, dict) else ""
+    )
+    connected_as = f"OAuth ({team_name})" if team_name else "OAuth 연결됨"
+
     with connect() as conn:
         conn.execute(
             """
@@ -509,7 +546,7 @@ def complete_mcp_oauth(
                 st["token_endpoint"],
                 st["client_id"],
                 expires_at,
-                "OAuth 연결됨",
+                connected_as,
             ),
         )
 

@@ -95,12 +95,16 @@ export interface McpStepItem {
   status: "running" | "ok" | "blocked_permission" | "blocked_guardrail" | "upstream_error" | "timeout" | string;
   isError?: boolean;
   masked?: Record<string, number> | null;
+  arguments?: Record<string, unknown>;
+  latencyMs?: number;
+  cached?: boolean;
   preview?: string;
 }
 
 export interface MessageMeta {
   requestId?: string;
   runId?: string;
+  agentStatus?: string;
   requestedAlias: string;
   actualModel?: string;
   task?: string;
