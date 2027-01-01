@@ -1,24 +1,15 @@
 import { ArrowRight } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
-import { consoleApi, type RequestLog, type RouteChoice, type RouterSettings } from './consoleApi'
+import { consoleApi, type RouteChoice, type RouterSettings } from './consoleApi'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
+import { Factors, ROUTE_LOG_PAGE, routeReason, ScoreBar, tierOf, TIERS } from './RouteLogPage'
 import { ALIAS_PAGE } from './AliasPage'
 import { pageLink } from './menu'
-import { REQUEST_PAGE } from './RecentRequests'
 
-export const ROUTER_PAGE = 'AI 모델관리/Auto Router'
+export const ROUTER_PAGE = '모델 라우팅/라우팅 설정'
 
-const TIERS = [
-  { alias: 'prism-fast', name: '저비용', use: '간단한 질문' },
-  { alias: 'prism-smart', name: '고성능', use: '어려운 질문과 아래 규칙에 걸린 요청' },
-]
-const METHODS = [
-  { name: '특징 분류', note: '질문의 길이·조건·단어 같은 특징을 보고 저비용으로 충분한지 판단해요.', isOn: true },
-  { name: '키워드 규칙', note: '정한 낱말이 있으면 지정한 모델로 보내요.', isOn: false },
-  { name: 'LLM 분류', note: '작은 LLM에게 난이도를 물어봐요.', isOn: false },
-]
 function Settings() {
   const loaded = useLoad(consoleApi.routerSettings)
   const { isSending, error, send } = useSend()
@@ -33,7 +24,7 @@ function Settings() {
     <section className="card">
       <div className="card-head">
         <h2>
-          Auto Router <code className="tag">prism-auto</code>
+          자동 라우팅 <code className="tag">prism-auto</code>
         </h2>
         {settings && (
           <label className="router-switch">
@@ -160,22 +151,13 @@ function Savings() {
   )
 }
 
-/** inference-api/router/router.py의 규칙과 같아야 한다 */
-const RULES = [
-  ['도구 사용', '도구(tool)를 쓰는 요청'],
-  ['긴 요청', '1,200자 이상'],
-  ['긴 코드', '25줄 이상'],
-  ['긴 참고 자료', '2,000자 이상'],
+/** 위에서부터 차례로 본다. 규칙의 숫자는 inference-api/router/router.py와 같아야 한다 */
+const STEPS = [
+  { name: '도구를 쓰는 요청', note: '도구(tool) 호출이 있으면 바로 고성능으로 보내요. Claude Code와 Codex의 요청은 대부분 여기에 들어가요.', to: '고성능' },
+  { name: '긴 요청', note: '질문 1,200자, 코드 25줄, 참고 자료 2,000자 중 하나라도 이상이면 바로 고성능으로 보내요.', to: '고성능' },
+  { name: '특징 점수', note: '글 길이, 물음표, 제약 표현, 추론 단어 같은 특징 10가지로 점수를 내고, 위에서 고른 기준 이상이면 저비용으로 보내요.', to: '점수에 따라' },
+  { name: '라우터가 답하지 못할 때', note: '시간 안에 답이 없거나 고장 나면 품질이 떨어지지 않게 고성능으로 보내요.', to: '고성능' },
 ]
-const REASONS: Record<string, string> = {
-  learned_router: '특징 분류',
-  embedding_router: '임베딩 분류',
-  tool_use: '도구 사용 규칙',
-  complex_input: '긴 요청·코드 규칙',
-  empty_query: '질문 없음',
-  router_off: 'Auto Router 꺼짐',
-}
-const tierOf = (alias: string) => TIERS.find((tier) => tier.alias === alias)?.name ?? alias
 
 const LEVELS = ['품질 최우선', '품질 우선', '균형', '절약 우선', '절약 최우선']
 /** 평가 자료에서 저비용으로 간 대략의 비율. 실제 비율은 질문에 따라 다르다 */
@@ -189,40 +171,29 @@ export function AutoRouterPage({ isAdmin }: { isAdmin: boolean }) {
       <Models />
       {isAdmin && <Savings />}
 
-      <div className="router-columns">
-        <section className="card">
-          <div className="card-head">
-            <h2>분류 방법</h2>
-          </div>
-          <ul className="router-list">
-            {METHODS.map(({ name, note, isOn }) => (
-              <li key={name}>
-                <div>
-                  <b>{name}</b>
-                  <p className="small muted">{note}</p>
-                </div>
-                {isOn ? <span className="tag">사용 중</span> : <span className="soon">준비 중</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section className="card">
-          <div className="card-head">
-            <h2>항상 고성능으로 보내는 요청</h2>
-          </div>
-          <ul className="router-list">
-            {RULES.map(([name, note]) => (
-              <li key={name}>
+      <section className="card">
+        <div className="card-head">
+          <h2>판단하는 순서</h2>
+          {can('record.view') && (
+            <a className="small" href={pageLink(ROUTE_LOG_PAGE)}>
+              실제 기록 보기
+            </a>
+          )}
+        </div>
+        <ol className="router-list">
+          {STEPS.map(({ name, note, to }) => (
+            <li key={name}>
+              <div>
                 <b>{name}</b>
-                <span className="small muted">{note}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+                <p className="small muted">{note}</p>
+              </div>
+              <span className="tag">{to}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       <TestRouting />
-      {can('record.view') && <RecentRoutes />}
     </div>
   )
 }
@@ -239,7 +210,7 @@ function TestRouting() {
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Test Routing</h2>
+        <h2>질문으로 시험</h2>
       </div>
       <p className="muted">질문이 어느 모델로 가는지 확인해요. 모델은 부르지 않아 비용이 없고, 질문은 저장하지 않아요.</p>
       <form className="router-test" onSubmit={submit}>
@@ -254,61 +225,13 @@ function TestRouting() {
         </p>
       )}
       {result && (
-        <p className="router-result" role="status">
+        <div className="router-result" role="status">
           <ArrowRight size={16} aria-hidden />
           <b>{tierOf(result.alias)}</b>
-          <span className="muted">
-            {result.alias} · {REASONS[result.reason] ?? result.reason}
-          </span>
-        </p>
-      )}
-    </section>
-  )
-}
-
-function RecentRoutes() {
-  const loaded = useLoad(consoleApi.requests)
-  const routed = loaded.data?.filter((r: RequestLog) => r.requested_alias === 'prism-auto') ?? []
-  const fast = routed.filter((r) => r.model_alias === 'prism-fast').length
-  const percent = routed.length ? Math.round((fast / routed.length) * 100) : 0
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>
-          최근 라우팅 <span className="muted">{routed.length}</span>
-        </h2>
-        <a className="small" href={pageLink(REQUEST_PAGE)}>
-          전체 기록
-        </a>
-      </div>
-      {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
-      {loaded.data && routed.length === 0 && <p className="muted home-empty">최근 요청 중에 prism-auto 요청이 없어요.</p>}
-      {routed.length > 0 && (
-        <>
-          <div className="router-share" role="img" aria-label={`저비용 ${percent}%, 고성능 ${100 - percent}%`}>
-            <span style={{ width: `${percent}%` }} />
-          </div>
-          <p className="row small">
-            <span>
-              저비용 <b>{percent}%</b> ({fast}건)
-            </span>
-            <span className="muted">
-              고성능 <b>{100 - percent}%</b> ({routed.length - fast}건)
-            </span>
-          </p>
-          <ul className="router-list">
-            {routed.slice(0, 8).map((r) => (
-              <li key={r.id}>
-                <span>
-                  <b>{tierOf(r.model_alias)}</b> <span className="small muted">{REASONS[r.route_reason ?? ''] ?? r.route_reason}</span>
-                </span>
-                <a className="small muted" href={pageLink(REQUEST_PAGE, r.id)}>
-                  {r.service} · {new Date(r.created_at).toLocaleString('ko-KR')}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </>
+          <span className="muted">{routeReason(result.reason)}</span>
+          <ScoreBar score={result.score} threshold={result.threshold} />
+          <Factors factors={result.factors} />
+        </div>
       )}
     </section>
   )
