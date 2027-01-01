@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -6,25 +6,33 @@ import { createRoot } from 'react-dom/client'
 import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE } from './AccountPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
+import { APPROVAL_PAGE, ApprovalPage, type Inbox, loadInbox, waitingCount } from './ApprovalPage'
 import { AutoRouterPage, ROUTER_PAGE } from './AutoRouterPage'
 import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
+import { MCP_PAGE, McpPage } from './McpPage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
+import { MY_PAGE, MyPage } from './MyPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
 import type { Me, Permission } from './consoleApi'
+import { type Loading, useLoad } from './load'
 import { can, LoginGate, logout } from './login'
+import { ConnectPage, connecting } from './ConnectPage'
 import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
-import { FIRST_PAGE, MENU, pageLink } from './menu'
+import { MENU, pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import './style.css'
+import { EXCEPTION_PAGE, SecurityExceptionPage } from './SecurityExceptionPage'
 import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
+import { SECURITY_STATS_PAGE, SecurityStatsPage } from './SecurityStatsPage'
 import { OpenTabs } from './Tabs'
 import { TEAM_PAGE, TeamPage } from './TeamPage'
 import { ThemeSwitch } from './theme'
+import { TodoCard } from './TodoCard'
 import { USAGE_PAGE, UsagePage } from './UsagePage'
 import { PermissionPage } from './RolePage'
 import { roleName } from './roles'
@@ -37,10 +45,19 @@ type PageProps = {
   /** 주소 끝에 적힌 화면 안의 탭 */
   section?: string
   me: Me
+  /** 내가 결재할 신청 */
+  inbox: Loading<Inbox>
 }
 const READY: Record<string, (props: PageProps) => ReactNode> = {
-  [HOME_PAGE]: () => <HomePage />,
+  [HOME_PAGE]: ({ inbox }) => <HomePage waiting={waitingCount(inbox.data)} />,
+  [MY_PAGE]: ({ inbox }) => (
+    <MyPage>
+      <TodoCard inbox={inbox} />
+    </MyPage>
+  ),
+  [APPROVAL_PAGE]: ({ me, inbox, section }) => <ApprovalPage myName={me.name} inbox={inbox} first={section} />,
   [USAGE_PAGE]: () => <UsagePage />,
+  [SECURITY_STATS_PAGE]: () => <SecurityStatsPage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
   [BUDGET_REQUEST_PAGE]: () => <BudgetRequestPage />,
@@ -49,6 +66,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
   [ROUTER_PAGE]: ({ me }) => <AutoRouterPage isAdmin={me.role === 'admin'} />,
+  [MCP_PAGE]: () => <McpPage />,
   [KEY_PAGE]: () => <KeyPage />,
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
@@ -57,11 +75,13 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
   [GUARDRAIL_PAGE]: () => <GuardPage />,
+  [EXCEPTION_PAGE]: ({ inbox }) => <SecurityExceptionPage inbox={inbox} />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */
 const NEEDED: Record<string, Permission> = {
   [USAGE_PAGE]: 'stats.view',
+  [SECURITY_STATS_PAGE]: 'security_record.view',
   [REQUEST_PAGE]: 'record.view',
   [BUDGET_PAGE]: 'budget.view',
   [BUDGET_REQUEST_PAGE]: 'budget.view',
@@ -70,12 +90,21 @@ const NEEDED: Record<string, Permission> = {
   [MODEL_PAGE]: 'model.view',
   [ALIAS_PAGE]: 'model.view',
   [ROUTER_PAGE]: 'model.view',
+  [MCP_PAGE]: 'model.view',
   [KEY_PAGE]: 'key.view',
+  [SECURITY_PAGE]: 'security.edit',
+  [GUARDRAIL_PAGE]: 'guardrail.edit',
+  [EXCEPTION_PAGE]: 'security_record.view',
+  [ACTION_PAGE]: 'security_record.view',
 }
-const canOpen = (page: string, me: Me) => me.role === 'admin' || page === HOME_PAGE || (page in NEEDED && can(NEEDED[page]))
+/** 모든 직원이 쓰는 화면. 콘솔 역할이 없으면 이것만 보인다 */
+const FOR_ALL = [MY_PAGE, APPROVAL_PAGE]
+const isEmployee = (me: Me) => Object.keys(me.permissions).length === 0
+const canOpen = (page: string, me: Me) => me.role === 'admin' || FOR_ALL.includes(page) || (page === HOME_PAGE && !isEmployee(me)) || (page in NEEDED && can(NEEDED[page]))
 
 const ICONS: Record<string, LucideIcon> = {
   홈: House,
+  '내 페이지': UserRound,
   예산: Wallet,
   조직: Building2,
   'AI 모델관리': Cpu,
@@ -98,16 +127,25 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|e\d+|hits\?.*)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
-  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: FIRST_PAGE, link: pageLink(FIRST_PAGE) }
+  return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }
 
-function MenuLink({ page, current, label, icon: Icon }: { page: string; current: string; label: string; icon?: LucideIcon }) {
+/** 메뉴에 붙는 결재대기 건수 */
+const WaitingBadge = ({ count }: { count: number }) =>
+  count > 0 && (
+    <span className="menu-count" title={`결재대기 ${count}건`}>
+      {count}
+    </span>
+  )
+
+function MenuLink({ page, current, label, icon: Icon, count = 0 }: { page: string; current: string; label: string; icon?: LucideIcon; count?: number }) {
   return (
     <a href={pageLink(page)} aria-current={page === current ? 'page' : undefined}>
       {Icon && <Icon size={17} aria-hidden />}
       <span>{label}</span>
+      <WaitingBadge count={count} />
       {!READY[page] && <span className="soon">준비 중</span>}
     </a>
   )
@@ -139,7 +177,11 @@ function App({ me }: { me: Me }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
   const [menuName, pageName] = page.split('/')
   const [openMenus, setOpenMenus] = useState([menuName]) // 펼쳐 둔 큰 메뉴. 다른 화면으로 가도 접지 않는다
+  const inbox = useLoad(loadInbox)
+  // 메뉴 옆에 보이는 기다리는 건수
+  const counts: Record<string, number> = { [APPROVAL_PAGE]: waitingCount(inbox.data), [EXCEPTION_PAGE]: inbox.data?.reviews.length ?? 0 }
   useEffect(() => {
+    inbox.retry() // 그사이 온 결재가 있을 수 있어, 화면을 옮길 때마다 다시 읽는다
     setIsMenuOpen(false)
     toggleMenu(menuName, true)
   }, [page])
@@ -161,7 +203,7 @@ function App({ me }: { me: Me }) {
       <aside className={isMenuOpen ? 'open' : ''}>
         <div className="brand">
           <div className="logo">Prism</div>
-          <span className="tag">관리자 콘솔</span>
+          <span className="tag">{isEmployee(me) ? '직원 페이지' : '관리자 콘솔'}</span>
           <button id="hide-menu" className="icon menu-toggle" aria-label="메뉴 숨기기" title="메뉴 숨기기" onClick={() => hideMenu(true)}>
             <PanelLeftClose size={18} aria-hidden />
           </button>
@@ -179,9 +221,11 @@ function App({ me }: { me: Me }) {
                 <summary>
                   <Icon size={17} aria-hidden />
                   <span>{name}</span>
+                  {/* 접혀 있을 때만. 펼치면 그 화면 이름 옆에 보인다 */}
+                  {!openMenus.includes(name) && <WaitingBadge count={pages.reduce((sum, child) => sum + (counts[`${name}/${child}`] ?? 0), 0)} />}
                 </summary>
                 {pages.map((child) => (
-                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} />
+                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} count={counts[`${name}/${child}`] ?? 0} />
                 ))}
               </details>
             )
@@ -223,7 +267,7 @@ function App({ me }: { me: Me }) {
             </div>
           </header>
         </div>
-        <div className="content">{READY[page]?.({ requestId, section, me }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
+        <div className="content">{READY[page]?.({ requestId, section, me, inbox }) ?? <p className="muted">준비 중인 화면이에요.</p>}</div>
       </main>
     </div>
   )
@@ -231,6 +275,6 @@ function App({ me }: { me: Me }) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LoginGate>{(me) => <App me={me} />}</LoginGate>
+    {connecting ? <ConnectPage request={connecting} /> : <LoginGate>{(me) => <App me={me} />}</LoginGate>}
   </StrictMode>,
 )

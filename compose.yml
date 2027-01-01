@@ -42,6 +42,7 @@ services:
       CHAT_URL: http://localhost:3000
       # 가드레일의 문장 시험과 AI 추천이 쓴다. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       GATEWAY_URL: http://gateway:80
+      PII_URL: http://pii-api:8000   # 켜져 있을 때만 이름, 주소, 기밀 질문을 가드레일에 담을 수 있다. gateway-api와 같은 값이어야 한다
       CONSOLE_PRISM_KEY: ${CONSOLE_PRISM_KEY:-prism-local-console}
       # Auto Router 화면의 시험이 쓴다. gateway-api와 같은 값이어야 한다
       ROUTER_URL: http://router-api:8000
@@ -102,11 +103,13 @@ services:
       DATABASE_URL: postgresql://prism:local-only@db:5432/prism
       REDIS_URL: redis://redis:6379
       FAKE_LLM_URL: http://fake-llm:8000/v1   # 테스트용. AWS에서는 설정하지 않는다
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}   # 사내 LLM(vLLM)의 주소. 예: http://host.docker.internal:8005/v1
       PROVIDER_KEY_SECRET: ${PROVIDER_KEY_SECRET:-}   # console-api와 같은 값이어야 한다
       ROUTER_URL: http://router-api:8000
       ROUTER_TIMEOUT_MS: ${ROUTER_TIMEOUT_MS:-200}
       ROUTER_RECORD_ONLY: ${ROUTER_RECORD_ONLY:-}   # true면 라우터의 판단은 기록만 하고 모두 prism-smart로 보낸다
       ROUTER_USE_LEARNED: ${ROUTER_USE_LEARNED:-}   # true면 학습한 라우터의 판단대로 보낸다
+      PII_URL: http://pii-api:8000   # 가드레일에 이름, 주소, 기밀 질문을 담았을 때만 부른다. 비어 있으면 세 가지를 검사하지 않는다
     stop_grace_period: 30s   # 종료할 때 진행 중인 답변을 기다리는 시간
     depends_on:
       db: {condition: service_healthy}
@@ -127,6 +130,26 @@ services:
     profiles: [test]
     build: {context: ./router-api, target: test}
 
+  # 글에서 이름과 주소를 찾는 모델. 모델 파일(model.onnx, tokenizer.json)은 저장소에 없어 따로 받아야 한다
+  # .env에 COMPOSE_PROFILES=pii와 PII_MODEL_DIR(파일이 있는 폴더)를 적으면 함께 켜진다
+  # 처음에는 가드레일에 담겨 있지 않아 켜지 않아도 질문이 막히지 않고, 꺼져 있으면 콘솔에서 담을 수 없다
+  # 담은 뒤에 꺼지면 검사하지 못한 질문이 나가지 않게 모든 질문을 막는다
+  # 기밀 질문의 점수도 매긴다. 모델 파일(model.onnx, tokenizer.json, words.json)이 있는 폴더를 CONFIDENTIAL_MODEL_DIR에 적는다
+  # 이 점수는 기록만 하므로 파일이 없거나 꺼져 있어도 질문을 막지 않는다
+  pii-api:
+    profiles: [pii]
+    build: ./pii-api
+    environment:
+      PII_THREADS: 4
+    volumes:
+      - ${PII_MODEL_DIR:-./pii-api/model}:/model:ro
+      - ${CONFIDENTIAL_MODEL_DIR:-./pii-api/confidential-model}:/confidential:ro
+
+  # docker compose run --rm --build pii-test 로 실행할 때만 켜진다. 모델 파일이 없어도 된다
+  pii-test:
+    profiles: [test]
+    build: {context: ./pii-api, target: test}
+
   # 두 gateway-api의 입구. 살아 있는 서버로 요청을 보낸다. AWS에서는 ALB가 이 일을 한다
   gateway:
     image: nginx:1.29-alpine
@@ -138,6 +161,38 @@ services:
   fake-llm:
     build: ./fake-llm
     ports: ["127.0.0.1:8003:8000"]   # http://localhost:8003/received 에서 받은 요청을 본다
+
+  # 에이전트·MCP 게이트웨이 시연과 시험용 가짜 사내 MCP 서버 (Streamable HTTP)
+  fake-mcp:
+    build: ./fake-mcp
+    ports: ["127.0.0.1:8005:8000"]   # http://localhost:8005/drafts 에서 에이전트가 저장한 초안을 본다
+
+  # 정적 Integration Token으로 실제 Notion MCP를 Streamable HTTP로 띄울 때 사용한다
+  # .env에 NOTION_TOKEN=ntn_... 을 넣고 docker compose --profile real-mcp up -d
+  notion-mcp:
+    profiles: [notion-mcp, real-mcp]
+    image: node:22-alpine
+    command: ["sh", "-c", "npx -y @notionhq/notion-mcp-server --transport http --host 0.0.0.0 --port 3000 --auth-token \"$$AUTH_TOKEN\""]
+    environment:
+      NOTION_TOKEN: ${NOTION_TOKEN:-}
+      AUTH_TOKEN: ${NOTION_MCP_AUTH_TOKEN:-prism-notion-local}
+    ports: ["127.0.0.1:8006:3000"]
+
+  # Slack Bot Token(xoxb-...)으로 실제 Slack MCP를 Streamable HTTP로 띄울 때 사용한다
+  # .env에 SLACK_BOT_TOKEN=xoxb-... 을 넣고 docker compose --profile real-mcp up -d
+  slack-mcp:
+    profiles: [slack-mcp, real-mcp]
+    image: ghcr.io/korotovsky/slack-mcp-server:latest
+    command: ["--transport", "http"]
+    environment:
+      SLACK_MCP_XOXB_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_MCP_XOXC_TOKEN: ${SLACK_XOXC_TOKEN:-}
+      SLACK_MCP_XOXD_TOKEN: ${SLACK_XOXD_TOKEN:-}
+      SLACK_MCP_HOST: "0.0.0.0"
+      SLACK_MCP_PORT: "8080"
+      SLACK_MCP_API_KEY: ${SLACK_MCP_AUTH_TOKEN:-prism-slack-local}
+      SLACK_MCP_ADD_MESSAGE_TOOL: "true"
+    ports: ["127.0.0.1:8007:8080"]
 
   # 회사 로그인(SSO)을 연습하는 가짜 회사 홈페이지. http://company.localhost:3002 에서 연다
   # 브라우저와 console-api가 같은 주소로 접속해야 해서, Docker 안에서도 같은 이름과 포트를 쓴다
@@ -178,6 +233,7 @@ services:
     environment:
       GATEWAY_URL: http://gateway:80
       CONSOLE_API_URL: http://console-api:8000   # 로그인을 확인한다
+      CONSOLE_URL: ${PRISM_CONSOLE_URL:-http://localhost:3001}   # 한도 신청 링크가 여는 콘솔
       # 범용 채팅의 키와 챗봇별 키. 비어 있으면 db/dev-seed.sql의 테스트용 키를 쓴다
       PRISM_API_KEY: ${PRISM_API_KEY:-}
       PRISM_KEY_HR_LEAVE: ${PRISM_KEY_HR_LEAVE:-}
@@ -197,7 +253,8 @@ services:
       context: .
       dockerfile: console-web/Dockerfile
       args:
-        PRISM_GATEWAY_URL: ${PRISM_GATEWAY_URL:-http://localhost:8002}
+        PRISM_GATEWAY_URL: ${PRISM_GATEWAY_URL:-http://localhost:8002}   # 연결 프로그램에 적어 두는 주소
+        PRISM_CONSOLE_URL: ${PRISM_CONSOLE_URL:-http://localhost:3001}
     ports: ["127.0.0.1:3001:80"]     # http://localhost:3001 에서 콘솔을 연다. HTTPS를 붙이기 전에는 밖에 열지 않는다
     depends_on: [console-api, gateway]
 

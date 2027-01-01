@@ -26,12 +26,16 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `account_budget_months` | 직원마다 한 달 동안 쓴 금액과 예약한 금액 | A-4 |
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
 | `budget_requests` | 직원이 자기 한도를 올려 달라고 낸 신청과 처리 결과. `00038`에서 추가해 그림에는 없음 | 예산 신청 |
+| `security_exceptions` | 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청과 결과(제목, 신청 기간, 허용 기간, 승인한 보안 관리자). `00046`에서 추가해 그림에는 없음 | 보안 예외 신청 |
+| `security_exception_items` | 신청마다 고른 검사 대상. 여러 개일 수 있음. `00046`에서 추가 | 보안 예외 신청 |
+| `security_exception_steps` | 신청한 직원이 정한 결재자와 순서, 구분(검토, 협조, 결재, 전결, 대결, 전대결, 공석), 처리 결과. `00046`에서 추가 | 보안 예외 신청 |
+| `approval_groups`, `approval_group_steps` | 직원이 이름을 붙여 저장한 결재경로(보고경로그룹). `00046`에서 추가 | 보안 예외 신청 |
 
 아래 표는 로그인과 권한을 만들며 `00015`와 `00016`에서 추가했습니다.
 
 ![직원 계정을 중심으로 직위, 권한, 로그인, 회사 로그인 테이블 11개의 관계를 그린 ERD](images/db-erd-login.png)
 
-글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요. 나중에 추가한 `console_roles`는 그림에 없습니다.
+글자가 작으면 [SVG 파일](images/db-erd-login.svg)을 열어 확대하세요. 나중에 추가한 `console_roles`는 그림에 없고, 그림의 `position_permissions`와 `console_permissions`는 `00043`에서 지웠습니다.
 
 | 테이블 | 저장하는 것 |
 |---|---|
@@ -45,8 +49,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `company_logins` | 직원과 회사 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
 | `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
-| `console_roles` | 직원의 콘솔 역할(조직 관리자, 예산 관리자, 개발자)과 맡은 조직. `00032`에서 추가 |
-| `position_permissions`, `console_permissions` | 지금은 쓰지 않음. 배포 중에 이전 서버가 읽어서 남겨 두었고, 다음 배포에서 지움 |
+| `tool_login_codes`, `tool_logins`, `tool_tokens` | 개발 도구 로그인의 1회용 코드(2분), 연결한 PC(30일), 요청에 붙이는 토큰(1시간). `00042`에서 추가해 그림에는 없음 |
+| `console_roles` | 직원의 콘솔 역할(조직 관리자, 예산 관리자, 개발자, 보안 관리자, 감사자)과 맡은 조직. `00032`에서 추가 |
 | `admin_actions` | 누가 무엇을 바꿨는지 남긴 기록 |
 
 ## 그림만으로 알기 어려운 규칙
@@ -68,6 +72,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `services.billed_to`가 `owner_team`이면 운영하는 팀이, `user_team`이면 질문한 직원의 팀이 비용을 냅니다. 분당 한도는 항상 운영하는 팀의 것을 씁니다.
 - `api_keys.account_id`는 직원용 키의 주인입니다. 이 키는 팀마다 "직원용 키"라는 서비스 하나에 모입니다. 비용은 항상 주인의 팀이 냅니다.
 - `request_logs`에는 서비스 칸이 없습니다. `api_key_id`로 키를 찾고, 키의 `service_id`로 서비스를 찾습니다.
+- `api_keys.tool`이 있는 줄은 사람이 발급한 키가 아닙니다. 로그인으로 쓰는 Claude Code나 Codex의 한도와 사용 기록을 잇는 줄로, 직원·팀·도구마다 하나입니다. 원문이 없어 키로 쓸 수 없고 키 목록에도 보이지 않습니다.
+- `teams.allows_tool_login`이 `true`인 팀의 직원만 개발 도구를 로그인으로 씁니다. 토큰은 원문 대신 해시만 저장합니다.
 - `api_keys.service_id`는 배포하는 동안 이전 버전의 콘솔이 발급한 키에서만 비어 있을 수 있습니다.
 
 **모델**
@@ -89,7 +95,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 
 **로그인과 권한**
 
-- 전체 관리자는 `login_accounts.role`이 `admin`인 사람이고, 나머지 역할은 `console_roles`에 있습니다. 줄이 없으면 콘솔에 들어올 수 없습니다. 맡은 조직의 아래 조직은 저장하지 않고 조직도에서 그때그때 찾습니다. 직원의 팀이 바뀌면 `console_roles`는 DB가 지웁니다.
+- 전체 관리자는 `login_accounts.role`이 `admin`인 사람이고, 나머지 역할은 `console_roles`에 있습니다. 줄이 없으면 콘솔에서 내 페이지만 씁니다. 맡은 조직의 아래 조직은 저장하지 않고 조직도에서 그때그때 찾습니다. 보안 관리자와 감사자는 회사 전체를 맡아 `team_id`가 비어 있습니다. 직원의 팀이 바뀌면 `console_roles`는 DB가 지웁니다.
 - 비밀번호와 로그인 쿠키는 해시만 저장합니다. 비밀번호를 5번 틀리면 10분 동안 로그인할 수 없습니다.
 - `login_settings.is_password_on`은 직원의 비밀번호 로그인입니다. 처음에는 꺼져 있고, 켰다가 끄면 직원의 `login_passwords`를 지웁니다.
 - `login_accounts`에는 비밀번호나 회사 계정 번호가 없습니다. 로그인 방식을 바꿔도 직원과 권한은 그대로 씁니다.

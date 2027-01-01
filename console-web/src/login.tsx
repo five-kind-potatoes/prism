@@ -10,7 +10,6 @@ const REASONS: Record<string, string> = {
   off: '회사 로그인 사용 중지 상태.',
   unknown: '프리즘 미등록 직원. 전체 관리자에게 등록 요청 필요.',
   other_account: '다른 회사 계정과 연결된 직원. 전체 관리자에게 연결 해제 요청 필요.',
-  no_permission: '콘솔 역할 없음. 전체 관리자에게 역할 요청 필요.',
   cancelled: '회사 로그인 취소 또는 거절.',
   expired: '로그인 시간 초과 또는 다른 창에서 시작한 로그인. 재시도 필요.',
   no_value: '로그인 서버에서 사번·이메일 미전달 또는 미인증 이메일 전달. 회사 로그인 담당자 확인 필요.',
@@ -25,6 +24,11 @@ function takeResult(name: string): string | null {
   return found
 }
 const loginError = takeResult('login_error')
+/** 회사 로그인을 다녀오면 # 뒤의 주소가 사라진다. 열려던 화면을 적어 두었다가 돌아오면 연다 */
+const RETURN_TO = 'prism-return'
+const returnTo = sessionStorage.getItem(RETURN_TO)
+if (returnTo && !location.hash) history.replaceState(null, '', location.pathname + location.search + returnTo)
+sessionStorage.removeItem(RETURN_TO)
 /** 연결 시험의 결과. 통과했으면 passed. 시험하고 돌아오면 설정 화면을 다시 연다 */
 const testCode = takeResult('login_test')
 if (testCode !== null) history.replaceState(null, '', location.pathname + pageLink('보안/로그인 관리'))
@@ -77,7 +81,7 @@ export function LoginGate({ children }: { children: (me: Me) => ReactNode }) {
   return children(me)
 }
 
-function LoginPage({ isEnded }: { isEnded: boolean }) {
+export function LoginPage({ isEnded, tag = '관리자 콘솔' }: { isEnded: boolean; tag?: string }) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(isEnded ? '로그인 만료. 재로그인 필요.' : loginError ? (REASONS[loginError] ?? REASONS.failed) : '')
@@ -106,7 +110,7 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
     <main className="login-page">
       <form className="card" onSubmit={login}>
         <div>
-          <span className="logo">Prism</span> <span className="tag">관리자 콘솔</span>
+          <span className="logo">Prism</span> <span className="tag">{tag}</span>
         </div>
         {hasForm && isAdminOnly && <p className="muted">전체 관리자 전용</p>}
         {hasForm && (
@@ -132,7 +136,7 @@ function LoginPage({ isEnded }: { isEnded: boolean }) {
           </button>
         )}
         {methods.company && (
-          <a className={hasForm ? undefined : 'primary'} href="/api/auth/company/start">
+          <a className={hasForm ? undefined : 'primary'} href="/api/auth/company/start" onClick={() => sessionStorage.setItem(RETURN_TO, location.hash)}>
             회사 계정으로 로그인
           </a>
         )}

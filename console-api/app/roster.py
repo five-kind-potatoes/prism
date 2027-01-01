@@ -2,7 +2,8 @@
 
 전에 받았는데 이번 명단에서 빠진 직원은 알려 주고, 확인한 사람만 퇴사 처리하고 중지한다.
 지난 사용 기록이 남아야 해서 계정은 지우지 않는다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
-올린 직원의 이메일, 팀, 직위는 인사 시스템에서 받은 것으로 보고, 콘솔에서 바꾸지 못하게 한다.
+이름이 다르면 개명일 수도, 다른 사람이 사번을 물려받은 것일 수도 있어 확인한 사람만 바꾼다.
+올린 직원의 이름, 이메일, 팀, 직위는 인사 시스템에서 받은 것으로 보고, 콘솔에서 바꾸지 못하게 한다.
 비밀번호는 만들지 않는다. SSO가 없는 회사는 사용자관리에서 직원마다 만든다.
 """
 
@@ -50,6 +51,8 @@ class Roster(BaseModel):
     rows: Annotated[list[RosterRow], Field(min_length=1, max_length=MAX_ROWS)]
     # 명단에서 빠진 직원 가운데 퇴사한 것으로 확인한 계정의 번호
     gone: Annotated[list[int], Field(max_length=10000)] = []
+    # 이름이 바뀐 직원 가운데 같은 사람인 것을 확인한 계정의 번호
+    renamed: Annotated[list[int], Field(max_length=MAX_ROWS)] = []
 
 
 class RowResult(BaseModel):
@@ -57,7 +60,8 @@ class RowResult(BaseModel):
     name: str
     status: Literal["new", "changed", "same", "error", "missing"]
     message: str = ""
-    id: int | None = None  # missing일 때 계정 번호
+    id: int | None = None  # missing이거나 이름이 바뀔 때 계정 번호
+    old_name: str | None = None  # 이름이 바뀔 때 등록된 이름
     needs_check: bool = False  # 따로 정한 한도를 가지고 팀을 옮긴다
 
 
@@ -104,6 +108,7 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
     for values, error in cleaned:
         before = accounts.get(values["employee_no"])
         after = {
+            "name": values["name"],
             "email": values["email"] or None,
             "team_id": codes.get(values["team_code"])
             if values["team_code"]
@@ -112,8 +117,6 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
         }
         if not error and numbers[values["employee_no"]] > 1:
             error = "명단 내 사번 중복"
-        elif not error and before and before["name"] != values["name"]:
-            error = f"이미 등록된 사번. 등록된 이름: {before['name']}"
         elif not error and values["email"] and owners[values["email"]] > 1:
             error = "이메일 중복"
         elif not error and values["team_code"] and after["team_id"] is None:
@@ -124,7 +127,7 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
             error = f"등록되지 않은 팀: {values['team']}"
         elif not error and values["position"] and after["position_id"] is None:
             error = f"등록되지 않은 직위: {values['position']}"
-        status, message = "error", error
+        status, message, renamed = "error", error, {}
         if not error and before is None:
             status = "new"
             changes.append({"id": None, **values, **after})
@@ -140,6 +143,8 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
             if extra:
                 status = "changed"
                 message = ", ".join(filter(None, [message, *extra]))
+            if "name" in diff:
+                renamed = {"id": before["id"], "old_name": before["name"]}
             if diff:
                 changes.append({"id": before["id"], "diff": diff})
         results.append(
@@ -151,6 +156,7 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
                 needs_check=status == "changed"
                 and before["monthly_limit_usd"] is not None
                 and after["team_id"] not in (None, before["team_id"]),
+                **renamed,
             )
         )
     for number, account in accounts.items():
@@ -174,6 +180,8 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
 
 def describe(before: dict, diff: dict, names: dict) -> str:
     parts = []
+    if "name" in diff:
+        parts.append(f"이름 {before['name']} → {diff['name']}")
     if "email" in diff:
         parts.append(f"이메일 {before['email'] or '없음'} → {diff['email']}")
     for column, label, table in (
@@ -207,6 +215,11 @@ def import_roster(body: Roster, request: Request) -> list[RowResult]:
         admins = find_admins(cur)
         if wrong := sum(result.status == "error" for result in results):
             raise HTTPException(409, f"오류 {wrong}건으로 등록 취소.")
+        unsure = [r for r in results if r.old_name and r.id not in body.renamed]
+        if unsure:
+            names = ", ".join(r.old_name for r in unsure[:5])
+            names += " 등" if len(unsure) > 5 else ""
+            raise HTTPException(409, f"이름이 바뀐 직원 확인 필요: {names}")
         old = [change for change in changes if change["id"]]
         # 두 직원의 이메일을 서로 바꿔도 겹치지 않게 먼저 비운다
         cur.execute(
@@ -216,13 +229,14 @@ def import_roster(body: Roster, request: Request) -> list[RowResult]:
         cur.executemany(
             """
             UPDATE login_accounts
-            SET email = COALESCE(%(email)s, email),
+            SET name = COALESCE(%(name)s, name),
+                email = COALESCE(%(email)s, email),
                 team_id = COALESCE(%(team_id)s, team_id),
                 position_id = COALESCE(%(position_id)s, position_id)
             WHERE id = %(id)s
             """,
             [
-                {"email": None, "team_id": None, "position_id": None}
+                dict.fromkeys(("name", "email", "team_id", "position_id"))
                 | change["diff"]
                 | {"id": change["id"]}
                 for change in old
@@ -252,6 +266,7 @@ def import_roster(body: Roster, request: Request) -> list[RowResult]:
             (gone,),
         )
         cur.execute("DELETE FROM login_sessions WHERE account_id = ANY(%s)", (gone,))
+        cur.execute("DELETE FROM tool_logins WHERE account_id = ANY(%s)", (gone,))
         keep_admin(cur, admins)
         for id_, result in missing.items():
             result.message = "퇴사 처리, 계정 중지" if id_ in gone else "그대로 둠"

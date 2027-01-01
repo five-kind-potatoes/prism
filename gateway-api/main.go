@@ -66,6 +66,11 @@ func main() {
 	find := findCallerInDB(db)
 	store := &shared{rdb: cache}
 	limits, budget := newSharedLimits(store), newDBBudget(db)
+	rules := loadRulesInDB(db)
+	ask, score := newPeopleFinder(os.Getenv("PII_URL")), newQuestionScorer(os.Getenv("PII_URL"))
+	if ask == nil {
+		log.Println("PII_URL이 없어 이름, 주소, 기밀 질문은 검사하지 않습니다")
+	}
 	g := &gateway{
 		providers:       knownProviders(),
 		client:          newLLMClient(),
@@ -73,7 +78,7 @@ func main() {
 		listAliasInfos:  listAliasInfosInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
-		check:           checkWith(loadRulesInDB(db)),
+		check:           checkWith(rules, ask, score),
 		pickAlias:       withSettings(newHTTPRouterFromEnv(), loadRouterSettingsInDB(db), defaultFastAlias, defaultSmartAlias),
 		limits:          limits,
 		budget:          budget,
@@ -85,6 +90,7 @@ func main() {
 		retryWaits:      retryWaits,
 	}
 	g.health = newHealth(store, g.probe)
+	mcpGW := newMCPGateway(listMCPServersInDB(db, box), rules, ask, score, saveMCPLogInDB(db))
 	go limits.watch(ctx)
 	go budget.watch(ctx)
 	go g.health.watch(ctx)
@@ -92,10 +98,11 @@ func main() {
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
-	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, tryGuardrails))
+	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, tryGuardrails(ask, score)))
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
 	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, g.countTokens))
 	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
+	mux.HandleFunc("/mcp", requireKey(find, mcpGW.handle))
 
 	server := &http.Server{Addr: ":8000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -113,6 +120,7 @@ func main() {
 	if err := server.Shutdown(wait); err != nil {
 		log.Printf("답변을 다 마치지 못하고 종료합니다: %v", err)
 	}
+	mcpGW.saving.Wait() // 기밀 점수를 기다리는 MCP 기록까지 저장한다
 }
 
 // maxRequestTime은 요청 하나에 허용하는 최대 시간이다.

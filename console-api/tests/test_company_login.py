@@ -219,10 +219,12 @@ def test_직원_표에_없거나_꺼진_사람은_막는다(company):
     company.person["email_verified"] = False
     assert result(come_back(start(company), company)) == "unknown"
     del company.person["email_verified"]
-    # 콘솔 권한이 없으면 챗봇에만 들어간다
+    # 콘솔 권한이 없으면 로그인은 되지만 개발 도구 연결만 쓴다
     browser = start(company, "console")
-    assert result(come_back(browser, company, "console")) == "no_permission"
-    assert COOKIES["console"] not in browser.cookies
+    assert result(come_back(browser, company, "console")) is None
+    assert browser.get("/auth/tools/me").status_code == 200
+    assert browser.get("/auth/me?app=console").json()["permissions"] == {}
+    assert browser.get("/teams").status_code == 401
     assert result(come_back(start(company), company)) is None
     root.patch(f"/accounts/{account['id']}", json={"is_active": False})
     assert result(come_back(start(company), company)) == "unknown"

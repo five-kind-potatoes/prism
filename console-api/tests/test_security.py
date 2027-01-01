@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth import COOKIES
+from app.auth import COOKIES, token_hash
 from app.db import connect
 from app.login import MAX_FAILURES
 from app.main import app
@@ -43,6 +43,7 @@ def employee():
             (no, f"info:service/{key}:%"),
         )
         conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team,))
+        conn.execute("DELETE FROM mcp_call_logs WHERE team_id = %s", (team,))
         conn.execute("DELETE FROM login_failures WHERE login_id = %s", (no,))
         conn.execute("DELETE FROM login_accounts WHERE id = %s", (made["id"],))
         conn.execute("DELETE FROM api_keys WHERE id = %s", (key,))
@@ -97,6 +98,20 @@ def block(employee, count, user=..., days_ago=0):
                     days_ago,
                 ),
             )
+
+
+def block_mcp(employee, error):
+    no, _, team, key = employee
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO mcp_call_logs (id, team_id, api_key_id, user_id, server_name,
+                tool_name, status, error_code, personal_info, created_at)
+            VALUES (%s, %s, %s, %s, 'github', 'get_issue', 'blocked_guardrail', %s,
+                '{"카드번호": 1}', clock_timestamp())
+            """,
+            (uuid.uuid4(), team, key, no, error),
+        )
 
 
 def tasks(word):
@@ -298,3 +313,64 @@ def test_전체_관리자만_쓴다(employee, method, path):
     assert client.post("/auth/login", json=body).status_code == 200
     assert COOKIES["console"] in client.cookies
     assert client.request(method, path, json={}).status_code == 403
+
+
+def test_최근_7일에_막은_요청을_센다(employee):
+    before = root.get("/security").json()["week"]
+    block(employee, 2)
+    block(employee, 1, days_ago=8)
+    after = root.get("/security").json()["week"]
+    assert after == before | {"blocked": before["blocked"] + 2}
+
+
+def test_MCP에서_막힌_것도_처리할_일로_센다(employee):
+    before = root.get("/security").json()["week"]
+    block(employee, 2)
+    block_mcp(employee, "privacy_check_unavailable")
+    assert tasks(employee[0]) == []
+    block_mcp(employee, "output_personal_info_blocked")
+    (task,) = tasks(employee[0])
+    assert task["count"] == 3
+    assert task["hits"][0]["task_name"] == "MCP github · get_issue 결과"
+    after = root.get("/security").json()["week"]
+    assert after["blocked"] == before["blocked"] + 2
+    assert after["mcp_blocked"] == before["mcp_blocked"] + 1
+
+
+def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(employee):
+    no, number, _, _ = employee
+    keeper, token = f"test-{uuid.uuid4().hex[:12]}", uuid.uuid4().hex
+    with connect() as conn:
+        conn.execute(
+            "WITH made AS (INSERT INTO login_accounts (employee_no, name)"
+            "   VALUES (%s, '보안') RETURNING id),"
+            " given AS (INSERT INTO console_roles (account_id, role)"
+            "   SELECT id, 'security_admin' FROM made)"
+            " INSERT INTO login_sessions (token_hash, account_id, app, expires_at)"
+            " SELECT %s, id, 'console', now() + interval '1 hour' FROM made",
+            (keeper, token_hash(token)),
+        )
+        conn.execute(
+            "UPDATE login_accounts SET role = 'admin' WHERE id = %s", (number,)
+        )
+    browser = TestClient(app, cookies={COOKIES["console"]: token})
+    block(employee, 3)
+    [task] = tasks(no)
+    body = {
+        "task_id": task["id"],
+        "seen_until": task["at"],
+        "result": "계정 중지",
+        "reason": "반복 입력",
+    }
+    try:
+        assert browser.post("/security/reviews", json=body).status_code == 403
+        assert len(tasks(no)) == 1  # 판단도 남지 않는다
+        with connect() as conn:
+            conn.execute(
+                "UPDATE login_accounts SET role = 'employee' WHERE id = %s", (number,)
+            )
+        assert browser.post("/security/reviews", json=body).status_code == 201
+        assert tasks(no) == []
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM login_accounts WHERE employee_no = %s", (keeper,))

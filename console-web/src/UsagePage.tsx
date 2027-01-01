@@ -10,7 +10,7 @@ export const USAGE_PAGE = '통계/통계총괄'
 const monthStart = () => `${today().slice(0, 7)}-01`
 /** 이번 달의 모든 팀 합계. 홈과 통계의 모델 색을 이 순서로 정한다 */
 export const loadMonth = () => consoleApi.stats(monthStart(), today())
-const PERIODS: Record<string, () => string> = {
+export const PERIODS: Record<string, () => string> = {
   '이번 달': monthStart,
   '최근 7일': () => addDays(today(), -6),
   '최근 30일': () => addDays(today(), -29),
@@ -105,7 +105,7 @@ function Total({ total }: { total: Sum }) {
   )
 }
 
-function Figure({ label, note, children }: { label: string; note: string; children: ReactNode }) {
+export function Figure({ label, note, children }: { label: string; note: string; children: ReactNode }) {
   return (
     <div>
       <dt className="muted">{label}</dt>

@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { type DragEvent, type MouseEvent, useEffect, useState } from 'react'
-import { FIRST_PAGE, pageLink } from './menu'
+import { pageLink } from './menu'
 
 const SAVED = 'prism-tabs'
 const MAX_TABS = 10 // 넘으면 가장 먼저 연 탭을 닫는다
@@ -37,16 +37,16 @@ export function OpenTabs({ page, link, pages }: { page: string; link: string; pa
     document.querySelector('.open-tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [page, tabs.length])
 
-  const isOnlyHome = tabs.length === 1 && tabs[0].page === FIRST_PAGE
+  const isOnlyHome = tabs.length === 1 && tabs[0].page === pages[0]
 
-  /** 보던 탭을 닫으면 오른쪽 탭, 없으면 왼쪽 탭으로 간다. 마지막 탭이면 홈을 연다 */
+  /** 보던 탭을 닫으면 오른쪽 탭, 없으면 왼쪽 탭으로 간다. 마지막 탭이면 첫 화면을 연다 */
   function close(event: MouseEvent<HTMLElement>, index: number) {
     event.preventDefault()
     if (isOnlyHome) return
     const item = event.currentTarget.closest('li')
     ;(item?.nextElementSibling ?? item?.previousElementSibling)?.querySelector('a')?.focus()
     // 닫은 화면이 뒤로 가기에 남지 않게 주소를 바꿔 쓴다
-    if (tabs[index].page === page) location.replace((tabs[index + 1] ?? tabs[index - 1])?.link ?? pageLink(FIRST_PAGE))
+    if (tabs[index].page === page) location.replace((tabs[index + 1] ?? tabs[index - 1])?.link ?? pageLink(pages[0]))
     setTabs(tabs.filter((_, i) => i !== index))
   }
 

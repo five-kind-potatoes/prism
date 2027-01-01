@@ -215,10 +215,14 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 	}
 	// 키에 prism-auto가 허용돼 있으면 Auto Router로 일원화하고(기존 고정 별칭도 무중단 라우팅),
 	// 관리자가 prism-auto 없이 특정 별칭만 허용한 제한 키는 요청한 별칭을 그대로 검증해 403 중단을 막는다.
+	runID := strings.TrimSpace(r.Header.Get("X-Prism-Run-Id"))
+	if !validLabel(runID) || len(findSensitive(runID, "")) > 0 {
+		runID = ""
+	}
 	entry := requestLog{
 		ID:     id,
 		Caller: callerFrom(r.Context()),
-		Prism:  prismInfo{Task: req.Task},
+		Prism:  prismInfo{Task: req.Task, RunID: runID},
 		Alias:  req.Alias,
 		Stream: req.Stream,
 	}
@@ -235,7 +239,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		var blocked errBlocked
 		switch {
 		case errors.As(err, &blocked):
-			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+			entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "personal_info_blocked"
 			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 		default:
@@ -246,7 +250,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		record()
 		return
 	}
-	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+	entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		spec.writeErr(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)

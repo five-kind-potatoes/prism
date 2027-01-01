@@ -9,7 +9,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from app import gateway
+from app import gateway, guardrails
 from app.auth import COOKIES
 from app.db import connect
 from app.main import app
@@ -24,6 +24,9 @@ WORD = {
     "find_values": ["한빛상사", "인수합병"],
     "skip_values": ["한빛상사 홈페이지"],
 }
+
+# 기본 제공 항목은 찾는 규칙이 코드에 있어 값이 없다
+READY = {"method": "shape", "find_values": [], "skip_values": []}
 
 
 def only(name):
@@ -88,7 +91,7 @@ def save(guardrail, reason="시험", **change):
 
 
 def save_item(item, reason="시험", **change):
-    body = {k: v for k, v in item.items() if k not in ("id", "week")}
+    body = {k: v for k, v in item.items() if k not in ("id", "week", "is_off")}
     return client.put(
         f"/guardrails/items/{item['id']}", json=body | {"reason": reason} | change
     )
@@ -334,7 +337,9 @@ def test_기본_제공_항목도_지우고_다시_넣는다(made):
     why = {"params": {"id": license["id"], "reason": "정리"}}
     assert client.delete("/guardrails/items", **why).status_code == 204
     assert "운전면허번호" in client.get("/security").json()["off_checks"][0]
-    fields = {k: v for k, v in license.items() if k not in ("id", "version", "week")}
+    fields = {
+        k: v for k, v in license.items() if k not in ("id", "version", "week", "is_off")
+    }
     again = client.post("/guardrails/items", json={"items": [fields]})
     assert again.status_code == 201, again.text
     assert last_change()["summary"] == "운전면허번호 추가"
@@ -437,6 +442,7 @@ def test_문장_시험은_게이트웨이가_하고_기록하지_않는다(answe
         "parts": [{"text": "010-1234-5678", "item": 0}],
         "sent": "[전화번호_1]",
         "message": "",
+        "confidential": 0.4,
     }
     sent = answer(200, reply)
     before = last_action()
@@ -467,7 +473,7 @@ def test_AI_추천은_항목_이름만_보낸다(answer):
     response = client.post("/guardrails/suggest", json={"name": "연봉"})
     assert response.status_code == 200 and response.json() == tip
     body = sent[0][1]["json"]
-    assert body["model"] == "prism-fast"
+    assert body["model"] == "prism-local"
     assert body["messages"][-1]["content"] == "검사 항목의 이름: 연봉"
 
 
@@ -486,6 +492,51 @@ def test_AI_추천이_실패하면_이유를_알린다(answer, status, reply, ex
     answer(status, reply)
     response = client.post("/guardrails/suggest", json={"name": "연봉"})
     assert response.status_code == expected and response.json()["detail"]
+
+
+def test_사내_LLM이_꺼져_있으면_알린다(answer):
+    sent = answer(503, {"error": {"message": "답할 수 있는 LLM이 없습니다"}})
+    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    assert response.status_code == 502 and "사내 LLM" in response.json()["detail"]
+    assert len(sent) == 1, "다른 AI로 다시 보내지 않는다"
+
+
+def test_기밀_질문은_기록만_할_수_있다(monkeypatch, new, new_item):
+    monkeypatch.setattr(guardrails, "need_pii", lambda: None)
+    item = new_item(**READY, name="기밀 질문", built_in="confidential")
+    guardrail = new((item, "log"))
+    for action in ("block", "mask"):
+        items = [{"id": item["id"], "action": action}]
+        assert save(guardrail, items=items).status_code == 400
+    assert save_item(item, skip_values=["매출"]).status_code == 400
+
+
+def test_이름과_주소는_찾는_서버가_켜져_있어야_담는다(monkeypatch, new, new_item):
+    def health(status):
+        def get(url, **_):
+            return httpx2.Response(status, request=httpx2.Request("GET", url))
+
+        monkeypatch.setattr(gateway.httpx2, "get", get)
+
+    phone = built_in("phone")
+    name = new_item(**READY, name="이름", built_in="name")
+    guardrail = new((phone, "mask"))
+    both = [{"id": i["id"], "action": "mask"} for i in (phone, name)]
+    monkeypatch.setattr(gateway, "PII_URL", "")
+    assert save(guardrail, items=both).status_code == 503
+    assert built_in("name")["is_off"] and not built_in("phone")["is_off"]
+    monkeypatch.setattr(gateway, "PII_URL", "http://pii")
+    health(500)
+    assert save(guardrail, items=both).status_code == 503
+    assert not built_in("name")["is_off"], "꺼진 것과 두지 않은 것은 다르다"
+    health(200)
+    saved = save(guardrail, items=both)
+    assert saved.status_code == 200
+    health(500)
+    both[0]["action"] = "log"
+    saved = save(saved.json(), items=both)
+    assert saved.status_code == 200, "이미 담았으면 다른 항목은 고칠 수 있다"
+    assert save(saved.json(), items=both[:1]).status_code == 200, "빼는 것도 된다"
 
 
 def test_콘솔용_키가_없으면_알린다(monkeypatch):

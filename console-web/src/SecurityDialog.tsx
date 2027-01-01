@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import { consoleApi, type SecurityHit, type SecurityResult, type SecurityTask } from './consoleApi'
 import { timeLabel } from './format'
 import { useSend } from './KeyPage'
+import { isAdmin } from './login'
 import { pageLink } from './menu'
 import { useSuspendPeriod } from './SuspendPeriod'
 
@@ -66,7 +67,7 @@ export const Hits = ({ hits }: { hits: SecurityHit[] }) => (
         </li>
       ))}
     </ul>
-    <p className="small muted">질문 원문 미저장</p>
+    <p className="small muted">원문 미저장</p>
   </>
 )
 
@@ -115,7 +116,7 @@ export function ReviewDialog({ task, isOwn, onClose, onDone }: Props) {
             <Fact name="실패" value={`${task.count}회`} />
             <Fact name="이전 검토" value={task.past_reviews ? `${task.past_reviews}회` : '없음'} />
           </dl>
-          <p>본인 여부 확인 후 비밀번호 재설정 또는 계정 중지.</p>
+          <p>본인 여부 확인 후 비밀번호 재설정 또는 계정 중지.{!isAdmin() && ' 전체 관리자에게 요청 필요.'}</p>
         </>
       )}
       {task.type === 'guard' && <p>모든 팀의 질문에 적용되는 기본 검사.</p>}
@@ -159,9 +160,11 @@ export function ReviewDialog({ task, isOwn, onClose, onDone }: Props) {
           )}
           {task.type === 'login' && (
             <>
-              <a className="first" href={pageLink('조직/사용자관리')}>
-                사용자관리
-              </a>
+              {isAdmin() && (
+                <a className="first" href={pageLink('조직/사용자관리')}>
+                  사용자관리
+                </a>
+              )}
               <button type="button" className="primary" disabled={isSending} onClick={() => finish('확인 완료')}>
                 확인 완료
               </button>

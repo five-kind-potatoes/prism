@@ -1,11 +1,13 @@
 import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
-import { consoleApi, type Privacy, type SecurityTask } from './consoleApi'
-import { today } from './format'
+import { consoleApi, type Privacy, type SecurityOverview, type SecurityTask } from './consoleApi'
+import { addDays, today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
-import { PRIVACY, privacyStart, REQUEST_PAGE } from './RecentRequests'
+import { PRIVACY, REQUEST_PAGE } from './RecentRequests'
 import { securityRecordsLink } from './AccountPage'
+import { hitsLink } from './SecurityHits'
+import { SECURITY_STATS_PAGE } from './SecurityStatsPage'
 import { Fact, LevelLabel, ReviewDialog, useToast, whereLabel } from './SecurityDialog'
 
 export const SECURITY_PAGE = '보안/보안총괄'
@@ -67,7 +69,7 @@ export function SecurityPage({ myNo }: { myNo: string }) {
           </section>
         </div>
       )}
-      <Week />
+      {data && <Week week={data.week} />}
       {review && (
         <ReviewDialog
           task={review}
@@ -100,34 +102,32 @@ function Title({ to, hint, children }: { to: string; hint: string; children: Rea
   )
 }
 
-/** 최근 7일에 막거나 가린 요청 수. 누르면 AI 사용 기록에서 그 요청만 본다 */
-function Week() {
-  const loaded = useLoad(() => consoleApi.stats(privacyStart(), today()))
-  const total = loaded.data?.total
+/** 최근 7일에 막거나 가린 질문과 MCP 호출의 수. 누르면 AI 사용 기록에서 그것만 본다 */
+function Week({ week }: { week: SecurityOverview['week'] }) {
   const kinds = Object.keys(PRIVACY) as Privacy[]
+  const mcp = { start: addDays(today(), -6), end: today(), kind: '', team: '', source: 'mcp' as const }
+  const items = [
+    ...kinds.map((id) => ({ id, name: `질문 ${PRIVACY[id]}`, count: week[id], to: pageLink(REQUEST_PAGE, id) })),
+    ...kinds.map((id) => ({ id, name: `MCP ${PRIVACY[id]}`, count: week[`mcp_${id}`], to: hitsLink({ ...mcp, result: id }) })),
+  ]
   return (
     <section className="card security-week">
-      <Title to={pageLink('통계/보안통계')} hint="보안통계 보기">
+      <Title to={pageLink(SECURITY_STATS_PAGE)} hint="보안통계 보기">
         최근 7일
       </Title>
-      {(!total || loaded.error) && <Waiting {...loaded} />}
-      {total && (
-        <>
-          <ul>
-            {kinds.map((id) => (
-              <li key={id}>
-                <a className={id} href={pageLink(REQUEST_PAGE, id)}>
-                  {PRIVACY[id]} <b>{total[id].toLocaleString()}건</b>
-                </a>
-              </li>
-            ))}
-          </ul>
-          {/* 위의 글자 링크와 같은 곳으로 간다. 키보드와 화면 읽기에는 한 번만 나오게 한다 */}
-          <div className="security-bar" aria-hidden>
-            {kinds.map((id) => total[id] > 0 && <a key={id} className={id} href={pageLink(REQUEST_PAGE, id)} tabIndex={-1} title={`${PRIVACY[id]} ${total[id]}건`} style={{ flexGrow: total[id] }} />)}
-          </div>
-        </>
-      )}
+      <ul>
+        {items.map(({ id, name, count, to }) => (
+          <li key={name}>
+            <a className={id} href={to}>
+              {name} <b>{count.toLocaleString()}건</b>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {/* 위의 글자 링크와 같은 곳으로 간다. 키보드와 화면 읽기에는 한 번만 나오게 한다 */}
+      <div className="security-bar" aria-hidden>
+        {items.map(({ id, name, count, to }) => count > 0 && <a key={name} className={id} href={to} tabIndex={-1} title={`${name} ${count}건`} style={{ flexGrow: count }} />)}
+      </div>
     </section>
   )
 }

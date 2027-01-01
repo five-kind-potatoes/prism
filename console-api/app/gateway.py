@@ -6,7 +6,24 @@ from fastapi import HTTPException
 # 콘솔이 게이트웨이를 부를 때 쓰는 주소와 Prism 키. AI를 부른 비용은 이 키의 팀 예산에서 뺀다
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "").rstrip("/")
 PRISM_KEY = os.environ.get("CONSOLE_PRISM_KEY", "")
-AI_ALIAS = os.environ.get("CONSOLE_AI_ALIAS", "prism-fast")
+# 검사 항목의 이름이 회사 밖으로 나가지 않게 사내 LLM을 쓴다
+AI_ALIAS = os.environ.get("CONSOLE_AI_ALIAS", "prism-local")
+# 이름, 주소, 기밀 질문을 찾는 서버. gateway-api와 같은 값이어야 한다. 비어 있으면 검사하지 않는다
+PII_URL = os.environ.get("PII_URL", "").rstrip("/")
+
+
+def need_pii() -> None:
+    """이름, 주소, 기밀 질문을 찾는 서버가 켜져 있는지 본다.
+
+    꺼져 있을 때 이름이나 주소를 담으면 게이트웨이가 모든 질문을 막는다.
+    """
+    try:
+        if PII_URL:
+            httpx2.get(PII_URL + "/health", timeout=3).raise_for_status()
+            return
+    except (httpx2.HTTPError, httpx2.InvalidURL):
+        pass
+    raise HTTPException(503, "AI 모델 검사 서버 연결 필요. 연결 전에는 추가 불가")
 
 
 def ask_gateway(path: str, body: dict, timeout: float) -> dict:

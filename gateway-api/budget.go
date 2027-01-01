@@ -103,12 +103,12 @@ func (b *dbBudget) reserve(ctx context.Context, e *requestLog, amount, most mone
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO budget_holds (id, team_id, service_id, month, amount_usd, api_key_id, model_alias, is_streaming, task_name, prompt_version, user_id,
-				requested_alias, route_reason, account_id)
+				requested_alias, route_reason, account_id, run_id)
 			VALUES ($1, $2, NULLIF($3::bigint, 0), $4::date, $5::numeric, $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
-				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14::bigint, 0))`,
+				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14::bigint, 0), NULLIF($15, ''))`,
 			e.ID, e.Caller.TeamID, e.Caller.ServiceID, h.day(), amount.String(),
 			e.Caller.KeyID, e.Alias, e.Stream, e.Prism.Task, e.Prism.PromptVersion, e.Prism.User,
-			e.Requested, e.RouteReason, e.Caller.AccountID)
+			e.Requested, e.RouteReason, e.Caller.AccountID, e.Prism.RunID)
 		return err
 	}
 	err := pgx.BeginFunc(ctx, b.db, take)
@@ -385,9 +385,9 @@ func (b *dbBudget) sweep(ctx context.Context) (n int, err error) {
 					) RETURNING *
 				), logged AS (
 					INSERT INTO request_logs (id, team_id, api_key_id, task_name, prompt_version, user_id, model_alias,
-						is_streaming, status_code, error_code, latency_ms, budget_usd, created_at, requested_alias, route_reason, account_id)
+						is_streaming, status_code, error_code, latency_ms, budget_usd, created_at, requested_alias, route_reason, account_id, run_id)
 					SELECT id, team_id, api_key_id, task_name, prompt_version, user_id, model_alias,
-						is_streaming, 500, 'server_stopped', 0, amount_usd, created_at, requested_alias, route_reason, account_id
+						is_streaming, 500, 'server_stopped', 0, amount_usd, created_at, requested_alias, route_reason, account_id, run_id
 					FROM gone
 				)
 				SELECT COALESCE(account_id, 0), COALESCE(service_id, 0), team_id, month, amount_usd::text FROM gone`, holdExpires.Seconds(),

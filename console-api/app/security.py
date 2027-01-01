@@ -13,10 +13,10 @@ from pydantic import BaseModel, Field, model_validator
 from app.accounts import KOREA, AccountChange, change_account
 from app.auth import CAN_LOG_IN, require_admin
 from app.db import connect
+from app.guard_logs import GUARD_LOGS
 from app.guardrails import BUILT_IN_NAMES, text
 from app.login import MAX_FAILURES
 
-# 권한 목록(NEEDED)에 없어서 전체 관리자만 쓴다
 router = APIRouter(
     prefix="/security", dependencies=[Depends(require_admin)], tags=["보안총괄"]
 )
@@ -28,7 +28,10 @@ MANY_LOCKS = 2  # 하루에 로그인이 이만큼 잠기면 심각
 MAX_HITS = 50  # 팝업에 보여줄 요청 수
 
 # 처음부터 켜져 있는 검사. 어느 가드레일에도 없거나 기록만 하면 꺼진 것으로 본다
-DEFAULT_CHECKS = tuple(BUILT_IN_NAMES)
+# 이름, 주소, 기밀 질문은 찾는 서버(pii-api)가 따로 있어 관리자가 담아야 켜진다
+DEFAULT_CHECKS = tuple(
+    c for c in BUILT_IN_NAMES if c not in ("name", "address", "confidential")
+)
 SERIOUS_CHECKS = {"rrn", "passport", "license", "card", "password", "key"}
 
 Result = Literal[
@@ -48,10 +51,10 @@ CHOICES: dict[str, set[str]] = {
 
 
 class Hit(BaseModel):
-    """막은 요청 하나. 질문 원문은 저장하지 않으므로 없다."""
+    """막은 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다."""
 
     at: datetime
-    task_name: str | None
+    task_name: str | None  # MCP면 부른 도구
     service: str
     kinds: dict[str, int]
 
@@ -78,10 +81,20 @@ class GuardrailState(BaseModel):
     log_only: int  # 기록만 하는 항목
 
 
+class Week(BaseModel):
+    """최근 7일(한국 시각, 오늘 포함)의 요청. 세는 방법은 stats.py와 같다."""
+
+    blocked: int  # 개인정보 때문에 막은 질문
+    masked: int  # 개인정보를 가리고 보낸 질문
+    mcp_blocked: int  # 같은 까닭으로 막은 MCP 호출
+    mcp_masked: int
+
+
 class Overview(BaseModel):
     tasks: list[Task]
     guardrails: list[GuardrailState]
     off_checks: list[str]  # 꺼진 기본 검사
+    week: Week
 
 
 class NewReview(BaseModel):
@@ -143,15 +156,17 @@ def info_tasks(cur, where: dict) -> list[Task]:
     cur.execute(
         f"""
         WITH {SEEN}, blocked AS (
-            SELECT r.created_at, r.task_name, r.personal_info, k.name AS service,
+            SELECT r.created_at, r.personal_info,
+                   COALESCE('MCP ' || r.tool, r.task_name) AS task_name,
+                   k.name AS service,
                    t.name AS team, lower(NULLIF(r.user_id, '')) AS person,
                    'info:' || COALESCE(lower(NULLIF(r.user_id, '')),
                                        'service/' || r.api_key_id)
                    || ':' || (r.created_at AT TIME ZONE 'Asia/Seoul')::date AS task_id
-            FROM request_logs r
+            FROM {GUARD_LOGS} r
             JOIN teams t ON t.id = r.team_id
             JOIN api_keys k ON k.id = r.api_key_id
-            WHERE r.error_code = 'personal_info_blocked'
+            WHERE r.is_blocked
               AND r.created_at > now() - make_interval(days => %(days)s)
         ), month AS (
             SELECT person, count(*) AS month_count FROM blocked GROUP BY person
@@ -398,8 +413,26 @@ def read_overview() -> Overview:
             GROUP BY g.id ORDER BY g.id
             """
         )
+        guardrails = [GuardrailState(**row) for row in cur.fetchall()]
+        # 보안총괄에는 합계만 보인다. 자세한 것은 security_stats.py에 있다
+        cur.execute(
+            f"""
+            SELECT count(*) FILTER (WHERE is_blocked AND source = 'question')
+                       AS blocked,
+                   count(*) FILTER (WHERE is_masked AND source = 'question')
+                       AS masked,
+                   count(*) FILTER (WHERE is_blocked AND source = 'mcp')
+                       AS mcp_blocked,
+                   count(*) FILTER (WHERE is_masked AND source = 'mcp')
+                       AS mcp_masked
+            FROM {GUARD_LOGS} logs
+            WHERE created_at >= ((now() AT TIME ZONE 'Asia/Seoul')::date - 6)::timestamp
+                AT TIME ZONE 'Asia/Seoul'
+            """
+        )
         return Overview(
-            guardrails=[GuardrailState(**row) for row in cur.fetchall()],
+            week=Week(**cur.fetchone()),
+            guardrails=guardrails,
             off_checks=[
                 f"{BUILT_IN_NAMES[check]} {state}"
                 for check, state in off_checks(cur).items()
@@ -434,6 +467,14 @@ def create_review(body: NewReview, request: Request) -> Review:
         if body.result == "계정 중지":
             if not task.is_active:
                 raise HTTPException(409, "중지할 계정 없음.")
+            is_admin = conn.execute(
+                "SELECT role = 'admin' FROM login_accounts WHERE id = %s",
+                (task.account_id,),
+            ).fetchone()[0]
+            if is_admin and request.state.actor.role != "admin":
+                raise HTTPException(
+                    403, "전체 관리자의 계정은 전체 관리자만 중지 가능."
+                )
             # 실패하면 오류가 나서 위의 기록도 남지 않는다
             change_account(
                 task.account_id,

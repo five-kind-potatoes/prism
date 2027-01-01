@@ -49,7 +49,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   onToggleCollapse: () => void;
   onToggleTheme: () => void;
-  onRequestBudget: () => void;
+  /** 비어 있으면 한도 신청 링크를 보이지 않는다 */
+  consoleUrl: string;
 }
 
 export function Sidebar({
@@ -71,7 +72,7 @@ export function Sidebar({
   onCloseMobile,
   onToggleCollapse,
   onToggleTheme,
-  onRequestBudget,
+  consoleUrl,
 }: SidebarProps) {
   const usageText = usageLabel(usage);
   const [query, setQuery] = useState("");
@@ -359,11 +360,11 @@ export function Sidebar({
                 {[employee.team, employee.employee_no].filter(Boolean).join(" · ")}
               </div>
               {usageText && <div className="profile-sub" title={`이번 달 ${usageText}`}>{usageText}</div>}
-              {/* 한도가 없으면 신청할 것도 없다 */}
-              {usage?.limit_usd != null && (
-                <button type="button" className="text-link-btn" onClick={onRequestBudget}>
+              {/* 한도가 없으면 신청할 것도 없다. 신청은 콘솔의 내 정보에서 한다 */}
+              {usage?.limit_usd != null && consoleUrl && (
+                <a className="text-link-btn" href={`${consoleUrl}/#${encodeURI("내 페이지/내 정보")}`} target="_blank" rel="noreferrer">
                   한도 신청
-                </button>
+                </a>
               )}
             </div>
           </div>

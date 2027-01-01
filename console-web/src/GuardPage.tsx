@@ -1,10 +1,11 @@
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { useState } from 'react'
-import { consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
-import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, type Picked, PickItems, TryCard } from './GuardDialogs'
+import { type BuiltIn, consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
+import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, OFF, type Picked, PickItems, TryCard } from './GuardDialogs'
 import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { isAdmin } from './login'
 import { pageLink } from './menu'
 import { useToast } from './SecurityDialog'
 
@@ -149,13 +150,14 @@ function Detail({
               />
               <button className="rail-name" title={`${i.name} 고치기`} onClick={() => onItem(i.id)}>
                 {i.name}
+                {i.isOff && OFF}
               </button>
               <select
                 aria-label={`${i.name} 처리`}
                 value={i.act}
                 onChange={(e) => change({ items: draft.items.map((o) => (o.id === i.id ? { ...o, act: e.target.value as Act } : o)) })}
               >
-                {actsFor(i.how).map((a) => (
+                {actsFor(i).map((a) => (
                   <option key={a} value={a}>
                     {ACTS[a]}
                   </option>
@@ -215,18 +217,24 @@ function Detail({
             적용 중인 정책 <span className="muted">{POLICIES.length}</span>
           </h3>
           {/* 정책을 저장하는 곳이 생기면 여기서 바로 고르게 한다 */}
-          <button onClick={() => location.assign(pageLink('정책/정책관리'))}>
-            <Plus size={16} aria-hidden /> 정책 추가
-          </button>
+          {isAdmin() && (
+            <button onClick={() => location.assign(pageLink('정책/정책관리'))}>
+              <Plus size={16} aria-hidden /> 정책 추가
+            </button>
+          )}
         </div>
         <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
           {POLICIES.map((p) => (
             <li key={p.id}>
               {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
-              <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+              {isAdmin() ? (
+                <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+                  <b>{p.name}</b>
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+              ) : (
                 <b>{p.name}</b>
-                <ChevronRight size={16} aria-hidden />
-              </a>
+              )}
             </li>
           ))}
         </ul>
@@ -293,7 +301,16 @@ function EditItem({
 
 type Row = Item & { users: string }
 const exampleOf = (i: Item) => [i.body, i.more].filter(Boolean).join(', ')
-const howOf = (i: Item) => (i.built ? '기본 제공' : HOWS[i.how][0])
+/** 서버는 기본 제공 항목을 모두 shape로 저장해, 게이트웨이가 실제로 찾는 방법을 적는다. AI 모델은 우리가 학습한 모델이고 아직 실행하지 않는 AI 판단과 다르다 */
+const BUILT_HOW: Partial<Record<BuiltIn, string>> = {
+  email: HOWS.regex[0],
+  key: HOWS.regex[0],
+  password: HOWS.regex[0],
+  name: 'AI 모델',
+  address: 'AI 모델',
+  confidential: 'AI 모델',
+}
+const howOf = (i: Item) => (i.built && BUILT_HOW[i.built]) || HOWS[i.how][0]
 const WEEK = '최근 7일'
 /** 표의 칸. 이름을 누르면 value로 정렬한다 */
 const COLUMNS: { name: string; value: (i: Row) => string | number }[] = [
@@ -382,7 +399,9 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
               <th scope="row">
                 <label className="rail-all">
                   <input type="checkbox" checked={checked.includes(i.id)} onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))} />
-                  {i.name}
+                  <span>
+                    {i.name} {i.isOff && OFF}
+                  </span>
                 </label>
               </th>
               <td className="one-line" title={exampleOf(i)}>
@@ -418,7 +437,7 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
         >
           {dropped.length > 1 && <p>{dropped.map((i) => i.name).join(', ')}</p>}
           {holders.length > 0 && <p>담은 가드레일: {holders.join(', ')}. 여기서도 빠지고 바로 검사 중단</p>}
-          {dropped.some((i) => i.built) && <p>기본 제공은 추가의 "지운 기본 대상"에서 다시 넣기 가능</p>}
+          {dropped.some((i) => i.built) && <p>기본 제공은 추가의 "기본 대상"에서 다시 넣기 가능</p>}
           {dropped.some((i) => !i.built) && <p>직접 만든 것은 되돌릴 수 없음</p>}
         </DeleteDialog>
       )}

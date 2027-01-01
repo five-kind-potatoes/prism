@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -59,6 +60,11 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 		return
 	}
+	if req.Prism.RunID == "" {
+		if headerRun := strings.TrimSpace(r.Header.Get("X-Prism-Run-Id")); headerRun != "" && validLabel(headerRun) && len(findSensitive(headerRun, "")) == 0 {
+			req.Prism.RunID = headerRun
+		}
+	}
 
 	// 2. 일반 별칭은 먼저 DB에서 확인한다. prism-auto는 개인정보 마스킹 뒤에 라우터가 실제 별칭을 고른다
 	var m model
@@ -97,7 +103,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 			return
 		case errors.As(err, &blocked):
-			entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+			entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 			entry.reject(w, http.StatusBadRequest, "personal_info_blocked", blocked.Error())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
@@ -107,7 +113,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		record()
 		return
 	}
-	entry.PersonalInfo, entry.LoggedInfo = masked.Counts, masked.Logged
+	entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		writeError(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)

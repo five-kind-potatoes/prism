@@ -4,7 +4,7 @@ import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { inTree } from './orgTree'
 import { usePeopleFilter } from './peopleFilter'
-import { hasScope, roleName, ROLES } from './roles'
+import { hasScope, isCompany, roleName, ROLES } from './roles'
 
 const load = async () => {
   const [accounts, teams, positions] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions()])
@@ -108,7 +108,7 @@ export function PermissionPage({ myNo }: { myNo: string }) {
                     <td data-label="팀">{account.team ?? '-'}</td>
                     <td data-label="직위">{account.position ?? '-'}</td>
                     <td data-label="역할">{account.role === 'employee' ? <span className="muted">{roleName(account.role)}</span> : <b>{roleName(account.role)}</b>}</td>
-                    <td data-label="맡은 조직">{account.role === 'admin' ? '회사 전체' : account.scope_ids.map((id) => nameOf(id, data.teams)).join(', ') || '-'}</td>
+                    <td data-label="맡은 조직">{isCompany(account.role) ? '회사 전체' : account.scope_ids.map((id) => nameOf(id, data.teams)).join(', ') || '-'}</td>
                     <td>
                       <span className="account-buttons">
                         <button disabled={isMine} title={title} aria-label={`${account.name} 역할 변경`} onClick={() => setOpen([account])}>

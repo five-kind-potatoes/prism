@@ -39,21 +39,24 @@ type ToolStatus struct {
 	ClaudeGateway   string `json:"claude_gateway"`
 	ClaudeModel     string `json:"claude_model"`
 	ClaudePath      string `json:"claude_path"`
+	ClaudeLogin     bool   `json:"claude_login"` // Prism 키가 아니라 로그인으로 연결했는지
 
 	CodexConnected bool   `json:"codex_connected"`
 	CodexGateway   string `json:"codex_gateway"`
 	CodexModel     string `json:"codex_model"`
 	CodexPath      string `json:"codex_path"`
+	CodexLogin     bool   `json:"codex_login"`
 }
 
 // ApplyOptions는 Claude Code와 Codex 설정에 반영할 값이다.
 type ApplyOptions struct {
-	GatewayURL  string `json:"gateway_url"`
-	APIKey      string `json:"api_key"`
-	ClaudeAlias string `json:"claude_alias"`
-	CodexAlias  string `json:"codex_alias"`
-	EnableClaude bool  `json:"enable_claude"`
-	EnableCodex  bool  `json:"enable_codex"`
+	GatewayURL   string `json:"gateway_url"`
+	APIKey       string `json:"api_key"`
+	ClaudeAlias  string `json:"claude_alias"`
+	CodexAlias   string `json:"codex_alias"`
+	EnableClaude bool   `json:"enable_claude"`
+	EnableCodex  bool   `json:"enable_codex"`
+	EnableMCP    bool   `json:"enable_mcp"`
 }
 
 // ApplyResult는 설정 적용 결과다.
@@ -205,10 +208,12 @@ func InspectStatus(home string) ToolStatus {
 				model, _ := envMap["ANTHROPIC_MODEL"].(string)
 				discovery, _ := envMap["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"].(string)
 				_, hasState := os.Stat(claudeStatePath(home))
-				if base != "" && token != "" && (hasState == nil || discovery == "1") {
+				isLogin := isPrismHelper(doc["apiKeyHelper"])
+				if base != "" && (token != "" || isLogin) && (hasState == nil || discovery == "1") {
 					st.ClaudeConnected = true
 					st.ClaudeGateway = base
 					st.ClaudeModel = model
+					st.ClaudeLogin = isLogin && token == ""
 				}
 			}
 		}
@@ -224,6 +229,7 @@ func InspectStatus(home string) ToolStatus {
 				st.CodexModel = extractTomlString(modelLine, "model")
 			}
 			st.CodexGateway = extractTomlString(prismSec, "base_url")
+			_, st.CodexLogin = doc.findSection("model_providers.prism.auth")
 		}
 	}
 	return st
@@ -262,6 +268,9 @@ type claudeSavedState struct {
 	OrigEnv             map[string]savedValue `json:"orig_env"`
 	OrigModel           savedValue            `json:"orig_model"`
 	OrigAvailableModels savedValue            `json:"orig_available_models"`
+	// 로그인으로 연결할 때만 바꾸는 항목. 키로만 연결했으면 비어 있다
+	OrigHelper *savedValue `json:"orig_helper,omitempty"`
+	OrigAPIKey *savedValue `json:"orig_api_key,omitempty"`
 }
 
 // codexSavedState는 ~/.codex/config.toml에서 Prism이 바꾼 항목의 원래 줄만 저장한다.
@@ -286,7 +295,7 @@ func codexStatePath(home string) string {
 
 // ApplyClaudeConfig는 ~/.claude/settings.json에 Prism env 항목과 availableModels 제한을 안전하게 병합한다.
 // availableModels를 지정해 기본 내장 모델(Fable 등)을 숨기고 관리자 콘솔이 허용한 별칭만 선택하게 한다.
-func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableModels []string) error {
+func ApplyClaudeConfig(home, gatewayURL string, cred credential, modelAlias string, availableModels []string) error {
 	path := claudeSettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -340,7 +349,20 @@ func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableMod
 		alias = "prism-auto"
 	}
 	envMap["ANTHROPIC_BASE_URL"] = base
-	envMap["ANTHROPIC_AUTH_TOKEN"] = strings.TrimSpace(apiKey)
+	if cred.program == "" {
+		envMap["ANTHROPIC_AUTH_TOKEN"] = strings.TrimSpace(cred.key)
+		if isPrismHelper(doc["apiKeyHelper"]) {
+			delete(doc, "apiKeyHelper")
+		}
+	} else {
+		if err := saveBeforeLogin(statePath, doc, envMap); err != nil {
+			return err
+		}
+		// 이 두 값이 남아 있으면 Claude Code가 로그인보다 먼저 쓴다
+		delete(envMap, "ANTHROPIC_AUTH_TOKEN")
+		delete(envMap, "ANTHROPIC_API_KEY")
+		doc["apiKeyHelper"] = claudeHelper(cred.program)
+	}
 	envMap["ANTHROPIC_MODEL"] = alias
 	envMap["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = alias
 	envMap["ANTHROPIC_DEFAULT_SONNET_MODEL"] = alias
@@ -353,6 +375,28 @@ func ApplyClaudeConfig(home, gatewayURL, apiKey, modelAlias string, availableMod
 	doc["availableModels"] = allowed
 
 	return writeJSONFile(path, doc)
+}
+
+// saveBeforeLogin은 로그인으로 연결할 때만 바꾸는 항목의 원래 값을 상태 파일에 더한다.
+func saveBeforeLogin(statePath string, doc, envMap map[string]any) error {
+	var saved claudeSavedState
+	if raw, err := os.ReadFile(statePath); err != nil || json.Unmarshal(raw, &saved) != nil {
+		// 상태 파일이 없는 이전 버전의 연결. 원래 값을 모르므로 해제하면 Prism 항목만 지운다
+		saved = claudeSavedState{HadFile: true}
+	}
+	if saved.OrigHelper == nil {
+		value, ok := doc["apiKeyHelper"]
+		ok = ok && !isPrismHelper(value)
+		saved.OrigHelper = &savedValue{Exists: ok}
+		if ok {
+			saved.OrigHelper.Value = value
+		}
+	}
+	if saved.OrigAPIKey == nil {
+		value, ok := envMap["ANTHROPIC_API_KEY"]
+		saved.OrigAPIKey = &savedValue{Exists: ok, Value: value}
+	}
+	return writeStateJSON(statePath, saved)
 }
 
 func uniqueAliases(primary string, extras []string) []string {
@@ -410,8 +454,20 @@ func DisconnectClaudeConfig(home string) error {
 		}
 	}
 
+	if isPrismHelper(doc["apiKeyHelper"]) {
+		delete(doc, "apiKeyHelper")
+	}
 	envMap, hasEnv := doc["env"].(map[string]any)
 	if hasSaved {
+		if _, has := doc["apiKeyHelper"]; !has && saved.OrigHelper != nil && saved.OrigHelper.Exists {
+			doc["apiKeyHelper"] = saved.OrigHelper.Value
+		}
+		if _, has := envMap["ANTHROPIC_API_KEY"]; !has && saved.OrigAPIKey != nil && saved.OrigAPIKey.Exists {
+			if envMap == nil {
+				envMap, hasEnv = map[string]any{}, true
+			}
+			envMap["ANTHROPIC_API_KEY"] = saved.OrigAPIKey.Value
+		}
 		for _, k := range prismClaudeEnvKeys {
 			orig := saved.OrigEnv[k]
 			if orig.Exists {
@@ -466,7 +522,7 @@ func DisconnectClaudeConfig(home string) error {
 
 // ApplyCodexConfig는 ~/.codex/config.toml의 기존 설정(MCP 서버 등)을 보존하면서
 // Prism 연결에 필요한 최상위 model·model_provider와 [model_providers.prism] 섹션만 병합한다.
-func ApplyCodexConfig(home, gatewayURL, apiKey, modelAlias string) error {
+func ApplyCodexConfig(home, gatewayURL string, cred credential, modelAlias string) error {
 	path := codexConfigPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -517,7 +573,7 @@ func ApplyCodexConfig(home, gatewayURL, apiKey, modelAlias string) error {
 	doc.removeTopLineExact(codexPrismMarker)
 	doc.setTopKey("model", fmt.Sprintf("model = %q", alias))
 	doc.setTopKey("model_provider", `model_provider = "prism"`)
-	doc.setSection("model_providers.prism", prismCodexSectionLines(base, apiKey))
+	doc.setPrismProvider(base, cred)
 
 	return os.WriteFile(path, []byte(doc.render()), 0o600)
 }
@@ -556,10 +612,9 @@ func DisconnectCodexConfig(home string) error {
 		} else {
 			doc.removeTopKey("model_provider")
 		}
+		doc.removePrismProvider()
 		if saved.HadPrismSection {
 			doc.setSection("model_providers.prism", strings.Split(saved.OrigPrismSection, "\n"))
-		} else {
-			doc.removeSection("model_providers.prism")
 		}
 
 		rendered := doc.render()
@@ -591,7 +646,7 @@ func DisconnectCodexConfig(home string) error {
 			} else {
 				doc.removeTopKey("model_provider")
 			}
-			doc.removeSection("model_providers.prism")
+			doc.removePrismProvider()
 			rendered := doc.render()
 			if err := os.WriteFile(path, []byte(rendered), 0o600); err != nil {
 				return err
@@ -603,7 +658,7 @@ func DisconnectCodexConfig(home string) error {
 		doc.removeTopKey("model_provider")
 		doc.removeTopKey("model")
 	}
-	doc.removeSection("model_providers.prism")
+	doc.removePrismProvider()
 	rendered := doc.render()
 	if rendered == "" {
 		return os.Remove(path)

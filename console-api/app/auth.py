@@ -41,6 +41,10 @@ Permission = Literal[
     "key.edit",
     "record.view",
     "stats.view",
+    "security.edit",  # 보안총괄을 보고 처리하기
+    "security_record.view",  # 보안 처리와 가드레일 변경 기록
+    "guardrail.edit",
+    "action.view",  # 콘솔에서 설정을 바꾼 기록
 ]
 PERMISSIONS: tuple[str, ...] = get_args(Permission)
 # 맡은 조직에만 적용하는 권한. 나머지는 회사 전체가 함께 쓰는 설정이라 나눌 수 없다
@@ -54,7 +58,7 @@ BY_TEAM = {
     "stats.view",
 }
 # 역할마다 할 수 있는 일. 전체 관리자(admin)는 모두 하고, 일반 사용자(employee)는
-# 콘솔에 들어올 수 없다. 여기 없는 권한은 전체 관리자만 쓴다
+# 콘솔에서 내 페이지만 쓴다. 여기 없는 권한은 전체 관리자만 쓴다
 ROLES: dict[str, tuple[Permission, ...]] = {
     # 팀장과 본부장. 예산 관리자와 개발자의 일을 함께 하지만, 재무 시스템의 예산은 올리지 못한다
     "org_manager": (
@@ -75,7 +79,23 @@ ROLES: dict[str, tuple[Permission, ...]] = {
         "stats.view",
     ),
     "developer": ("key.view", "key.edit", "record.view", "model.view"),
+    "security_admin": (
+        "security.edit",
+        "security_record.view",
+        "guardrail.edit",
+        "record.view",
+    ),
+    # 보기만 한다. 설정을 바꾸는 권한을 넣지 않는다
+    "auditor": (
+        "action.view",
+        "security_record.view",
+        "record.view",
+        "budget.view",
+        "stats.view",
+    ),
 }
+# 맡을 조직을 고르지 않고 회사 전체에 적용하는 역할. console_roles.team_id를 비워 둔다
+COMPANY_ROLES = {"security_admin", "auditor"}
 ANYONE = ""  # 권한을 하나라도 받아 콘솔에 들어온 사람은 모두
 
 # 주소마다 필요한 권한. 여기 없는 주소는 전체 관리자만 쓴다.
@@ -113,6 +133,26 @@ NEEDED: dict[tuple[str, str], str] = {
     ("DELETE", "/aliases/{alias}"): "model.edit",
     ("PUT", "/aliases/{alias}/fallbacks"): "model.edit",
     ("PUT", "/providers/{provider}/key"): "provider_key.edit",
+    ("GET", "/security"): "security.edit",
+    ("POST", "/security/reviews"): "security.edit",
+    ("POST", "/security/reviews/{review_id}/reopen"): "security.edit",
+    ("GET", "/security/reviews"): "security_record.view",
+    ("GET", "/guardrails/changes"): "security_record.view",
+    ("GET", "/security-exceptions"): "security_record.view",
+    ("POST", "/security-exceptions/{exception_id}/approve"): "security.edit",
+    ("POST", "/security-exceptions/{exception_id}/reject"): "security.edit",
+    ("POST", "/security-exceptions/{exception_id}/stop"): "security.edit",
+    ("GET", "/guardrails"): "guardrail.edit",
+    ("POST", "/guardrails"): "guardrail.edit",
+    ("PUT", "/guardrails/{guardrail_id}"): "guardrail.edit",
+    ("DELETE", "/guardrails/{guardrail_id}"): "guardrail.edit",
+    ("POST", "/guardrails/try"): "guardrail.edit",
+    ("POST", "/guardrails/suggest"): "guardrail.edit",
+    ("GET", "/guardrails/items"): "guardrail.edit",
+    ("POST", "/guardrails/items"): "guardrail.edit",
+    ("DELETE", "/guardrails/items"): "guardrail.edit",
+    ("PUT", "/guardrails/items/{item_id}"): "guardrail.edit",
+    ("GET", "/admin-actions"): "action.view",
     ("GET", "/keys"): "key.view",
     ("GET", "/teams/{team_id}/keys"): "key.view",
     ("GET", "/key-owners"): "key.edit",
@@ -120,9 +160,26 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/teams/{team_id}/keys/{key_id}/revoke"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/rotate"): "key.edit",
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
+    ("PUT", "/teams/{team_id}/tool-login"): "key.edit",
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
+    # 보안 관리자는 사용량을 볼 수 없으므로 통계 권한과 나눈다
+    ("GET", "/stats/security"): "security_record.view",
+    ("GET", "/stats/security/requests"): "security_record.view",
+    ("GET", "/mcp/presets"): "model.view",
+    ("GET", "/mcp/servers"): "model.view",
+    ("POST", "/mcp/servers"): "model.edit",
+    ("PATCH", "/mcp/servers/{server_id}"): "model.edit",
+    ("DELETE", "/mcp/servers/{server_id}"): "model.edit",
+    ("POST", "/mcp/servers/{server_id}/sync"): "model.edit",
+    ("GET", "/mcp/permissions"): "model.view",
+    ("POST", "/mcp/permissions"): "model.edit",
+    ("PUT", "/mcp/permissions/{perm_id}"): "model.edit",
+    ("DELETE", "/mcp/permissions/{perm_id}"): "model.edit",
+    ("GET", "/mcp/logs"): "record.view",
+    ("GET", "/mcp/runs"): "record.view",
+    ("GET", "/mcp/runs/{run_id}"): "record.view",
 }
 
 # 주소에 팀 번호가 없지만, AllowedTeams로 볼 수 있는 팀만 골라 보내는 주소.
@@ -139,6 +196,9 @@ FILTERED = {
     "/requests",
     "/requests/{request_id}",
     "/stats/usage",
+    "/mcp/logs",
+    "/mcp/runs",
+    "/mcp/runs/{run_id}",
 }
 
 # 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다
@@ -233,8 +293,11 @@ def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
-def find_session(request: Request, app: App) -> Actor | None:
-    """로그인 쿠키의 주인을 찾는다. 만료됐거나 계정이 꺼졌으면 None이다."""
+def find_session(request: Request, app: App, needs_role: bool = True) -> Actor | None:
+    """로그인 쿠키의 주인을 찾는다. 만료됐거나 계정이 꺼졌으면 None이다.
+
+    콘솔은 역할이 없는 직원도 None이다. 그런 직원도 쓰는 주소만 needs_role을 끈다.
+    """
     token = request.cookies.get(COOKIES[app])
     if not token:
         return None
@@ -256,12 +319,15 @@ def find_session(request: Request, app: App) -> Actor | None:
     if row is None:
         return None
     actor = make_actor(row)
-    # 역할을 거둔 직원은 콘솔에서 나가게 한다
-    return actor if app == "chat" or can_open_console(actor) else None
+    if app == "console" and needs_role and not can_open_console(actor):
+        return None
+    return actor
 
 
 def make_actor(row: dict) -> Actor:
-    teams, below = set(row["team_ids"]), set(row["below_ids"])
+    is_company = row["role"] in COMPANY_ROLES
+    teams = None if is_company else set(row["team_ids"])
+    below = None if is_company else set(row["below_ids"])
     permissions: dict[str, Teams] = {
         name: (below if name == "budget.total" else teams) if name in BY_TEAM else None
         for name in ROLES.get(row["role"], ())
@@ -349,14 +415,14 @@ AllowedTeams = Annotated[list[int] | None, Depends(allowed_teams)]
 
 
 def hide_secrets(value):
-    """이름에 key, password, secret이 들어간 항목의 값을 가린다."""
+    """이름에 key, password, secret, token이 들어간 항목의 값을 가린다."""
     if isinstance(value, list):
         return [hide_secrets(item) for item in value]
     if not isinstance(value, dict):
         return value
     return {
         name: "(가림)"
-        if any(word in name.lower() for word in ("key", "password", "secret"))
+        if any(word in name.lower() for word in ("key", "password", "secret", "token"))
         else hide_secrets(item)
         for name, item in value.items()
     }

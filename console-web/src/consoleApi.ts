@@ -22,8 +22,8 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
   }
   if (response.status === 204) return undefined as T
   if (response.status === 401 && !path.startsWith('/auth/')) dispatchEvent(new Event(LOGIN_ENDED))
-  const data = await response.json().catch(() => null)
-  if (!response.ok || data === null) {
+  const data = await response.json().catch(() => undefined) // 보여 줄 것이 없으면 null을 보내는 주소가 있다
+  if (!response.ok || data === undefined) {
     // 입력 형식이 틀리면(422) detail이 글자가 아니라 목록으로 온다
     const message = response.status === 422 ? '입력한 값을 확인해 주세요.' : '서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.'
     throw new ConsoleError(response.status, typeof data?.detail === 'string' ? data.detail : message)
@@ -32,9 +32,15 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 }
 
 /** 콘솔 역할. 이름과 설명은 roles.ts에 있다 */
-export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'employee'
+export type Role = 'admin' | 'org_manager' | 'budget_manager' | 'developer' | 'security_admin' | 'auditor' | 'employee'
+/** 이번 달에 내 한도에서 쓴 금액. 한도가 없으면 limit_usd가 비어 있다 */
+export type MyUsage = { used_usd: string; limit_usd: string | null; used_percent: number | null; services: { name: string; used_usd: string; requests: number }[] }
+/** 연결 프로그램으로 로그인한 내 PC */
+export type ConnectedPC = { id: number; device_name: string; created_at: string; last_used_at: string; expires_at: string }
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
-export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view'
+export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'action.view'
+/** is_allowed는 소속 팀이 개발 도구를 로그인으로 쓸 수 있는지 */
+export type Connector = { name: string; employee_no: string; team: string | null; is_allowed: boolean }
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
 /** expires_in은 로그인이 끝날 때까지 남은 초 */
 export type Me = { employee_no: string; name: string; role: Role; team: string | null; position: string | null; expires_in: number; permissions: Partial<Record<Permission, number[] | null>> }
@@ -46,8 +52,8 @@ export type Account = Place & { id: number; employee_no: string; login_id: strin
 export type NewAccount = Place & { employee_no: string; name: string; email: string | null }
 export type RosterRow = { employee_no: string; name: string; email: string; team_code: string; team: string; position: string }
 /** 파일을 올리면 한 줄이 어떻게 되는지 */
-export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)일 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
-export type RosterResult = ImportResult & { employee_no: string }
+export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)이거나 이름이 바뀔 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
+export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null }
 /** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
 export type BudgetRow = { code: string; name: string; budget: string }
 /** parent는 위 조직의 코드다. 비어 있으면 맨 위 조직이다 */
@@ -97,6 +103,109 @@ export type RouterSettings = { is_on: boolean; level: number }
 /** 최근 30일의 prism-auto 요청. 금액은 달러 */
 export type RouterSavings = { requests: number; fast_requests: number; cost_usd: string; saved_usd: string }
 
+export type McpAuthType = 'none' | 'bearer' | 'header'
+export type McpCredentialScope = 'shared' | 'per_user_oauth' | 'per_user_token'
+export type McpPreset = {
+  id: string
+  category: 'dev' | 'collab' | 'infra' | 'biz' | 'internal'
+  category_label: string
+  auth_mode: 'no_auth' | 'api_token' | 'oauth_or_token'
+  name: string
+  display_name: string
+  description: string
+  url: string
+  auth_type: McpAuthType
+  auth_header_name: string
+  extra_headers: Record<string, string>
+  recommended_denied_tools: string[]
+  token_hint: string
+}
+export type McpToolSummary = { name: string; description?: string }
+export type McpServer = {
+  id: number
+  name: string
+  display_name: string
+  description: string
+  url: string
+  auth_type: McpAuthType
+  auth_header_name: string
+  has_token: boolean
+  credential_scope: McpCredentialScope
+  oauth_client_id: string | null
+  has_oauth_secret: boolean
+  oauth_scopes: string
+  extra_headers: Record<string, string>
+  enabled: boolean
+  timeout_ms: number
+  cached_tools: McpToolSummary[]
+  last_synced_at: string | null
+  last_sync_error: string | null
+  created_at: string
+  updated_at: string
+}
+export type McpPermission = {
+  id: number
+  server_id: number
+  server_name: string
+  server_display_name: string
+  team_id: number | null
+  team_name: string | null
+  api_key_id: number | null
+  api_key_name: string | null
+  allowed_tools: string[]
+  denied_tools: string[]
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+export type McpCallLog = {
+  id: string
+  run_id: string | null
+  team: string
+  service: string
+  user_id: string | null
+  employee: string | null
+  server_id: number | null
+  server_name: string
+  tool_name: string
+  status: string
+  error_code: string | null
+  personal_info: Record<string, number> | null
+  logged_info: Record<string, number> | null
+  latency_ms: number
+  created_at: string
+}
+export type AgentRunSummary = {
+  run_id: string
+  team: string
+  user_id: string | null
+  employee: string | null
+  llm_calls: number
+  mcp_calls: number
+  blocked_calls: number
+  masked_calls: number
+  total_cost_usd: string
+  started_at: string
+  finished_at: string
+}
+export type AgentRunEvent = {
+  kind: 'llm' | 'mcp'
+  id: string
+  created_at: string
+  latency_ms: number
+  status: string
+  error_code: string | null
+  personal_info: Record<string, number> | null
+  model_alias: string | null
+  provider_model: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  cost_usd: string | null
+  server_name: string | null
+  tool_name: string | null
+}
+export type AgentRunDetail = { summary: AgentRunSummary; events: AgentRunEvent[] }
+
 /** 요청 기록 하나. 콘솔 GET /requests의 응답과 이름이 같다 */
 export type RequestLog = {
   /** 응답 헤더 X-Request-ID와 같다 */
@@ -128,6 +237,8 @@ export type RequestLog = {
   personal_info: Record<string, number> | null
   /** 그대로 보내고 기록만 한 값. 가드레일에서 "기록만"으로 정한 항목이다 */
   logged_info: Record<string, number> | null
+  /** 질문이 회사 기밀인 정도(0~1). 검사하지 않았으면 비어 있다 */
+  confidential_score: number | null
   first_token_ms: number | null
   latency_ms: number
   created_at: string
@@ -136,6 +247,8 @@ export type RequestLog = {
 export type Team = {
   id: number
   name: string
+  /** 직원이 Claude Code와 Codex를 로그인으로 쓸 수 있는지 */
+  allows_tool_login: boolean
   /** 위 조직. 비어 있으면 맨 위 조직이다 */
   parent_id: number | null
   /** 이 팀이 직접 내는 비용의 예산. 달러이고 글자로 온다 */
@@ -222,14 +335,17 @@ export type EmployeeUsage = {
 export type BudgetAlert = { team: string; is_org: boolean; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 직원이 자기 한도를 올려 달라고 낸 신청 */
-export type BudgetRequest = {
-  id: number
+export type BudgetRequest = MyBudgetRequest & {
   account_id: number
   employee_no: string
   name: string
   /** 기다리는 신청은 직원의 지금 팀 */
   team_id: number
   team: string
+}
+/** 본인이 낸 신청 */
+export type MyBudgetRequest = {
+  id: number
   amount_usd: string
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
@@ -241,6 +357,57 @@ export type BudgetRequest = {
   decided_by: string | null
   created_at: string
   closed_at: string | null
+}
+/** 보안 예외를 신청할 때 한꺼번에 고르는 가드레일. refused는 신청할 수 없어 들어가지 않는 대상의 이름 */
+export type ExceptionRail = { id: number; name: string; item_ids: number[]; refused: string[] }
+export type PathKind = '검토' | '협조' | '결재' | '전결' | '대결' | '전대결' | '공석'
+export type Absence = '연가' | '출장' | '교육'
+/** 저장해 둔 결재경로(보고경로그룹). missing은 계정이 중지돼 빠진 사람의 이름 */
+export type ApprovalGroup = { id: number; name: string; created_at: string; steps: (Approver & { kind: PathKind; absence: Absence | null })[]; missing: string[] }
+export type ApproverTeam = { id: number; name: string; parent_id: number | null }
+export type Approver = { id: number; name: string; team: string | null; position: string | null }
+/** 결재 한 단계. waiting은 앞사람을 기다리는 것, absent는 자리에 없어 건너뛰는 사람 */
+export type ApprovalStep = Omit<Approver, 'id'> & { kind: PathKind; absence: Absence | null; status: 'waiting' | 'pending' | 'approved' | 'rejected' | 'absent'; at: string | null }
+/** 다른 사람이 보는 보안 예외 신청 */
+export type SecurityException = MySecurityException & {
+  employee_no: string
+  name: string
+  team: string | null
+  /** 거짓이면 그사이 대상이 지워졌거나 위험한 대상이 되어 승인할 수 없다 */
+  is_requestable: boolean
+  /** 승인하기 전에 종료일이 지났다 */
+  is_expired: boolean
+}
+/** 내가 결재할 신청. is_final이면 승인할 때 보안 관리자에게 넘어간다 */
+export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean; my_kind: PathKind; my_at: string | null }
+/** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
+export type MySecurityException = {
+  id: number
+  /** 신청했을 때의 검사 대상. 그사이 지웠으면 번호가 없다 */
+  items: { id: number | null; name: string }[]
+  /** 신청한 기간 */
+  start_on: string
+  end_on: string
+  /** 제목 없이 낸 신청이면 null */
+  title: string | null
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'canceled'
+  /** 기다리는 것은 결재 중(pending)과 결재가 끝나 보안 관리자를 기다리는 것(review), 승인한 것은 시작 전(scheduled), 적용 중(active), 끝난 것(ended)으로 나뉜다 */
+  state: 'pending' | 'review' | 'scheduled' | 'active' | 'ended' | 'rejected' | 'canceled'
+  /** 허용하는 첫날과 마지막 날 */
+  since: string | null
+  through: string | null
+  steps: ApprovalStep[]
+  /** 1인 결재. 신청한 직원이 혼자 결재까지 했다 */
+  is_solo: boolean
+  /** 승인하거나 반려한 보안 관리자. 결재자가 반려했으면 null */
+  decided_by: string | null
+  /** 반려한 이유 */
+  comment: string | null
+  created_at: string
+  closed_at: string | null
+  stopped_at: string | null
+  stopped_by: string | null
 }
 
 /** 기간별 합계. 콘솔 GET /stats/usage의 응답과 이름이 같다 */
@@ -260,6 +427,39 @@ export type DaySum = Sum & { day: string }
 /** team은 돈을 낸 팀이다. employee와 employee_team은 직원별 합계에만 있고, 명단에 없는 직원이면 null이다 */
 export type NamedSum = Sum & { name: string | null; team: string | null; employee: string | null; employee_team: string | null }
 export type Stats = { total: Sum; days: DaySum[]; teams: NamedSum[]; services: NamedSum[]; models: NamedSum[]; users: NamedSum[] }
+
+/** 가드레일에 걸린 질문의 수. requests는 걸리지 않은 것까지 더한 전체다 */
+export type GuardSum = { requests: number; blocked: number; masked: number }
+/** 보안총괄에서 개인정보가 맞는지 판단한 일. wrong은 "개인정보 아님"으로 판단한 것이다 */
+export type Judged = { judged: number; wrong: number }
+/** 콘솔 GET /stats/security의 응답과 이름이 같다. previous는 바로 앞의 같은 날짜 수다 */
+export type SecurityStats = {
+  current: GuardSum & Judged
+  previous: GuardSum & Judged
+  days: (GuardSum & { day: string })[]
+  kinds: (Judged & { name: string; blocked: number; masked: number; logged: number; previous: number; /** 지금 검사하는지 */ is_checked: boolean })[]
+  teams: (GuardSum & { name: string; top_kind: string | null })[]
+}
+
+/** 직원의 질문인지 AI가 부른 MCP 도구인지. 비어 있으면 둘 다다 */
+export type GuardSource = '' | 'question' | 'mcp'
+/** 걸린 질문과 MCP 호출을 고르는 조건. found는 막거나 가린 것이다. 비워 두면 전체다 */
+export type HitFilter = { start: string; end: string; result: 'found' | 'blocked' | 'masked' | 'logged'; kind: string; team: string; source: GuardSource }
+/** 걸린 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다 */
+export type GuardHit = {
+  id: string
+  source: 'question' | 'mcp'
+  at: string
+  user_id: string | null
+  employee: string | null
+  team: string
+  service: string
+  /** MCP에서 부른 도구 */
+  tool: string | null
+  is_blocked: boolean
+  personal_info: Record<string, number> | null
+  logged_info: Record<string, number> | null
+}
 
 /** 서비스에 발급한 Prism 키. 원문은 발급할 때 한 번만 받는다 */
 export type Key = {
@@ -308,7 +508,7 @@ export const needsKey = (provider: string) => provider === 'openai' || provider 
 export type Fallbacks = { task_name: string; models: Target[] }
 
 /** 기본 제공 검사 항목. 서버의 app/guardrails.py와 같다 */
-export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password'
+export type BuiltIn = 'rrn' | 'card' | 'key' | 'phone' | 'email' | 'account' | 'passport' | 'license' | 'password' | 'name' | 'address' | 'confidential'
 /** 검사 항목을 묶어 보이는 이름 */
 export type Category = '고유식별정보' | '금융정보' | '연락처' | '인증정보' | '회사 정보'
 /** 검사 항목. 여러 가드레일에 담을 수 있다 */
@@ -326,13 +526,13 @@ export type GuardrailItem = {
   system_prompt: string
 }
 /** version은 저장할 때마다 늘어난다. 읽은 뒤에 다른 사람이 저장했으면 서버가 거절한다 */
-export type SavedItem = GuardrailItem & { id: number; version: number; week: number }
+export type SavedItem = GuardrailItem & { id: number; version: number; week: number; is_off: boolean }
 type GuardAction = { action: 'block' | 'mask' | 'log' }
 /** 가드레일에는 담은 항목의 번호와 처리만 있다 */
 export type GuardrailMember = GuardAction & { id: number }
 export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
-export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string }
+export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
 export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
@@ -361,6 +561,8 @@ export type SecurityOverview = {
   guardrails: { name: string; checks: number; log_only: number }[]
   /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
   off_checks: string[]
+  /** 최근 7일에 막거나 가린 질문과 MCP 호출의 수 */
+  week: Record<Privacy | `mcp_${Privacy}`, number>
 }
 export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
 /** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */
@@ -386,6 +588,30 @@ export const consoleApi = {
 
   /** 로그인 시간을 처음으로 되돌린다 */
   refreshLogin: () => call<Me>('POST', '/auth/refresh?app=console'),
+  /** 연결 프로그램을 승인하는 직원. 콘솔 역할이 없어도 된다 */
+  connector: () => call<Connector>('GET', '/auth/tools/me'),
+  approveTool: (challenge: string, deviceName: string) => call<{ code: string }>('POST', '/auth/tools/approve', { challenge, device_name: deviceName }),
+  /** 소속 팀이 없으면 null */
+  myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
+  myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
+  sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
+  mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; guardrails: ExceptionRail[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
+  sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; title: string; reason: string }) =>
+    call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', body),
+  approvalGroups: () => call<ApprovalGroup[]>('GET', '/auth/me/security-exceptions/groups?app=console'),
+  saveApprovalGroup: (name: string, path: { account_id: number; kind: PathKind; absence: Absence | null }[]) => call<null>('POST', '/auth/me/security-exceptions/groups?app=console', { name, path }),
+  deleteApprovalGroup: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/groups/${id}?app=console`),
+  approverTeams: () => call<ApproverTeam[]>('GET', '/auth/me/security-exceptions/teams?app=console'),
+  /** 조직 번호나 찾을 글자 */
+  findApprovers: (by: number | string) =>
+    call<Approver[]>('GET', `/auth/me/security-exceptions/approvers?app=console&${typeof by === 'number' ? `team_id=${by}` : `q=${encodeURIComponent(by)}`}`),
+  receivedExceptions: () => call<ReceivedException[]>('GET', '/auth/me/security-exceptions/received?app=console'),
+  approveReceivedException: (id: number) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/approve?app=console`),
+  rejectReceivedException: (id: number, comment: string) => call<ReceivedException>('POST', `/auth/me/security-exceptions/received/${id}/reject?app=console`, { comment }),
+  cancelSecurityException: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/${id}?app=console`),
+  cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
+  myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
+  disconnectPC: (id: number) => call<void>('DELETE', `/auth/tools/logins/${id}`),
   loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
   loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
   setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
@@ -398,7 +624,7 @@ export const consoleApi = {
   /** team_ids가 null이면 각자 자기가 속한 조직을 맡는다 */
   setRoles: (body: { account_ids: number[]; role: Role; team_ids: number[] | null }) => call<Account[]>('PUT', '/accounts/roles', body),
   previewRoster: (rows: RosterRow[]) => call<RosterResult[]>('POST', '/accounts/import/preview', { rows }),
-  importRoster: (rows: RosterRow[], gone: number[]) => call<RosterResult[]>('POST', '/accounts/import', { rows, gone }),
+  importRoster: (rows: RosterRow[], gone: number[], renamed: number[]) => call<RosterResult[]>('POST', '/accounts/import', { rows, gone, renamed }),
   /** 전체 관리자만 할 수 있다 */
   renameTeam: (teamId: number, name: string) => call<Team>('PATCH', `/teams/${teamId}`, { name }),
   /** 아래 조직, 직원, 키, 사용 기록이 있으면 서버가 거절한다 */
@@ -427,6 +653,12 @@ export const consoleApi = {
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
+  securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
+  /** 결재가 끝난 신청을 보안 관리자가 처리한다. 기간을 보내지 않으면 신청한 기간 그대로 허용한다 */
+  approveSecurityException: (id: number, period?: { start: string; end: string }) =>
+    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
+  rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
+  stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
@@ -459,6 +691,10 @@ export const consoleApi = {
   setDefaultLimit: (teamId: number, limit: string | null) => call<Team>('PUT', `/teams/${teamId}/employee-limit`, { default_user_limit_usd: limit }),
   /** start부터 end까지(그날도 포함) */
   stats: (start: string, end: string, teamId?: number) => call<Stats>('GET', `/stats/usage?start=${start}&end=${end}${teamId ? `&team_id=${teamId}` : ''}`),
+  /** 기간은 stats와 같다 */
+  securityStats: (start: string, end: string, source: GuardSource) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}${source && `&source=${source}`}`),
+  /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
+  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).filter(([, value]) => value))}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
@@ -485,5 +721,63 @@ export const consoleApi = {
   issueKey: (teamId: number, body: { name: string; account_id?: number; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
   setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
+  setToolLogin: (teamId: number, isOn: boolean) => call<Team>('PUT', `/teams/${teamId}/tool-login`, { is_on: isOn }),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
+
+  mcpPresets: () => call<McpPreset[]>('GET', '/mcp/presets'),
+  mcpServers: () => call<McpServer[]>('GET', '/mcp/servers'),
+  createMcpServer: (body: {
+    name: string
+    display_name: string
+    description?: string
+    url: string
+    auth_type: McpAuthType
+    auth_header_name?: string
+    token?: string
+    credential_scope?: McpCredentialScope
+    oauth_client_id?: string
+    oauth_client_secret?: string
+    oauth_scopes?: string
+    extra_headers?: Record<string, string>
+    enabled?: boolean
+    timeout_ms?: number
+    create_default_permission?: boolean
+    denied_tools?: string[]
+  }) => call<McpServer>('POST', '/mcp/servers', body),
+  updateMcpServer: (
+    id: number,
+    body: Partial<{
+      display_name: string
+      description: string
+      url: string
+      auth_type: McpAuthType
+      auth_header_name: string
+      token: string
+      clear_token: boolean
+      credential_scope: McpCredentialScope
+      oauth_client_id: string
+      oauth_client_secret: string
+      oauth_scopes: string
+      extra_headers: Record<string, string>
+      enabled: boolean
+      timeout_ms: number
+    }>,
+  ) => call<McpServer>('PATCH', `/mcp/servers/${id}`, body),
+  deleteMcpServer: (id: number) => call<void>('DELETE', `/mcp/servers/${id}`),
+  syncMcpServer: (id: number) => call<McpServer>('POST', `/mcp/servers/${id}/sync`),
+  mcpPermissions: () => call<McpPermission[]>('GET', '/mcp/permissions'),
+  createMcpPermission: (body: {
+    server_id: number
+    team_id: number | null
+    api_key_id: number | null
+    allowed_tools: string[]
+    denied_tools: string[]
+    enabled: boolean
+  }) => call<McpPermission>('POST', '/mcp/permissions', body),
+  updateMcpPermission: (id: number, body: { allowed_tools?: string[]; denied_tools?: string[]; enabled?: boolean }) =>
+    call<McpPermission>('PUT', `/mcp/permissions/${id}`, body),
+  deleteMcpPermission: (id: number) => call<void>('DELETE', `/mcp/permissions/${id}`),
+  mcpLogs: (limit = 40) => call<McpCallLog[]>('GET', `/mcp/logs?limit=${limit}`),
+  agentRuns: (limit = 20) => call<AgentRunSummary[]>('GET', `/mcp/runs?limit=${limit}`),
+  agentRun: (runId: string) => call<AgentRunDetail>('GET', `/mcp/runs/${encodeURIComponent(runId)}`),
 }

@@ -313,7 +313,7 @@ function Issued({
         <div className="issued-setup-card">
           <div>
             <h3>Windows 원클릭 연결 프로그램 (추천)</h3>
-            <p className="small muted">prism-setup.exe를 실행해 위 Prism 키를 붙여넣으면 Claude Code와 Codex CLI가 자동으로 Prism(prism-auto)에 연결돼요.</p>
+            <p className="small muted">prism-setup.exe를 실행해 "Prism 키로 연결"에 위 키를 붙여넣으면 Claude Code와 Codex CLI가 자동으로 Prism(prism-auto)에 연결돼요.</p>
           </div>
           <a className="button primary" href={SETUP_DOWNLOAD_URL} download={SETUP_FILENAME}>
             <Download size={16} aria-hidden /> prism-setup.exe 다운로드

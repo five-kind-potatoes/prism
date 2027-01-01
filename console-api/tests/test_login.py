@@ -80,6 +80,18 @@ def log_in(account, password, to="console", **headers):
     return browser, browser.post("/auth/login", json=body, headers=headers)
 
 
+def assert_no_console(account, password):
+    """역할이 없으면 로그인은 되지만 본인의 것 말고는 아무것도 못 쓴다."""
+    browser, response = log_in(account, password)
+    assert response.status_code == 200
+    assert browser.get("/auth/me?app=console").json()["permissions"] == {}
+    checked = browser.get("/auth/me?app=console&needs_role=true")
+    assert checked.status_code == 403
+    assert browser.post("/auth/refresh?app=console").status_code == 200
+    assert browser.get("/auth/me/usage?app=console").status_code == 200
+    assert browser.get("/teams").status_code == 401
+
+
 def test_비밀번호는_해시로만_저장한다():
     saved = hash_password("비밀번호")
     assert "비밀번호" not in saved
@@ -113,7 +125,7 @@ def test_관리자는_로그인하면_콘솔을_쓰고_로그아웃하면_못_�
 
 def test_직원은_챗봇에만_로그인한다(make):
     account, password = make()
-    assert log_in(account, password)[1].status_code == 403
+    assert_no_console(account, password)
     browser, response = log_in(account, password, "chat")
     assert response.status_code == 200
     assert browser.get("/auth/me?app=chat").json()["employee_no"]
@@ -219,7 +231,10 @@ def test_역할을_내리거나_계정을_끄면_바로_막는다(make, is_role)
         changed = root.patch(path, json={"is_active": False}).json()
         assert changed == account | {"is_active": False}
     assert browser.get("/teams").status_code == 401
-    assert log_in(account, password)[1].status_code in (401, 403)
+    if is_role:
+        assert_no_console(account, password)
+    else:
+        assert log_in(account, password)[1].status_code == 401
 
 
 @pytest.fixture
@@ -296,10 +311,10 @@ def test_예산_관리자는_맡은_조직과_그_아래만_다룬다(make, org)
     ]:
         assert browser.request(method, path).status_code == 403, path
 
-    # 역할을 거두면 콘솔에서 나가고 다시 들어올 수 없다
+    # 역할을 거두면 콘솔에서 나가고, 다시 로그인해도 쓸 수 없다
     assert give(account, "employee").json()[0]["scope_ids"] == []
     assert browser.get("/teams").status_code == 401
-    assert log_in(account, password)[1].status_code == 403
+    assert_no_console(account, password)
 
 
 def test_개발자는_맡은_조직의_키와_사용_기록과_모델을_본다(make, org):
@@ -423,23 +438,9 @@ def test_직위만으로는_콘솔에_들어올_수_없다(make, org):
     account, password = make()
     positions = {p["name"]: p["id"] for p in root.get("/positions").json()}
     assert list(positions)[:5] == ["CEO", "본부장", "실장", "팀장", "팀원"]
-    # 예전에 직위에 붙여 둔 권한이 DB에 남아 있어도 쓰지 않는다
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO position_permissions VALUES (%s, 'budget.view', true)"
-            " ON CONFLICT DO NOTHING",
-            (positions["CEO"],),
-        )
     place = {"team_id": org[0], "position_id": positions["CEO"]}
-    try:
-        root.patch(f"/accounts/{account['id']}", json=place)
-        assert log_in(account, password)[1].status_code == 403
-    finally:
-        with connect() as conn:
-            conn.execute(
-                "DELETE FROM position_permissions WHERE position_id = %s",
-                (positions["CEO"],),
-            )
+    assert root.patch(f"/accounts/{account['id']}", json=place).is_success
+    assert_no_console(account, password)
 
 
 def test_역할은_팀을_옮기면_꺼지고_돌아와도_살아나지_않는다(make, org, position):
@@ -762,7 +763,12 @@ def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams)
     place = {"team_id": team}
     try:
         assert root.patch(f"/accounts/{account['id']}", json=place).status_code == 200
-        assert browser.get(path).json() == {"used_usd": "0", "limit_usd": None}
+        assert browser.get(path).json() == {
+            "used_usd": "0",
+            "limit_usd": None,
+            "used_percent": None,
+            "services": [],
+        }
         limit = f"/teams/{team}/employees/{account['id']}/limit"
         root.put(limit, json={"monthly_limit_usd": 5})
         assert float(browser.get(path).json()["limit_usd"]) == 5
@@ -773,3 +779,80 @@ def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams)
 @pytest.mark.parametrize("path", ["/accounts", "/positions", "/admin-actions"])
 def test_로그인하지_않으면_계정과_기록을_볼_수_없다(path):
     assert TestClient(app).get(path).status_code == 401
+
+
+def test_보안_관리자는_회사_전체의_보안을_맡는다(make, two_teams):
+    account, password = make()
+    # 소속 팀이 없어도 받을 수 있고, 맡을 조직은 고를 수 없다
+    assert give(account, "security_admin", two_teams[0]["id"]).status_code == 422
+    [given] = give(account, "security_admin").json()
+    assert (given["role"], given["scope_ids"]) == ("security_admin", [])
+    browser, response = log_in(account, password)
+    assert response.json()["permissions"] == {
+        "security.edit": None,
+        "security_record.view": None,
+        "guardrail.edit": None,
+        "record.view": None,
+    }
+    for path in (
+        "/security",
+        "/security/reviews",
+        "/guardrails",
+        "/guardrails/items",
+        "/guardrails/changes",
+        "/requests",
+    ):
+        assert browser.get(path).status_code == 200, path
+    # 권한은 통과하고, 없는 가드레일이라 거부된다
+    assert browser.delete(f"/guardrails/{2**62}?reason=x").status_code == 404
+    for path in ("/admin-actions", "/stats/usage", "/usage", "/keys", "/accounts"):
+        assert browser.get(path).status_code == 403, path
+
+
+def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
+    account, password = make()
+    assert give(account, "auditor").status_code == 200
+    browser, _ = log_in(account, password)
+    for path in (
+        "/admin-actions",
+        "/security/reviews",
+        "/guardrails/changes",
+        "/security-exceptions",
+        "/requests",
+        "/usage",
+        "/services",
+        "/employee-limits",
+        "/budget-requests",
+        "/budget-alerts",
+        "/stats/usage?start=2026-01-01&end=2026-01-02",
+    ):
+        assert browser.get(path).status_code == 200, path
+    ids = {team["id"] for team in browser.get("/teams").json()}
+    assert {team["id"] for team in two_teams} <= ids
+    for path in ("/security", "/guardrails", "/keys", "/accounts"):
+        assert browser.get(path).status_code == 403, path
+    # 바꾸는 주소는 하나도 쓸 수 없다
+    for method, path in NEEDED:
+        if method != "GET":
+            url = path.replace(":path", "").format(
+                **dict.fromkeys(
+                    ("team_id", "key_id", "account_id", "service_id"),
+                    two_teams[0]["id"],
+                ),
+                **dict.fromkeys(
+                    (
+                        "request_id",
+                        "review_id",
+                        "guardrail_id",
+                        "item_id",
+                        "exception_id",
+                        "server_id",
+                        "perm_id",
+                    ),
+                    1,
+                ),
+                alias="a",
+                provider="p",
+                model="m",
+            )
+            assert browser.request(method, url).status_code == 403, (method, path)

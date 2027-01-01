@@ -14,15 +14,20 @@ from app import (
     guardrails,
     limits,
     login,
+    mcp,
+    mcp_oauth,
     models,
     org_import,
     providers,
     requests,
     roster,
     security,
+    security_exceptions,
+    security_stats,
     services,
     stats,
     teams,
+    tool_login,
 )
 from app.auth import save_action_result
 from app.db import connect
@@ -40,6 +45,8 @@ app.include_router(teams.router)
 app.include_router(org_import.router)
 app.include_router(budget_import.router)
 app.include_router(teams.keys_router)
+app.include_router(tool_login.router)
+app.include_router(tool_login.team_router)
 app.include_router(limits.router)
 app.include_router(services.router)
 app.include_router(employee_limits.router)
@@ -47,11 +54,16 @@ app.include_router(budget_requests.my_router)
 app.include_router(budget_requests.router)
 app.include_router(models.router)
 app.include_router(auto_router.router)
+app.include_router(mcp.router)
+app.include_router(mcp_oauth.my_router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
 app.include_router(security.router)
+app.include_router(security_exceptions.my_router)
+app.include_router(security_exceptions.router)
 app.include_router(requests.router)
 app.include_router(stats.router)
+app.include_router(security_stats.router)
 
 
 @app.exception_handler(psycopg.OperationalError)
