@@ -1,5 +1,5 @@
-import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { CircleCheck, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { consoleApi, type Privacy, type SecurityOverview, type SecurityTask } from './consoleApi'
 import { addDays, today } from './format'
 import { useLoad, Waiting } from './load'
@@ -9,6 +9,7 @@ import { securityRecordsLink } from './ActionPage'
 import { hitsLink } from './SecurityHits'
 import { SECURITY_STATS_PAGE } from './SecurityStatsPage'
 import { Fact, LevelLabel, ReviewDialog, useToast, whereLabel } from './SecurityDialog'
+import { SecurityKeys, Title } from './SecurityKeys'
 
 export const SECURITY_PAGE = '보안/보안총괄'
 /** 관리자가 판단할 일을 먼저 보여준다. 숫자는 맨 아래에 요약만 두고 자세한 것은 보안통계로 보낸다 */
@@ -69,6 +70,7 @@ export function SecurityPage({ myNo }: { myNo: string }) {
           </section>
         </div>
       )}
+      {data && <SecurityKeys keys={data.keys} />}
       {data && <Week week={data.week} />}
       {review && (
         <ReviewDialog
@@ -87,18 +89,6 @@ export function SecurityPage({ myNo }: { myNo: string }) {
       )}
       {toast}
     </>
-  )
-}
-
-/** 카드 제목. 누르면 자세한 화면으로 간다 */
-function Title({ to, hint, children }: { to: string; hint: string; children: ReactNode }) {
-  return (
-    <h2 className="security-link">
-      <a href={to} title={hint}>
-        {children}
-        <ChevronRight size={16} aria-hidden />
-      </a>
-    </h2>
   )
 }
 

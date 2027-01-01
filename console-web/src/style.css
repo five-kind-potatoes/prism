@@ -1180,7 +1180,9 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-guard svg { color: var(--green); }
 .security-guard.off svg { color: var(--amber); }
 .security-guard > :last-child { text-align: right; }
-.security-week { margin-top: 16px; }
+.security-week, .security-keys { margin-top: 16px; }
+.security-problems { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.key-table li.focused { background: var(--ground); }
 .security-link { margin-bottom: 12px; }
 .card h2.security-link a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -8px; padding: 4px 8px; border-radius: 8px; color: inherit; text-decoration: none; }
 .security-link a:hover { background: var(--ground); }
@@ -1657,6 +1659,8 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .security-chart .bar-rate { display: none; }
   .security-scroll { max-height: 480px; }
   .security-scroll thead { z-index: 1; }
+  .security-problems { justify-content: flex-start; }
+  .security-keys .security-facts { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sort-table thead { display: block; }
   .sort-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .sort-table thead th { padding: 0; }

@@ -378,3 +378,58 @@ def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(
     finally:
         with connect() as conn:
             conn.execute("DELETE FROM login_accounts WHERE employee_no = %s", (keeper,))
+
+
+def test_확인할_키를_까닭과_함께_보여_준다(employee):
+    _, account, team, old = employee
+    with connect() as conn:
+
+        def key(name, **values):
+            row = {"created": "now()", "expires": "now() + '60 days'"} | values
+            return conn.execute(
+                "INSERT INTO api_keys (team_id, name, key_prefix, key_hash, account_id,"
+                " created_at, expires_at, replaced_at, revoked_at)"
+                " VALUES (%s, %s, 'secret-start', sha256(%s), %s,"
+                f" {row['created']}, {row['expires']}, {row.get('replaced', 'NULL')},"
+                f" {row.get('revoked', 'NULL')}) RETURNING id",
+                (team, name, uuid.uuid4().bytes, row.get("account")),
+            ).fetchone()[0]
+
+        before = "now() - interval '40 days'"
+        keys = {
+            "정상": key("정상"),
+            "직원": key("직원", account=account),
+            "곧": key("곧", expires="now() + interval '2 days'"),
+            "만료": key("만료", expires="now() - interval '2 days'"),
+            "오래전 만료": key("오래전 만료", created=before, expires=before),
+            "교체": key("교체", expires="now() + interval '1 day'", replaced="now()"),
+            "폐기": key("폐기", created=before, revoked="now()"),
+            "안 씀": key("안 씀", created=before),
+            "씀": key("씀", created=before),
+        }
+    block((employee[0], account, team, keys["씀"]), 1)
+    try:
+        ended = root.patch(f"/accounts/{account}", json={"is_active": False})
+        assert ended.status_code == 200, ended.text
+        found = root.get("/security").json()["keys"]
+        mine = {k["id"]: k for k in found["to_check"] if k["team"] == employee[0]}
+        assert {k: v["problems"] for k, v in mine.items()} == {
+            old: ["만료일 없음"],
+            keys["직원"]: ["중지된 직원"],
+            keys["곧"]: ["곧 만료"],
+            keys["만료"]: ["만료됨"],
+            keys["안 씀"]: ["미사용"],
+        }
+        assert mine[keys["직원"]]["employee"] == "홍길동"
+        assert "secret-start" not in json.dumps(found), "키의 앞부분은 보내지 않는다"
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team,))
+            conn.execute("DELETE FROM api_keys WHERE id = ANY(%s)", ([*keys.values()],))
+
+
+def test_키_수는_키_관리_화면과_같다(employee):
+    found = root.get("/security").json()["keys"]
+    statuses = [key["status"] for key in root.get("/keys").json()]
+    assert found["working"] == statuses.count("사용 중") + statuses.count("교체됨")
+    assert found["issued"] >= 1

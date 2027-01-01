@@ -661,7 +661,28 @@ export type SecurityTask = {
   is_active: boolean
   hits: SecurityHit[]
 }
+/** 확인할 까닭이 있는 키. 무엇을 올리는지는 서버의 app/security_keys.py가 정한다 */
+export type KeyToCheck = {
+  id: number
+  name: string
+  team: string
+  /** 직원용 키의 주인. 서비스의 키면 비어 있다 */
+  employee: string | null
+  expires_at: string | null
+  /** 최근 30일 안에 쓴 것만 온다 */
+  last_used_at: string | null
+  problems: ('중지된 직원' | '만료됨' | '곧 만료' | '미사용' | '만료일 없음')[]
+}
 export type SecurityOverview = {
+  keys: {
+    working: number
+    /** 최근 7일에 발급하고 폐기한 키 */
+    issued: number
+    revoked: number
+    to_check: KeyToCheck[]
+    /** updated_at이 비어 있으면 켜진 모델이 있는데 키가 없다 */
+    companies: { provider: string; updated_at: string | null }[]
+  }
   tasks: SecurityTask[]
   guardrails: { name: string; checks: number; log_only: number }[]
   /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
