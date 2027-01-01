@@ -102,7 +102,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
                 <td data-label="직위">{account.position ?? '-'}</td>
                 <td data-label="콘솔 역할">{account.role === 'employee' ? '-' : roleName(account.role)}</td>
                 <td data-label="상태">
-                  {account.is_active ? '사용 중' : <span className="muted">{account.left_at ? '퇴사' : '중지'}</span>}
+                  <span className={`state ${account.is_active ? 'on' : account.left_at ? '' : 'off'}`}>{account.is_active ? '사용 중' : account.left_at ? '퇴사' : '중지'}</span>
                   {account.left_at && <span className="small muted policy-note">{dayLabel(account.left_at)} 처리</span>}
                   {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
                 </td>

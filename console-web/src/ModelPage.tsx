@@ -41,7 +41,7 @@ function ProviderKeys({ loaded }: { loaded: Loading<ProviderKey[]> }) {
               <li key={provider} className="row provider-row">
                 <span>
                   <b>{PROVIDERS[provider]}</b>
-                  <span className="small muted policy-note">{key ? `${dayLabel(key.updated_at)}에 등록` : '등록된 키가 없어서 이 공급사의 모델을 쓸 수 없어요'}</span>
+                  <span className={`small policy-note ${key ? 'muted' : 'over'}`}>{key ? `${dayLabel(key.updated_at)}에 등록` : '등록된 키가 없어서 이 공급사의 모델을 쓸 수 없어요'}</span>
                 </span>
                 {can('provider_key.edit') && (
                   <button aria-label={`${PROVIDERS[provider]} 키 ${key ? '바꾸기' : '등록'}`} onClick={() => setOpen({ provider, isNew: !key })}>
@@ -164,7 +164,9 @@ function Models({ loaded, keys }: { loaded: Loading<Model[]>; keys: ProviderKey[
                 <td data-label="출력">{price(m.output_price)}</td>
                 <td data-label="캐시 읽기">{price(m.cached_price)}</td>
                 <td data-label="캐시 저장">{price(m.cache_write_price)}</td>
-                <td data-label="상태">{m.is_enabled ? '켜짐' : <span className="muted">꺼짐</span>}</td>
+                <td data-label="상태">
+                  <span className={`state ${m.is_enabled ? 'on' : 'off'}`}>{m.is_enabled ? '켜짐' : '꺼짐'}</span>
+                </td>
                 <td className="model-actions">
                   <button
                     disabled={isSending || !can('model.edit')}

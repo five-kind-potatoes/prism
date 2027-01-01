@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, UserRound, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Star, UserRound, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -133,6 +133,33 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }
 
+/** 별표를 누른 화면. 이 브라우저에만, 로그인한 사람별로 저장한다 */
+function useFavorites(employee: string, pages: string[]) {
+  const key = `prism-favorites:${employee}`
+  const [saved, setSaved] = useState<string[]>(() => {
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+      return Array.isArray(value) ? value.filter((page) => typeof page === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const toggle = (page: string) => {
+    const next = saved.includes(page) ? saved.filter((p) => p !== page) : [...saved, page]
+    localStorage.setItem(key, JSON.stringify(next))
+    setSaved(next)
+  }
+  return { favorites: saved.filter((page) => pages.includes(page)), toggle }
+}
+
+function StarButton({ page, isOn, toggle }: { page: string; isOn: boolean; toggle: (page: string) => void }) {
+  return (
+    <button className="star" aria-label={`${page.split('/')[1]} 즐겨찾기`} aria-pressed={isOn} title={isOn ? '즐겨찾기 해제' : '즐겨찾기 추가'} onClick={() => toggle(page)}>
+      <Star size={14} aria-hidden />
+    </button>
+  )
+}
+
 /** 메뉴에 붙는 결재대기 건수 */
 const WaitingBadge = ({ count }: { count: number }) =>
   count > 0 && (
@@ -173,6 +200,7 @@ function MenuPath({ menus, name, current }: { menus: MenuList; name: string; cur
 function App({ me }: { me: Me }) {
   const [menus] = useState(() => menuFor(me))
   const [allPages] = useState(() => pagesOf(menus))
+  const { favorites, toggle } = useFavorites(me.employee_no, allPages)
   const { page, link, requestId, section } = usePage(allPages)
   const [isMenuHidden, setIsMenuHidden] = useState(() => localStorage.getItem('prism-menu') === 'hidden') // 넓은 화면에서만 쓴다
   const [isMenuOpen, setIsMenuOpen] = useState(false) // 좁은 화면에서만 쓴다
@@ -213,6 +241,17 @@ function App({ me }: { me: Me }) {
           </button>
         </div>
         <nav>
+          {favorites.length > 0 && (
+            <div className="favorites" role="group" aria-label="즐겨찾기">
+              <div className="small muted">즐겨찾기</div>
+              {favorites.map((favorite) => (
+                <div key={favorite} className="nav-row">
+                  <MenuLink page={favorite} current={page} label={favorite.split('/')[1]} count={counts[favorite] ?? 0} />
+                  <StarButton page={favorite} isOn toggle={toggle} />
+                </div>
+              ))}
+            </div>
+          )}
           {menus.map(({ name, pages }) => {
             const Icon = ICONS[name]
             return name === pages[0] ? (
@@ -226,7 +265,10 @@ function App({ me }: { me: Me }) {
                   {!openMenus.includes(name) && <WaitingBadge count={pages.reduce((sum, child) => sum + (counts[`${name}/${child}`] ?? 0), 0)} />}
                 </summary>
                 {pages.map((child) => (
-                  <MenuLink key={child} page={`${name}/${child}`} current={page} label={child} count={counts[`${name}/${child}`] ?? 0} />
+                  <div key={child} className="nav-row">
+                    <MenuLink page={`${name}/${child}`} current={page} label={child} count={counts[`${name}/${child}`] ?? 0} />
+                    <StarButton page={`${name}/${child}`} isOn={favorites.includes(`${name}/${child}`)} toggle={toggle} />
+                  </div>
                 ))}
               </details>
             )
