@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { securityRecordsLink } from './AccountPage'
+import { securityRecordsLink } from './ActionPage'
 import { consoleApi, type GuardSource, type GuardSum, type HitFilter, type Judged, type SecurityStats } from './consoleApi'
 import { DateRange, type Range } from './DateRange'
 import { addDays, dayLabel, shortNumber, today } from './format'

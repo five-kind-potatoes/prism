@@ -1,24 +1,18 @@
 import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { type Account, type AdminAction, consoleApi, type Place, type Position, type Team } from './consoleApi'
-import { dayLabel, exactTime } from './format'
+import { type Account, consoleApi, type Place, type Position, type Team } from './consoleApi'
+import { dayLabel } from './format'
 import { HrLock } from './HrLock'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { can } from './login'
-import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { usePeopleFilter } from './peopleFilter'
 import { hasScope, roleName } from './roles'
 import { RosterDialog } from './RosterDialog'
-import { SecurityRecords } from './SecurityRecords'
 import { useSuspendPeriod } from './SuspendPeriod'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
-export const ACTION_PAGE = '감사/작업 기록'
-/** 작업 기록의 보안 탭 */
-export const securityRecordsLink = pageLink(ACTION_PAGE, 'security')
 
 const Failure = ({ error }: { error: string }) =>
   error && (
@@ -393,73 +387,5 @@ function PositionsDialog({ positions, accounts, onChange, onClose }: { positions
         </div>
       </form>
     </dialog>
-  )
-}
-
-function resultOf({ status_code }: AdminAction): string {
-  if (status_code === null) return '확인 불가'
-  return status_code < 400 ? '완료' : `실패 (${status_code})`
-}
-
-/** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
-export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
-  // 보안 관리자는 보안 기록만 본다
-  if (!can('action.view')) return <SecurityRecords />
-  return (
-    <>
-      <div className="tabs action-tabs" role="group" aria-label="기록 종류">
-        <button aria-pressed={!isSecurity} onClick={() => (location.hash = pageLink(ACTION_PAGE))}>
-          전체
-        </button>
-        <button aria-pressed={isSecurity} onClick={() => (location.hash = securityRecordsLink)}>
-          보안
-        </button>
-      </div>
-      {isSecurity ? <SecurityRecords /> : <Actions />}
-    </>
-  )
-}
-
-/** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다 */
-function Actions() {
-  const loaded = useLoad(consoleApi.adminActions)
-  const { data } = loaded
-  return (
-    <section className="card">
-      <h2>
-        작업 기록 <span className="muted">최근 100건</span>
-      </h2>
-      {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data?.length === 0 && <p className="muted home-empty">기록 없음.</p>}
-      {data && data.length > 0 && (
-        <table className="usage-table action-table">
-          <thead>
-            <tr className="small muted">
-              <th>작업</th>
-              <th>작업자</th>
-              <th>결과</th>
-              <th>시각</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((action) => (
-              <tr key={action.id}>
-                <th scope="row">
-                  {action.action}
-                  <span className="small muted policy-note action-details">
-                    {action.path} {action.details !== null && JSON.stringify(action.details)}
-                  </span>
-                </th>
-                <td data-label="작업자">
-                  {action.name} <span className="small muted">{action.employee_no}</span>
-                </td>
-                <td data-label="결과">{resultOf(action)}</td>
-                <td data-label="시각">{exactTime(action.created_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
   )
 }

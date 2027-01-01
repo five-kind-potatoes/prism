@@ -1,6 +1,7 @@
 """로그인, 계정, 작업 기록을 실제 DB로 테스트한다. 만든 것은 끝날 때 지운다."""
 
 import os
+import re
 import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import ForeignKeyViolation
 
+from app.action_words import LABELS, SWITCH_LABELS, category_of
 from app.auth import BY_TEAM, COOKIES, FILTERED, NEEDED, PERMISSIONS
 from app.db import connect
 from app.login import MAX_FAILURES, SESSION_HOURS
@@ -753,6 +755,16 @@ def test_관리자_토큰으로_한_일은_사람과_구분된다(make):
     assert first["status_code"] == 201
 
 
+def test_작업_기록에_작업한_사람의_부서가_보인다(org, make):
+    account, password = make("admin")
+    browser, _ = log_in(account, password)
+    root.patch(f"/accounts/{account['id']}", json={"team_id": org[0]})
+    browser.post("/teams", json={"name": "a\x00b"})
+    mine, by_token = root.get("/admin-actions?limit=2").json()
+    assert mine["team"].startswith("본부-")
+    assert by_token["team"] is None
+
+
 def test_내가_쓴_금액과_한도는_본인_것만_보인다(make, two_teams):
     account, password = make()
     browser, _ = log_in(account, password, to="chat")
@@ -856,3 +868,76 @@ def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
                 model="m",
             )
             assert browser.request(method, url).status_code == 403, (method, path)
+
+
+def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, two_teams):
+    account, _ = make()
+    team = two_teams[0]["id"]
+    path = f"/teams/{team}/employees/{account['id']}/limit"
+    root.put(path, json={"monthly_limit_usd": 20.5})
+    root.patch(f"/accounts/{account['id']}", json={"team_id": None})
+    root.put(path, json={"monthly_limit_usd": "1e999999"})
+    root.post(f"/security-exceptions/{10**17}/approve", json={"start_on": "내일"})
+    root.post(
+        f"/security-exceptions/{10**17}/approve",
+        json={"start_on": "2020-01-01", "end_on": "2020-01-07"},
+    )
+    root.put("/accounts/roles", json=[1])
+
+    # 지워진 신청의 번호를 직원 번호로 잘못 읽지 않게 한다
+    gone = f"보안 예외 신청 {10**17}번"
+    found = root.get("/admin-actions?limit=6").json()
+    assert [(a["target"], a["facts"], a["failure"]) for a in reversed(found)] == [
+        ("시험", [["월 한도", "$20.50"]], "대상 없음"),
+        ("시험", [["팀", "없음"]], None),
+        ("시험", [["월 한도", "1e999999"]], "입력값 오류"),
+        (gone, [["시작일", "내일"]], "입력값 오류"),
+        (gone, [["기간", "2020년 1월 1일~7일"]], "대상 없음"),
+        (None, [], "입력값 오류"),
+    ]
+    assert found[0]["path"] == "/accounts/roles"  # 원본도 그대로 준다
+    assert [a["label"] for a in reversed(found)] == [
+        *("직원 한도 변경", "계정 변경", "직원 한도 변경"),
+        *("보안 예외 승인", "보안 예외 승인", "역할 변경"),
+    ]
+    assert found[-1]["summary"] == "월 $20.50"
+    assert found[-1]["target_kind"] == "직원"
+    assert found[1]["target_kind"] == "보안 예외 신청"
+    assert [a["category"] for a in reversed(found)] == [
+        *("예산", "조직", "예산", "보안", "보안", "조직"),
+    ]
+    # 나눠 받아도 빠지거나 겹치지 않는다
+    rest = root.get(f"/admin-actions?limit=4&before={found[1]['id']}").json()
+    assert rest == found[2:]
+
+
+def test_작업_이름에_켰는지_껐는지를_적는다(make):
+    account, _ = make()
+    path = f"/accounts/{account['id']}"
+    for is_active in (False, True):
+        root.patch(path, json={"is_active": is_active})
+    found = root.get("/admin-actions?limit=2").json()
+    assert [(a["label"], a["facts"]) for a in found] == [
+        ("계정 중지 해제", []),
+        ("계정 중지", []),
+    ]
+
+
+def test_기록에_남는_작업은_모두_분류가_있다():
+    paths = app.openapi()["paths"]
+    changing = [
+        path.replace("{provider}", "openai").replace("{model}", "gpt")
+        for path, works in paths.items()
+        if works.keys() - {"get"} and not path.startswith("/auth/")
+    ]
+    missing = [
+        path for path in changing if category_of(re.sub(r"{\w+}", "1", path)) == "기타"
+    ]
+    assert missing == []
+
+
+def test_짧은_작업_이름은_지금_있는_작업에만_붙인다():
+    """작업 이름이 바뀌면 여기서 알 수 있다."""
+    paths = app.openapi()["paths"].values()
+    names = {work["summary"] for path in paths for work in path.values()}
+    assert (LABELS.keys() | SWITCH_LABELS.keys()) <= names
