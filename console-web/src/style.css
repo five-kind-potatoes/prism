@@ -1282,7 +1282,14 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 :is(.rail-all, .rail-items, .rail-library) input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 0; }
 .rail-library thead input { margin-right: 4px; vertical-align: middle; }
 .rail-split[hidden] { display: none; }
-@media (min-width: 761px) { .card-head:has(+ .rail-library) > .account-buttons { margin-block: -6px; } }
+@media (min-width: 761px) {
+  .card-head:has(+ .rail-scroll) > .account-buttons { margin-block: -6px; }
+  /* 목록이 창보다 길면 칸 이름은 두고 줄만 스크롤한다 */
+  .rail-scroll { max-height: max(300px, calc(100dvh - 366px)); margin-inline: -12px; padding-inline: 12px; overflow-y: auto; scroll-padding-top: 48px; }
+  .rail-scroll .rail-library { margin-top: 0; }
+  .rail-scroll thead { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px var(--line); }
+  .rail-scroll tbody tr:first-child { border-top: 0; }
+}
 /* 아래쪽에서 골라도 삭제 버튼이 보이게 한다 */
 .rail-stick { position: sticky; top: var(--rail-top, 95px); z-index: 1; margin: -12px 0 4px; padding-block: 12px; background: var(--surface); }
 .rail-library { table-layout: fixed; }
