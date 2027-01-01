@@ -25,8 +25,8 @@ export function Title({ to, hint, children }: { to?: string; hint: string; child
   )
 }
 
-/** 급한 것부터. 중지된 직원의 키는 계정과 달리 아직 동작한다 */
-const URGENCY: KeyToCheck['problems'] = ['만료일 없음', '미사용', '곧 만료', '만료됨', '중지된 직원']
+/** 뒤에 있을수록 급하다. 만료는 서비스가 멈추는 일이라 먼저 보인다 */
+const URGENCY: KeyToCheck['problems'] = ['만료일 없음', '미사용', '중지된 직원', '곧 만료', '만료됨']
 const urgencyOf = ({ problems }: KeyToCheck) => Math.max(...problems.map((problem) => URGENCY.indexOf(problem)))
 
 function label(problem: KeyToCheck['problems'][number], { expires_at }: KeyToCheck): string {
@@ -51,7 +51,7 @@ const COLUMNS: Column<KeyToCheck>[] = [
     show: (key) => (
       <span className="security-problems">
         {key.problems.map((problem) => (
-          <span key={problem} className={`status ${problem === '중지된 직원' ? 'step-100' : 'step-80'}`}>
+          <span key={problem} className="status step-80">
             {label(problem, key)}
           </span>
         ))}
