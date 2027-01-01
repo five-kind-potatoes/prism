@@ -1,7 +1,7 @@
 import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, Search, ShieldCheck, Wallet } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
-import { dayLabel, dayOf, exactTime, timeLabel } from './format'
+import { dayLabel, dayOf, daysSince, exactTime, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, isAdmin } from './login'
@@ -141,6 +141,8 @@ function KindTag({ kind }: { kind: string }) {
     </span>
   )
 }
+/** 칸 너비가 늘 같도록 오래된 날짜는 짧게 적는다. 예: 오늘 14:37, 2026.12.30 22:38 */
+const shortTime = (at: string) => (daysSince(at) < 2 ? timeLabel(at) : exactTime(at).slice(0, 16).replaceAll('-', '.'))
 const Nothing = () => <span className="muted">-</span>
 
 const COLUMNS: Column<Row>[] = [
@@ -170,7 +172,7 @@ const COLUMNS: Column<Row>[] = [
       </>
     ),
   },
-  { name: '시각', value: (row) => Date.parse(row.at), show: (row) => timeLabel(row.at) },
+  { name: '시각', value: (row) => Date.parse(row.at), show: (row) => shortTime(row.at) },
 ]
 
 /** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다. first는 처음에 고를 분류 */

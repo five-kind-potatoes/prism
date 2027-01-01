@@ -994,8 +994,8 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-list thead th:nth-child(2) { width: 80px; }
   .action-list thead th:nth-child(3) { width: 160px; }
   .action-list thead th:nth-child(5) { width: 26%; }
-  .action-list thead th:nth-child(6) { width: 144px; }
-  .action-list thead th:nth-child(7) { width: 128px; }
+  .action-list thead th:nth-child(6) { width: 136px; }
+  .action-list thead th:nth-child(7) { width: 144px; }
   /* 두 줄까지만 보이고 나머지는 눌러서 본다 */
   .action-list .two-lines { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-list .table-pages { margin-top: auto; }
