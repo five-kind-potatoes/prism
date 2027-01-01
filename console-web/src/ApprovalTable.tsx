@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Building2, ChevronsUpDown, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
 import { dayOf } from './format'
+import { RecordFilters } from './RecordFilters'
 import { type PickedTeam, TeamPicker } from './TeamPicker'
 
 /** 신청 한 건이 표의 한 줄이다 */
@@ -75,8 +76,7 @@ export function ApprovalTable({
   onBulkDone?: () => void
 }) {
   const [text, setText] = useState('')
-  const [from, setFrom] = useState('') // 찾을 기간. 한쪽만 고를 수도 있다
-  const [to, setTo] = useState('')
+  const [period, setPeriod] = useState({ start: '', end: '' }) // 찾을 기간. 한쪽만 고를 수도 있다
   const [team, setTeam] = useState<PickedTeam | null>(null) // 신청한 직원의 부서. null이면 전체
   const [isPickingTeam, setIsPickingTeam] = useState(false)
   const [sort, setSort] = useState<Sort | null>(null)
@@ -89,7 +89,7 @@ export function ApprovalTable({
   const found = rows.filter((r) => {
     const day = dayOf(r.at)
     if (team && !team.names.includes(r.team ?? '')) return false
-    return (!from || day >= from) && (!to || day <= to) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? '', r.reviewer?.name ?? ''].some((value) => value.toLowerCase().includes(word))
+    return (!period.start || day >= period.start) && (!period.end || day <= period.end) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? '', r.reviewer?.name ?? ''].some((value) => value.toLowerCase().includes(word))
   })
   const shown = sort ? found.toSorted((a, b) => ORDERS[sort.column](a, b) * (sort.isDown ? -1 : 1)) : found
   const lastPage = Math.max(Math.ceil(shown.length / PAGE_SIZE) - 1, 0)
@@ -117,67 +117,33 @@ export function ApprovalTable({
   ]
   return (
     <section className="card approval-list" aria-label="목록">
-      <div className="filters">
-        <div className="approval-tools">
-          {hasName && (
-            <div className="approval-team">
-              <button onClick={() => setIsPickingTeam(true)}>
-                <Building2 size={16} aria-hidden /> {team?.name ?? '전체 부서'}
-              </button>
-            </div>
-          )}
-          <div className="approval-period" role="group" aria-label={dateName}>
-            <span className="small muted">{dateName}</span>
-            {(
-              [
-                ['시작', from, setFrom],
-                ['끝', to, setTo],
-              ] as const
-            ).map(([name, value, set]) => (
-              <input
-                key={name}
-                type="date"
-                aria-label={`${dateName} ${name}`}
-                value={value}
-                min={name === '끝' ? from : undefined}
-                max={name === '시작' ? to : undefined}
-                onChange={(event) => {
-                  set(event.target.value)
-                  setPage(0)
-                }}
-              />
-            ))}
-            {(from || to) && (
-              <button
-                className="icon"
-                aria-label="기간 지우기"
-                onClick={() => {
-                  setFrom('')
-                  setTo('')
-                  setPage(0)
-                }}
-              >
-                <X size={16} aria-hidden />
-              </button>
-            )}
-          </div>
-          <input
-            type="search"
-            aria-label="이름·제목 검색"
-            placeholder="이름·제목 검색"
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value)
-              setPage(0)
-            }}
-          />
-          {onBulkDone && (
+      <RecordFilters
+        name="신청"
+        hint="제목, 이름, 내용"
+        query={text}
+        onQuery={(next) => {
+          setText(next)
+          setPage(0)
+        }}
+        period={period}
+        onPeriod={(next) => {
+          setPeriod(next)
+          setPage(0)
+        }}
+        action={
+          onBulkDone && (
             <button className="primary" disabled={chosen.length === 0} onClick={() => setApproving(chosen)}>
               일괄 승인{chosen.length > 0 && ` ${chosen.length}건`}
             </button>
-          )}
-        </div>
-      </div>
+          )
+        }
+      >
+        {hasName && (
+          <button onClick={() => setIsPickingTeam(true)}>
+            <Building2 size={16} aria-hidden /> {team?.name ?? '전체 부서'}
+          </button>
+        )}
+      </RecordFilters>
       {shown.length === 0 ? (
         <p className="muted no-requests">{rows.length === 0 ? '신청 없음' : '검색 결과 없음'}</p>
       ) : (
