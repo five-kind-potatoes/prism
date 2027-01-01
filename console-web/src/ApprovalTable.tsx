@@ -2,10 +2,12 @@ import { ArrowDown, ArrowUp, Building2, ChevronsUpDown, ShieldAlert, Wallet, X }
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
 import { dayOf } from './format'
+import { Choice } from './RecordFilters'
 import { type PickedTeam, TeamPicker } from './TeamPicker'
 
 export type Kind = 'exception' | 'budget'
 export const KIND_NAME: Record<Kind, string> = { exception: '보안 예외', budget: '예산' }
+const KINDS: Kind[] = ['exception', 'budget']
 
 /** 신청 한 건이 표의 한 줄이다 */
 export type ApprovalRow = {
@@ -139,23 +141,18 @@ export function ApprovalTable({
   return (
     <section className="card approval-list" aria-label="목록">
       <div className="filters">
-        {hasKinds && (
-          <div className="tabs" role="group" aria-label="종류">
-            {([null, 'exception', 'budget'] as const).map((value) => (
-              <button
-                key={value}
-                aria-pressed={value === kind}
-                onClick={() => {
-                  setKind(value)
-                  setPage(0)
-                }}
-              >
-                {value ? KIND_NAME[value] : '전체'} <span className="count">{value ? found.filter((r) => r.kind === value).length : found.length}</span>
-              </button>
-            ))}
-          </div>
-        )}
         <div className="approval-tools">
+          {hasKinds && (
+            <Choice
+              name="종류"
+              value={kind ? KIND_NAME[kind] : ''}
+              options={KINDS.map((value) => ({ name: KIND_NAME[value], count: found.filter((r) => r.kind === value).length }))}
+              onPick={(name) => {
+                setKind(KINDS.find((value) => KIND_NAME[value] === name) ?? null)
+                setPage(0)
+              }}
+            />
+          )}
           {hasName && (
             <div className="approval-team">
               <button onClick={() => setIsPickingTeam(true)}>
