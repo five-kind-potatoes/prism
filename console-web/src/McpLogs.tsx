@@ -1,9 +1,11 @@
 import { type ReactNode, useState } from 'react'
 import type { AgentRunSummary, McpCallLog } from './consoleApi'
+import { ExportButton, filterFacts } from './ExportDialog'
+import { msCell, usdCell } from './exportFile'
 import { dayOf } from './format'
 import { Nothing, personColumn, State, teamColumn, timeColumn, type Tone } from './RecordCells'
 import { Choice, RecordFilters } from './RecordFilters'
-import { type Column, SortTable } from './SortTable'
+import { type Column, type Sort, sortRows, SortTable, tableOf } from './SortTable'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 /** 서버가 한 번에 주는 가장 많은 건수. mcp.py의 MAX_LOGS와 같아야 한다 */
@@ -30,6 +32,7 @@ const CALL_COLUMNS: Column<McpCallLog>[] = [
   {
     name: '도구',
     value: (log) => `${log.server_name} ${log.tool_name}`,
+    file: (log) => `${log.server_name} · ${log.tool_name}`,
     show: (log) => (
       <b className="two-lines" title={log.run_id ? `작업 ID ${log.run_id}` : undefined}>
         {log.server_name} · {log.tool_name}
@@ -37,22 +40,24 @@ const CALL_COLUMNS: Column<McpCallLog>[] = [
     ),
   },
   { name: '개인정보', size: 'c-found', value: (log) => foundIn(log) || null, show: (log) => (foundIn(log) ? <span className="two-lines">{foundIn(log)}</span> : <Nothing />) },
-  { name: '걸린 시간', size: 'c-took', value: (log) => log.latency_ms, show: (log) => `${log.latency_ms.toLocaleString('ko-KR')}ms` },
+  { name: '걸린 시간', size: 'c-took', value: (log) => log.latency_ms, file: (log) => msCell(log.latency_ms), show: (log) => `${log.latency_ms.toLocaleString('ko-KR')}ms` },
   { name: '결과', size: 'c-result', value: (log) => statusOf(log)[0], show: (log) => <State tone={statusOf(log)[1]}>{statusOf(log)[0]}</State> },
   timeColumn((log) => log.created_at),
 ]
 
 const runResult = (run: AgentRunSummary) => (run.blocked_calls > 0 ? '차단' : run.masked_calls > 0 ? '가림' : '완료')
+const callsOf = (run: AgentRunSummary) => `LLM ${run.llm_calls}회 · MCP ${run.mcp_calls}회`
 const RUN_COLUMNS: Column<AgentRunSummary>[] = [
   personColumn((run) => run.employee ?? run.user_id),
   teamColumn((run) => run.place),
   { name: '작업 ID', value: (run) => run.run_id, show: (run) => <span className="request-id two-lines">{run.run_id}</span> },
-  { name: '호출 수', size: 'c-calls', value: (run) => run.llm_calls + run.mcp_calls, show: (run) => `LLM ${run.llm_calls}회 · MCP ${run.mcp_calls}회` },
-  { name: '총 비용', size: 'c-cost', value: (run) => Number(run.total_cost_usd), show: (run) => `$${Number(run.total_cost_usd).toFixed(5)}` },
+  { name: '호출 수', size: 'c-calls', value: (run) => run.llm_calls + run.mcp_calls, file: callsOf, show: callsOf },
+  { name: '총 비용', size: 'c-cost', value: (run) => Number(run.total_cost_usd), file: (run) => usdCell(run.total_cost_usd), show: (run) => `$${Number(run.total_cost_usd).toFixed(5)}` },
   {
     name: '결과',
     size: 'c-result',
     value: runResult,
+    file: (run) => [run.blocked_calls > 0 && `차단 ${run.blocked_calls}`, run.masked_calls > 0 && `가림 ${run.masked_calls}`].filter(Boolean).join(', ') || '완료',
     show: (run) => (
       <span className="run-states">
         {run.blocked_calls > 0 && <State tone="bad">차단 {run.blocked_calls}</State>}
@@ -70,6 +75,7 @@ function Logs<T extends { place: string }>({ name, hint, rows, columns, resultOf
   const [result, setResult] = useState('')
   const [period, setPeriod] = useState({ start: '', end: '' })
   const [query, setQuery] = useState('')
+  const sorting = useState<Sort | null>({ name: '시각', isDown: true })
   const words = query.trim().toLowerCase().split(/\s+/)
   const shown = rows.filter((row) => {
     const day = dayOf(atOf(row))
@@ -80,14 +86,22 @@ function Logs<T extends { place: string }>({ name, hint, rows, columns, resultOf
   })
   return (
     <>
-      <RecordFilters name={name} hint={hint} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod}>
+      <RecordFilters
+        name={name}
+        hint={hint}
+        query={query}
+        onQuery={setQuery}
+        period={period}
+        onPeriod={setPeriod}
+        action={<ExportButton page={name} facts={filterFacts(period, team, ['결과', result], ['검색', query.trim()])} total={shown.length} hasPeople make={(limit) => ({ parts: [tableOf(name, columns, sortRows(shown, columns, sorting[0]).slice(0, limit))] })} />}
+      >
         <TeamButton picked={team} onPick={setTeam} />
         <Choice name="결과" value={result} options={results} onPick={setResult} />
       </RecordFilters>
       {rows.length === MAX_LOGS && <p className="small muted">최근 {MAX_LOGS.toLocaleString('ko-KR')}건만 표시</p>}
       <div className="action-list by-mcp">
         {shown.length > 0 ? (
-          <SortTable rows={shown} columns={columns} first="시각" pageSize={PAGE_SIZE} search={[team?.name, result, period.start, period.end, query].join('|')} keyOf={keyOf} onPick={onPick} />
+          <SortTable rows={shown} columns={columns} sorting={sorting} pageSize={PAGE_SIZE} search={[team?.name, result, period.start, period.end, query].join('|')} keyOf={keyOf} onPick={onPick} />
         ) : (
           <p className="muted home-empty">기록 없음</p>
         )}
