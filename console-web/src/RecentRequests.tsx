@@ -3,10 +3,10 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { consoleApi, ConsoleError, type Privacy, REQUEST_LIMIT, type RequestLog, type TeamKey } from './consoleApi'
 import { addDays, daysSince, exactTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
-import { ifCan } from './login'
+import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
-import { HitList } from './SecurityHits'
+import { firstHitsLink, HitList } from './SecurityHits'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
@@ -228,13 +228,28 @@ let listLink = pageLink(REQUEST_PAGE)
 
 /** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
 export function RequestsPage({ id, section }: { id?: string; section?: string }) {
-  // 보안통계에서 온 목록에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
+  const canSeeHits = can('security_record.view') // 개발자는 요청 기록만 본다
+  const isHits = canSeeHits && section?.startsWith('hits?') === true
+  // 탐지 내역에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
   useEffect(() => {
-    if (id === undefined) listLink = section?.startsWith('hits?') ? location.hash : pageLink(REQUEST_PAGE)
-  }, [id, section])
+    if (id === undefined) listLink = isHits ? location.hash : pageLink(REQUEST_PAGE)
+  }, [id, section, isHits])
   if (id !== undefined) return <RequestDetailPage key={id} id={id} />
-  if (section?.startsWith('hits?')) return <HitList section={section} />
-  return section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
+  const list = section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
+  if (!canSeeHits) return list
+  return (
+    <>
+      <div className="tabs action-tabs" role="group" aria-label="기록 종류">
+        <button aria-pressed={!isHits} onClick={() => isHits && (location.hash = pageLink(REQUEST_PAGE))}>
+          전체 기록
+        </button>
+        <button aria-pressed={isHits} onClick={() => isHits || (location.hash = firstHitsLink())}>
+          탐지 내역
+        </button>
+      </div>
+      {isHits ? <HitList section={section!} /> : list}
+    </>
+  )
 }
 
 /** 보안총괄의 막음과 가림. 누르면 AI 사용 기록이 이 종류만 고른 채로 열린다 */

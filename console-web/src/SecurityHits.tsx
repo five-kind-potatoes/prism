@@ -1,6 +1,6 @@
 import { consoleApi, type GuardHit, type GuardSource, type HitFilter } from './consoleApi'
 import { DateRange } from './DateRange'
-import { exactTime, today } from './format'
+import { addDays, exactTime, today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { type Column, SortTable } from './SortTable'
@@ -32,6 +32,9 @@ const COLUMNS: Column<GuardHit>[] = [
 /** AI 사용 기록을 이 조건으로 거른 주소 */
 export const hitsLink = (filter: HitFilter) => `${pageLink(REQUEST_PAGE)}/hits?${new URLSearchParams(filter)}`
 
+/** 탭으로 바로 열 때의 조건. 보안통계를 처음 열었을 때와 같은 기간이다 */
+export const firstHitsLink = () => hitsLink({ start: addDays(today(), -6), end: today(), result: 'found', kind: '', team: '', source: '' })
+
 /** 주소에 적힌 조건. 없는 칸은 오늘이나 전체로 본다 */
 function readFilter(section: string): HitFilter {
   const params = new URLSearchParams(section.slice('hits?'.length))
@@ -40,7 +43,7 @@ function readFilter(section: string): HitFilter {
   return { start: text('start') || today(), end: text('end') || today(), result: result in RESULTS ? (result as HitFilter['result']) : 'found', kind: text('kind'), team: text('team'), source: source in SOURCES ? (source as GuardSource) : '' }
 }
 
-/** 보안통계의 숫자를 눌렀을 때 AI 사용 기록에 보이는 목록. 조건이 주소에 있어 상세를 보고 돌아와도 그대로다 */
+/** AI 사용 기록의 탐지 내역 탭. 보안통계의 숫자를 눌러도 여기로 온다. 조건이 주소에 있어 상세를 보고 돌아와도 그대로다 */
 export function HitList({ section }: { section: string }) {
   const filter = readFilter(section)
   const { start, end, result, kind, team, source } = filter
@@ -55,7 +58,6 @@ export function HitList({ section }: { section: string }) {
         <h2>
           탐지 내역 <span className="muted">{data && `${data.total.toLocaleString('ko-KR')}건${data.total > data.hits.length ? ` 중 최근 ${data.hits.length}건` : ''}`}</span>
         </h2>
-        <a href={pageLink(REQUEST_PAGE)}>전체 기록</a>
       </div>
       <div className="hit-filters">
         <DateRange start={start} end={end} onPick={change} />
