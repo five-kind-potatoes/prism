@@ -1185,7 +1185,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .rail-new { flex: none; }
 }
 .rail-try .rail-form { gap: 12px; margin-top: 0; }
-.rail-try .rail-result > :is(p, blockquote) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rail-try .rail-result > blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rail-second { margin-top: 24px; }
 .rail-policies.rows { max-height: 260px; margin: 8px -12px 0; padding-inline: 12px; overflow-y: auto; }
 .rail-tabs { margin-top: 12px; }

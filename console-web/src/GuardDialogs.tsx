@@ -160,9 +160,6 @@ function TrialView({ items, result: { result, parts, message, confidential } }: 
           {{ block: '막음', mask: '가린 뒤 전송', pass: '그대로 전송' }[result]}
         </span>
       </div>
-      <p>
-        <Marked parts={parts} items={items} />
-      </p>
       <ul className="rows rail-hits">
         {parts.map(
           ({ text, item }, i) =>
