@@ -198,7 +198,7 @@ func (g *gateway) answer(c *conversation, first model) {
 				charged += most
 				known = false
 			case failed.charged:
-				charged += c.partial.cost(m.Price, size, most)
+				charged += c.partial.cost(m.Price, size, most, time.Since(c.partial.start))
 				known = false
 			}
 			if failed == nil {
