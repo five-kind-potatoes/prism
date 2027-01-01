@@ -1268,14 +1268,19 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-legend span { display: flex; align-items: center; gap: 8px; }
 .security-legend span::before { content: ''; width: 12px; height: 12px; border-radius: 3px; background: var(--blue); }
 .security-legend .blocked::before { background: var(--red-fill); }
+.security-legend .rest::before { background: var(--gray-fill); }
+.security-legend + .chart { margin-top: 32px; }
 .security-chart button { flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; }
 .security-chart button i { flex: none; width: 24px; }
 .security-chart button i.blocked { background: var(--red-fill); }
-.security-chart button i.masked + i { border-top: 2px solid var(--surface); border-radius: 0; }
+.security-chart button i.rest { background: var(--gray-fill); }
+.security-chart button i + i { min-height: 5px; border-top: 2px solid var(--surface); border-radius: 0; } /* 한 건만 있어도 보이는 높이 */
+.security-chart .bar-rate { color: var(--text); line-height: 20px; }
 .sort-table thead button { height: 28px; margin: -8px; padding: 0 8px; gap: 4px; border: 0; background: none; color: inherit; white-space: nowrap; }
 .sort-table thead :is(button:hover, [aria-sort] button) { color: var(--text); }
 @media (max-width: 1160px) { .security-tables { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
+  .security-chart .bar-rate { display: none; }
   .sort-table thead { display: block; }
   .sort-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .sort-table thead th { padding: 0; }

@@ -103,47 +103,75 @@ function Total({ stats: { current, previous, days } }: { stats: SecurityStats })
   )
 }
 
-/** 하루별 막대. 막음을 아래에, 가림을 위에 쌓는다 */
-function Daily({ days }: { days: SecurityStats['days'] }) {
-  const most = Math.max(...days.map(found))
-  const step = tickStep(most, 1)
+type Day = SecurityStats['days'][number]
+const share = (part: number, { requests }: Day) => (requests ? (part / requests) * 100 : 0)
+/** least는 눈금 한 칸의 가장 작은 값이다 */
+const VIEWS = {
+  all: { label: '전체 대비', of: (part: number) => part, tick: (n: number) => `${shortNumber(n)}건`, least: 1 },
+  rate: { label: '비율', of: share, tick: (n: number) => `${n}%`, least: 1 },
+}
+type View = keyof typeof VIEWS
+
+/** 하루별 막대. 아래부터 막음, 가림, 그 외 질문을 쌓아 그날 전체에서 얼마나 걸렸는지 보인다. 비율은 걸린 것만 크게 본다 */
+function Daily({ days }: { days: Day[] }) {
+  const [view, setView] = useState<View>('all')
+  const { of, tick, least } = VIEWS[view]
+  const most = Math.max(...days.map((d) => of(view === 'all' ? d.requests : found(d), d)))
+  const step = tickStep(most, least)
   const tickCount = Math.max(Math.ceil(most / step), 1)
-  const gap = days.length > 14 ? 5 : 1 // 날짜가 많으면 닷새마다 적는다
-  const height = (value: number) => ({ height: `${(value / (step * tickCount)) * 100}%` })
+  const isLong = days.length > 14
+  const gap = isLong ? 5 : 1 // 날짜가 많으면 닷새마다 적는다
   return (
     <section className="card">
       <div className="card-head chart-head">
         <h2>일별 추이</h2>
-        <div className="security-legend small muted">
-          <span className="blocked">막음</span>
-          <span className="masked">가림</span>
+        <div className="switch" role="group" aria-label="보는 방법">
+          {Object.entries(VIEWS).map(([key, { label }]) => (
+            <button key={key} aria-pressed={view === key} onClick={() => setView(key as View)}>
+              {label}
+            </button>
+          ))}
         </div>
+      </div>
+      <div className="security-legend small muted">
+        <span className="blocked">막음</span>
+        <span className="masked">가림</span>
+        {view === 'all' && <span className="rest">그 외 질문</span>}
       </div>
       <div className="chart blue usage-chart security-chart">
         <div className="ticks small muted" aria-hidden>
           {Array.from({ length: tickCount + 1 }, (_, i) => (
             <span key={i} style={{ bottom: `${(i / tickCount) * 100}%` }}>
-              {shortNumber(i * step)}건
+              {tick(i * step)}
             </span>
           ))}
         </div>
         <ol style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-          {days.map((d, i) => (
-            <li key={d.day}>
-              <button aria-label={`${dayLabel(d.day)} 막음 ${count(d.blocked)}, 가림 ${count(d.masked)}`}>
-                {d.masked > 0 && <i className="masked" style={height(d.masked)} />}
-                {d.blocked > 0 && <i className="blocked" style={height(d.blocked)} />}
-                <span className="tip small">
-                  <span>{dayLabel(d.day)}</span>
-                  <b>막음 {count(d.blocked)}</b>
-                  <b>가림 {count(d.masked)}</b>
+          {days.map((d, i) => {
+            const parts = { rest: view === 'all' ? d.requests - found(d) : 0, masked: d.masked, blocked: d.blocked }
+            const rate = percent(found(d), d.requests)
+            return (
+              <li key={d.day}>
+                <button aria-label={`${dayLabel(d.day)} 질문 ${count(d.requests)}, 막음 ${count(d.blocked)}, 가림 ${count(d.masked)}, 걸린 비율 ${rate}`}>
+                  {!isLong && d.requests > 0 && <span className="small bar-rate">{rate}</span>}
+                  {Object.entries(parts).map(([name, part]) => part > 0 && <i key={name} className={name} style={{ height: `${(of(part, d) / (step * tickCount)) * 100}%` }} />)}
+                  <span className="tip small">
+                    <span>{dayLabel(d.day)}</span>
+                    <span>질문 {count(d.requests)}</span>
+                    <b>
+                      막음 {count(d.blocked)} · {percent(d.blocked, d.requests)}
+                    </b>
+                    <b>
+                      가림 {count(d.masked)} · {percent(d.masked, d.requests)}
+                    </b>
+                  </span>
+                </button>
+                <span className="small muted" aria-hidden>
+                  {i % gap === 0 ? `${parseInt(d.day.slice(5))}/${parseInt(d.day.slice(8))}` : '\u00a0'}
                 </span>
-              </button>
-              <span className="small muted" aria-hidden>
-                {i % gap === 0 ? `${parseInt(d.day.slice(5))}/${parseInt(d.day.slice(8))}` : '\u00a0'}
-              </span>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ol>
       </div>
     </section>
