@@ -1,11 +1,12 @@
-import { Ban, Check, ChevronLeft, Copy, Maximize2, X } from 'lucide-react'
+import { Check, ChevronLeft, Copy, Maximize2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { consoleApi, ConsoleError, type Privacy, type RequestLog, type RequestSearch, type TeamKey } from './consoleApi'
-import { addDays, daysSince, exactTime, shortTime, timeLabel, today } from './format'
+import { addDays, daysSince, exactTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
+import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { HitList } from './SecurityHits'
 import { type Column, PagedTable, type Sort } from './SortTable'
@@ -14,7 +15,7 @@ import { type PickedTeam, TeamButton } from './TeamPicker'
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
 /** 요청 분류. 서버의 app/requests.py와 같아야 한다. 재시도와 마스킹이 함께 있었던 요청은 두 분류에 모두 들어간다 */
-const KINDS = ['응답 완료', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '직원 한도 초과', '조직 예산 초과', '응답 실패', '기타'] as const
+const KINDS = ['응답 완료', '저장한 답변', '재시도 후 응답', '개인정보 마스킹', '개인정보 차단', '모델 권한 없음', '호출 한도 초과', '예산 한도 초과', '서비스 한도 초과', '직원 한도 초과', '조직 예산 초과', '응답 실패', '기타'] as const
 type Kind = (typeof KINDS)[number]
 
 /** 게이트웨이가 남기는 error_code마다 분류와 관리자가 알아야 할 설명을 둔다. 모델 공급사의 오류(provider_로 시작)는 아래에서 "응답 실패"가 된다 */
@@ -77,6 +78,7 @@ export function result(r: RequestLog): { kinds: Kind[]; isStopped: boolean; labe
   const notes: [kind: Kind, label: string, reason: string][] = []
   if ((r.attempts ?? 1) > 1) notes.push(['재시도 후 응답', '재시도 후 응답', '이전 호출이 실패해 재시도하거나 예비 모델로 전환했어요.'])
   if (r.personal_info) notes.push(['개인정보 마스킹', `개인정보 ${countNumbers(r)}건 마스킹`, '탐지된 개인정보를 마스킹해 모델에 전송하고, 응답에서 원래 값으로 복원했어요.'])
+  if (r.answer_reuse) notes.push(['저장한 답변', '저장한 답변', `${r.answer_reuse === 'same' ? '같은 질문' : '말투만 다른 질문'}에 저장해 둔 답변을 보내, AI를 부르지 않았어요.`])
   if (notes.length === 0) notes.push(['응답 완료', '응답 완료', ''])
   return {
     kinds: notes.map(([kind]) => kind),
@@ -88,12 +90,7 @@ export function result(r: RequestLog): { kinds: Kind[]; isStopped: boolean; labe
 
 function Result({ request }: { request: RequestLog }) {
   const { isStopped, label } = result(request)
-  return (
-    <span className={`small request-result ${isStopped ? 'over' : 'muted'}`}>
-      {isStopped && <Ban size={14} aria-hidden />}
-      {label}
-    </span>
-  )
+  return <State tone={isStopped ? 'bad' : label === '개인정보 마스킹' ? 'masked' : 'plain'}>{label}</State>
 }
 
 const usd = (amount: string | null) => (amount === null ? '없음' : `$${Number(amount).toFixed(5)}`)
@@ -259,23 +256,27 @@ export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '�
 const PRIVACY_KIND: Record<Privacy, Kind> = { blocked: '개인정보 차단', masked: '개인정보 마스킹' }
 
 const COLUMNS: (Column<RequestLog> & { sort: RequestSearch['sort'] })[] = [
-  { name: '요청 ID', sort: 'id', value: (r) => r.id, show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
-  { name: '직원', sort: 'person', value: nameOf, show: (r) => nameOf(r) ?? <span className="muted">미입력</span> },
-  { name: '부서', sort: 'place', value: (r) => r.place, show: (r) => r.place },
+  { ...personColumn<RequestLog>(nameOf), sort: 'person' },
+  { ...teamColumn<RequestLog>((r) => r.place), sort: 'place' },
   { name: '서비스', sort: 'service', value: (r) => r.service, show: (r) => <b className="two-lines">{r.service}</b> },
   {
     name: '응답 모델',
+    size: 'c-model',
     sort: 'model',
     value: (r) => r.provider_model,
-    show: (r) => (
-      <span className="two-lines">
-        {r.provider_model ?? <span className="muted">모델 미호출</span>}
-        {r.requested_alias && ' (자동 선택)'}
-      </span>
-    ),
+    show: (r) =>
+      r.provider_model ? (
+        <span className="two-lines">
+          {r.provider_model}
+          {r.requested_alias && ' (자동 선택)'}
+        </span>
+      ) : (
+        <Nothing />
+      ),
   },
-  { name: '결과', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
-  { name: '시각', sort: 'at', value: (r) => Date.parse(r.created_at), show: (r) => shortTime(r.created_at) },
+  { name: '요청 ID', size: 'c-id', sort: 'id', value: (r) => r.id, show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
+  { name: '결과', size: 'c-result', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
+  { ...timeColumn<RequestLog>((r) => r.created_at), sort: 'at' },
 ]
 type ListState = { query: string; kind: string; place: PickedTeam | null; period: { start: string; end: string }; sort: Sort; page: number }
 const NEWEST: Sort = { name: '시각', isDown: true }
@@ -413,6 +414,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ['응답 모델', r.provider_model ?? '모델 미호출'],
             ['모델 호출 횟수', r.attempts === null ? '기록 없음' : `${r.attempts}회`],
+            ...(r.trimmed_turns === null ? [] : [['긴 대화 줄이기', `앞부분의 질문 ${r.trimmed_turns}개를 빼고 보냄`] as [string, string]]),
             ['첫 토큰 응답 시간', seconds(r.first_token_ms)],
             ['총 응답 시간', seconds(r.latency_ms)],
           ]}
@@ -422,6 +424,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ['실제 비용', usd(r.cost_usd)],
             ['예산 차감액', usd(r.budget_usd)],
+            ...(r.saved_usd === null ? [] : [['아낀 금액', usd(r.saved_usd)] as [string, string]]),
             ['입력 토큰', count(r.input_tokens)],
             ['출력 토큰', count(r.output_tokens)],
           ]}
@@ -437,7 +440,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           ]}
         />
       </div>
-      <p className="small muted request-note">요청과 응답의 원문, 탐지된 개인정보는 저장하지 않아요. 응답 코드 {r.status_code}</p>
+      <p className="small muted request-note">이 기록에는 요청과 응답의 원문, 탐지된 개인정보를 남기지 않아요. 응답 코드 {r.status_code}</p>
     </>
   )
 }

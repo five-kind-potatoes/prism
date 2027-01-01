@@ -506,6 +506,11 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
                 " VALUES (%s, '2026-12-01', 1, 1)",
                 (team,),
             )
+            conn.execute(
+                "INSERT INTO usage_alerts (team_id, day, used_usd)"
+                " VALUES (%s, '2026-12-01', 1)",
+                (team,),
+            )
     try:
         browser, _ = log_in(account, password)
         coder, _ = log_in(developer, secret)
@@ -528,6 +533,12 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
         path = f"/services/{services[mine]}/billing"
         body = {"billed_to": "user_team"}
         assert browser.put(path, json=body).status_code == 403
+        # 답변을 저장하는 설정도 마찬가지다
+        path = f"/services/{services[mine]}"
+        body = {"answer_reuse": "same"}
+        assert browser.put(f"{path}/saving", json=body).status_code == 403
+        assert browser.post(f"{path}/saved-answers/clear").status_code == 403
+        assert [a["team"] for a in browser.get("/usage-alerts").json()] == [name]
         assert browser.get("/employee-limits").json() == []
         today = datetime.now(ZoneInfo("Asia/Seoul")).date()
         stats = browser.get(f"/stats/usage?start={today}&end={today}").json()
@@ -541,7 +552,13 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
         assert root.get(f"/requests/{hidden}").status_code == 200
     finally:
         with connect() as conn:
-            for table in ("budget_alerts", "request_logs", "api_keys", "services"):
+            for table in (
+                "budget_alerts",
+                "usage_alerts",
+                "request_logs",
+                "api_keys",
+                "services",
+            ):
                 conn.execute(
                     f"DELETE FROM {table} WHERE team_id = ANY(%s)", ([mine, other],)
                 )
@@ -805,6 +822,7 @@ def test_보안_관리자는_회사_전체의_보안을_맡는다(make, two_team
         "security_record.view": None,
         "guardrail.edit": None,
         "record.view": None,
+        "key.view": None,
     }
     for path in (
         "/security",
@@ -813,11 +831,12 @@ def test_보안_관리자는_회사_전체의_보안을_맡는다(make, two_team
         "/guardrails/items",
         "/guardrails/changes",
         "/requests",
+        "/keys",
     ):
         assert browser.get(path).status_code == 200, path
     # 권한은 통과하고, 없는 가드레일이라 거부된다
     assert browser.delete(f"/guardrails/{2**62}?reason=x").status_code == 404
-    for path in ("/admin-actions", "/stats/usage", "/usage", "/keys", "/accounts"):
+    for path in ("/admin-actions", "/stats/usage", "/usage", "/accounts"):
         assert browser.get(path).status_code == 403, path
 
 

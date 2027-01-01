@@ -342,7 +342,7 @@ def test_MCP에서_막힌_것도_처리할_일로_센다(employee):
 
 
 def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(employee):
-    no, number, _, _ = employee
+    no, number, team, key = employee
     keeper, token = f"test-{uuid.uuid4().hex[:12]}", uuid.uuid4().hex
     with connect() as conn:
         conn.execute(
@@ -360,6 +360,8 @@ def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(
     browser = TestClient(app, cookies={COOKIES["console"]: token})
     block(employee, 3)
     [task] = tasks(no)
+    assert browser.get("/keys").status_code == 200  # 키는 보기만 한다
+    assert browser.post(f"/teams/{team}/keys/{key}/revoke").status_code == 403
     body = {
         "task_id": task["id"],
         "seen_until": task["at"],
@@ -378,3 +380,98 @@ def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(
     finally:
         with connect() as conn:
             conn.execute("DELETE FROM login_accounts WHERE employee_no = %s", (keeper,))
+
+
+def test_확인할_키를_까닭과_함께_보여_준다(employee):
+    _, account, team, old = employee
+    with connect() as conn:
+
+        def key(name, **values):
+            row = {"created": "now()", "expires": "now() + '60 days'"} | values
+            return conn.execute(
+                "INSERT INTO api_keys (team_id, name, key_prefix, key_hash, account_id,"
+                " created_at, expires_at, replaced_at, revoked_at)"
+                " VALUES (%s, %s, 'secret-start', sha256(%s), %s,"
+                f" {row['created']}, {row['expires']}, {row.get('replaced', 'NULL')},"
+                f" {row.get('revoked', 'NULL')}) RETURNING id",
+                (team, name, uuid.uuid4().bytes, row.get("account")),
+            ).fetchone()[0]
+
+        before = "now() - interval '40 days'"
+        keys = {
+            "정상": key("정상"),
+            "직원": key("직원", account=account),
+            "곧": key("곧", expires="now() + interval '2 days'"),
+            "만료": key("만료", expires="now() - interval '2 days'"),
+            "오래전 만료": key("오래전 만료", created=before, expires=before),
+            "교체": key("교체", expires="now() + interval '1 day'", replaced="now()"),
+            "폐기": key("폐기", created=before, revoked="now()"),
+            "안 씀": key("안 씀", created=before),
+            "씀": key("씀", created=before),
+        }
+    block((employee[0], account, team, keys["씀"]), 1)
+    try:
+        working = root.get("/security").json()["keys"]["working"]
+        ended = root.patch(f"/accounts/{account}", json={"is_active": False})
+        assert ended.status_code == 200, ended.text
+        found = root.get("/security").json()["keys"]
+        assert found["working"] == working - 1, "막힌 키는 쓸 수 있는 키가 아니다"
+        mine = {k["id"]: k for k in found["to_check"] if k["team"] == employee[0]}
+        assert {k: v["problems"] for k, v in mine.items()} == {
+            old: ["만료일 없음"],
+            keys["직원"]: ["중지된 직원"],
+            keys["곧"]: ["곧 만료"],
+            keys["만료"]: ["만료됨"],
+            keys["안 씀"]: ["미사용"],
+        }
+        assert mine[keys["직원"]]["employee"] == "홍길동"
+        root.patch(
+            f"/accounts/{account}",
+            json={"is_active": False, "suspended_through": "2999-12-31"},
+        )
+        found = root.get("/security").json()["keys"]
+        assert found["working"] == working - 1
+        assert keys["직원"] not in {k["id"] for k in found["to_check"]}, "돌아올 사람"
+        assert "secret-start" not in json.dumps(found), "키의 앞부분은 보내지 않는다"
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team,))
+            conn.execute("DELETE FROM api_keys WHERE id = ANY(%s)", ([*keys.values()],))
+
+
+def test_키_수는_키_관리_화면과_같다(employee):
+    found = root.get("/security").json()["keys"]
+    statuses = [key["status"] for key in root.get("/keys").json()]
+    assert found["working"] == statuses.count("사용 중") + statuses.count("교체됨")
+    assert found["issued"] >= 1
+
+
+def test_별칭이_부르는_모델의_회사만_키가_없다고_알린다():
+    def missing():
+        found = root.get("/security").json()["keys"]["companies"]
+        return "gemini" in [c["provider"] for c in found if not c["updated_at"]]
+
+    name = f"test-{uuid.uuid4().hex[:12]}"
+    with connect() as conn:
+        if conn.execute(
+            "SELECT 1 FROM provider_keys WHERE provider = 'gemini'"
+        ).fetchone():
+            pytest.skip("gemini 키가 이미 있음")
+        (model,) = conn.execute(
+            "INSERT INTO models (provider, name, input_price, cached_price,"
+            " cache_write_price, output_price) VALUES ('gemini', %s, 1, 1, 1, 1)"
+            " RETURNING id",
+            (name,),
+        ).fetchone()
+    try:
+        before = missing()
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO model_aliases (alias, model_id) VALUES (%s, %s)",
+                (name, model),
+            )
+        assert (before, missing()) == (False, True)
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM model_aliases WHERE alias = %s", (name,))
+            conn.execute("DELETE FROM models WHERE id = %s", (model,))

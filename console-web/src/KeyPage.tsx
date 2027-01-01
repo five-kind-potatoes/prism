@@ -29,12 +29,17 @@ type Open = { type: 'issue' | 'tools' } | { type: 'rotate' | 'revoke'; key: Team
 /** 만료되지 않는 키는 가장 나중으로 본다 */
 const endOf = ({ expires_at }: TeamKey) => (expires_at === null ? Number.MAX_SAFE_INTEGER : Date.parse(expires_at))
 
+/** 목록이 길어도 고른 키가 보이게 한다 */
+const showRow = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: 'center' })
+
 /** 서비스마다 발급한 Prism 키. 발급하거나 폐기하면 다음 요청부터 바로 적용된다 */
-export function KeyPage() {
+export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focusId?: number }) {
   const loaded = useLoad(consoleApi.keys)
   const all = loaded.data ?? []
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState('사용 가능')
+  const focused = all.find(({ id }) => id === focusId)
+  const [picked, setView] = useState('')
+  const view = picked || (focused && !isWorking(focused) ? '만료·폐기' : '사용 가능')
   const [team, setTeam] = useState('')
   const teams = [...new Set(all.map((key) => key.team))].sort()
   const keys = all.filter((key) => !team || key.team === team)
@@ -93,7 +98,7 @@ export function KeyPage() {
         <ul>
           {shown.map((key) => {
             return (
-              <li key={key.id}>
+              <li key={key.id} className={key === focused ? 'focused' : undefined} ref={key === focused ? showRow : undefined}>
                 <span>
                   <b>{key.name}</b>
                   <span className="small muted policy-note">

@@ -15,13 +15,13 @@ import { Rows } from './Rows'
 export const BUDGET_PAGE = '예산/예산 배분'
 
 const load = async () => {
-  const [teams, usage, services, employees, aliases, alerts] = await Promise.all([consoleApi.teams(), consoleApi.usage(), consoleApi.services(), consoleApi.employeeLimits(), consoleApi.aliases(), consoleApi.budgetAlerts()])
+  const [teams, usage, services, employees, aliases, alerts, spikes] = await Promise.all([consoleApi.teams(), consoleApi.usage(), consoleApi.services(), consoleApi.employeeLimits(), consoleApi.aliases(), consoleApi.budgetAlerts(), consoleApi.usageAlerts()])
   const [byService, byEmployee] = [byLimit(services), byLimit(employees)]
   const orgs = teams.flatMap((team) => {
     const found = usage.find((u) => u.team_id === team.id) // 두 응답 사이에 등록된 팀은 다음에 읽을 때 나온다
     return found ? [toOrg(team, found, byService, byEmployee)] : []
   })
-  return { orgs, aliases, alerts, month: usage[0]?.month }
+  return { orgs, aliases, alerts, spikes, month: usage[0]?.month }
 }
 const plain = (text: string) => text.normalize('NFC').replace(/\s/g, '').toLowerCase()
 
@@ -147,6 +147,27 @@ export function BudgetPage() {
             <BudgetDetail key={current.id} org={current} orgs={orgs} aliases={data.aliases} open={setDialog} close={close} />
           </div>
         </div>
+      )}
+      {data.spikes.length > 0 && (
+        <section className="card budget-alerts">
+          <h2>
+            갑자기 늘어난 사용량 <span className="muted">{data.spikes.length}</span>
+          </h2>
+          <Rows items={data.spikes} unit="건">
+            {(a) => (
+              <li key={`${a.team}|${a.day}`} className="row provider-row">
+                <span>
+                  {a.team}
+                  <span className="small muted policy-note">
+                    하루에 {dollars(a.used_usd)} 사용 · {a.usual_usd === null ? '평소 사용량이 아직 없어 월 예산과 비교' : `평소 하루 ${dollars(a.usual_usd)}`}
+                    {a.top_service && a.top_usd && ` · 가장 많이 쓴 곳 ${a.top_service} ${dollars(a.top_usd)}`}
+                  </span>
+                </span>
+                <span className="small muted">{timeLabel(a.created_at)}</span>
+              </li>
+            )}
+          </Rows>
+        </section>
       )}
       {data.alerts.length > 0 && (
         <section className="card budget-alerts">

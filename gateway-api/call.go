@@ -62,6 +62,7 @@ type conversation struct {
 	restarts bool // 다음 글자를 보내기 전에 재시작 신호를 보내야 한다
 	quiet    bool // 기록하지 않는다
 
+	reuse   *reuse        // 답변을 저장할 자리. 저장하면 안 되는 질문이면 nil
 	partial partialAnswer // 지금 호출에서 받은 답변. 끊기면 이것으로 비용을 어림한다
 }
 
@@ -192,6 +193,7 @@ func (g *gateway) answer(c *conversation, first model) {
 
 			entry.Model, entry.Usage = m, nil
 			c.partial = newPartialAnswer(p, m, c.req)
+			c.reuse.begin()
 			entry.Attempts++
 			c.w.Header().Del("X-Prism-Ignored-Params")
 			if len(ignored) > 0 {
@@ -211,6 +213,7 @@ func (g *gateway) answer(c *conversation, first model) {
 			}
 			if failed == nil {
 				g.health.report(ctx, m, true)
+				g.keepAnswer(c, m)
 				return
 			}
 			if c.r.Context().Err() != nil {
@@ -357,6 +360,7 @@ func (c *conversation) relayAnswer(ctx context.Context, p provider, m model, bod
 		log.Printf("답변 형식 오류: id=%s provider=%s: %v", c.entry.ID, m.Provider, err)
 		return &failure{status: http.StatusBadGateway, code: "provider_invalid_response", message: "LLM 공급사의 답변 형식이 올바르지 않습니다", next: tryOther, down: true, charged: true}
 	}
+	c.reuse.seeAnswer(answer)
 	c.entry.Status = http.StatusOK
 	c.w.Header().Set("Content-Type", "application/json")
 	c.w.Write(answer)

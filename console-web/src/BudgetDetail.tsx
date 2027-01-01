@@ -1,10 +1,11 @@
 import { Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { LimitForm, ON_LIMIT, ServiceLimitDialog, TeamLimitDialog } from './BudgetDialogs'
+import { SavingDialog, savingNote } from './SavingDialog'
 import { EMPLOYEE_SERVICE, handedOut, isShared, type Left, leftText, type Limited, limitLeft, limitOf, limitPercent, type Org, percentOf, suggestLimit, tighter } from './budgetMath'
 import { type Alias, consoleApi, type EmployeeUsage } from './consoleApi'
 import { dollars, dayLabel } from './format'
-import { can } from './login'
+import { can, isAdmin } from './login'
 import { Meter, Status, stepOf } from './Meter'
 import { Rows } from './Rows'
 
@@ -118,7 +119,8 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
                 key={s.id}
                 item={s}
                 above={isShared(s) ? null : ownLeft}
-                note={s.name === EMPLOYEE_SERVICE ? '직원마다 자기 한도에서 써요' : isShared(s) ? '질문한 직원의 팀이 비용을 내요' : undefined}
+                note={[s.name === EMPLOYEE_SERVICE ? '직원마다 자기 한도에서 써요' : isShared(s) ? '질문한 직원의 팀이 비용을 내요' : '', savingNote(s)].filter(Boolean).join(' · ') || undefined}
+                onSaving={isAdmin() ? () => open(<SavingDialog service={s} onClose={close} />) : undefined}
                 onEdit={canEdit ? () => open(<ServiceLimitDialog service={s} above={isShared(s) ? null : ownLeft} onClose={close} />) : undefined}
               />
             )}
@@ -196,7 +198,7 @@ function Amount({ label, used, budget, percent, left, isOwnLeft }: { label: stri
 }
 
 /** 서비스나 직원 한 줄 */
-function Item({ item, above, note, onEdit }: { item: Limited; above: Left; note?: string; onEdit?: () => void }) {
+function Item({ item, above, note, onEdit, onSaving }: { item: Limited; above: Left; note?: string; onEdit?: () => void; onSaving?: () => void }) {
   const limit = limitOf(item)
   const percent = limitPercent(item)
   const step = stepOf(percent ?? 0)
@@ -207,6 +209,11 @@ function Item({ item, above, note, onEdit }: { item: Limited; above: Left; note?
         {item.name} <Status step={step} />
         {note && <span className="small muted policy-note">{note}</span>}
         {left && left.usd <= 0 && <span className="small over policy-note">막힘: {left.by} 소진</span>}
+        {onSaving && (
+          <button className="link small policy-note saving-link" aria-label={`${item.name} 비용 줄이기`} onClick={onSaving}>
+            비용 줄이기
+          </button>
+        )}
       </span>
       <span className="budget-item-amount">
         {dollars(item.used_usd)}

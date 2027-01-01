@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/cipher"
 	"errors"
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,6 +33,8 @@ type gateway struct {
 	findEmployee   findEmployee
 	health         *health
 	save           saveLog
+	store          *shared     // 저장한 답변을 두는 Redis. 없으면 답변을 다시 쓰지 않는다
+	box            cipher.AEAD // 저장한 답변을 암호화한다. 없으면 답변을 다시 쓰지 않는다
 
 	timeout         time.Duration // 요청 하나에 허용하는 최대 시간
 	firstTokenLimit time.Duration
@@ -93,6 +97,12 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 
 	// 돈을 낼 팀을 먼저 찾아, 막은 요청도 그 팀의 기록에 남긴다. 실패는 번호 검사를 통과한 뒤에 알린다
 	unpaid := g.findPayer(r.Context(), &entry)
+
+	// 2-1. 긴 대화를 줄이는 서비스면 오래된 앞부분을 뺀다. 보내지 않을 글은 검사하지 않아도 된다
+	if raw, dropped := trimTurns(req.fields["messages"], entry.Caller.Saving.KeepTurns); dropped > 0 {
+		req.fields["messages"], entry.TrimmedTurns = raw, dropped
+		w.Header().Set("X-Prism-Trimmed-Turns", strconv.Itoa(dropped))
+	}
 
 	// 3. 저장된 가드레일로 검사해 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
 	req.AccountID = entry.Caller.AccountID
@@ -189,8 +199,17 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Prism-Masked", found)
 	}
 
+	// 4-1. 같은 질문에 저장해 둔 답변이 있으면 LLM을 부르지 않고 그 답변을 보낸다. 돈이 들지 않으므로 예산을 다 쓴 팀에도 보낸다
+	c := &conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}
+	c.reuse = g.reuseFor(c, m)
+	if g.answerAgain(c, m) {
+		record()
+		return
+	}
+	c.req.repeats = promptSeen(r.Context(), g.store, m, req.fields)
+
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다
-	g.answer(&conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}, m)
+	g.answer(c, m)
 }
 
 // reject는 서비스가 고쳐야 하는 요청을 거부한다.

@@ -53,7 +53,7 @@ export type NewAccount = Place & { employee_no: string; name: string; email: str
 export type RosterRow = { employee_no: string; name: string; email: string; team_code: string; team: string; position: string }
 /** 파일을 올리면 한 줄이 어떻게 되는지 */
 export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)이거나 이름이 바뀔 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
-export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null }
+export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null; /** 파일에 없는 직원을 퇴사 처리하면 폐기되는 Prism 키의 수 */ keys: number }
 /** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
 export type BudgetRow = { code: string; name: string; budget: string }
 /** parent는 위 조직의 코드다. 비어 있으면 맨 위 조직이다 */
@@ -142,6 +142,8 @@ export type RouteLog = {
   id: string
   at: string
   service: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   person: string | null
   task_name: string | null
   /** 실제로 보낸 별칭 */
@@ -158,7 +160,7 @@ export type RouteLog = {
   router_version: string | null
   took_ms: number | null
 }
-export type RouteSearch = { query: string; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
+export type RouteSearch = { query: string; /** 부서 이름들. 비면 전체 */ place: string[]; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'place' | 'person' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
 export type RoutePage = { total: number; counts: { requests: number; fast: number; scored: number; unsure: number; rule: number; failed: number; took_ms: number | null }; logs: RouteLog[] }
 
 export type RouterSettings = { is_on: boolean; level: number }
@@ -224,6 +226,8 @@ export type McpCallLog = {
   id: string
   run_id: string | null
   team: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   service: string
   user_id: string | null
   employee: string | null
@@ -240,6 +244,8 @@ export type McpCallLog = {
 export type AgentRunSummary = {
   run_id: string
   team: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   user_id: string | null
   employee: string | null
   llm_calls: number
@@ -307,6 +313,11 @@ export type RequestLog = {
   confidential_score: number | null
   first_token_ms: number | null
   latency_ms: number
+  /** 저장한 답변을 다시 썼는지. AI를 불렀으면 비어 있다 */
+  answer_reuse: 'same' | 'similar' | null
+  saved_usd: string | null
+  /** 대화가 길어 AI에 보내지 않은 앞부분의 질문 수 */
+  trimmed_turns: number | null
   created_at: string
 }
 
@@ -377,8 +388,18 @@ export type Service = {
   /** 한도가 없거나 0이면 비어 있다 */
   used_percent: number | null
   requests: number
+  /** same은 같은 질문, similar는 말투만 다른 질문까지 저장한 답변을 다시 쓴다 */
+  answer_reuse: 'off' | 'same' | 'similar'
+  /** 답변을 저장해 두는 시간(분) */
+  answer_reuse_minutes: number
+  /** 긴 대화에서 남길 최근 질문 수. 비어 있으면 줄이지 않는다 */
+  keep_turns: number | null
+  /** 이번 달에 저장한 답변을 다시 쓴 요청과 아낀 금액 */
+  reused: number
+  saved_usd: string
   created_at: string
 }
+export type Saving = Pick<Service, 'answer_reuse' | 'answer_reuse_minutes' | 'keep_turns'>
 /** 직원용 키를 받을 수 있는 직원 */
 export type KeyOwner = { id: number; employee_no: string; name: string; team_id: number }
 /** 직원의 한도와 이번 달 사용량. 질문한 직원의 팀이 비용을 내는 서비스와 직원용 키만 센다 */
@@ -398,6 +419,8 @@ export type EmployeeUsage = {
   requests: number
 }
 /** is_org면 아래 조직까지 합친 예산의 알림이다 */
+/** 평소보다 갑자기 많이 쓴 날. usual_usd는 평소 하루에 쓰는 금액이고, 쓴 날이 적으면 비어 있다 */
+export type UsageAlert = { team: string; day: string; used_usd: string; usual_usd: string | null; top_service: string | null; top_usd: string | null; created_at: string }
 export type BudgetAlert = { team: string; is_org: boolean; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 직원이 자기 한도를 올려 달라고 낸 신청 */
@@ -644,7 +667,28 @@ export type SecurityTask = {
   is_active: boolean
   hits: SecurityHit[]
 }
+/** 확인할 까닭이 있는 키. 무엇을 올리는지는 서버의 app/security_keys.py가 정한다 */
+export type KeyToCheck = {
+  id: number
+  name: string
+  team: string
+  /** 직원용 키의 주인. 서비스의 키면 비어 있다 */
+  employee: string | null
+  expires_at: string | null
+  /** 최근 30일 안에 쓴 것만 온다 */
+  last_used_at: string | null
+  problems: ('중지된 직원' | '만료됨' | '곧 만료' | '미사용' | '만료일 없음')[]
+}
 export type SecurityOverview = {
+  keys: {
+    working: number
+    /** 최근 7일에 발급하고 폐기한 키 */
+    issued: number
+    revoked: number
+    to_check: KeyToCheck[]
+    /** updated_at이 비어 있으면 별칭에 연결한 모델이 있는데 키가 없다 */
+    companies: { provider: string; updated_at: string | null }[]
+  }
   tasks: SecurityTask[]
   guardrails: { name: string; checks: number; log_only: number }[]
   /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
@@ -675,6 +719,9 @@ export type RequestSearch = { query: string; kind: string; /** 부서 이름들.
 export type RequestPage = { total: number; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
+
+/** 빈 칸은 빼고, 목록은 같은 이름으로 여러 번 적는다 */
+const paramsOf = (search: RequestSearch | RouteSearch) => new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))
 
 export const consoleApi = {
   me: () => call<Me>('GET', '/auth/me?app=console'),
@@ -747,7 +794,8 @@ export const consoleApi = {
   saveItem: (id: number, body: GuardrailItem & { version: number; reason: string }) => call<SavedItem>('PUT', `/guardrails/items/${id}`, body),
   deleteItems: (ids: number[], reason: string) => call<void>('DELETE', `/guardrails/items?${ids.map((id) => `id=${id}&`).join('')}reason=${encodeURIComponent(reason)}`),
   tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
-  suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
+  suggestItem: (name: string, method: GuardrailItem['method'], part: 'find' | 'more' | 'skip' | 'sentence') =>
+    call<{ find: string[]; skip: string[]; sentences: string[] }>('POST', '/guardrails/suggest', { name, method, part }),
   guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),
   securityReviews: () => readAll<SecurityReview>('/security/reviews'),
@@ -763,12 +811,12 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${paramsOf(search)}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
   routerSavings: () => call<RouterSavings>('GET', '/router/savings'),
-  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => (value === '' ? [] : [[name, String(value)]])))}`),
+  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${paramsOf(search)}`),
   testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),
@@ -783,6 +831,8 @@ export const consoleApi = {
   setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
   /** 전체 관리자만 할 수 있다 */
   setBilling: (service: Service, billedTo: Service['billed_to']) => call<Service>('PUT', `/services/${service.id}/billing`, { billed_to: billedTo }),
+  setSaving: (service: Service, saving: Saving) => call<Service>('PUT', `/services/${service.id}/saving`, saving),
+  clearAnswers: (service: Service) => call<Service>('POST', `/services/${service.id}/saved-answers/clear`),
   /** 직원용 키를 받을 수 있는 직원 */
   keyOwners: () => call<KeyOwner[]>('GET', '/key-owners'),
   employeeLimits: () => call<EmployeeUsage[]>('GET', '/employee-limits'),
@@ -800,6 +850,7 @@ export const consoleApi = {
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
   rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
+  usageAlerts: () => call<UsageAlert[]>('GET', '/usage-alerts'),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 
   models: () => call<Model[]>('GET', '/models'),

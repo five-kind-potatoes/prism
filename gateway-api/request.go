@@ -18,6 +18,7 @@ type chatRequest struct {
 	Answers   int  // 만들 답변의 개수(n)
 	Prism     prismInfo
 	AccountID int64 // 질문한 직원. 모르면 0이고, 보안 예외를 찾을 때 쓴다
+	repeats   bool  // 같은 지시문을 조금 전에도 보냈다. Claude가 기억하게 표시한다
 
 	// Prism이 모르는 항목(temperature 등)도 그대로 전달하려고 원본을 보관한다
 	fields map[string]json.RawMessage
@@ -30,6 +31,7 @@ type prismInfo struct {
 	User          string      `json:"user"`       // 서비스를 쓴 직원의 내부 ID. 감사 로그에 남긴다
 	RunID         string      `json:"run_id"`     // 에이전트 작업 하나에서 발생한 LLM·MCP 호출을 묶는 ID
 	Restart       bool        `json:"restart"`    // 답변 도중 끊기면 재시작 신호를 받고 처음부터 다시 받을 수 있는지
+	Fresh         bool        `json:"fresh"`      // 저장한 답변을 쓰지 않고 새로 만든다. "다시 생성"을 누른 요청이다
 	References    []reference `json:"references"` // 8단계의 품질 평가에 쓴다. 지금은 형식만 확인하고 저장하지 않는다
 }
 
@@ -77,7 +79,7 @@ func parseChat(body []byte) (chatRequest, error) {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields() // 항목 이름의 오타를 바로 알 수 있게 한다
 		if err := decoder.Decode(&req.Prism); err != nil {
-			return req, errors.New("prism에는 task, prompt_version, user, run_id, restart, references만 올바른 형식으로 넣을 수 있습니다")
+			return req, errors.New("prism에는 task, prompt_version, user, run_id, restart, fresh, references만 올바른 형식으로 넣을 수 있습니다")
 		}
 	}
 	if !validLabel(req.Prism.Task) || !validLabel(req.Prism.PromptVersion) || !validLabel(req.Prism.User) || !validLabel(req.Prism.RunID) {

@@ -84,6 +84,7 @@ ROLES: dict[str, tuple[Permission, ...]] = {
         "security_record.view",
         "guardrail.edit",
         "record.view",
+        "key.view",  # 보안총괄에서 확인할 키를 눌러 본다. 교체와 폐기는 하지 못한다
     ),
     # 보기만 한다. 설정을 바꾸는 권한을 넣지 않는다
     "auditor": (
@@ -112,6 +113,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams/{team_id}/usage"): "budget.view",
     ("GET", "/teams/{team_id}/usage/users"): "budget.view",
     ("GET", "/budget-alerts"): "budget.view",
+    ("GET", "/usage-alerts"): "budget.view",
     ("PATCH", "/teams/{team_id}/limits"): "budget.total",
     ("PUT", "/teams/{team_id}/org-budget"): "budget.total",
     ("POST", "/budgets/import"): "budget.sync",
@@ -190,6 +192,7 @@ FILTERED = {
     "/teams",
     "/usage",
     "/budget-alerts",
+    "/usage-alerts",
     "/budget-requests",
     "/services",
     "/employee-limits",

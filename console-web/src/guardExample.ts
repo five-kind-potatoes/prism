@@ -166,6 +166,14 @@ export const sampleOf = (items: Member[]): string =>
     .map(([name, values]) => (name === READY.confidential[3] ? values[0] : `${name}: ${values.join(', ')}`))
     .join('\n')
     .slice(0, 2000)
+/** AI가 추천한 글의 {값} 자리에 넣을 값 하나. 만들 수 없으면 빈 글 */
+export function valueOf(i: Item): string {
+  // 비밀번호는 앞에 "비밀번호"라는 말이 있어야 찾는다
+  if (i.built) return i.built === 'password' ? READY.password[0] : SAMPLES[i.built]
+  return i.how === 'regex' ? matchOf(i.body) : (listOf(i.body)[0] ?? '')
+}
+/** 이미 적은 값 뒤에 새 값만 더한다 */
+export const addTo = (old: string, more: string[]) => [...new Set([...listOf(old), ...more])].join(', ')
 const parts = (ex: string) => ex.trim().match(/[0-9]+|[A-Za-z]+|[가-힣]+|[^0-9A-Za-z가-힣]+/g) ?? []
 export const shapeText = (ex: string) =>
   parts(ex)

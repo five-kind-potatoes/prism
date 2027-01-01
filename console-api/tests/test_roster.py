@@ -168,6 +168,45 @@ def test_빠진_직원은_확인한_사람만_퇴사_처리하고_중지한다(m
     assert after["3"]["is_active"] is False
 
 
+def test_퇴사_처리하면_그_직원의_키를_폐기한다(mark):
+    rows = [row(mark, n, team=f"{mark} 가") for n in (1, 2, 3)]
+    send(rows)
+    ids = {n: account["id"] for n, account in saved(mark).items()}
+    with connect() as conn:
+        # 1은 남고, 2는 퇴사하고, 3은 빠졌지만 퇴사를 확인하지 않는다. None은 서비스의 키
+        for owner in (ids["1"], ids["2"], ids["2"], ids["3"], None):
+            conn.execute(
+                "INSERT INTO api_keys (team_id, name, key_prefix, key_hash, account_id)"
+                " SELECT id, %s, 'p', sha256(%s), %s FROM teams WHERE name = %s",
+                (uuid.uuid4().hex, uuid.uuid4().bytes, owner, f"{mark} 가"),
+            )
+    try:
+        found = send(rows[:1], "/preview").json()[1:]
+        assert [r["keys"] for r in found] == [2, 1]
+        assert found[0]["message"] == f"{mark} 가 · Prism 키 2개"
+        body = {"rows": rows[:1], "gone": [ids["2"]]}
+        done = root.post("/accounts/import", json=body).json()[1:]
+        assert [r["message"] for r in done] == [
+            "퇴사 처리, 계정 중지, Prism 키 2개 폐기",
+            "그대로 둠",
+        ]
+        send(rows)  # 퇴사를 취소해도 폐기한 키는 그대로다
+        with connect() as conn:
+            revoked = conn.execute(
+                "SELECT account_id FROM api_keys WHERE revoked_at IS NOT NULL"
+                " AND team_id = (SELECT id FROM teams WHERE name = %s)",
+                (f"{mark} 가",),
+            ).fetchall()
+        assert revoked == [(ids["2"],)] * 2
+    finally:
+        with connect() as conn:
+            conn.execute(
+                "DELETE FROM api_keys WHERE team_id ="
+                " (SELECT id FROM teams WHERE name = %s)",
+                (f"{mark} 가",),
+            )
+
+
 def test_이름은_같은_사람인_것을_확인해야_바꾼다(mark):
     old = [row(mark, 1), row(mark, 2)]
     send(old)

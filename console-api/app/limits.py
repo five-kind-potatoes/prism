@@ -132,6 +132,16 @@ class Alert(BaseModel):
     created_at: datetime
 
 
+class UsageAlert(BaseModel):
+    team: str
+    day: date
+    used_usd: Decimal  # 알릴 때까지 그날 쓴 금액
+    usual_usd: Decimal | None  # 평소 하루에 쓰는 금액. 쓴 날이 적으면 비어 있다
+    top_service: str | None  # 그날 가장 많이 쓴 서비스
+    top_usd: Decimal | None
+    created_at: datetime
+
+
 def set_clause(body: BaseModel) -> tuple[SQL, dict]:
     """보낸 항목만 바꾸는 SET 절을 만든다."""
     values = body.model_dump(exclude_none=True)
@@ -282,3 +292,25 @@ def list_alerts(
             {"teams": teams, "limit": limit},
         )
         return [Alert(**row) for row in cur]
+
+
+@router.get("/usage-alerts", summary="갑자기 늘어난 사용량 알림 목록")
+def list_usage_alerts(
+    teams: AllowedTeams, limit: Annotated[int, Query(ge=1, le=100)] = 20
+) -> list[UsageAlert]:
+    """평소보다 하루에 세 배 넘게 쓴 팀이다. 팀마다 하루에 한 번만 알린다.
+
+    게이트웨이가 5분마다 확인한다. 기준은 gateway-api의 spike.go에 있다.
+    """
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT t.name AS team, a.day, a.used_usd, a.usual_usd,
+                   a.top_service, a.top_usd, a.created_at
+            FROM usage_alerts a JOIN teams t ON t.id = a.team_id
+            WHERE %(teams)s::bigint[] IS NULL OR t.id = ANY(%(teams)s)
+            ORDER BY a.created_at DESC LIMIT %(limit)s
+            """,
+            {"teams": teams, "limit": limit},
+        )
+        return [UsageAlert(**row) for row in cur]

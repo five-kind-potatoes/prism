@@ -26,6 +26,16 @@ type caller struct {
 	AccountID int64    // 금액을 한도에 셀 직원. 처음에는 직원용 키의 주인이고, 서비스의 키면 0이다
 	Aliases   []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
 	Limits    limits
+	Saving    saving
+	Suspended bool // 직원용 키인데 그 직원의 계정이 중지됐다. 서비스의 키는 늘 false다
+}
+
+// saving은 서비스마다 정한 비용 줄이기 설정이다(services 테이블). 비어 있으면 모두 꺼져 있다.
+type saving struct {
+	Reuse        string // 저장한 답변을 다시 쓸 범위. off, same, similar
+	ReuseMinutes int    // 답변을 저장해 두는 시간
+	ReuseVersion int    // 저장한 답변을 비울 때마다 는다
+	KeepTurns    int    // 긴 대화에서 남길 최근 질문 수. 0이면 줄이지 않는다
 }
 
 func (c caller) canUse(alias string) bool {
@@ -52,6 +62,9 @@ func findCallerInDB(db *pgxpool.Pool) findCaller {
 	}
 }
 
+// canLogIn은 계정(login_accounts a)이 중지되지 않았는지다. 기간을 정한 중지는 마지막 날이 지나면 저절로 풀린다.
+const canLogIn = `(a.is_active OR COALESCE(a.suspended_through < (now() AT TIME ZONE 'Asia/Seoul')::date, false))`
+
 // byToolToken은 연결 프로그램의 로그인으로 받은 짧은 토큰을 찾는다(console-api의 tool_login.py가 만든다).
 // 로그아웃하거나, 계정을 중지하거나, 팀의 개발 도구 로그인을 끄면 다음 요청부터 찾지 못한다.
 const byToolToken = `api_keys.id = (
@@ -60,7 +73,7 @@ const byToolToken = `api_keys.id = (
 	JOIN login_accounts a ON a.id = l.account_id
 	JOIN teams mine ON mine.id = a.team_id
 	WHERE t.token_hash = $1 AND t.expires_at > now() AND l.expires_at > now() AND mine.allows_tool_login
-	  AND (a.is_active OR COALESCE(a.suspended_through < (now() AT TIME ZONE 'Asia/Seoul')::date, false)))`
+	  AND ` + canLogIn + `)`
 
 func findCallerBy(ctx context.Context, db *pgxpool.Pool, where string, hash []byte) (caller, error) {
 	var c caller
@@ -72,13 +85,16 @@ func findCallerBy(ctx context.Context, db *pgxpool.Pool, where string, hash []by
 			       (teams.monthly_budget_usd * 100000000)::bigint, teams.on_limit, COALESCE(teams.low_cost_alias, ''),
 			       teams.requests_per_minute, teams.tokens_per_minute, api_keys.requests_per_minute, api_keys.tokens_per_minute,
 			       (services.monthly_limit_usd * 100000000)::bigint, COALESCE(services.billed_to, ''), COALESCE(api_keys.account_id, 0),
-			       EXISTS (SELECT 1 FROM org_line(teams.id) o JOIN teams up ON up.id = o.id WHERE up.org_budget_usd IS NOT NULL)
+			       EXISTS (SELECT 1 FROM org_line(teams.id) o JOIN teams up ON up.id = o.id WHERE up.org_budget_usd IS NOT NULL),
+			       COALESCE(services.answer_reuse, 'off'), COALESCE(services.answer_reuse_minutes, 0), COALESCE(services.answer_reuse_version, 0), COALESCE(services.keep_turns, 0),
+			       EXISTS (SELECT 1 FROM login_accounts a WHERE a.id = api_keys.account_id AND NOT `+canLogIn+`)
 			FROM api_keys
 			JOIN teams ON teams.id = api_keys.team_id
 			LEFT JOIN services ON services.id = api_keys.service_id
 			WHERE `+where, hash,
 	).Scan(&c.KeyID, &c.TeamID, &c.Team, &c.ServiceID, &c.Service, &c.Aliases, &revoked, &expired,
-		&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg)
+		&l.Budget, &l.OnLimit, &l.LowCostAlias, &l.TeamRPM, &l.TeamTPM, &l.KeyRPM, &l.KeyTPM, &l.Service, &c.BilledTo, &c.AccountID, &l.HasOrg,
+		&c.Saving.Reuse, &c.Saving.ReuseMinutes, &c.Saving.ReuseVersion, &c.Saving.KeepTurns, &c.Suspended)
 	c.OwnerID = c.TeamID
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -140,6 +156,22 @@ func requireKey(find findCaller, next http.HandlerFunc) http.HandlerFunc {
 		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 	}
 }
+
+// requireActive는 계정이 중지된 직원의 키를 막는다. requireKey 뒤에서 실행된다.
+// AI에 묻는 주소에는 쓰지 않는다. 그쪽은 findPayer가 막고 사용 기록까지 남긴다.
+// 키를 폐기한 것은 아니어서 중지가 풀리면 그 키를 다시 쓸 수 있다.
+func requireActive(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if c := callerFrom(r.Context()); c.Suspended {
+			log.Printf("중지된 직원의 키 거부: key=%d %s", c.KeyID, r.URL.Path)
+			writeProtocolError(w, r, http.StatusForbidden, "invalid_request_error", "employee_inactive", suspendedMessage)
+			return
+		}
+		next(w, r)
+	}
+}
+
+const suspendedMessage = "사용이 중지된 직원입니다. 관리자에게 문의하세요"
 
 // prismKey는 "Authorization: Bearer <키>" 또는 Claude Code용 "x-api-key: <키>"에서 Prism 키를 꺼낸다.
 func prismKey(r *http.Request) (string, bool) {

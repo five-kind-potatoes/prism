@@ -1,11 +1,12 @@
 import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, ShieldCheck, Wallet } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
-import { dayLabel, dayOf, exactTime, shortTime } from './format'
+import { dayLabel, dayOf, exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, isAdmin } from './login'
 import { pageLink } from './menu'
+import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { Frame, Hits, useToast, whereLabel } from './SecurityDialog'
 import { type Column, SortTable } from './SortTable'
@@ -148,35 +149,40 @@ function KindTag({ kind }: { kind: string }) {
     </span>
   )
 }
-const Nothing = () => <span className="muted">-</span>
 
 const COLUMNS: Column<Row>[] = [
-  { name: '분류', value: (row) => row.kind, show: (row) => <KindTag kind={row.kind} /> },
-  { name: '작업자', value: (row) => row.by, show: (row) => row.by },
+  { name: '분류', size: 'c-kind', value: (row) => row.kind, show: (row) => <KindTag kind={row.kind} /> },
+  personColumn((row) => row.by, '작업자'),
+  teamColumn((row) => (row.team === NO_TEAM ? null : row.team)),
   {
     name: '작업',
+    size: 'c-action',
     value: (row) => row.label,
     show: (row) => (
       <>
         <b>{row.label}</b>
         {/* 창이 좁아 결과 칸이 숨었을 때만 보인다 */}
-        {row.failure && <span className="small over action-failed">실패</span>}
+        {row.failure && (
+          <span className="action-failed">
+            <State tone="bad">실패</State>
+          </span>
+        )}
       </>
     ),
   },
   { name: '대상', value: (row) => row.target, show: (row) => (row.target ? <span className="two-lines">{row.target}</span> : <Nothing />) },
-  { name: '내용', value: (row) => row.summary || null, show: (row) => (row.summary ? <span className="two-lines">{row.summary}</span> : <Nothing />) },
+  { name: '내용', size: 'c-note', value: (row) => row.summary || null, show: (row) => (row.summary ? <span className="two-lines">{row.summary}</span> : <Nothing />) },
   {
     name: '결과',
+    size: 'c-result',
     value: (row) => row.result,
     show: (row) => (
-      <>
-        <span className={row.failure ? 'over' : undefined}>{row.result}</span>
-        {row.failure && <span className="small muted policy-note">{row.failure}</span>}
-      </>
+      <State tone={row.failure ? 'bad' : row.result === '완료' ? 'plain' : 'warn'} note={row.failure}>
+        {row.result}
+      </State>
     ),
   },
-  { name: '시각', value: (row) => Date.parse(row.at), show: (row) => shortTime(row.at) },
+  timeColumn((row) => row.at),
 ]
 
 const WHOLE_PERIOD = { start: '', end: '' }
@@ -212,7 +218,7 @@ export function ActionPage({ first }: { first: string }) {
       {shown && (
         <div ref={listRef} className="action-list by-action">
           {shown.length > 0 ? (
-            <SortTable key={[kind, team?.name, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
+            <SortTable search={[kind, team?.name, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
           ) : (
             <p className="muted home-empty">기록 없음</p>
           )}

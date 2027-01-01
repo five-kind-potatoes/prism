@@ -112,6 +112,10 @@ jobs:
           key: go-${{ hashFiles('gateway-api/**') }}
           restore-keys: go-
 
+      # 답변 재사용은 이 키로 답변을 암호화해 저장한다. 검사할 때마다 새로 만들고 버린다
+      - name: 암호화 키 만들기
+        run: echo "PROVIDER_KEY_SECRET=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
       - name: 서버, PostgreSQL, Redis 켜기
         run: docker compose up -d
 

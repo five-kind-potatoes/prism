@@ -182,17 +182,22 @@ class TrialResult(BaseModel):
     confidential: float | None = None  # 기밀 점수(0~1). 항목에 기밀 질문이 없으면 빈다
 
 
-class ItemName(BaseModel):
+class Ask(BaseModel):
+    """AI에 추천받을 칸. 관리자가 적은 찾을 내용은 받지 않는다"""
+
     model_config = ConfigDict(extra="forbid")
 
     name: Name
+    part: Literal["find", "more", "skip", "sentence"]
+    method: Literal["shape", "word", "regex", "ai"]
 
 
 class Suggestion(BaseModel):
-    """AI가 추천한 판단 기준"""
+    """AI가 추천한 값. 묻지 않은 칸은 비어 있다"""
 
-    criteria: text(500, 8)
-    exclude: text(300)
+    find: Annotated[list[text(500, 1)], Field(max_length=20)] = []
+    skip: Annotated[list[text(100, 1)], Field(max_length=10)] = []
+    sentences: Annotated[list[text(200, 1)], Field(max_length=2)] = []
 
 
 class GuardrailChange(NewGuardrail):
@@ -647,25 +652,74 @@ def try_text(body: Trial) -> TrialResult:
 
 
 SUGGEST = """너는 회사의 AI 사용 규칙을 만드는 보안 담당자를 돕는다.
-직원이 AI에 보내는 질문 중에서 막아야 할 것을 다른 AI가 가려낼 수 있도록 기준을 쓴다.
-검사 항목의 이름을 받으면 아래 두 값을 담은 JSON 하나만 답한다. 다른 말은 쓰지 않는다.
-{"criteria": "막을 질문을 설명하는 한 문장. 80자 안팎, '질문'으로 끝냄",
- "exclude": "비슷하지만 막지 않을 경우. 쉼표로 나눠 2~3개"}
+직원이 AI에 보내는 질문에서 찾아야 할 것을 정하는 중이다.
+검사 항목의 이름을 받으면 아래 모양의 JSON 하나만 답한다. 다른 말은 쓰지 않는다.
+"""
+# 관리자가 적은 단어나 번호는 AI에 보내지 않는다. 이미 막고 있는 단어면 게이트웨이가 이 요청도 막기 때문이다.
+# AI는 {값}이라고만 적고, 화면이 그 자리에 관리자가 적은 값을 넣는다
+PROMPTS = {
+    "find-shape": """{"find": ["번호 예시 1~2개. 회사에서 흔히 쓰는 모양이고 숫자가 4자 이상"],
+ "skip": []}
+예) 이름이 "사번"이면 {"find": ["EMP-12345"], "skip": []}""",
+    "find-word": """{"find": ["질문에 그대로 나올 만한 단어 5~8개. 두 글자 이상"],
+ "skip": ["그 단어가 들어 있지만 찾지 않을 말 1~2개"]}
+예) 이름이 "인수합병"이면
+{"find": ["인수합병", "M&A", "지분 인수", "실사 자료", "매각 협상"],
+ "skip": ["인수합병 뜻"]}""",
+    "find-regex": """{"find": ["찾을 글에 맞는 정규식 하나. 앞뒤 확인과 역참조는 쓰지 않음"],
+ "skip": []}
+예) 이름이 "프로젝트 코드"이면 {"find": ["PRJ-[0-9]{4}"], "skip": []}""",
+    "find-ai": """{"find": ["막을 질문을 설명하는 한 문장. 80자 안팎, '질문'으로 끝냄"],
+ "skip": ["비슷하지만 막지 않을 경우 2~3개"]}
 예) 이름이 "채용 결과"이면
-{"criteria": "지원자의 합격 여부, 면접 점수, 평가 내용을 묻거나 적은 질문",
- "exclude": "채용 공고 작성, 면접 질문 만들기"}"""
+{"find": ["지원자의 합격 여부, 면접 점수, 평가 내용을 묻거나 적은 질문"],
+ "skip": ["채용 공고 작성", "면접 질문 만들기"]}""",
+    "more": """{"find": ["그 이름으로 부르지만 모양이 흔하지 않은 번호 예시 1~2개. 숫자가 4자 이상"]}
+예) 이름이 "전화번호"이면 {"find": ["1588-1234"]}""",
+    "skip-ai": """{"skip": ["비슷하지만 막지 않을 경우 2~3개"]}
+예) 이름이 "채용 결과"이면 {"skip": ["채용 공고 작성", "면접 질문 만들기"]}""",
+    "skip": """{"skip": ["찾은 값이 들어 있어도 그냥 둘 짧은 말 2~3개. 값 자리에는 {값}이라고 적음"]}
+예) 이름이 "거래처"이면 {"skip": ["{값} 홈페이지", "{값} 채용 공고"]}""",
+    "sentence": """{"sentences": ["직원이 AI에 보낼 만한 질문 한 문장. 값 자리에는 {값}이라고 적음",
+ "같은 주제지만 값이 없어 찾지 않아야 할 질문 한 문장"]}
+{값} 뒤에는 조사를 붙이지 않고 한 칸 띄운다.
+예) 이름이 "거래처"이면
+{"sentences": ["{값} 담당자에게 보낼 견적 메일을 써줘", "거래처에 보낼 새해 인사말을 써줘"]}""",
+}
 
 
-@router.post("/suggest", summary="AI 판단 기준 추천")
-def suggest(body: ItemName) -> Suggestion:
-    """항목 이름만 AI에 보내 기준을 추천받는다. 저장하지 않으므로 화면에서 확인하고 쓴다."""
+def problem_of_suggestion(body: Ask, found: Suggestion) -> bool:
+    # {값}은 화면이 채울 수 있는 칸에만 적을 수 있다
+    plain = found.find + (
+        found.skip if body.part == "find" or body.method == "ai" else []
+    )
+    if any("{값}" in value for value in plain):
+        return True
+    if body.part == "find":
+        item = Item(name=body.name, method=body.method, find_values=found.find)
+        return bool(problem_of(item))
+    if body.part == "more":
+        return not found.find or any(map(shape_problem, found.find))
+    if body.part == "skip":
+        return not found.skip
+    marks = ["{값}" in sentence for sentence in found.sentences]
+    return marks != [True, False]
+
+
+@router.post("/suggest", summary="검사 대상 AI 추천")
+def suggest(body: Ask) -> Suggestion:
+    """항목 이름만 AI에 보내 추천받는다. 저장하지 않으므로 화면에서 확인하고 쓴다."""
+    kind = f"{body.part}-{body.method}"
     try:
         answer = ask_gateway(
             "/v1/chat/completions",
             {
                 "model": AI_ALIAS,
                 "messages": [
-                    {"role": "system", "content": SUGGEST},
+                    {
+                        "role": "system",
+                        "content": SUGGEST + (PROMPTS.get(kind) or PROMPTS[body.part]),
+                    },
                     {"role": "user", "content": f"검사 항목의 이름: {body.name}"},
                 ],
                 "prism": {"task": "가드레일 AI 추천"},
@@ -683,9 +737,12 @@ def suggest(body: ItemName) -> Suggestion:
     try:
         content = answer["choices"][0]["message"]["content"]
         found = json.loads(content[content.index("{") : content.rindex("}") + 1])
-        return Suggestion(**found)
+        suggestion = Suggestion(**found)
     except (KeyError, IndexError, TypeError, AttributeError, ValueError) as error:
         raise HTTPException(502, "AI 추천을 읽지 못함. 다시 시도") from error
+    if problem_of_suggestion(body, suggestion):
+        raise HTTPException(502, "AI 추천을 읽지 못함. 다시 시도")
+    return suggestion
 
 
 @router.put("/{guardrail_id}", summary="가드레일 저장")
