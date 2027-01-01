@@ -24,13 +24,13 @@ ROUTER_URL = os.environ.get("ROUTER_URL", "").rstrip("/")
 USE_LEARNED = os.environ.get("ROUTER_USE_LEARNED", "").strip().lower() == "true"
 # 라우터가 규칙만으로 고성능에 보내는 이유. 학습한 라우터의 판단보다 먼저다
 RULES = {"tool_use", "complex_input", "empty_query"}
-# 저비용으로 보내는 정도. 괄호는 평가 자료 1,528건에서 저비용으로 간 대략의 비율이다
+# 저비용으로 보내는 정도. 괄호는 학습에 쓰지 않은 한국어 업무 질문 3,000건에서 저비용으로 간 대략의 비율이다
 LEVELS: dict[int, float | None] = {
-    1: 0.0046,  # 20%
-    2: -0.027,  # 35%
+    1: 0.7485,  # 20%
+    2: 0.7326,  # 35%
     3: None,  # 50%. 라우터의 기본값(learned.json)
-    4: -0.078,  # 65%
-    5: -0.1065,  # 80%
+    4: 0.5633,  # 65%
+    5: 0.5296,  # 80%
 }
 Level = Literal[1, 2, 3, 4, 5]
 
