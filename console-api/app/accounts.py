@@ -9,7 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.action_words import Words, failure_of, label_of
+from app.action_words import Words, category_of, failure_of, label_of
 from app.auth import CAN_LOG_IN, COMPANY_ROLES, PLACE, ROLE, ROLES, require_admin
 from app.db import connect
 from app.passwords import hash_password, new_password
@@ -165,6 +165,7 @@ class AdminAction(BaseModel):
     status_code: int | None
     created_at: datetime
     # 아래는 모두 저장된 값이 아니라 위의 기록을 읽기 쉽게 바꾼 것이다
+    category: str
     label: str
     target_kind: str
     target: str | None
@@ -548,6 +549,7 @@ def list_actions(
     return [
         AdminAction(
             **row,
+            category=category_of(row["path"]),
             label=label_of(row),
             target_kind=target[0],
             target=target[1],

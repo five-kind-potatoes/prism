@@ -181,6 +181,10 @@ def test_다시_열면_처리할_일로_돌아온다(employee):
         if r["task"]["id"] == task["id"]
     ]
     assert results == ["다시 열기", "개인정보 아님"]
+    # 나눠 받아도 빠지지 않는다
+    found = root.get("/security/reviews?limit=2").json()
+    rest = root.get(f"/security/reviews?limit=1&before={found[0]['id']}").json()
+    assert rest == found[1:]
 
 
 def test_팝업에서_계정을_중지하면_실제_계정이_멈춘다(employee):

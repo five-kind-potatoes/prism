@@ -1,26 +1,18 @@
 import { Plus, Upload } from 'lucide-react'
-import { type FormEvent, Fragment, useEffect, useRef, useState } from 'react'
-import { type Account, type AdminAction, consoleApi, type Place, type Position, type Team } from './consoleApi'
-import { dayLabel, dayOf, exactTime, timeLabel, today } from './format'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type Account, consoleApi, type Place, type Position, type Team } from './consoleApi'
+import { dayLabel } from './format'
 import { HrLock } from './HrLock'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { can } from './login'
-import { pageLink } from './menu'
 import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { usePeopleFilter } from './peopleFilter'
 import { hasScope, roleName } from './roles'
 import { RosterDialog } from './RosterDialog'
-import { Frame } from './SecurityDialog'
-import { SecurityRecords } from './SecurityRecords'
-import { type Column, SortTable } from './SortTable'
 import { useSuspendPeriod } from './SuspendPeriod'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
-export const ACTION_PAGE = '감사/작업 기록'
-/** 작업 기록의 보안 탭 */
-export const securityRecordsLink = pageLink(ACTION_PAGE, 'security')
 
 const Failure = ({ error }: { error: string }) =>
   error && (
@@ -395,125 +387,5 @@ function PositionsDialog({ positions, accounts, onChange, onClose }: { positions
         </div>
       </form>
     </dialog>
-  )
-}
-
-const resultOf = ({ status_code, failure }: AdminAction) => (status_code === null ? '확인 불가' : failure ? '실패' : '완료')
-/** 예: 김지훈 직원 */
-const ActionTarget = ({ action }: { action: AdminAction }) => (
-  <>
-    {action.target} <span className="small muted">{action.target_kind}</span>
-  </>
-)
-const ACTION_COLUMNS: Column<AdminAction>[] = [
-  { name: '작업자', value: (a) => a.name, show: (a) => a.name },
-  { name: '작업', value: (a) => a.label, show: (a) => <b>{a.label}</b> },
-  { name: '대상', value: (a) => a.target, show: (a) => (a.target ? <ActionTarget action={a} /> : <span className="muted">-</span>) },
-  { name: '내용', value: (a) => a.summary || null, show: (a) => a.summary || <span className="muted">-</span> },
-  {
-    name: '결과',
-    value: resultOf,
-    show: (a) => (
-      <>
-        <span className={a.failure ? 'over' : undefined}>{resultOf(a)}</span>
-        {a.failure && <span className="small muted policy-note">{a.failure}</span>}
-      </>
-    ),
-  },
-  { name: '시각', value: (a) => a.id, show: (a) => timeLabel(a.created_at) },
-]
-
-/** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
-export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
-  // 보안 관리자는 보안 기록만 본다
-  if (!can('action.view')) return <SecurityRecords />
-  return (
-    <>
-      <div className="tabs action-tabs" role="group" aria-label="기록 종류">
-        <button aria-pressed={!isSecurity} onClick={() => (location.hash = pageLink(ACTION_PAGE))}>
-          전체
-        </button>
-        <button aria-pressed={isSecurity} onClick={() => (location.hash = securityRecordsLink)}>
-          보안
-        </button>
-      </div>
-      {isSecurity ? <SecurityRecords /> : <Actions />}
-    </>
-  )
-}
-
-/** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다 */
-function Actions() {
-  const loaded = useLoad(consoleApi.adminActions)
-  const [open, setOpen] = useState<AdminAction | null>(null)
-  const [query, setQuery] = useState('')
-  const [{ start, end }, setDays] = useState({ start: '', end: '' }) // 비어 있으면 그쪽으로는 끝이 없다
-  const { data } = loaded
-  const isFiltered = query.trim() !== '' || start !== '' || end !== ''
-  const words = query.trim().toLowerCase().split(/\s+/)
-  const shown = data?.filter((a) => {
-    const day = dayOf(a.created_at)
-    if (day < start || (end && day > end)) return false
-    const text = [a.label, a.target_kind, a.target, a.summary, a.name, a.employee_no, resultOf(a), a.failure].join(' ').toLowerCase()
-    return words.every((word) => text.includes(word))
-  })
-  return (
-    <section className="card">
-      <div className="filters">
-        <h2>
-          작업 기록 <span className="muted">{shown && `${isFiltered ? '조회 결과' : '전체'} ${shown.length.toLocaleString('ko-KR')}건`}</span>
-        </h2>
-        <div className="action-filters">
-          <div className="date-range" role="group" aria-label="날짜별 조회">
-            <input type="date" aria-label="시작일" max={end || today()} value={start} onChange={(event) => setDays({ start: event.target.value, end })} />
-            <span aria-hidden>~</span>
-            <input type="date" aria-label="종료일" min={start} max={today()} value={end} onChange={(event) => setDays({ start, end: event.target.value })} />
-          </div>
-          <input type="search" className="action-search" aria-label="작업 기록 검색" placeholder="작업, 대상, 작업자 검색" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <button disabled={!isFiltered} onClick={() => (setQuery(''), setDays({ start: '', end: '' }))}>
-            초기화
-          </button>
-        </div>
-      </div>
-      {(!data || loaded.error) && <Waiting {...loaded} />}
-      {shown && (
-        <div className="action-list">
-          {shown.length > 0 ? (
-            <SortTable key={`${query}|${start}|${end}`} rows={shown} columns={ACTION_COLUMNS} first="시각" pageSize={50} keyOf={(a) => String(a.id)} onPick={setOpen} />
-          ) : (
-            <p className="muted home-empty">기록 없음</p>
-          )}
-        </div>
-      )}
-      {open && <ActionDetail action={open} onClose={() => setOpen(null)} />}
-    </section>
-  )
-}
-
-/** 감사할 때 확인할 수 있게 서버에 남은 주소와 보낸 내용도 그대로 보여준다 */
-function ActionDetail({ action, onClose }: { action: AdminAction; onClose: () => void }) {
-  const { method, path, status_code, details, failure } = action
-  const facts: [string, string][] = [
-    ['결과', failure ? `실패 · ${failure}` : resultOf(action)],
-    ['작업자', [action.name, action.employee_no].filter(Boolean).join(' ')],
-    ['시각', exactTime(action.created_at)],
-    ...action.facts,
-  ]
-  return (
-    <Frame title={action.label} note={[action.target_kind, action.target].filter(Boolean).join(' ') || '대상 기록 없음'} onClose={onClose}>
-      <dl className="connect-facts action-facts">
-        {facts.map(([name, value], n) => (
-          <Fragment key={n}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </Fragment>
-        ))}
-      </dl>
-      <h3>원본 기록</h3>
-      <pre className="action-raw" tabIndex={0}>
-        {`${action.action}\n${method} ${path}\n응답 번호 ${status_code ?? '없음'}`}
-        {details !== null && `\n${JSON.stringify(details, null, 2)}`}
-      </pre>
-    </Frame>
   )
 }

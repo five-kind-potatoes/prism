@@ -368,7 +368,10 @@ def write_review(
 
 
 def read_reviews(
-    conn: Connection, limit: int = 1, review_id: int | None = None
+    conn: Connection,
+    limit: int = 1,
+    review_id: int | None = None,
+    before: int | None = None,
 ) -> list[Review]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -380,10 +383,11 @@ def read_reviews(
                      OR seen_until > now() - make_interval(days => %(days)s))
                 AS can_reopen
             FROM security_reviews r
-            WHERE %(id)s::bigint IS NULL OR id = %(id)s
+            WHERE (%(id)s::bigint IS NULL OR id = %(id)s)
+                AND (%(before)s::bigint IS NULL OR id < %(before)s)
             ORDER BY id DESC LIMIT %(limit)s
             """,
-            {"id": review_id, "limit": limit, "days": DAYS},
+            {"id": review_id, "before": before, "limit": limit, "days": DAYS},
         )
         rows = cur.fetchall()
         off = {f"guard:{check}" for check in off_checks(cur)}
@@ -435,11 +439,15 @@ def read_overview() -> Overview:
 
 @router.get("/reviews", summary="보안 처리 기록")
 def list_reviews(
-    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    before: Annotated[int | None, Query(ge=1, lt=2**63)] = None,
 ) -> list[Review]:
-    """누가 어떻게 판단했는지 최근 것부터 본다. 고치거나 지우는 기능은 없다."""
+    """누가 어떻게 판단했는지 최근 것부터 본다. 고치거나 지우는 기능은 없다.
+
+    더 오래된 것은 받은 마지막 id를 before에 넣어 이어서 받는다.
+    """
     with connect() as conn:
-        return read_reviews(conn, limit)
+        return read_reviews(conn, limit, before=before)
 
 
 @router.post("/reviews", status_code=201, summary="보안 처리")

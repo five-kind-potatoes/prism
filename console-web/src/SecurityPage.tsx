@@ -5,7 +5,7 @@ import { useLoad, Waiting } from './load'
 import { isAdmin } from './login'
 import { pageLink } from './menu'
 import { PRIVACY, REQUEST_PAGE } from './RecentRequests'
-import { securityRecordsLink } from './AccountPage'
+import { securityRecordsLink } from './ActionPage'
 import { Fact, LevelLabel, ReviewDialog, useToast, whereLabel } from './SecurityDialog'
 
 export const SECURITY_PAGE = '보안/보안총괄'
