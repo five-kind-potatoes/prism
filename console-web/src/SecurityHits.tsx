@@ -49,7 +49,7 @@ export function HitList({ section }: { section: string }) {
     <section className="card">
       <div className="request-head">
         <h2>
-          걸린 질문 <span className="muted">{data && `${data.total.toLocaleString('ko-KR')}건${data.total > data.hits.length ? ` 중 최근 ${data.hits.length}건` : ''}`}</span>
+          탐지 내역 <span className="muted">{data && `${data.total.toLocaleString('ko-KR')}건${data.total > data.hits.length ? ` 중 최근 ${data.hits.length}건` : ''}`}</span>
         </h2>
         <a href={pageLink(REQUEST_PAGE)}>전체 기록</a>
       </div>
@@ -76,7 +76,7 @@ export function HitList({ section }: { section: string }) {
         </select>
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data?.total === 0 && <p className="muted home-empty">걸린 질문 없음</p>}
+      {data?.total === 0 && <p className="muted home-empty">탐지 내역 없음</p>}
       {data && data.total > 0 && (
         <div className="hit-list">
           <SortTable

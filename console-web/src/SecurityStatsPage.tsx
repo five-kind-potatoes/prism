@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { securityRecordsLink } from './AccountPage'
 import { consoleApi, type GuardSum, type HitFilter, type Judged, type SecurityStats } from './consoleApi'
 import { DateRange, type Range } from './DateRange'
-import { dayLabel, shortNumber, today } from './format'
+import { addDays, dayLabel, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
 import { hitsLink } from './SecurityHits'
 import { type Column, SortTable } from './SortTable'
 import { tickStep } from './UsageCards'
-import { count, Figure, percent, PERIODS } from './UsagePage'
+import { count, Figure, percent } from './UsagePage'
 
 export const SECURITY_STATS_PAGE = '통계/보안통계'
 
@@ -15,34 +15,20 @@ export const SECURITY_STATS_PAGE = '통계/보안통계'
 const ENOUGH = 20
 const found = (s: { blocked: number; masked: number }) => s.blocked + s.masked
 
-const rangeOf = (period: string): Range => ({ start: PERIODS[period](), end: today() })
-
 type Open = (filter: Partial<HitFilter>) => void
 
 /** 통계 > 보안통계. 요청 기록과 보안총괄의 판단을 서버가 더한 값이다 */
 export function SecurityStatsPage() {
-  const [period, setPeriod] = useState('최근 7일') // 보안총괄의 "최근 7일"에서 넘어오면 같은 숫자가 보인다. 날짜를 직접 고르면 비어 있다
-  const [range, setRange] = useState(() => rangeOf(period))
+  const [range, setRange] = useState<Range>(() => ({ start: addDays(today(), -6), end: today() })) // 보안총괄의 "최근 7일"에서 넘어오면 같은 숫자가 보인다
   const loaded = useLoad(() => consoleApi.securityStats(range.start, range.end), `${range.start}|${range.end}`)
   const { data } = loaded
   const open: Open = (filter) => {
     location.hash = hitsLink({ ...range, result: 'found', kind: '', team: '', ...filter })
   }
-  function pick(next: Range, name = '') {
-    setPeriod(name)
-    setRange(next)
-  }
   return (
     <>
       <div className="filters">
-        <div className="tabs" role="group" aria-label="기간">
-          {['최근 7일', '최근 30일', '이번 달'].map((name) => (
-            <button key={name} aria-pressed={name === period} onClick={() => pick(rangeOf(name), name)}>
-              {name}
-            </button>
-          ))}
-        </div>
-        <DateRange {...range} onPick={pick} />
+        <DateRange {...range} onPick={setRange} />
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
@@ -81,12 +67,12 @@ function Total({ stats: { current, previous, days }, onOpen }: { stats: Security
             {count(current.masked)}
           </button>
         </Figure>
-        <Figure label="걸린 비율" note={`질문 ${count(current.requests)} · ${before} ${previous.requests ? percent(found(previous), previous.requests) : '기록 없음'}`}>
+        <Figure label="탐지 비율" note={`질문 ${count(current.requests)} · ${before} ${previous.requests ? percent(found(previous), previous.requests) : '기록 없음'}`}>
           <button className="link" title="AI 사용 기록 보기" onClick={() => onOpen({})}>
             {percent(found(current), current.requests)}
           </button>
         </Figure>
-        <Figure label="잘못 막은 비율" note={current.judged ? `판단 ${count(current.judged)} 중 ${count(current.wrong)}` : '판단한 일 없음'}>
+        <Figure label="오탐 비율" note={current.judged ? `판단 ${count(current.judged)} 중 ${count(current.wrong)}` : '판단 없음'}>
           <a href={securityRecordsLink} title="처리 기록 보기">
             {percent(current.wrong, current.judged)}
           </a>
@@ -118,6 +104,11 @@ function Daily({ days, onOpen }: { days: Day[]; onOpen: Open }) {
     <section className="card">
       <div className="card-head chart-head">
         <h2>일별 추이</h2>
+        <div className="security-legend small muted">
+          <span className="blocked">막음</span>
+          <span className="masked">가림</span>
+          {view === 'all' && <span className="rest">그 외 질문</span>}
+        </div>
         <div className="switch" role="group" aria-label="보는 방법">
           {Object.entries(VIEWS).map(([key, { label }]) => (
             <button key={key} aria-pressed={view === key} onClick={() => setView(key as View)}>
@@ -125,11 +116,6 @@ function Daily({ days, onOpen }: { days: Day[]; onOpen: Open }) {
             </button>
           ))}
         </div>
-      </div>
-      <div className="security-legend small muted">
-        <span className="blocked">막음</span>
-        <span className="masked">가림</span>
-        {view === 'all' && <span className="rest">그 외 질문</span>}
       </div>
       <div className="chart blue usage-chart security-chart">
         <div className="ticks small muted" aria-hidden>
@@ -145,7 +131,7 @@ function Daily({ days, onOpen }: { days: Day[]; onOpen: Open }) {
             const rate = percent(found(d), d.requests)
             return (
               <li key={d.day}>
-                <button onClick={() => onOpen({ start: d.day, end: d.day })} aria-label={`${dayLabel(d.day)} 질문 ${count(d.requests)}, 막음 ${count(d.blocked)}, 가림 ${count(d.masked)}, 걸린 비율 ${rate}`}>
+                <button onClick={() => onOpen({ start: d.day, end: d.day })} aria-label={`${dayLabel(d.day)} 질문 ${count(d.requests)}, 막음 ${count(d.blocked)}, 가림 ${count(d.masked)}, 탐지 비율 ${rate}`}>
                   {!isLong && d.requests > 0 && <span className="small bar-rate">{rate}</span>}
                   {Object.entries(parts).map(([name, part]) => part > 0 && <i key={name} className={name} style={{ height: `${(of(part, d) / (step * tickCount)) * 100}%` }} />)}
                   <span className="tip small">
@@ -180,11 +166,11 @@ const KIND_COLUMNS: Column<KindRow>[] = [
     value: (k) => k.name,
     show: (k) => (
       <>
-        {k.name} {!k.is_checked && <span className="small muted">검사 안 함</span>}
+        {k.name} {!k.is_checked && <span className="small muted">미검사</span>}
       </>
     ),
   },
-  number('걸림', found),
+  number('탐지', found),
   number('막음', (k) => k.blocked),
   number('가림', (k) => k.masked),
   number('기록만', (k) => k.logged),
@@ -193,17 +179,17 @@ const KIND_COLUMNS: Column<KindRow>[] = [
     value: (k) => found(k) - k.previous,
     show: (k) => `${found(k) > k.previous ? '+' : ''}${(found(k) - k.previous).toLocaleString('ko-KR')}`,
   },
-  { name: '잘못 막음', value: wrongRate, show: (k) => (k.judged ? `${k.wrong}/${k.judged}` : '-') },
+  { name: '오탐', value: wrongRate, show: (k) => (k.judged ? `${k.wrong}/${k.judged}` : '-') },
 ]
 
 function Kinds({ kinds, onOpen }: { kinds: KindRow[]; onOpen: Open }) {
   return (
     <section className="card">
       <h2>
-        많이 걸린 종류 <span className="muted">전체 {kinds.length}종</span>
+        민감정보 종류별 탐지 현황 <span className="muted">전체 {kinds.length}종</span>
       </h2>
       <div className="security-scroll" tabIndex={0} role="group" aria-label="종류 목록">
-        <SortTable rows={kinds} columns={KIND_COLUMNS} first="걸림" keyOf={(k) => k.name} onPick={(k) => onOpen({ kind: k.name, result: found(k) === 0 && k.logged > 0 ? 'logged' : 'found' })} />
+        <SortTable rows={kinds} columns={KIND_COLUMNS} first="탐지" keyOf={(k) => k.name} onPick={(k) => onOpen({ kind: k.name, result: found(k) === 0 && k.logged > 0 ? 'logged' : 'found' })} />
       </div>
     </section>
   )
@@ -216,7 +202,7 @@ const TEAM_COLUMNS: Column<TeamRow>[] = [
   number('막음', (t) => t.blocked),
   number('가림', (t) => t.masked),
   {
-    name: '걸린 비율',
+    name: '탐지 비율',
     value: (t) => (t.requests < ENOUGH ? null : found(t) / t.requests),
     show: (t) => (t.requests < ENOUGH ? '-' : percent(found(t), t.requests)),
   },
@@ -227,10 +213,10 @@ function Teams({ teams, onOpen }: { teams: TeamRow[]; onOpen: Open }) {
   return (
     <section className="card">
       <h2>
-        팀별 현황 <span className="muted">질문 {ENOUGH}건 미만은 비율 제외</span>
+        팀별 민감정보 탐지 현황 <span className="muted">질문 {ENOUGH}건 미만은 비율 제외</span>
       </h2>
       <div className="security-scroll" tabIndex={0} role="group" aria-label="팀 목록">
-        {teams.length === 0 ? <p className="muted home-empty">질문 없음</p> : <SortTable rows={teams} columns={TEAM_COLUMNS} first="걸린 비율" keyOf={(t) => t.name} onPick={(t) => onOpen({ team: t.name })} />}
+        {teams.length === 0 ? <p className="muted home-empty">질문 없음</p> : <SortTable rows={teams} columns={TEAM_COLUMNS} first="탐지 비율" keyOf={(t) => t.name} onPick={(t) => onOpen({ team: t.name })} />}
       </div>
     </section>
   )
