@@ -954,7 +954,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .action-list .usage-table { margin-top: 0; }
 .action-failed { display: none; margin-left: 8px; }
 .action-tabs { margin-bottom: 16px; }
-.action-tabs + .card { --tabs: 52px; }
+.back-link + .card { --tabs: 30px; } /* 탐지 내역 위의 "전체 기록" */
 /* 기간을 고르는 칸과 달력 */
 .period { position: relative; flex: none; }
 .period-field { padding-left: 4px; }

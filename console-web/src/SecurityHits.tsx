@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { consoleApi, type GuardHit, type GuardSource, type HitFilter } from './consoleApi'
-import { addDays, shortTime, today } from './format'
+import { shortTime, today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
@@ -36,9 +36,6 @@ const MAX_DAYS = 92
 /** AI 사용 기록을 이 조건으로 거른 주소 */
 export const hitsLink = (filter: HitFilter, query = '') => `${pageLink(REQUEST_PAGE)}/hits?${new URLSearchParams(query ? { ...filter, query } : filter)}`
 
-/** 탭으로 바로 열 때의 조건. 보안통계를 처음 열었을 때와 같은 기간이다 */
-export const firstHitsLink = () => hitsLink({ start: addDays(today(), -6), end: today(), result: 'found', kind: '', team: '', source: '' })
-
 /** 주소에 적힌 조건. 없는 칸은 오늘이나 전체로 본다 */
 function readFilter(section: string): HitFilter {
   const params = new URLSearchParams(section.slice('hits?'.length))
@@ -47,7 +44,7 @@ function readFilter(section: string): HitFilter {
   return { start: text('start') || today(), end: text('end') || today(), result: result in RESULTS ? (result as HitFilter['result']) : 'found', kind: text('kind'), team: text('team'), source: source in SOURCES ? (source as GuardSource) : '' }
 }
 
-/** AI 사용 기록의 탐지 내역 탭. 보안통계의 숫자를 눌러도 여기로 온다. 조건이 주소에 있어 상세를 보고 돌아와도 그대로다 */
+/** 보안통계와 보안총괄의 숫자를 누르면 나오는 탐지 내역. 조건이 주소에 있어 상세를 보고 돌아와도 그대로다 */
 export function HitList({ section }: { section: string }) {
   const filter = readFilter(section)
   const { start, end, result, kind, team, source } = filter
