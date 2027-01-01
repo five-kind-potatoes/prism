@@ -1594,7 +1594,6 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-scroll { max-height: 560px; margin-top: 12px; overflow-y: auto; }
 .security-scroll .usage-table { margin-top: 0; }
 .security-scroll thead { position: sticky; top: 0; background: var(--surface); }
-/* AI 사용 기록에서 보안통계의 조건으로 거른 목록 */
 /* 화면이 충분히 크면 왼쪽 메뉴와 밑단을 맞춰 한 화면에 담고, 표는 안에서 스크롤한다 */
 .content:has(.security-stats) { padding-bottom: 16px; }
 @media (min-width: 1161px) and (min-height: 800px) {
