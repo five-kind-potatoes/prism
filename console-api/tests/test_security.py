@@ -342,7 +342,7 @@ def test_MCP에서_막힌_것도_처리할_일로_센다(employee):
 
 
 def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(employee):
-    no, number, _, _ = employee
+    no, number, team, key = employee
     keeper, token = f"test-{uuid.uuid4().hex[:12]}", uuid.uuid4().hex
     with connect() as conn:
         conn.execute(
@@ -360,6 +360,8 @@ def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(
     browser = TestClient(app, cookies={COOKIES["console"]: token})
     block(employee, 3)
     [task] = tasks(no)
+    assert browser.get("/keys").status_code == 200  # 키는 보기만 한다
+    assert browser.post(f"/teams/{team}/keys/{key}/revoke").status_code == 403
     body = {
         "task_id": task["id"],
         "seen_until": task["at"],

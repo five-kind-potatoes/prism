@@ -12,7 +12,7 @@ import { Fact, LevelLabel, ReviewDialog, useToast, whereLabel } from './Security
 import { SecurityKeys, Title } from './SecurityKeys'
 
 export const SECURITY_PAGE = '보안/보안총괄'
-/** 관리자가 판단할 일을 먼저 보여준다. 숫자는 맨 아래에 요약만 두고 자세한 것은 보안통계로 보낸다 */
+/** 관리자가 판단할 일을 먼저 보여준다. 숫자는 가운데에 요약만 두고 자세한 것은 보안통계로 보낸다 */
 export function SecurityPage({ myNo }: { myNo: string }) {
   const loaded = useLoad(consoleApi.security)
   const { data } = loaded
@@ -70,8 +70,8 @@ export function SecurityPage({ myNo }: { myNo: string }) {
           </section>
         </div>
       )}
-      {data && <SecurityKeys keys={data.keys} />}
       {data && <Week week={data.week} />}
+      {data && <SecurityKeys keys={data.keys} />}
       {review && (
         <ReviewDialog
           task={review}
