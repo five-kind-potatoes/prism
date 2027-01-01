@@ -62,8 +62,18 @@ def hire(team, limit=10, role=None, scope=None):
     return number, *browsers
 
 
-def ask(chat, amount="5", reason="보고서 작성"):
-    body = {"amount_usd": amount, "reason": reason}
+def ask(chat, amount="5", reason="보고서 작성", path=None, title="번역 비용"):
+    """path는 (직원 번호, 구분)의 목록. 주지 않으면 본인이 혼자 결재해 바로 담당자에게 간다."""
+    if path is None:
+        token = next(iter(chat.cookies.values()), "")
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT account_id FROM login_sessions WHERE token_hash = %s",
+                (token_hash(token),),
+            ).fetchone()
+        path = [(row[0] if row else 1, "결재")]
+    steps = [{"account_id": who, "kind": kind} for who, kind in path]
+    body = {"amount_usd": amount, "title": title, "reason": reason, "path": steps}
     return chat.post(f"{MINE}?app=chat", json=body)
 
 
@@ -109,7 +119,6 @@ def test_직원이_신청하고_팀장이_승인하면_한도가_늘어난다(te
 def test_팀의_기본_한도에서도_늘어난다(teams):
     _, team, _ = teams
     number, chat, _ = hire(team, limit=None)
-    assert ask(chat).status_code == 409  # 한도가 없으면 신청할 것도 없다
     path = f"/teams/{team}/employee-limit"
     root.put(path, json={"default_user_limit_usd": 10})
     request = ask(chat).json()
@@ -220,3 +229,106 @@ def test_잘못된_신청은_받지_않는다(teams):
     assert ask(nobody).status_code == 401
     assert nobody.get(f"{MINE}?app=chat").status_code == 401
     assert nobody.get("/budget-requests").status_code == 401
+
+
+def turn(browser, request, kind="approve", app="chat"):
+    path = f"{MINE}/received/{request['id']}/{kind}?app={app}"
+    return browser.post(
+        path, json={"comment": "다음 달에"} if kind == "reject" else None
+    )
+
+
+def inbox(browser):
+    return browser.get(f"{MINE}/received?app=chat").json()
+
+
+def test_결재경로를_차례로_거친_뒤_예산_담당자가_승인한다(teams):
+    _, team, other = teams
+    number, chat, _ = hire(team)
+    first, checker, _ = hire(other)
+    last, signer, _ = hire(team)
+    _, _, lead = hire(team, role="org_manager")
+    path = [(first, "검토"), (last, "결재")]
+    request = ask(chat, path=path).json()
+    assert (request["title"], request["state"]) == ("번역 비용", "pending")
+    assert [s["status"] for s in request["steps"]] == ["pending", "waiting"]
+    # 차례가 아닌 사람과 담당자는 아직 처리할 수 없다
+    assert inbox(signer) == []
+    assert turn(signer, request).status_code == 409
+    assert turn(chat, request).status_code == 404
+    assert decide(lead, team, request).status_code == 409
+    assert decide(lead, team, request, "reject").status_code == 409
+    [mine] = inbox(checker)
+    assert (mine["my_kind"], mine["is_my_turn"], mine["is_final"]) == (
+        "검토",
+        True,
+        False,
+    )
+    assert (float(mine["now_limit_usd"]), float(mine["used_usd"])) == (10, 0)
+    evil = {"Sec-Fetch-Site": "cross-site"}
+    url = f"{MINE}/received/{request['id']}/approve?app=chat"
+    assert checker.post(url, headers=evil).status_code == 403
+    assert turn(checker, request).status_code == 200
+    assert turn(checker, request).status_code == 409
+    # 처리한 뒤에는 신청한 직원의 사용액을 보내지 않는다
+    assert inbox(checker)[0]["used_usd"] is None
+    done = turn(signer, request)
+    assert (done.status_code, done.json()["state"]) == (200, "review")
+    assert limit_of(number) == 10
+    [row] = lead.get("/budget-requests?status=pending").json()
+    assert (row["state"], row["is_solo"]) == ("review", False)
+    assert decide(lead, team, row).json()["state"] == "approved"
+    assert limit_of(number) == 15
+
+
+def test_결재자가_반려하면_거기서_끝난다(teams):
+    _, team, _ = teams
+    number, chat, _ = hire(team)
+    first, checker, _ = hire(team)
+    last, signer, _ = hire(team)
+    request = ask(chat, path=[(first, "검토"), (last, "전결")]).json()
+    assert turn(checker, request, "reject").json()["status"] == "rejected"
+    assert turn(signer, request).status_code == 409
+    assert decide(root, team, request).status_code == 409
+    [mine] = chat.get(f"{MINE}?app=chat").json()
+    assert (mine["comment"], mine["decided_by"]) == ("다음 달에", None)
+    assert [s["status"] for s in mine["steps"]] == ["rejected", "waiting"]
+    assert limit_of(number) == 10
+    assert ask(chat).status_code == 201  # 새로 신청할 수 있다
+
+
+def test_최종_결재자가_없으면_신청할_수_없다(teams):
+    _, team, _ = teams
+    number, chat, _ = hire(team)
+    other, _, _ = hire(team)
+    assert ask(chat, path=[]).status_code == 422
+    assert ask(chat, path=[(other, "검토")]).status_code == 422
+    assert ask(chat, path=[(number, "검토"), (other, "결재")]).status_code == 422
+    assert ask(chat, title=" ").status_code == 422
+    root.patch(f"/accounts/{other}", json={"is_active": False})
+    assert ask(chat, path=[(other, "결재")]).status_code == 409
+    assert chat.get(f"{MINE}?app=chat").json() == []  # 경로가 틀리면 신청도 남지 않는다
+
+
+def test_결재경로_없이_낸_옛_신청은_바로_담당자가_처리한다(teams):
+    _, team, _ = teams
+    number, chat, _ = hire(team)
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO budget_requests (account_id, team_id, amount_usd, reason)"
+            " VALUES (%s, %s, 5, '보고서')",
+            (number, team),
+        )
+    [mine] = chat.get(f"{MINE}?app=chat").json()
+    assert (mine["state"], mine["steps"], mine["title"]) == ("review", [], None)
+    assert decide(root, team, mine).status_code == 200
+
+
+def test_한도가_없던_직원은_승인한_금액이_새_한도가_된다(teams):
+    _, team, _ = teams
+    number, chat, _ = hire(team, limit=None)
+    request = ask(chat, "20").json()
+    assert decide(root, team, request, seen_limit_usd="0").status_code == 409
+    done = decide(root, team, request, approved_usd="15", seen_limit_usd=None)
+    assert done.status_code == 200, done.text
+    assert limit_of(number) == 15

@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { type ApprovalRow, nameOf } from './ApprovalTable'
+import { type ApprovalRow, KindTag, nameOf } from './ApprovalTable'
 
 /** 고른 신청을 보여 주고 확인받은 뒤 하나씩 승인한다. 안 된 것이 있어도 나머지는 계속한다 */
-export function BulkApproval({ rows, onClose, onCancel }: { rows: ApprovalRow[]; onClose: () => void; onCancel: () => void }) {
+export function BulkApproval({ rows, hasKinds, onClose, onCancel }: { rows: ApprovalRow[]; hasKinds: boolean; onClose: () => void; onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [done, setDone] = useState<number | null>(null) // 처리한 건수. 시작하기 전에는 null
   const [failed, setFailed] = useState<{ row: ApprovalRow; why: string }[]>([])
@@ -51,18 +51,19 @@ export function BulkApproval({ rows, onClose, onCancel }: { rows: ApprovalRow[];
           </ul>
         ) : (
           <ul className="bulk-list">
-              {rows.map((row) => (
-                <li key={row.key}>
-                  <span>
-                    <b>{row.name}</b> <span className="small muted">{row.team}</span> {nameOf(row)}
-                    <span className="small muted">
-                      {row.title && `${row.about} · `}
-                      {row.bulk!.note}
-                    </span>
+            {rows.map((row) => (
+              <li key={row.key}>
+                <span>
+                  {hasKinds && <KindTag kind={row.kind} />} <b>{row.name}</b> <span className="small muted">{row.team}</span> {nameOf(row)}
+                  <span className="small muted">
+                    {row.title && `${row.about} · `}
+                    {row.bulk!.note}
+                    {row.bulk!.warning && <b className="over"> · {row.bulk!.warning}</b>}
                   </span>
-                </li>
-              ))}
-            </ul>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
         <div className="actions">
           {isDone ? (

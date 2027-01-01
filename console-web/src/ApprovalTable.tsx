@@ -1,16 +1,20 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronsUpDown, ShieldAlert, Wallet, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
 import { dayOf } from './format'
-import { RecordFilters } from './RecordFilters'
+import { Choice, RecordFilters } from './RecordFilters'
 import { type PickedTeam, TeamButton } from './TeamPicker'
+
+export type Kind = 'exception' | 'budget'
+const KIND_NAME: Record<Kind, string> = { exception: '보안 예외', budget: '예산' }
 
 /** 신청 한 건이 표의 한 줄이다 */
 export type ApprovalRow = {
   key: string
+  kind: Kind
   /** 제목을 받기 전에 낸 신청이면 null */
   title: string | null
-  /** 신청한 검사 대상 */
+  /** 신청한 검사 대상이나 금액 */
   about: string
   reason: string
   name: string
@@ -31,11 +35,22 @@ export type Reviewer = { name: string; position?: string | null }
 export type Bulk = {
   /** 승인하면 어떻게 되는지. 예: 다음 차례 보안 관리자 */
   note: string
+  /** 승인하면 바로 생기는 문제 */
+  warning?: string
   approve: () => Promise<unknown>
 }
 
 /** 제목이 없는 신청은 무엇을 신청했는지로 부른다 */
 export const nameOf = ({ title, about }: ApprovalRow) => title ?? about
+
+export function KindTag({ kind }: { kind: Kind }) {
+  const Icon = kind === 'exception' ? ShieldAlert : Wallet
+  return (
+    <span className={`tag kind-tag ${kind}`}>
+      <Icon size={12} aria-hidden /> {KIND_NAME[kind]}
+    </span>
+  )
+}
 
 const PAGE_SIZE = 20
 
@@ -44,6 +59,7 @@ const byDate = (a: ApprovalRow, b: ApprovalRow) => Date.parse(a.at) - Date.parse
 const byState = byText((r) => r.state.replace(/^\d+일째 /, ''))
 /** 칸마다 오름차순으로 견주는 방법 */
 const ORDERS = {
+  kind: byText((r) => KIND_NAME[r.kind]),
   title: byText((r) => r.title ?? ''),
   about: byText((r) => r.about),
   name: byText((r) => r.name),
@@ -59,6 +75,7 @@ type Sort = { column: keyof typeof ORDERS; isDown: boolean }
 export function ApprovalTable({
   rows,
   dateName = '신청일',
+  hasKinds = false,
   hasName = true,
   hasMyKind = true,
   hasReviewer = false,
@@ -67,6 +84,8 @@ export function ApprovalTable({
 }: {
   rows: ApprovalRow[]
   dateName?: string
+  /** 여러 종류의 신청이 섞여 있다 */
+  hasKinds?: boolean
   hasName?: boolean
   hasMyKind?: boolean
   hasReviewer?: boolean
@@ -78,6 +97,7 @@ export function ApprovalTable({
   const [text, setText] = useState('')
   const [period, setPeriod] = useState({ start: '', end: '' }) // 찾을 기간. 한쪽만 고를 수도 있다
   const [team, setTeam] = useState<PickedTeam | null>(null) // 신청한 직원의 부서. null이면 전체
+  const [kind, setKind] = useState('') // 종류 이름. 빈 글자면 전체
   const [sort, setSort] = useState<Sort | null>(null)
   const [page, setPage] = useState(0)
   const [openKey, setOpenKey] = useState<string | null>(first ?? null)
@@ -88,7 +108,12 @@ export function ApprovalTable({
   const found = rows.filter((r) => {
     const day = dayOf(r.at)
     if (team && !team.names.includes(r.team ?? '')) return false
-    return (!period.start || day >= period.start) && (!period.end || day <= period.end) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? '', r.reviewer?.name ?? ''].some((value) => value.toLowerCase().includes(word))
+    if (kind && KIND_NAME[r.kind] !== kind) return false
+    return (
+      (!period.start || day >= period.start) &&
+      (!period.end || day <= period.end) &&
+      [r.title ?? '', r.about, r.reason, r.name, r.team ?? '', r.reviewer?.name ?? ''].some((value) => value.toLowerCase().includes(word))
+    )
   })
   const shown = sort ? found.toSorted((a, b) => ORDERS[sort.column](a, b) * (sort.isDown ? -1 : 1)) : found
   const lastPage = Math.max(Math.ceil(shown.length / PAGE_SIZE) - 1, 0)
@@ -106,6 +131,7 @@ export function ApprovalTable({
     setChecked(next)
   }
   const columns: { column: Sort['column']; name: string; isShown?: boolean }[] = [
+    { column: 'kind', name: '종류', isShown: hasKinds },
     { column: 'title', name: '제목' },
     { column: 'about', name: '내용' },
     { column: 'name', name: '신청자', isShown: hasName },
@@ -142,6 +168,17 @@ export function ApprovalTable({
             picked={team}
             onPick={(picked) => {
               setTeam(picked)
+              setPage(0)
+            }}
+          />
+        )}
+        {hasKinds && (
+          <Choice
+            name="종류"
+            value={kind}
+            options={Object.values(KIND_NAME)}
+            onPick={(next) => {
+              setKind(next)
               setPage(0)
             }}
           />
@@ -194,6 +231,11 @@ export function ApprovalTable({
                     />
                   </td>
                 )}
+                {hasKinds && (
+                  <td>
+                    <KindTag kind={r.kind} />
+                  </td>
+                )}
                 <th scope="row" className="title">
                   <button className="row-open one-line" onClick={() => setOpenKey(r.key)}>
                     {r.title ?? <span className="muted">제목 없음</span>}
@@ -234,18 +276,14 @@ export function ApprovalTable({
         </nav>
       )}
       {open && (
-        <DetailDialog
-          key={open.key}
-          title={open.title ?? '보안 예외 신청'}
-          badge={<StateBadge row={open} />}
-          onClose={() => setOpenKey(null)}
-        >
+        <DetailDialog key={open.key} title={open.title ?? `${KIND_NAME[open.kind]} 신청`} badge={<StateBadge row={open} />} onClose={() => setOpenKey(null)}>
           {open.detail}
         </DetailDialog>
       )}
       {approving && onBulkDone && (
         <BulkApproval
           rows={approving}
+          hasKinds={hasKinds}
           onClose={() => {
             setApproving(null)
             setChecked(new Set())

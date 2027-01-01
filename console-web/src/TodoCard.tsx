@@ -1,5 +1,5 @@
 import { APPROVAL_PAGE, type Inbox, waitingRows } from './ApprovalPage'
-import { nameOf } from './ApprovalTable'
+import { KindTag, nameOf } from './ApprovalTable'
 import { nearDay } from './format'
 import { type Loading, Waiting } from './load'
 import { pageLink } from './menu'
@@ -27,6 +27,7 @@ export function TodoCard({ inbox }: { inbox: Loading<Inbox> }) {
           {rows.slice(0, SHOWN).map((r) => (
             <li key={r.key}>
               <a href={pageLink(APPROVAL_PAGE, r.key)}>
+                <KindTag kind={r.kind} />
                 <b className="one-line">{nameOf(r)}</b>
                 <span>
                   {r.name} <span className="small muted">{r.team}</span>

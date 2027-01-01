@@ -25,7 +25,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `service_budget_months` | 서비스마다 한 달 동안 쓴 금액과 예약한 금액 | A-1 |
 | `account_budget_months` | 직원마다 한 달 동안 쓴 금액과 예약한 금액 | A-4 |
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
-| `budget_requests` | 직원이 자기 한도를 올려 달라고 낸 신청과 처리 결과. `00038`에서 추가해 그림에는 없음 | 예산 신청 |
+| `budget_requests` | 직원이 자기 한도를 올려 달라고 낸 신청(제목은 `00049`에서 추가)과 처리 결과. `00038`에서 추가해 그림에는 없음 | 예산 신청 |
+| `budget_request_steps` | 신청한 직원이 정한 결재자와 순서, 구분, 처리 결과. 칸은 `security_exception_steps`와 같음. `00049`에서 추가 | 예산 신청 |
 | `security_exceptions` | 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청과 결과(제목, 신청 기간, 허용 기간, 승인한 보안 관리자). `00046`에서 추가해 그림에는 없음 | 보안 예외 신청 |
 | `security_exception_items` | 신청마다 고른 검사 대상. 여러 개일 수 있음. `00046`에서 추가 | 보안 예외 신청 |
 | `security_exception_steps` | 신청한 직원이 정한 결재자와 순서, 구분(검토, 협조, 결재, 전결, 대결, 전대결, 공석), 처리 결과. `00046`에서 추가 | 보안 예외 신청 |
@@ -90,7 +91,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `budget_holds`의 한 줄은 답변 중인 요청 하나입니다. `id`는 요청 ID와 같고, 답변이 끝나면 지워지면서 `request_logs`에 기록됩니다.
 - `budget_months.held_usd`는 그 팀과 달의 `budget_holds`를 더한 값과 같습니다. 두 값은 항상 함께 바뀝니다. `service_budget_months.held_usd`도 서비스마다, `account_budget_months.held_usd`도 직원마다 똑같이 셉니다.
 - 직원 한도는 `login_accounts.monthly_limit_usd`이고, 비어 있으면 `teams.default_user_limit_usd`를 씁니다. 둘 다 비어 있으면 한도가 없습니다. 조금이라도 남아 있으면 요청을 시작하므로 마지막 요청은 한도를 조금 넘을 수 있습니다.
-- `budget_requests`에서 기다리는 신청(`pending`)은 한 사람에 하나입니다. 승인하면 `login_accounts.monthly_limit_usd`가 함께 바뀌고, 팀 예산은 그대로입니다. `team_id`는 처리한 때의 팀이고, 기다리는 동안에는 직원의 지금 팀을 맡은 사람이 처리합니다.
+- `budget_requests`에서 기다리는 신청(`pending`)은 한 사람에 하나입니다. 승인하면 `login_accounts.monthly_limit_usd`가 함께 바뀌고, 팀 예산은 그대로입니다. `team_id`는 처리한 때의 팀이고, 기다리는 동안에는 직원의 지금 팀을 맡은 사람이 처리합니다. 결재 중인 신청도 결재가 끝나 예산 담당자를 기다리는 신청도 `pending`이고, 처리하지 않은 단계가 `budget_request_steps`에 남아 있는지로 나눕니다. `00049` 전에 낸 신청은 단계가 없어 바로 예산 담당자가 처리합니다.
 - 장부의 줄은 항상 직원, 서비스, 팀 순서로 잠그고, 위 조직은 그 뒤에 아래에서 위로 잠급니다. 위 조직은 장부가 따로 없어 아래 팀들의 `budget_months`를 더해 확인합니다. 순서가 섞이면 요청끼리 서로 기다리다 멈춥니다.
 - 서버가 꺼져 6분 넘게 남은 예약은 최대 비용을 쓴 요청(`error_code`가 `server_stopped`)으로 기록합니다.
 

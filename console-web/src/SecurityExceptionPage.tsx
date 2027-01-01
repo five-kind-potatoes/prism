@@ -9,7 +9,7 @@ import { useSend } from './KeyPage'
 import { type Loading, useLoad, Waiting } from './load'
 import { can } from './login'
 import { stateOf } from './MyExceptionCard'
-import { Decision } from './ReceivedCard'
+import { ExceptionDecision } from './ReceivedCard'
 import { useToast } from './SecurityDialog'
 
 export const EXCEPTION_PAGE = '보안/보안 예외 승인'
@@ -101,13 +101,14 @@ export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
             const canApprove = r.is_requestable && !r.is_expired
             return {
               key: String(r.id),
+              kind: 'exception',
               title: r.title,
               about: itemNames(r),
               reason: r.reason,
               name: r.name,
               team: r.team,
               at: r.created_at,
-              reviewer: reviewerOf(r),
+              reviewer: reviewerOf(r, '보안 관리자'),
               state: (r.state === 'pending' ? stateOf(r) : r.state === 'review' && !canApprove ? '반려만 가능' : LABEL[r.state]) + (r.is_solo ? ' · 1인 결재' : ''),
               stateStyle: r.state === 'review' && !canApprove ? 'warn' : STYLE[r.state],
               detail: (
@@ -145,7 +146,7 @@ function Detail({ request: r, onDecide, onStop }: { request: SecurityException; 
   return (
     <>
       <ExceptionDetail request={r} drafter={r.name} place={[r.team, r.employee_no].filter(Boolean).join(' · ')} />
-      {r.state === 'review' && can('security.edit') && <Decision request={r} isAdmin onDone={onDecide} />}
+      {r.state === 'review' && can('security.edit') && <ExceptionDecision request={r} isAdmin onDone={onDecide} />}
       {(r.state === 'active' || r.state === 'scheduled') && can('security.edit') && (
         <div className="paper-actions">
           <button onClick={() => setIsStopping(true)}>예외 종료</button>
