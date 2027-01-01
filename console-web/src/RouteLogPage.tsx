@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { consoleApi, type RouteFactors, type RouteKind, type RouteLog, type RouteSearch } from './consoleApi'
-import { addDays, shortTime, today } from './format'
+import { addDays, today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { REQUEST_PAGE } from './RecentRequests'
+import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { type Column, PagedTable, type Sort } from './SortTable'
+import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const ROUTE_LOG_PAGE = '모델 라우팅/라우팅 기록'
 
@@ -69,55 +71,59 @@ export function Factors({ factors }: { factors: RouteFactors | null }) {
 }
 
 const COLUMNS: (Column<RouteLog> & { sort: RouteSearch['sort'] })[] = [
-  { name: '시각', sort: 'at', value: (r) => r.at, show: (r) => shortTime(r.at) },
+  { ...personColumn<RouteLog>((r) => r.person), sort: 'person' },
+  { ...teamColumn<RouteLog>((r) => r.place), sort: 'place' },
   {
     name: '서비스',
     sort: 'service',
     value: (r) => r.service,
     show: (r) => (
       <span className="two-lines">
-        {r.service}
+        <b>{r.service}</b>
         {r.task_name && <span className="small muted"> · {r.task_name}</span>}
       </span>
     ),
   },
   {
     name: '보낸 곳',
+    size: 'c-alias',
     sort: 'alias',
     value: (r) => r.alias,
     show: (r) => (
       <>
-        <b>{tierOf(r.alias)}</b>
+        {tierOf(r.alias)}
         {r.picked_alias && r.picked_alias !== r.alias && <div className="small muted">라우터 선택: {tierOf(r.picked_alias)}</div>}
       </>
     ),
   },
   {
     name: '판단',
+    size: 'c-judge',
     sort: 'kind',
     value: (r) => r.kind,
     show: (r) => (
       <>
-        <span className={r.kind === 'failed' ? 'over' : undefined}>{r.kind === 'unsure' ? '애매함' : routeReason(r.reason)}</span>
+        {r.kind === 'failed' ? <State tone="bad">{routeReason(r.reason)}</State> : r.kind === 'unsure' ? <State tone="warn">애매함</State> : routeReason(r.reason)}
         {(r.kind === 'clear' || r.kind === 'unsure') && <Factors factors={r.factors} />}
       </>
     ),
   },
   // 규칙으로 보낸 요청의 점수는 결과에 쓰이지 않았으므로 보이지 않는다
-  { name: '점수', sort: 'score', value: (r) => r.score, show: (r) => (r.kind === 'clear' || r.kind === 'unsure' ? <ScoreBar score={r.score} threshold={r.threshold} /> : null) ?? <span className="muted">-</span> },
-  { name: '판단 시간', sort: 'took', value: (r) => r.took_ms, show: (r) => (r.took_ms === null ? <span className="muted">-</span> : `${r.took_ms}ms`) },
+  { name: '점수', size: 'c-score', sort: 'score', value: (r) => r.score, show: (r) => (r.kind === 'clear' || r.kind === 'unsure' ? <ScoreBar score={r.score} threshold={r.threshold} /> : null) ?? <Nothing /> },
+  { name: '판단 시간', size: 'c-took', sort: 'took', value: (r) => r.took_ms, show: (r) => (r.took_ms === null ? <Nothing /> : `${r.took_ms}ms`) },
+  { ...timeColumn<RouteLog>((r) => r.at), sort: 'at' },
 ]
 const NEWEST: Sort = { name: '시각', isDown: true }
-type State = { query: string; tier: string; kind: string; period: { start: string; end: string }; sort: Sort; page: number }
+type SearchState = { query: string; place: PickedTeam | null; tier: string; kind: string; period: { start: string; end: string }; sort: Sort; page: number }
 /** 마지막으로 찾은 조건. 요청 상세를 보고 돌아와도 그대로 보인다 */
-let last: State | undefined
+let last: SearchState | undefined
 
 /** prism-auto 요청마다 라우터가 어디로, 왜 보냈는지 보여준다. 줄을 누르면 그 요청의 상세로 간다 */
 export function RouteLogPage() {
-  const [state, setState] = useState<State>(last ?? { query: '', tier: '', kind: '', period: { start: addDays(today(), -6), end: today() }, sort: NEWEST, page: 0 })
+  const [state, setState] = useState<SearchState>(last ?? { query: '', place: null, tier: '', kind: '', period: { start: addDays(today(), -6), end: today() }, sort: NEWEST, page: 0 })
   const [query, setQuery] = useState(state.query) // 적는 중인 글자. 잠깐 멈추면 찾는다
   const [rowCount, listRef] = useRowsThatFit()
-  const change = (next: Partial<State>) => setState((before) => ({ ...before, page: 0, ...next }))
+  const change = (next: Partial<SearchState>) => setState((before) => ({ ...before, page: 0, ...next }))
   useEffect(() => {
     last = state
   }, [state])
@@ -126,9 +132,10 @@ export function RouteLogPage() {
     const timer = setTimeout(() => change({ query }), 300)
     return () => clearTimeout(timer)
   }, [query, state.query])
-  const { tier, kind, period, sort, page } = state
+  const { place, tier, kind, period, sort, page } = state
   const search: RouteSearch = {
     query: state.query,
+    place: place?.names ?? [],
     alias: TIERS.find(({ name }) => name === tier)?.alias ?? '',
     kind: Object.entries(KINDS).find(([, name]) => name === kind)?.[0] ?? '',
     ...period,
@@ -180,6 +187,7 @@ export function RouteLogPage() {
         </dl>
       )}
       <RecordFilters name="라우팅 기록" hint="서비스, 직원, 업무, 모델, 요청 ID" query={query} onQuery={setQuery} period={period} onPeriod={(next) => change({ period: next })}>
+        <TeamButton picked={place} onPick={(next) => change({ place: next })} />
         <Choice name="보낸 곳" value={tier} options={TIERS.map(({ name }) => name)} onPick={(next) => change({ tier: next })} />
         <Choice name="판단" value={kind} options={Object.values(KINDS)} onPick={(next) => change({ kind: next })} />
       </RecordFilters>

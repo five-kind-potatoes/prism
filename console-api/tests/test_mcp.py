@@ -227,6 +227,9 @@ def test_에이전트_작업_run_id로_LLM과_MCP_로그를_하나로_조회한�
     assert found[0]["mcp_calls"] == 2
     assert found[0]["blocked_calls"] == 1
     assert found[0]["masked_calls"] == 1
+    assert found[0]["place"]
+    logs = client.get("/mcp/logs", params={"run_id": run_id, "limit": 2000}).json()
+    assert [log["place"] for log in logs] == [found[0]["place"]] * 2
 
     detail = client.get(f"/mcp/runs/{run_id}")
     assert detail.status_code == 200

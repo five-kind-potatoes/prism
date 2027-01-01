@@ -125,3 +125,12 @@ def test_lists_route_logs(routed):
     by_score = [log["score"] for log in find(sort="score", is_down=False)["logs"]]
     assert by_score == [0.58, 0.9, 0.9, None, None]
     assert find(start="2000-01-01", end="2000-01-02")["total"] == 0
+
+    place = page["logs"][0]["place"]
+    assert {log["place"] for log in page["logs"]} == {place}
+    assert find(place=place)["total"] == 5
+    assert find(place=["없는 부서", place])["total"] == 5
+    assert find(place="없는 부서")["total"] == 0
+    assert find(query=place)["total"] == 5
+    for sort in ("place", "person"):
+        assert find(sort=sort)["total"] == 5

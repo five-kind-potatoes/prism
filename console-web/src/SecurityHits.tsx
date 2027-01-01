@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { consoleApi, type GuardHit, type GuardSource, type HitFilter } from './consoleApi'
-import { shortTime, today } from './format'
+import { today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
+import { personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { type Column, SortTable } from './SortTable'
 import { TeamButton } from './TeamPicker'
@@ -22,13 +23,13 @@ const kindsOf = (hit: GuardHit) => [listOf(hit.personal_info), hit.logged_info &
 const whereOf = (hit: GuardHit) => hit.tool ?? hit.service
 
 const COLUMNS: Column<GuardHit>[] = [
-  { name: '구분', value: (h) => SOURCES[h.source], show: (h) => SOURCES[h.source] },
-  { name: '직원', value: (h) => h.employee ?? h.user_id, show: (h) => h.employee ?? h.user_id ?? <span className="muted">미입력</span> },
-  { name: '부서', value: (h) => h.team, show: (h) => h.team },
-  { name: '서비스·도구', value: whereOf, show: (h) => <b className="two-lines">{whereOf(h)}</b> },
-  { name: '처리', value: resultOf, show: (h) => <span className={h.is_blocked ? 'over' : undefined}>{resultOf(h)}</span> },
+  { name: '구분', size: 'c-kind', value: (h) => SOURCES[h.source], show: (h) => SOURCES[h.source] },
+  personColumn((h) => h.employee ?? h.user_id),
+  teamColumn((h) => h.team),
+  { name: '서비스·도구', size: 'c-where', value: whereOf, show: (h) => <b className="two-lines">{whereOf(h)}</b> },
   { name: '종류', value: kindsOf, show: (h) => <span className="two-lines">{kindsOf(h)}</span> },
-  { name: '시각', value: (h) => Date.parse(h.at), show: (h) => shortTime(h.at) },
+  { name: '결과', size: 'c-result', value: resultOf, show: (h) => <State tone={h.is_blocked ? 'bad' : h.personal_info ? 'masked' : 'plain'}>{resultOf(h)}</State> },
+  timeColumn((h) => h.at),
 ]
 /** 서버가 한 번에 셀 수 있는 날짜 수. stats.py의 MAX_DAYS와 같아야 한다 */
 const MAX_DAYS = 92
@@ -75,7 +76,7 @@ export function HitList({ section }: { section: string }) {
       >
         <TeamButton picked={team ? { name: team.split('\n')[0], names: team.split('\n') } : null} onPick={(next) => change({ team: next?.names.join('\n') ?? '' })} />
         <Choice name="구분" value={source && SOURCES[source]} options={[SOURCES.question, SOURCES.mcp]} onPick={(next) => change({ source: next === SOURCES.mcp ? 'mcp' : next ? 'question' : '' })} />
-        <select aria-label="처리" value={result} onChange={(event) => change({ result: event.target.value as HitFilter['result'] })}>
+        <select aria-label="결과" value={result} onChange={(event) => change({ result: event.target.value as HitFilter['result'] })}>
           {Object.entries(RESULTS).map(([value, name]) => (
             <option key={value} value={value}>
               {name}
@@ -89,7 +90,7 @@ export function HitList({ section }: { section: string }) {
       <div ref={listRef} className="action-list by-hit">
         {shown && shown.length > 0 && (
           <SortTable
-            key={`${search}|${word}`}
+            search={`${search}|${word}`}
             rows={shown}
             columns={COLUMNS}
             first="시각"
