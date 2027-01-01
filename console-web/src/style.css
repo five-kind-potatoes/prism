@@ -937,6 +937,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .file-drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .action-filters { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.action-filters > select { flex: none; width: 160px; }
 /* 여러 칸을 한 칸처럼 묶은 것. 안의 칸에 들어가면 묶음에 테두리를 두른다 */
 .action-search, .period-field { display: flex; align-items: center; height: 40px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); }
 .action-search:focus-within, .period-field:has(input:focus) { outline: 2px solid var(--blue); outline-offset: 1px; }
@@ -944,11 +945,6 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .action-search { flex: 1; min-width: 200px; }
 .action-search svg { flex: none; margin-left: 12px; color: var(--muted); }
 .action-search input { flex: 1; min-width: 0; padding: 0 12px 0 8px; }
-.action-kinds { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px -12px; }
-.action-kinds button { height: 32px; border-color: transparent; background: none; color: var(--muted); }
-.action-kinds button:hover { background: var(--ground); }
-.action-kinds button[aria-pressed='true'] { background: var(--selected); color: var(--text); font-weight: var(--strong); }
-.action-kinds .small { margin-left: 4px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .action-kind { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .action-list tbody th { font-weight: 400; }
 .action-list .usage-table { margin-top: 0; }
@@ -988,6 +984,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .table-pages { gap: 0; }
   .table-pages > * { min-width: 34px; padding: 0 4px; }
   .action-filters { flex-wrap: wrap; }
+  .action-filters > select { width: 100%; }
   .action-search { flex-basis: 100%; }
   .period { flex: 1 0 100%; }
   .period-field input { flex: 1; }
@@ -997,7 +994,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 @media (min-width: 761px) {
   .action-list td:last-child { white-space: nowrap; }
   /* 스크롤하지 않고 들어가는 만큼만 보인다(ActionPage의 ROW, REST). 너비와 높이를 고정해 쪽을 넘겨도 칸과 틀이 움직이지 않는다 */
-  .action-list { display: flex; flex-direction: column; height: max(312px, calc(100dvh - 320px)); }
+  .action-list { display: flex; flex-direction: column; height: max(312px, calc(100dvh - 274px)); }
   .action-list .usage-table { table-layout: fixed; }
   .action-list .usage-table tbody :is(th, td) { height: 52px; padding-block: 0; }
   .action-list thead th:nth-child(1) { width: 104px; }
@@ -1010,12 +1007,20 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-list .two-lines { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-list .table-pages { margin-top: auto; }
 }
+@media (min-width: 761px) and (max-width: 960px) {
+  .action-filters { flex-wrap: wrap; }
+  .action-search { order: -1; flex-basis: 100%; }
+  .action-list { height: max(312px, calc(100dvh - 322px)); }
+}
 /* 창이 좁으면 옆으로 밀지 않고 덜 중요한 칸부터 뺀다. 뺀 내용은 줄을 누르면 보인다 */
-@media (min-width: 761px) and (max-width: 1160px) {
+@media (min-width: 761px) and (max-width: 1360px) {
   .action-list :is(th, td):nth-child(5) { display: none; }
 }
-@media (min-width: 761px) and (max-width: 960px) {
+@media (min-width: 761px) and (max-width: 1040px) {
   .action-list :is(th, td):is(:nth-child(2), :nth-child(6)) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 860px) {
+  .action-list :is(th, td):nth-child(1) { display: none; }
 }
 
 /* 정책관리 */
