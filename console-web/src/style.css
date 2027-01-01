@@ -1653,7 +1653,14 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .security-tables > section { display: flex; flex-direction: column; min-height: 0; }
   .security-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 4px; }
   .security-scroll .usage-table :is(th, td) { padding-block: 8px; }
-  .security-home { grid-template-rows: minmax(0, 1fr) auto fit-content(45%); height: calc(100dvh - 136px); } /* 키가 적으면 남는 높이를 처리할 일에 준다 */
+}
+/* 건수가 달라져도 칸의 크기는 그대로다. 키 칸은 세 줄 반이 보이는 높이이고, 남는 높이는 처리할 일에 준다.
+   창이 낮으면 줄이지 않고 페이지를 스크롤한다 */
+@media (min-width: 1001px) {
+  .security-home { grid-template-rows: minmax(0, 1fr) auto 304px; height: max(664px, calc(100dvh - 136px)); }
+  .security-home .security-scroll { flex: 1; min-height: 0; max-height: none; margin-top: 4px; }
+  .security-home .security-scroll .usage-table :is(th, td) { padding-block: 8px; }
+  .security-home .security-bar { min-height: 24px; } /* 0건이라 막대가 없을 때도 자리를 둔다 */
   .security-home .card { padding: 16px 24px; }
   .security-home .security { grid-template-rows: minmax(0, 1fr); min-height: 0; }
   .security-home .security-task { padding-block: 10px; }
