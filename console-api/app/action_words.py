@@ -397,7 +397,8 @@ class Words:
         }
 
     def _name(self, kind: str, key: int) -> str:
-        return self.names.get((kind, key)) or f"{key}번(지금 없음)"
+        gone = f"{GONE_KINDS.get(kind, KINDS[kind])} {key}번(지금 없음)"
+        return self.names.get((kind, key)) or gone
 
     def target(self, action: dict) -> tuple[str, str] | None:
         """무엇에 한 일인지 (종류, 이름). 기록에서 알 수 없으면 None이다."""

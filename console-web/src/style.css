@@ -936,13 +936,14 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .file-drop.dragging { border-color: var(--blue); }
 .file-drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.action-list { max-height: max(320px, calc(100dvh - 320px)); margin: 0 -12px 0; padding-inline: 12px; overflow-y: auto; }
-.action-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.action-filters button.link { height: 36px; padding: 0 8px; color: var(--muted); text-decoration: none; }
-.action-filters button.link:hover { color: var(--text); }
-.action-search { position: relative; width: 240px; }
-.action-search svg { position: absolute; top: 10px; left: 12px; color: var(--muted); pointer-events: none; }
-.action-search input { width: 100%; height: 36px; padding-left: 36px; }
+.action-filters { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+/* 여러 칸을 한 칸처럼 묶은 것. 안의 칸에 들어가면 묶음에 테두리를 두른다 */
+.action-search, .period-field { display: flex; align-items: center; height: 40px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); }
+.action-search:focus-within, .period-field:has(input:focus) { outline: 2px solid var(--blue); outline-offset: 1px; }
+.action-search input, .period-field input { height: 100%; border: 0; background: none; outline: none; }
+.action-search { flex: 1; min-width: 200px; }
+.action-search svg { flex: none; margin-left: 12px; color: var(--muted); }
+.action-search input { flex: 1; min-width: 0; padding: 0 12px 0 8px; }
 .action-kinds { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px -12px; }
 .action-kinds button { height: 32px; border-color: transparent; background: none; color: var(--muted); }
 .action-kinds button:hover { background: var(--ground); }
@@ -952,44 +953,53 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .action-list tbody th { font-weight: 400; }
 .action-list .usage-table { margin-top: 0; }
 /* 기간을 고르는 칸과 달력 */
-.period { position: relative; }
-.period-button { display: flex; align-items: center; gap: 8px; width: 248px; height: 36px; padding: 0 12px; border-color: var(--field); background: var(--surface); font-weight: 400; font-variant-numeric: tabular-nums; }
-.period-button span { flex: 1; text-align: left; white-space: nowrap; }
-.period-button svg { flex: none; color: var(--muted); }
+.period { position: relative; flex: none; }
+.period-field { padding-left: 4px; }
+.period-field input { width: 96px; padding: 0 4px; font-variant-numeric: tabular-nums; text-align: center; }
+.period-field input[aria-invalid='true'] { color: var(--red); }
+.period-field > span { color: var(--muted); }
+.period-field button.icon { height: 38px; }
 .period-panel { position: absolute; top: calc(100% + 4px); right: 0; z-index: 1; display: flex; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.16); }
 .period-quick { display: grid; align-content: start; gap: 4px; width: 120px; padding: 12px 8px; border-right: 1px solid var(--line); }
 .period-quick button { justify-content: flex-start; height: 32px; border-color: transparent; background: none; font-weight: 400; }
 .period-quick button:hover { background: var(--ground); }
 .period-quick button[aria-pressed='true'] { background: var(--selected); font-weight: var(--strong); }
-.period-month { padding: 12px; }
+.period-month { width: 296px; padding: 12px; }
 .period-month .row { margin-bottom: 8px; }
 .period-month button.icon { width: 32px; height: 32px; }
-.period-days { display: grid; grid-template-columns: repeat(7, 36px); row-gap: 2px; text-align: center; }
+.period-days { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; text-align: center; }
 .period-days > span { padding-block: 4px; }
-.period-days button { width: 36px; height: 32px; padding: 0; border-color: transparent; border-radius: 0; background: none; font-weight: 400; font-variant-numeric: tabular-nums; }
+.period-days button { width: 100%; height: 32px; padding: 0; border-color: transparent; border-radius: 0; background: none; font-weight: 400; font-variant-numeric: tabular-nums; }
 .period-days button:hover:enabled:not(.edge) { border-radius: 8px; background: var(--ground); }
 .period-days button.between { background: var(--selected); }
 .period-days button.edge { border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 .period-days button.today:not(.edge) { color: var(--blue-dark); font-weight: var(--strong); }
 .period-month p { margin-top: 8px; }
-.table-pages span { min-width: 64px; text-align: center; }
-.table-pages { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 12px; background: var(--surface); }
+.table-pages { display: flex; align-items: center; justify-content: center; gap: 4px; padding-top: 16px; }
+.table-pages > * { min-width: 36px; height: 36px; padding: 0 8px; border-color: transparent; background: none; color: var(--muted); font-weight: 400; line-height: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.table-pages button { line-height: 1; }
+.table-pages button:hover:enabled { background: var(--ground); }
+.table-pages button[aria-current] { background: var(--selected); color: var(--text); font-weight: var(--strong); }
 .action-list .usage-table :is(th, td) { text-align: left; }
 .action-list tbody :is(th, td) { overflow-wrap: anywhere; }
 .action-facts { margin-top: 16px; }
 .action-raw { max-height: 240px; margin: 8px 0 0; padding: 12px 16px; border-radius: 8px; background: var(--ground); font-size: var(--size-s); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
 @media (max-width: 760px) {
-  .action-filters, .action-search, .period, .period-button { width: 100%; }
-  .action-filters button.link { order: 1; }
+  .table-pages { gap: 0; }
+  .table-pages > * { min-width: 34px; padding: 0 4px; }
+  .action-filters { flex-wrap: wrap; }
+  .action-search { flex-basis: 100%; }
+  .period { flex: 1 0 100%; }
+  .period-field input { flex: 1; }
   .period-panel { right: auto; left: 0; flex-direction: column; }
-  .period-quick { display: flex; flex-wrap: wrap; width: 276px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .period-quick { display: flex; flex-wrap: wrap; width: 296px; border-right: 0; border-bottom: 1px solid var(--line); }
 }
 @media (min-width: 761px) {
-  .action-list thead th { position: sticky; top: 0; background: var(--surface); }
   .action-list td:last-child { white-space: nowrap; }
-  /* 쪽을 넘기거나 검색해도 칸과 틀이 움직이지 않게 너비와 높이를 고정한다 */
-  .action-list { display: flex; flex-direction: column; height: max(320px, calc(100dvh - 320px)); scrollbar-gutter: stable; }
-  .action-list .usage-table { table-layout: fixed; min-width: 920px; }
+  /* 스크롤하지 않고 들어가는 만큼만 보인다(ActionPage의 ROW, REST). 너비와 높이를 고정해 쪽을 넘겨도 칸과 틀이 움직이지 않는다 */
+  .action-list { display: flex; flex-direction: column; height: max(312px, calc(100dvh - 320px)); }
+  .action-list .usage-table { table-layout: fixed; }
+  .action-list .usage-table tbody :is(th, td) { height: 52px; padding-block: 0; }
   .action-list thead th:nth-child(1) { width: 104px; }
   .action-list thead th:nth-child(2) { width: 80px; }
   .action-list thead th:nth-child(3) { width: 160px; }
@@ -999,6 +1009,13 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   /* 두 줄까지만 보이고 나머지는 눌러서 본다 */
   .action-list .two-lines { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-list .table-pages { margin-top: auto; }
+}
+/* 창이 좁으면 옆으로 밀지 않고 덜 중요한 칸부터 뺀다. 뺀 내용은 줄을 누르면 보인다 */
+@media (min-width: 761px) and (max-width: 1160px) {
+  .action-list :is(th, td):nth-child(5) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 960px) {
+  .action-list :is(th, td):is(:nth-child(2), :nth-child(6)) { display: none; }
 }
 
 /* 정책관리 */
