@@ -1,4 +1,4 @@
-"""보안통계. 가드레일에 걸린 질문을 날짜, 종류, 팀별로 센다."""
+"""보안통계. 가드레일에 걸린 질문과 MCP 호출을 날짜, 종류, 팀별로 센다."""
 
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from app import gateway
 from app.auth import require_admin
 from app.db import connect
+from app.guard_logs import GUARD_LOGS, Source
 from app.guardrails import LOG_NAMES, NEED_PII
 from app.stats import count_days
 
@@ -20,7 +21,7 @@ router = APIRouter(
 
 
 class GuardSum(BaseModel):
-    """걸린 질문의 수. 세는 방법은 stats.py와 같다."""
+    """걸린 질문과 MCP 호출의 수. 세는 방법은 stats.py와 같다."""
 
     requests: int = 0  # 걸리지 않은 것까지 모두
     blocked: int = 0
@@ -67,14 +68,16 @@ class SecurityStats(BaseModel):
 
 
 class GuardHit(BaseModel):
-    """걸린 질문 하나. 질문 원문은 저장하지 않으므로 없다."""
+    """걸린 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다."""
 
     id: UUID
+    source: Source
     at: datetime
     user_id: str | None
     employee: str | None  # 직원 명단에 없으면 비어 있다
     team: str
     service: str
+    tool: str | None  # MCP에서 부른 도구. 질문이면 비어 있다
     is_blocked: bool
     personal_info: dict[str, int] | None  # 막거나 가린 값의 종류와 개수
     logged_info: dict[str, int] | None  # 기록만 한 값의 종류와 개수
@@ -89,21 +92,18 @@ MAX_HITS = 300
 
 # 팀은 직원의 소속 팀이다. 여러 팀이 함께 쓰는 서비스가 있어 돈을 낸 팀으로는 알 수 없다.
 # 직원을 모르면 돈을 낸 팀으로 센다
-LOGS = """
+LOGS = f"""
     WITH logs AS MATERIALIZED (
-        SELECT r.id, r.created_at, r.api_key_id, r.user_id, a.name AS employee,
-               day, day >= %(start)s::date AS is_current, t.name AS team,
-               r.personal_info, r.logged_info,
-               r.error_code IS NOT DISTINCT FROM 'personal_info_blocked' AS is_blocked,
-               r.personal_info IS NOT NULL
-                   AND r.error_code IS DISTINCT FROM 'personal_info_blocked' AS is_masked
-        FROM request_logs r
+        SELECT r.*, a.name AS employee, t.name AS team,
+               day, day >= %(start)s::date AS is_current
+        FROM {GUARD_LOGS} r
         LEFT JOIN login_accounts a ON a.employee_no = lower(NULLIF(r.user_id, ''))
         JOIN teams t ON t.id = COALESCE(a.team_id, r.team_id)
         CROSS JOIN LATERAL (
             SELECT (r.created_at AT TIME ZONE 'Asia/Seoul')::date AS day) d
         WHERE r.created_at >= %(before)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
           AND r.created_at < %(until)s::date::timestamp AT TIME ZONE 'Asia/Seoul'
+          AND (%(source)s::text IS NULL OR r.source = %(source)s)
     )
 """
 SUMS = """
@@ -132,8 +132,14 @@ JUDGED = """
 
 
 @router.get("/security", summary="기간별 보안 통계")
-def get_security_stats(start: date, end: date) -> SecurityStats:
-    """start부터 end까지(그날도 포함, 한국 시간) 가드레일에 걸린 질문을 센다."""
+def get_security_stats(
+    start: date, end: date, source: Source | None = None
+) -> SecurityStats:
+    """start부터 end까지(그날도 포함, 한국 시간) 가드레일에 걸린 것을 센다.
+
+    source로 질문이나 MCP 하나만 셀 수 있다. 오탐 판단은 한 사람의 하루치를 묶어서 하므로
+    하나만 세면 넣지 않는다.
+    """
     days = count_days(start, end)
     if start.toordinal() <= days:
         raise HTTPException(422, "날짜를 확인해 주세요")
@@ -141,6 +147,7 @@ def get_security_stats(start: date, end: date) -> SecurityStats:
         "before": start - timedelta(days=days),
         "start": start,
         "until": end + timedelta(days=1),
+        "source": source,
     }
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(f"{LOGS} SELECT day, {SUMS} FROM logs GROUP BY day", period)
@@ -187,9 +194,13 @@ def get_security_stats(start: date, end: date) -> SecurityStats:
         for row in cur:
             name = LOG_NAMES.get(row["built_in"], row["name"])
             kind = kinds.setdefault(name, Kind(name=name))
-            is_off = row["built_in"] in NEED_PII and not gateway.PII_URL
+            # 이름, 주소, 기밀을 찾는 서버는 아직 질문에만 쓴다
+            is_off = row["built_in"] in NEED_PII and (
+                source == "mcp" or not gateway.PII_URL
+            )
             kind.is_checked |= row["is_checked"] and not is_off
-        cur.execute(JUDGED, period)
+        if source is None:
+            cur.execute(JUDGED, period)
         judged = cur.fetchall()
 
     def total(is_current: bool) -> PeriodSum:
@@ -218,15 +229,16 @@ def get_security_stats(start: date, end: date) -> SecurityStats:
     )
 
 
-@router.get("/security/requests", summary="가드레일에 걸린 질문 목록")
+@router.get("/security/requests", summary="가드레일에 걸린 질문과 MCP 호출 목록")
 def list_hits(
     start: date,
     end: date,
     result: Literal["found", "blocked", "masked", "logged"] = "found",
     kind: Annotated[str | None, Query(max_length=100)] = None,
     team: Annotated[str | None, Query(max_length=200)] = None,
+    source: Source | None = None,
 ) -> GuardHits:
-    """보안통계의 숫자를 이루는 질문. 세는 방법이 같아 total이 통계의 숫자와 맞는다.
+    """보안통계의 숫자를 이루는 질문과 MCP 호출. 세는 방법이 같아 total이 통계의 숫자와 맞는다.
 
     found는 막거나 가린 질문이다. logged는 기록만 한 값이 있는 질문이고, 막거나 가린
     질문일 수도 있다.
@@ -263,6 +275,7 @@ def list_hits(
                 "result": result,
                 "kind": kind,
                 "team": team,
+                "source": source,
                 "limit": MAX_HITS,
             },
         )

@@ -1050,7 +1050,7 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-link a:hover { background: var(--ground); }
 .security-link svg { color: var(--muted); }
 .security-week .security-link { margin-bottom: 8px; }
-.security-week ul { display: flex; gap: 16px; margin: 0 -8px; padding: 0; list-style: none; }
+.security-week ul { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0 -8px; padding: 0; list-style: none; }
 .card.security-week li a { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; color: var(--muted); text-decoration: none; }
 .security-week li a:hover { background: var(--ground); }
 .security-week li a::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
@@ -1339,7 +1339,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-scroll thead { position: sticky; top: 0; background: var(--surface); }
 /* AI 사용 기록에서 보안통계의 조건으로 거른 목록 */
 .hit-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
-.hit-filters select { width: 160px; height: 36px; }
+.hit-filters select { width: 140px; height: 36px; }
 .hit-list .usage-table :is(th, td) { text-align: left; }
 .hit-list tbody th { font-weight: 400; white-space: nowrap; }
 /* 화면이 충분히 크면 왼쪽 메뉴와 밑단을 맞춰 한 화면에 담고, 표는 안에서 스크롤한다 */

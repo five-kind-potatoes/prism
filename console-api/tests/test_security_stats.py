@@ -35,6 +35,21 @@ LOGS = [
     ("2019-02-27 23:59", "stat-1", BLOCKED, {"카드번호": 1}, None),  # 그 전날
     ("2019-03-04 00:00", "stat-1", BLOCKED, {"카드번호": 1}, None),  # 다음 날
 ]
+# 한국 시간, 상태, 오류, 막거나 가린 값. 2018년이라 위의 질문과 섞이지 않는다
+MCP_LOGS = [
+    (
+        "2018-03-02 00:00",
+        "blocked_guardrail",
+        "input_personal_info_blocked",
+        "카드번호",
+    ),
+    ("2018-03-02 01:00", "blocked_guardrail", "output_personal_info_blocked", "이메일"),
+    ("2018-03-02 02:00", "ok", None, "이메일"),
+    ("2018-03-02 03:00", "ok", None, None),
+    # 찾은 값 없이 막은 것은 걸린 것이 아니다
+    ("2018-03-02 04:00", "blocked_permission", "tool_not_allowed", None),
+    ("2018-03-02 05:00", "blocked_guardrail", "privacy_check_unavailable", None),
+]
 # 일, 판단한 데까지의 시각, 판단, 막은 종류
 REVIEWS = [
     ("a", "2019-03-02 09:00", "개인정보 맞음", ["카드번호"]),
@@ -81,6 +96,34 @@ def teams():
                     time,
                 ),
             )
+        for time, status, error, kind in MCP_LOGS:
+            conn.execute(
+                """
+                INSERT INTO mcp_call_logs (id, team_id, api_key_id, user_id, server_name,
+                    tool_name, status, error_code, personal_info, created_at)
+                VALUES (%s, %s, %s, 'stat-1', 'github', 'get_issue', %s, %s, %s,
+                    %s::timestamp AT TIME ZONE 'Asia/Seoul')
+                """,
+                (
+                    uuid.uuid4(),
+                    payer["id"],
+                    key,
+                    status,
+                    error,
+                    kind and json.dumps({kind: 1}),
+                    time,
+                ),
+            )
+        # 질문과 MCP가 함께 있는 날
+        conn.execute(
+            """
+            INSERT INTO request_logs (id, team_id, api_key_id, model_alias, is_streaming,
+                status_code, user_id, latency_ms, personal_info, created_at)
+            VALUES (%s, %s, %s, 'a', false, 200, 'stat-1', 5, '{"이메일": 1}',
+                '2018-03-02 06:00+09')
+            """,
+            (uuid.uuid4(), payer["id"], key),
+        )
         for task, until, result, kinds in REVIEWS:
             conn.execute(
                 """
@@ -100,7 +143,7 @@ def teams():
         conn.execute(
             "DELETE FROM security_reviews WHERE task_id LIKE 'info:stat-test:%'"
         )
-        for table in ("request_logs", "api_keys", "services"):
+        for table in ("request_logs", "mcp_call_logs", "api_keys", "services"):
             conn.execute(f"DELETE FROM {table} WHERE team_id = ANY(%s)", (ids,))
         conn.execute("DELETE FROM login_accounts WHERE employee_no = 'stat-1'")
         conn.execute("DELETE FROM teams WHERE id = ANY(%s)", (ids,))
@@ -177,6 +220,62 @@ def test_걸린_질문을_골라_본다(teams, picked, times):
             teams[1],
             "챗봇",
         )
+
+
+@pytest.mark.parametrize(
+    ("source", "sums", "tools"),
+    [
+        (None, (7, 2, 2), [None, "", " 결과", ""]),
+        ("question", (1, 0, 1), [None]),
+        ("mcp", (6, 2, 1), ["", " 결과", ""]),
+    ],
+)
+def test_질문과_MCP를_함께_세고_나누어_본다(teams, source, sums, tools):
+    params = {"start": "2018-03-02", "end": "2018-03-02"}
+    params |= {"source": source} if source else {}
+    stats = client.get("/stats/security", params=params).json()
+    current = stats["current"]
+    assert (current["requests"], current["blocked"], current["masked"]) == sums
+    assert [t["name"] for t in stats["teams"]] == [teams[1]]
+    found = client.get("/stats/security/requests", params=params).json()
+    assert found["total"] == sums[1] + sums[2]
+    assert [h["tool"] for h in found["hits"]] == [
+        t if t is None else f"github · get_issue{t}" for t in tools
+    ]
+
+
+@pytest.mark.parametrize(("source", "is_checked"), [("question", True), ("mcp", False)])
+def test_MCP에서는_이름을_검사하지_않는다고_알린다(monkeypatch, source, is_checked):
+    monkeypatch.setattr("app.gateway.PII_URL", "http://pii")
+    with connect() as conn:
+        made = conn.execute(
+            "INSERT INTO guardrail_items (name, built_in, method)"
+            " SELECT '이름', 'name', method FROM guardrail_items WHERE built_in = 'card'"
+            " ON CONFLICT DO NOTHING RETURNING id"
+        ).fetchone()
+        item = conn.execute(
+            "SELECT id FROM guardrail_items WHERE built_in = 'name'"
+        ).fetchone()[0]
+        joined = conn.execute(
+            "INSERT INTO guardrail_members (guardrail_id, item_id, action, position)"
+            " SELECT min(id), %s, 'log', 999 FROM guardrails"
+            " ON CONFLICT DO NOTHING RETURNING item_id",
+            (item,),
+        ).fetchone()
+    try:
+        params = {"start": "2018-03-02", "end": "2018-03-02", "source": source}
+        stats = client.get("/stats/security", params=params).json()
+        kinds = {k["name"]: k["is_checked"] for k in stats["kinds"]}
+        assert kinds["이름"] == is_checked
+        assert kinds["카드번호"]
+    finally:
+        with connect() as conn:
+            if joined:
+                conn.execute(
+                    "DELETE FROM guardrail_members WHERE item_id = %s", (item,)
+                )
+            if made:
+                conn.execute("DELETE FROM guardrail_items WHERE id = %s", (item,))
 
 
 def test_기록이_없으면_모두_0이다():

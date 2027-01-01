@@ -67,7 +67,7 @@ export const Hits = ({ hits }: { hits: SecurityHit[] }) => (
         </li>
       ))}
     </ul>
-    <p className="small muted">질문 원문 미저장</p>
+    <p className="small muted">원문 미저장</p>
   </>
 )
 

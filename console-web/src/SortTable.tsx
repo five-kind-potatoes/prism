@@ -5,7 +5,7 @@ import { type ReactNode, useState } from 'react'
 export type Column<T> = { name: string; value: (row: T) => string | number | null; show: (row: T) => ReactNode }
 
 /** 칸 이름을 눌러 정렬하는 표. 글자는 가나다순부터, 숫자는 큰 것부터 보인다 */
-export function SortTable<T>({ rows, columns, first, keyOf, onPick }: { rows: T[]; columns: Column<T>[]; first: string; keyOf: (row: T) => string; /** 주면 줄을 눌러 자세히 볼 수 있다 */ onPick?: (row: T) => void }) {
+export function SortTable<T>({ rows, columns, first, keyOf, onPick, canPick = () => true }: { rows: T[]; columns: Column<T>[]; first: string; keyOf: (row: T) => string; /** 주면 줄을 눌러 자세히 볼 수 있다 */ onPick?: (row: T) => void; canPick?: (row: T) => boolean }) {
   const [sort, setSort] = useState({ name: first, isDown: true })
   const value = columns.find(({ name }) => name === sort.name)!.value
   const shown = rows.toSorted((a, b) => {
@@ -33,22 +33,25 @@ export function SortTable<T>({ rows, columns, first, keyOf, onPick }: { rows: T[
         </tr>
       </thead>
       <tbody>
-        {shown.map((row) => (
-          <tr key={keyOf(row)} className={onPick && 'pickable'} onClick={onPick && (() => onPick(row))}>
-            {columns.map(({ name, show }, n) =>
-              n === 0 ? (
-                <th key={name} scope="row">
-                  {/* 키보드로는 이 버튼을 쓴다. 누르면 줄의 onClick이 받는다 */}
-                  {onPick ? <button className="link">{show(row)}</button> : show(row)}
-                </th>
-              ) : (
-                <td key={name} data-label={name}>
-                  {show(row)}
-                </td>
-              ),
-            )}
-          </tr>
-        ))}
+        {shown.map((row) => {
+          const pick = onPick && canPick(row) ? () => onPick(row) : undefined
+          return (
+            <tr key={keyOf(row)} className={pick && 'pickable'} onClick={pick}>
+              {columns.map(({ name, show }, n) =>
+                n === 0 ? (
+                  <th key={name} scope="row">
+                    {/* 키보드로는 이 버튼을 쓴다. 누르면 줄의 onClick이 받는다 */}
+                    {pick ? <button className="link">{show(row)}</button> : show(row)}
+                  </th>
+                ) : (
+                  <td key={name} data-label={name}>
+                    {show(row)}
+                  </td>
+                ),
+              )}
+            </tr>
+          )
+        })}
       </tbody>
     </table>
   )
