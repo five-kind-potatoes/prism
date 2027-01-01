@@ -7,7 +7,7 @@ import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
-import { firstHitsLink, HitList } from './SecurityHits'
+import { HitList } from './SecurityHits'
 import { type Column, PagedTable, type Sort } from './SortTable'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
@@ -231,28 +231,24 @@ let listLink = pageLink(REQUEST_PAGE)
 
 /** 감사 > AI 사용 기록. 주소에 요청 ID가 있으면 그 요청의 상세를 보여준다 */
 export function RequestsPage({ id, section }: { id?: string; section?: string }) {
-  const canSeeHits = can('security_record.view') // 개발자는 요청 기록만 본다
-  const isHits = canSeeHits && section?.startsWith('hits?') === true
-  // 탐지 내역에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
+  // 보안통계와 보안총괄에서 누른 조건의 목록. 개발자는 볼 수 없다
+  const isHits = can('security_record.view') && section?.startsWith('hits?') === true
+  // 그 목록에서 상세를 열었으면 "요청 목록"도 그 목록으로 돌아간다
   useEffect(() => {
     if (id === undefined) listLink = isHits ? location.hash : pageLink(REQUEST_PAGE)
   }, [id, section, isHits])
   if (id !== undefined) return <RequestDetailPage key={id} id={id} />
-  const list = section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
-  if (!canSeeHits) return list
-  return (
-    <>
-      <div className="tabs action-tabs" role="group" aria-label="기록 종류">
-        <button aria-pressed={!isHits} onClick={() => isHits && (location.hash = pageLink(REQUEST_PAGE))}>
+  if (isHits)
+    return (
+      <>
+        <a className="back-link" href={pageLink(REQUEST_PAGE)}>
+          <ChevronLeft size={16} aria-hidden />
           전체 기록
-        </button>
-        <button aria-pressed={isHits} onClick={() => isHits || (location.hash = firstHitsLink())}>
-          탐지 내역
-        </button>
-      </div>
-      {isHits ? <HitList section={section!} /> : list}
-    </>
-  )
+        </a>
+        <HitList section={section!} />
+      </>
+    )
+  return section === 'blocked' || section === 'masked' ? <RequestListPage key={section} privacy={section} /> : <RequestListPage key="all" />
 }
 
 /** 보안총괄의 막음과 가림. 누르면 AI 사용 기록이 이 종류만 고른 채로 열린다 */
