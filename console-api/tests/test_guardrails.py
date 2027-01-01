@@ -578,3 +578,10 @@ def test_7일_건수에_직접_만든_항목과_기록만_한_것도_센다(new_
             conn.execute("DELETE FROM api_keys WHERE id = %s", (key,))
             conn.execute("DELETE FROM services WHERE team_id = %s", (team,))
             conn.execute("DELETE FROM teams WHERE id = %s", (team,))
+
+
+def test_변경_기록을_나눠_받아도_빠지지_않는다(new, new_item):
+    new((new_item(), "block"))
+    found = client.get("/guardrails/changes?limit=2").json()
+    rest = client.get(f"/guardrails/changes?limit=1&before={found[0]['id']}").json()
+    assert rest == found[1:]

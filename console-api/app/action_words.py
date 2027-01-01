@@ -62,6 +62,26 @@ NEW_KINDS = {
     "/mcp/servers": "mcp_server",
     "/guardrails/suggest": "item",
 }
+# 가리키는 것이 지워져 이름을 모를 때의 종류. 번호가 직원이 아니라 신청이나 권한의 것이다
+GONE_KINDS = {
+    "budget_request": "예산 신청",
+    "exception": "보안 예외 신청",
+    "mcp_permission": "MCP 권한",
+}
+# 어떤 기록인지 알려 주는 분류. 위에서부터 처음 맞는 것을 쓴다
+CATEGORIES = [
+    (re.compile(pattern), category)
+    for pattern, category in [
+        (r"/login-settings/|/teams/\d+/tool-login$", "로그인"),
+        (r"/(guardrails|security|security-exceptions)(/|$)", "보안"),
+        (r"/mcp/", "MCP"),
+        (r"/budgets/|.*/budget-requests/|/services/\d+/billing$", "예산"),
+        (r"/teams/.*/(limits?|employee-limit|org-budget)$", "예산"),
+        (r"/(models|aliases|providers|router)(/|$)", "AI 모델"),
+        (r"/teams/\d+/keys(/|$)", "Prism 키"),
+        (r"/(teams|accounts|positions)(/|$)", "조직"),
+    ]
+]
 # 회사 전체에 적용되는 설정
 WHOLE = (
     "/login-settings/",
@@ -315,6 +335,11 @@ def label_of(action: dict) -> str:
     return LABELS.get(action["action"], action["action"])
 
 
+def category_of(path: str) -> str:
+    """어떤 기록인지. 예: 조직, 예산, 보안"""
+    return next((name for rule, name in CATEGORIES if rule.match(path)), "기타")
+
+
 def _is_id(value) -> bool:
     return type(value) is int and 0 < value < 2**63
 
@@ -382,7 +407,10 @@ class Words:
         """무엇에 한 일인지 (종류, 이름). 기록에서 알 수 없으면 None이다."""
         path, sent = action["path"], action["details"]
         if found := _in_path(path):
-            return KINDS[found[0]], self._name(*found)
+            kind = KINDS[found[0]]
+            if found not in self.names:
+                kind = GONE_KINDS.get(found[0], kind)
+            return kind, self._name(*found)
         if found := NAMED_PATH.match(path):
             return KINDS[found[1]], unquote(found[2])
         if path.startswith(WHOLE):

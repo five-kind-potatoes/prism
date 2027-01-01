@@ -1,6 +1,7 @@
 """로그인, 계정, 작업 기록을 실제 DB로 테스트한다. 만든 것은 끝날 때 지운다."""
 
 import os
+import re
 import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import ForeignKeyViolation
 
-from app.action_words import LABELS, SWITCH_LABELS
+from app.action_words import LABELS, SWITCH_LABELS, category_of
 from app.auth import BY_TEAM, COOKIES, FILTERED, NEEDED, PERMISSIONS
 from app.db import connect
 from app.login import MAX_FAILURES, SESSION_HOURS
@@ -890,6 +891,11 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
     ]
     assert found[-1]["summary"] == "월 $20.50"
     assert found[-1]["target_kind"] == "직원"
+    # 지워진 신청의 번호를 직원 번호로 잘못 읽지 않게 한다
+    assert found[1]["target_kind"] == "보안 예외 신청"
+    assert [a["category"] for a in reversed(found)] == [
+        *("예산", "조직", "예산", "보안", "보안", "조직"),
+    ]
     # 나눠 받아도 빠지거나 겹치지 않는다
     rest = root.get(f"/admin-actions?limit=4&before={found[1]['id']}").json()
     assert rest == found[2:]
@@ -905,6 +911,19 @@ def test_작업_이름에_켰는지_껐는지를_적는다(make):
         ("계정 중지 해제", []),
         ("계정 중지", []),
     ]
+
+
+def test_기록에_남는_작업은_모두_분류가_있다():
+    paths = app.openapi()["paths"]
+    changing = [
+        path.replace("{provider}", "openai").replace("{model}", "gpt")
+        for path, works in paths.items()
+        if works.keys() - {"get"} and not path.startswith("/auth/")
+    ]
+    missing = [
+        path for path in changing if category_of(re.sub(r"{\w+}", "1", path)) == "기타"
+    ]
+    assert missing == []
 
 
 def test_짧은_작업_이름은_지금_있는_작업에만_붙인다():

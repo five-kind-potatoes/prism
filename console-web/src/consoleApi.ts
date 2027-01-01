@@ -81,8 +81,18 @@ export type LoginSettings = {
   links: { console: string; chat: string }
 }
 export type Connection = { issuer: string; client_id: string; client_secret?: string; match_by: MatchBy; employee_no_claim: string }
-/** 서버가 한 번에 주는 작업 기록의 최대 건수 */
-const ACTION_LIMIT = 1000
+/** 서버가 한 번에 주는 기록의 최대 건수 */
+const RECORD_LIMIT = 1000
+/** 남아 있는 기록을 모두 읽는다. 많으면 서버가 나눠 주므로 끝까지 이어 받는다 */
+async function readAll<T extends { id: number }>(path: string): Promise<T[]> {
+  const all: T[] = []
+  for (;;) {
+    const last = all.at(-1)
+    const more = await call<T[]>('GET', `${path}?limit=${RECORD_LIMIT}${last ? `&before=${last.id}` : ''}`)
+    all.push(...more)
+    if (more.length < RECORD_LIMIT) return all
+  }
+}
 export type AdminAction = {
   id: number
   /** 비어 있으면 사람이 아니라 관리자 토큰을 쓴 프로그램이다 */
@@ -94,6 +104,8 @@ export type AdminAction = {
   details: unknown
   status_code: number | null
   created_at: string
+  /** 어떤 기록인지. 예: 조직, 예산, 보안 */
+  category: string
   /** 화면에 보일 짧은 작업 이름. 저장된 이름은 action이다 */
   label: string
   /** 대상의 종류. 예: 직원, 팀 */
@@ -547,7 +559,8 @@ export type GuardrailMember = GuardAction & { id: number }
 export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
 export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
-export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
+/** guardrail_id가 비어 있으면 가드레일이 아니라 검사 대상을 바꾼 기록이다 */
+export type GuardrailRecord = { id: number; guardrail_id: number | null; guardrail: string; summary: string; reason: string | null; employee_no: string | null; name: string; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
 export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
@@ -587,6 +600,8 @@ export type SecurityReview = {
   reason: string | null
   /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */
   suspended_through: string | null
+  /** 비어 있으면 관리자 토큰을 쓴 프로그램이다 */
+  employee_no: string | null
   name: string
   created_at: string
   can_reopen: boolean
@@ -661,9 +676,9 @@ export const consoleApi = {
   deleteItems: (ids: number[], reason: string) => call<void>('DELETE', `/guardrails/items?${ids.map((id) => `id=${id}&`).join('')}reason=${encodeURIComponent(reason)}`),
   tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
   suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
-  guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
+  guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),
-  securityReviews: () => call<SecurityReview[]>('GET', '/security/reviews'),
+  securityReviews: () => readAll<SecurityReview>('/security/reviews'),
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
@@ -673,16 +688,7 @@ export const consoleApi = {
     call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
   rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
-  /** 남아 있는 기록을 모두 읽는다. 많으면 서버가 나눠 주므로 끝까지 이어 받는다 */
-  adminActions: async () => {
-    const all: AdminAction[] = []
-    for (;;) {
-      const last = all.at(-1)
-      const more = await call<AdminAction[]>('GET', `/admin-actions?limit=${ACTION_LIMIT}${last ? `&before=${last.id}` : ''}`)
-      all.push(...more)
-      if (more.length < ACTION_LIMIT) return all
-    }
-  },
+  adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
   /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
