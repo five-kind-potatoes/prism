@@ -84,6 +84,7 @@ func main() {
 		budget:          budget,
 		findEmployee:    findEmployeeInDB(db),
 		save:            saveLogInDB(db),
+		store:           store,
 		timeout:         maxRequestTime,
 		firstTokenLimit: firstTokenLimit,
 		answerLimit:     answerLimit,

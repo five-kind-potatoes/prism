@@ -18,6 +18,7 @@ type chatRequest struct {
 	Answers   int  // 만들 답변의 개수(n)
 	Prism     prismInfo
 	AccountID int64 // 질문한 직원. 모르면 0이고, 보안 예외를 찾을 때 쓴다
+	repeats   bool  // 같은 지시문을 조금 전에도 보냈다. Claude가 기억하게 표시한다
 
 	// Prism이 모르는 항목(temperature 등)도 그대로 전달하려고 원본을 보관한다
 	fields map[string]json.RawMessage

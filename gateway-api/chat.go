@@ -31,6 +31,7 @@ type gateway struct {
 	findEmployee   findEmployee
 	health         *health
 	save           saveLog
+	store          *shared // 지시문을 조금 전에도 보냈는지 적어 두는 Redis
 
 	timeout         time.Duration // 요청 하나에 허용하는 최대 시간
 	firstTokenLimit time.Duration
@@ -188,6 +189,8 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	if found := masked.inLast(req.fields["messages"]); found != "" {
 		w.Header().Set("X-Prism-Masked", found)
 	}
+
+	req.repeats = promptSeen(r.Context(), g.store, m, req.fields)
 
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다
 	g.answer(&conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}, m)
