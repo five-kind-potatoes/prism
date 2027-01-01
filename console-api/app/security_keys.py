@@ -84,22 +84,27 @@ KEYS = SQL(
     """
 ).format(CAN_LOG_IN)
 
+COUNTS = SQL(
+    """
+    SELECT count(*) FILTER (WHERE revoked_at IS NULL
+               AND (expires_at IS NULL OR expires_at > now())
+               -- 중지된 직원의 키는 게이트웨이가 막는다
+               AND NOT EXISTS (SELECT 1 FROM login_accounts
+                               WHERE id = k.account_id AND NOT {})) AS working,
+           count(*) FILTER (WHERE created_at >= week.start) AS issued,
+           count(*) FILTER (WHERE revoked_at >= week.start) AS revoked
+    FROM api_keys k, (SELECT ((now() AT TIME ZONE 'Asia/Seoul')::date - 6)::timestamp
+                          AT TIME ZONE 'Asia/Seoul' AS start) week
+    WHERE tool IS NULL
+    """
+).format(CAN_LOG_IN)
+
 
 def read_keys(cur) -> KeyStatus:
     """cur는 dict_row로 연 것이어야 한다."""
     cur.execute(KEYS, {"soon": SOON_DAYS, "unused": UNUSED_DAYS})
     to_check = [KeyToCheck(**row) for row in cur.fetchall() if row["problems"]]
-    cur.execute(
-        """
-        SELECT count(*) FILTER (WHERE revoked_at IS NULL
-                   AND (expires_at IS NULL OR expires_at > now())) AS working,
-               count(*) FILTER (WHERE created_at >= week.start) AS issued,
-               count(*) FILTER (WHERE revoked_at >= week.start) AS revoked
-        FROM api_keys, (SELECT ((now() AT TIME ZONE 'Asia/Seoul')::date - 6)::timestamp
-                            AT TIME ZONE 'Asia/Seoul' AS start) week
-        WHERE tool IS NULL
-        """
-    )
+    cur.execute(COUNTS)
     counts = cur.fetchone()
     cur.execute(
         """

@@ -411,9 +411,11 @@ def test_확인할_키를_까닭과_함께_보여_준다(employee):
         }
     block((employee[0], account, team, keys["씀"]), 1)
     try:
+        working = root.get("/security").json()["keys"]["working"]
         ended = root.patch(f"/accounts/{account}", json={"is_active": False})
         assert ended.status_code == 200, ended.text
         found = root.get("/security").json()["keys"]
+        assert found["working"] == working - 1, "막힌 키는 쓸 수 있는 키가 아니다"
         mine = {k["id"]: k for k in found["to_check"] if k["team"] == employee[0]}
         assert {k: v["problems"] for k, v in mine.items()} == {
             old: ["만료일 없음"],
