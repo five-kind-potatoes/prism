@@ -1,5 +1,5 @@
 import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, Search, ShieldCheck, Wallet } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useCallback, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
 import { dayLabel, dayOf, daysSince, exactTime, timeLabel } from './format'
 import { useSend } from './KeyPage'
@@ -149,18 +149,7 @@ const COLUMNS: Column<Row>[] = [
   { name: '분류', value: (row) => row.kind, show: (row) => <KindTag kind={row.kind} /> },
   { name: '작업자', value: (row) => row.by, show: (row) => row.by },
   { name: '작업', value: (row) => row.label, show: (row) => <b>{row.label}</b> },
-  {
-    name: '대상',
-    value: (row) => row.target,
-    show: (row) =>
-      row.target ? (
-        <span className="two-lines">
-          {row.target} <span className="small muted">{row.targetKind}</span>
-        </span>
-      ) : (
-        <Nothing />
-      ),
-  },
+  { name: '대상', value: (row) => row.target, show: (row) => (row.target ? <span className="two-lines">{row.target}</span> : <Nothing />) },
   { name: '내용', value: (row) => row.summary || null, show: (row) => (row.summary ? <span className="two-lines">{row.summary}</span> : <Nothing />) },
   {
     name: '결과',
@@ -175,47 +164,53 @@ const COLUMNS: Column<Row>[] = [
   { name: '시각', value: (row) => Date.parse(row.at), show: (row) => shortTime(row.at) },
 ]
 
+/** 한 줄의 높이와 표의 머리·쪽 번호 자리. style.css의 .action-list와 같아야 한다 */
+const ROW = 52
+const REST = 104
+
+/** 스크롤 없이 들어가는 줄 수. 휴대폰에서는 한 줄이 길어 10건씩 본다 */
+function useRowsThatFit() {
+  const [count, setCount] = useState(10)
+  const ref = useCallback((list: HTMLDivElement) => {
+    const measure = () => setCount(matchMedia('(max-width: 760px)').matches ? 10 : Math.max(1, Math.floor((list.clientHeight - REST) / ROW)))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
+  return [count, ref] as const
+}
+
+const WHOLE_PERIOD = { start: '', end: '' }
+
 /** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다. first는 처음에 고를 분류 */
 export function ActionPage({ first }: { first: string }) {
   const loaded = useLoad(loadRows)
+  const [rowCount, listRef] = useRowsThatFit()
   const [kind, setKind] = useState(first)
   const [query, setQuery] = useState('')
-  const [period, setPeriod] = useState({ start: '', end: '' })
+  const [period, setPeriod] = useState(WHOLE_PERIOD)
   const [open, setOpen] = useState<Row | null>(null)
   const [toast, setMessage] = useToast()
   const { data } = loaded
   const words = query.trim().toLowerCase().split(/\s+/)
   const found = data?.filter((row) => {
     const day = dayOf(row.at)
-    if (period.start && (day < period.start || day > period.end)) return false
-    const text = [row.kind, row.label, row.targetKind, row.target, row.summary, row.by, row.no, row.result, row.failure, ...row.facts.flat()].join(' ').toLowerCase()
+    if (day < period.start || (period.end && day > period.end)) return false
+    const text = [row.kind, row.label, row.targetKind, row.target, row.summary, row.by, row.no, row.failure, ...row.facts.flat()].join(' ').toLowerCase()
     return words.every((word) => text.includes(word))
   })
   const shown = found?.filter((row) => !kind || row.kind === kind)
-  const isFiltered = query.trim() !== '' || period.start !== ''
   const count = (name: string) => found?.filter((row) => !name || row.kind === name).length.toLocaleString('ko-KR')
   return (
     <section className="card">
-      <div className="filters">
-        <h2>작업 기록</h2>
-        <div className="action-filters">
-          {isFiltered && (
-            <button
-              className="link"
-              onClick={() => {
-                setQuery('')
-                setPeriod({ start: '', end: '' })
-              }}
-            >
-              초기화
-            </button>
-          )}
-          <PeriodPicker value={period} onPick={setPeriod} />
-          <div className="action-search">
-            <Search size={16} aria-hidden />
-            <input type="search" aria-label="작업 기록 검색" placeholder="작업, 대상, 작업자" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </div>
+      <h2 className="hidden-text">작업 기록</h2>
+      <div className="action-filters" role="search">
+        <div className="action-search">
+          <Search size={16} aria-hidden />
+          <input type="search" aria-label="작업 기록 검색" placeholder="작업, 대상, 작업자" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
+        <PeriodPicker value={period} onPick={setPeriod} />
       </div>
       {data && can('action.view') && (
         <div className="action-kinds" role="group" aria-label="분류">
@@ -230,9 +225,9 @@ export function ActionPage({ first }: { first: string }) {
       )}
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {shown && (
-        <div className="action-list">
+        <div ref={listRef} className="action-list">
           {shown.length > 0 ? (
-            <SortTable key={`${kind}|${query}|${period.start}|${period.end}`} rows={shown} columns={COLUMNS} first="시각" pageSize={50} keyOf={(row) => row.key} onPick={setOpen} />
+            <SortTable key={[kind, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
           ) : (
             <p className="muted home-empty">기록 없음</p>
           )}
@@ -264,7 +259,8 @@ function Detail({ row, onClose, onReopen }: { row: Row; onClose: () => void; onR
     ['시각', exactTime(row.at)],
     ...row.facts,
   ]
-  const target = [row.targetKind, row.target].filter(Boolean).join(' ') || '대상 기록 없음'
+  // 이름을 모르면 대상에 종류가 이미 적혀 있다
+  const target = [!row.target?.startsWith(row.targetKind) && row.targetKind, row.target].filter(Boolean).join(' ') || '대상 기록 없음'
   return (
     <Frame title={row.label} label={<KindTag kind={row.kind} />} note={review ? `${review.task.title} · ${whereLabel(review.task)}` : target} onClose={onClose}>
       <dl className="connect-facts action-facts">

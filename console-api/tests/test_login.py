@@ -874,7 +874,8 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
     )
     root.put("/accounts/roles", json=[1])
 
-    gone = f"{10**17}번(지금 없음)"
+    # 지워진 신청의 번호를 직원 번호로 잘못 읽지 않게 한다
+    gone = f"보안 예외 신청 {10**17}번(지금 없음)"
     found = root.get("/admin-actions?limit=6").json()
     assert [(a["target"], a["facts"], a["failure"]) for a in reversed(found)] == [
         ("시험", [["월 한도", "$20.50"]], "대상 없음"),
@@ -891,7 +892,6 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
     ]
     assert found[-1]["summary"] == "월 $20.50"
     assert found[-1]["target_kind"] == "직원"
-    # 지워진 신청의 번호를 직원 번호로 잘못 읽지 않게 한다
     assert found[1]["target_kind"] == "보안 예외 신청"
     assert [a["category"] for a in reversed(found)] == [
         *("예산", "조직", "예산", "보안", "보안", "조직"),

@@ -1,8 +1,16 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
 /** value는 정렬할 때 견주는 값이다. null은 늘 맨 뒤로 간다. */
 export type Column<T> = { name: string; value: (row: T) => string | number | null; show: (row: T) => ReactNode }
+
+/** 보일 쪽 번호. 많으면 건너뛴 곳을 null로 둔다. 늘 7칸이라 넘겨도 단추가 움직이지 않는다. 예: 1 … 4 5 6 … 12 */
+function pagesAround(now: number, last: number): (number | null)[] {
+  if (last < 7) return Array.from({ length: last + 1 }, (_, n) => n)
+  if (now < 4) return [0, 1, 2, 3, 4, null, last]
+  if (now > last - 4) return [0, null, last - 4, last - 3, last - 2, last - 1, last]
+  return [0, null, now - 1, now, now + 1, null, last]
+}
 
 /** 칸 이름을 눌러 정렬하는 표. 글자는 가나다순부터, 숫자는 큰 것부터 보인다 */
 export function SortTable<T>({ rows, columns, first, keyOf, onPick, canPick = () => true, pageSize = Infinity }: { rows: T[]; columns: Column<T>[]; first: string; keyOf: (row: T) => string; /** 주면 줄을 눌러 자세히 볼 수 있다 */ onPick?: (row: T) => void; canPick?: (row: T) => boolean; /** 주면 이만큼씩 쪽을 나눈다 */ pageSize?: number }) {
@@ -68,14 +76,22 @@ export function SortTable<T>({ rows, columns, first, keyOf, onPick, canPick = ()
     <>
       {table}
       <div className="table-pages" role="group" aria-label="쪽">
-        <button disabled={now === 0} onClick={() => setPage(now - 1)}>
-          이전
+        <button className="icon" aria-label="이전 쪽" disabled={now === 0} onClick={() => setPage(now - 1)}>
+          <ChevronLeft size={16} aria-hidden />
         </button>
-        <span aria-live="polite">
-          {now + 1} / {last + 1}
-        </span>
-        <button disabled={now === last} onClick={() => setPage(now + 1)}>
-          다음
+        {pagesAround(now, last).map((n, i) =>
+          n === null ? (
+            <span key={`gap-${i}`} aria-hidden>
+              …
+            </span>
+          ) : (
+            <button key={n} aria-label={`${n + 1}쪽`} aria-current={n === now ? 'page' : undefined} onClick={() => setPage(n)}>
+              {n + 1}
+            </button>
+          ),
+        )}
+        <button className="icon" aria-label="다음 쪽" disabled={now === last} onClick={() => setPage(now + 1)}>
+          <ChevronRight size={16} aria-hidden />
         </button>
       </div>
     </>
