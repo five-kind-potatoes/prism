@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { handleAgentApi } from "./agentApi.mjs";
 import { handleChatApi } from "./chatApi.mjs";
 import { handleGitHubApi } from "./githubAuth.mjs";
 
@@ -51,6 +52,13 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ modelAlias: PRISM_MODEL_ALIAS, consoleUrl: CONSOLE_URL }));
       return;
     }
+
+    const agentDone = await handleAgentApi(req, res, {
+      gatewayUrl: GATEWAY_TARGET,
+      consoleUrl: CONSOLE_TARGET,
+      defaultAlias: PRISM_MODEL_ALIAS,
+    });
+    if (agentDone) return;
 
     const isDone = await handleChatApi(req, res, {
       gatewayUrl: GATEWAY_TARGET,

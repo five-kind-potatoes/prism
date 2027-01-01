@@ -51,6 +51,7 @@ func main() {
 	claudeAliasFlag := flag.String("claude-alias", "", "Claude Code용 모델 별칭 (비어 있으면 자동 선택)")
 	codexAliasFlag := flag.String("codex-alias", "", "Codex CLI용 모델 별칭 (비어 있으면 자동 선택)")
 	applyFlag := flag.Bool("apply", false, "GUI 없이 즉시 설정 적용 (MDM/자동화용)")
+	mcpFlag := flag.Bool("mcp", true, "Claude Code / Codex에 Prism MCP 게이트웨이(/mcp)도 함께 등록")
 	disconnectFlag := flag.Bool("disconnect", false, "GUI 없이 Prism 연결 해제 및 원복")
 	statusFlag := flag.Bool("status", false, "현재 Claude Code / Codex 연결 상태 출력")
 	noOpenFlag := flag.Bool("no-open", false, "설정 UI 브라우저를 자동으로 열지 않음")
@@ -88,6 +89,7 @@ func main() {
 			CodexAlias:   *codexAliasFlag,
 			EnableClaude: true,
 			EnableCodex:  true,
+			EnableMCP:    *mcpFlag,
 		})
 		if err != nil {
 			log.Fatalf("설정 적용 실패: %v", err)
@@ -134,6 +136,11 @@ func applyTools(home string, opts ApplyOptions, cred credential) (ApplyResult, e
 		if err := ApplyClaudeConfig(home, opts.GatewayURL, cred, forcedAlias, []string{forcedAlias}); err != nil {
 			return res, err
 		}
+		if opts.EnableMCP && strings.TrimSpace(opts.APIKey) != "" {
+			if err := ApplyClaudeMCPConfig(home, opts.GatewayURL, opts.APIKey); err != nil {
+				return res, err
+			}
+		}
 		res.ClaudeUpdated = true
 		if cred.program != "" {
 			res.EnvNote = envNote()
@@ -142,6 +149,11 @@ func applyTools(home string, opts ApplyOptions, cred credential) (ApplyResult, e
 	if opts.EnableCodex {
 		if err := ApplyCodexConfig(home, opts.GatewayURL, cred, forcedAlias); err != nil {
 			return res, err
+		}
+		if opts.EnableMCP && strings.TrimSpace(opts.APIKey) != "" {
+			if err := ApplyCodexMCPConfig(home, opts.GatewayURL, opts.APIKey); err != nil {
+				return res, err
+			}
 		}
 		res.CodexUpdated = true
 	}
@@ -153,7 +165,13 @@ func runDisconnect(ctx context.Context, home string) (note string, err error) {
 	if err := DisconnectClaudeConfig(home); err != nil {
 		return "", err
 	}
+	if err := DisconnectClaudeMCPConfig(home); err != nil {
+		return "", err
+	}
 	if err := DisconnectCodexConfig(home); err != nil {
+		return "", err
+	}
+	if err := DisconnectCodexMCPConfig(home); err != nil {
 		return "", err
 	}
 	_ = clearUserEnv("PRISM_API_KEY") // 이전 버전에서 등록했을 수 있는 환경변수도 정리한다

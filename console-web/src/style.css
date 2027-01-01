@@ -1243,6 +1243,53 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .model-actions { white-space: nowrap; }
 .model-actions .icon { margin-left: 8px; vertical-align: middle; }
 
+/* AI 모델관리: MCP 게이트웨이 */
+.mcp-page { display: grid; gap: 16px; }
+.mcp-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.mcp-table-wrap { overflow-x: auto; margin-inline: -24px; padding-inline: 24px; }
+.mcp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.mcp-table :is(th, td) { padding: 14px 12px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.mcp-table thead th { padding-top: 4px; padding-bottom: 10px; border-top: 0; color: var(--muted); font-size: var(--size-s); font-weight: var(--strong); white-space: nowrap; }
+.mcp-table :is(th, td):first-child { padding-left: 0; }
+.mcp-table :is(th, td):last-child { padding-right: 0; text-align: right; }
+.mcp-table tbody tr:hover { background: var(--ground); }
+.mcp-col-server { width: 28%; }
+.mcp-col-url { width: 23%; }
+.mcp-col-tools { width: 24%; }
+.mcp-col-status { width: 88px; }
+.mcp-col-actions { width: 216px; }
+.mcp-server-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mcp-desc { margin-top: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mcp-url { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mcp-tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mcp-chip { display: inline-block; max-width: 160px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--ground); color: var(--muted); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-status { white-space: nowrap; }
+.mcp-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.mcp-actions button { height: 30px; padding: 0 10px; font-size: var(--size-s); }
+.mcp-actions button.icon { width: 30px; height: 30px; padding: 0; }
+.mcp-code { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); font-size: var(--size-s); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; }
+.mcp-code-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.mcp-code-box { display: grid; gap: 8px; }
+.mcp-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.mcp-preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; max-height: 224px; padding: 2px; overflow-y: auto; }
+.mcp-preset-btn { display: grid; gap: 2px; justify-items: start; height: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-align: left; white-space: normal; }
+.mcp-preset-btn:hover { background: var(--ground); }
+.mcp-preset-btn[aria-pressed='true'] { border-color: var(--blue); background: var(--selected); }
+.mcp-preset-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.mcp-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mcp-form-grid .mcp-span-2 { grid-column: 1 / -1; }
+.mcp-form-grid label { display: grid; gap: 4px; }
+.mcp-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.mcp-check input { width: 16px; height: 16px; margin: 0; flex: none; }
+.mcp-run-row { cursor: pointer; }
+.mcp-run-row[aria-selected='true'] { background: var(--selected); }
+.mcp-timeline { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+@media (max-width: 960px) {
+  .mcp-table { table-layout: auto; }
+  .mcp-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .mcp-code-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* 내 페이지 */
 .my-page { display: grid; gap: 16px; max-width: 760px; }
 .my-page .card { display: grid; gap: 14px; min-width: 0; }

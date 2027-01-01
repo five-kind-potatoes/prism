@@ -846,6 +846,8 @@ def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
                         "guardrail_id",
                         "item_id",
                         "exception_id",
+                        "server_id",
+                        "perm_id",
                     ),
                     1,
                 ),

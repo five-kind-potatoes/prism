@@ -4,7 +4,7 @@ export const MENU: { name: string; pages: string[] }[] = [
   { name: '내 페이지', pages: ['내 정보', '전자결재'] },
   { name: '예산', pages: ['예산 배분', '예산 신청', '승인규칙'] },
   { name: '조직', pages: ['조직관리', '사용자관리', '권한관리', '사업관리'] },
-  { name: 'AI 모델관리', pages: ['AI 상태', 'AI 모델관리', '모델 별칭', 'Auto Router', 'AI모델 품질관리'] },
+  { name: 'AI 모델관리', pages: ['AI 상태', 'AI 모델관리', '모델 별칭', 'Auto Router', 'MCP 게이트웨이', 'AI모델 품질관리'] },
   { name: '감사', pages: ['기록총괄', 'AI 사용 기록', '작업 기록', '신청 및 승인기록'] },
   { name: '보안', pages: ['보안총괄', '가드레일', 'Prism 키 관리', '로그인 관리', '민감정보 차단내역', '보안 예외 승인'] },
   { name: '정책', pages: ['정책총괄', '정책관리'] },

@@ -27,6 +27,7 @@ type prismInfo struct {
 	Task          string      `json:"task"`
 	PromptVersion string      `json:"prompt_version"`
 	User          string      `json:"user"`       // 서비스를 쓴 직원의 내부 ID. 감사 로그에 남긴다
+	RunID         string      `json:"run_id"`     // 에이전트 작업 하나에서 발생한 LLM·MCP 호출을 묶는 ID
 	Restart       bool        `json:"restart"`    // 답변 도중 끊기면 재시작 신호를 받고 처음부터 다시 받을 수 있는지
 	References    []reference `json:"references"` // 8단계의 품질 평가에 쓴다. 지금은 형식만 확인하고 저장하지 않는다
 }
@@ -75,11 +76,11 @@ func parseChat(body []byte) (chatRequest, error) {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields() // 항목 이름의 오타를 바로 알 수 있게 한다
 		if err := decoder.Decode(&req.Prism); err != nil {
-			return req, errors.New("prism에는 task, prompt_version, user, restart, references만 올바른 형식으로 넣을 수 있습니다")
+			return req, errors.New("prism에는 task, prompt_version, user, run_id, restart, references만 올바른 형식으로 넣을 수 있습니다")
 		}
 	}
-	if !validLabel(req.Prism.Task) || !validLabel(req.Prism.PromptVersion) || !validLabel(req.Prism.User) {
-		return req, errors.New("prism의 task, prompt_version, user는 100자 이하여야 하고 줄바꿈을 넣을 수 없습니다")
+	if !validLabel(req.Prism.Task) || !validLabel(req.Prism.PromptVersion) || !validLabel(req.Prism.User) || !validLabel(req.Prism.RunID) {
+		return req, errors.New("prism의 task, prompt_version, user, run_id는 100자 이하여야 하고 줄바꿈을 넣을 수 없습니다")
 	}
 	for _, ref := range req.Prism.References {
 		if ref.ID == "" || !validLabel(ref.ID) || !validLabel(ref.Version) {
