@@ -32,7 +32,44 @@ PATHS = [
     ]
 ]
 # 번호가 아니라 이름이 주소에 그대로 있는 것
-NAMED_PATH = re.compile(r"/(?:aliases|providers|models)/(.+?)(?:/key|/fallbacks)?$")
+NAMED_PATH = re.compile(r"/(aliases|providers|models)/(.+?)(?:/key|/fallbacks)?$")
+
+# 대상이 무엇인지. 이름만으로는 직원인지 팀인지 알기 어려워 함께 보여준다
+KINDS = {
+    "team": "팀",
+    "account": "직원",
+    "position": "직위",
+    "key": "Prism 키",
+    "service": "서비스",
+    "item": "검사 대상",
+    "guardrail": "가드레일",
+    "mcp_server": "MCP 서버",
+    "mcp_permission": "MCP 서버",
+    "budget_request": "직원",
+    "exception": "직원",
+    "review": "보안총괄",
+    "task": "보안총괄",
+    "aliases": "별칭",
+    "providers": "AI 회사",
+    "models": "모델",
+}
+# 새로 만들어서 번호가 아직 없는 것. 이름은 보낸 내용에 있다
+NEW_KINDS = {
+    "/teams": "team",
+    "/accounts": "account",
+    "/positions": "position",
+    "/guardrails": "guardrail",
+    "/mcp/servers": "mcp_server",
+    "/guardrails/suggest": "item",
+}
+# 회사 전체에 적용되는 설정
+WHOLE = (
+    "/login-settings/",
+    "/router/",
+    "/accounts/import",
+    "/teams/import",
+    "/budgets/",
+)
 
 NAMES = {
     "team": "SELECT id, name FROM teams WHERE id = ANY(%s)",
@@ -51,13 +88,15 @@ NAMES = {
         SELECT r.id, a.name FROM budget_requests r
         JOIN login_accounts a ON a.id = r.account_id WHERE r.id = ANY(%s)
     """,
-    # 예: 김지훈 · 전화번호, 카드번호
     "exception": """
-        SELECT e.id, concat_ws(' · ', a.name, (
-            SELECT string_agg(item, ', ' ORDER BY item)
-            FROM security_exception_items WHERE exception_id = e.id))
-        FROM security_exceptions e
+        SELECT e.id, a.name FROM security_exceptions e
         JOIN login_accounts a ON a.id = e.account_id WHERE e.id = ANY(%s)
+    """,
+    # 예외를 신청한 검사 대상. 예: 전화번호, 카드번호
+    "exception_items": """
+        SELECT exception_id, string_agg(item, ', ' ORDER BY item)
+        FROM security_exception_items WHERE exception_id = ANY(%s)
+        GROUP BY exception_id
     """,
     "review": "SELECT id, task->>'title' FROM security_reviews WHERE id = ANY(%s)",
     "task": """
@@ -69,17 +108,22 @@ NAMES = {
 # 번호로 보낸 항목 → (보여줄 이름, 종류)
 IDS = {
     "team_id": ("팀", "team"),
-    "parent_id": ("위 조직", "team"),
+    "parent_id": ("상위 조직", "team"),
     "position_id": ("직위", "position"),
     "account_id": ("직원", "account"),
 }
 LIMITS = {
     "monthly_budget_usd": "월 예산",
-    "org_budget_usd": "조직 전체 예산",
+    "org_budget_usd": "조직 예산",
     "monthly_limit_usd": "월 한도",
     "default_user_limit_usd": "기본 한도",
 }
-MONEY = {"approved_usd": "승인 금액", "amount_usd": "신청 금액"}
+MONEY = {
+    "approved_usd": "승인 금액",
+    "amount_usd": "신청 금액",
+    "input_price": "입력 요금",
+    "output_price": "출력 요금",
+}
 SWITCHES = {
     "is_enabled": ("상태", "켜기", "끄기"),
     "enabled": ("상태", "켜기", "끄기"),
@@ -90,7 +134,7 @@ SWITCHES = {
 }
 NUMBERS = {
     "requests_per_minute": ("분당 요청", "회"),
-    "tokens_per_minute": ("분당 토큰", "개"),
+    "tokens_per_minute": ("분당 토큰", "토큰"),
     "expires_in_days": ("사용 기간", "일"),
     "overlap_hours": ("이전 키 유지", "시간"),
     "level": ("단계", ""),
@@ -110,12 +154,12 @@ CHOICES = {
         },
     ),
     "on_limit": (
-        "예산을 넘으면",
-        {"block": "막기", "downgrade": "저렴한 모델로", "notify": "알림만"},
+        "초과 시",
+        {"block": "막기", "downgrade": "모델 전환", "notify": "알림만"},
     ),
     "billed_to": (
         "비용 부담",
-        {"owner_team": "서비스를 만든 팀", "user_team": "쓰는 직원의 팀"},
+        {"owner_team": "서비스 팀", "user_team": "직원 소속 팀"},
     ),
 }
 TEXTS = {
@@ -123,18 +167,116 @@ TEXTS = {
     "employee_no": "사번",
     "email": "이메일",
     "result": "처리",
-    "low_cost_alias": "저렴한 모델",
+    "category": "분류",
+    "display_name": "이름",
+    "low_cost_alias": "전환 모델",
     "issuer": "주소",
     "url": "주소",
     "comment": "사유",
     "reason": "사유",
 }
 COUNTS = {
-    "rows": ("올린 줄", "줄"),
+    "rows": ("명단", "줄"),
+    "gone": ("명단에 없음", "건"),
     "accounts": ("계정", "명"),
     "items": ("검사 대상", "개"),
     "allowed_tools": ("허용 도구", "개"),
     "denied_tools": ("막은 도구", "개"),
+}
+
+# 저장된 작업 이름 → 목록에 보일 짧은 이름. 없으면 저장된 이름을 그대로 쓴다
+LABELS = {
+    "보안 예외 관리자 승인": "보안 예외 승인",
+    "보안 예외 관리자 반려": "보안 예외 반려",
+    "보안 예외 바로 끝내기": "보안 예외 종료",
+    "보안 다시 열기": "보안 처리 취소",
+    "계정 여러 개 등록": "계정 일괄 등록",
+    "계정의 팀, 직위, 사용 여부 변경": "계정 변경",
+    "비밀번호 만들기, 재설정": "비밀번호 재설정",
+    "회사 계정 연결 끊기": "회사 계정 해제",
+    "콘솔 역할 변경": "역할 변경",
+    "직원 명단 미리 보기": "명단 미리 보기",
+    "직원 명단 올리기": "명단 등록",
+    "조직도 올리기": "조직도 등록",
+    "예산 올리기": "예산 일괄 등록",
+    "회사 로그인 연결 정보 변경": "회사 로그인 변경",
+    "로그인 방식 켜고 끄기": "로그인 방식 변경",
+    "회사 로그인 연결 시험": "회사 로그인 시험",
+    "팀 이름 바꾸기": "팀 이름 변경",
+    "팀 지우기": "팀 삭제",
+    "위 조직 정하기": "상위 조직 변경",
+    "팀 한도 바꾸기": "팀 한도 변경",
+    "조직 전체 예산 정하기": "조직 예산 변경",
+    "키 한도 바꾸기": "키 한도 변경",
+    "서비스 한도 정하기": "서비스 한도 변경",
+    "서비스의 비용을 낼 팀 정하기": "비용 부담 변경",
+    "직원 한도 정하기": "직원 한도 변경",
+    "팀원의 기본 한도 정하기": "기본 한도 변경",
+    "모델 지우기": "모델 삭제",
+    "별칭을 만들거나 다른 모델로 옮기기": "별칭 연결",
+    "별칭 지우기": "별칭 삭제",
+    "대체 순서 정하기": "대체 순서 변경",
+    "Auto Router 설정 바꾸기": "Auto Router 변경",
+    "업스트림 MCP 서버 연결 시험 및 도구 목록 동기화": "MCP 도구 동기화",
+    "MCP 접근 권한 정책 추가": "MCP 권한 추가",
+    "MCP 접근 권한 정책 수정": "MCP 권한 수정",
+    "MCP 접근 권한 정책 삭제": "MCP 권한 삭제",
+    "항목 만들기": "검사 대상 추가",
+    "항목 고치기": "검사 대상 수정",
+    "항목 지우기": "검사 대상 삭제",
+    "가드레일 만들기": "가드레일 추가",
+    "가드레일 저장": "가드레일 수정",
+    "가드레일 지우기": "가드레일 삭제",
+    "AI 판단 기준 추천": "AI 기준 추천",
+}
+# 켰는지 껐는지를 이름에 바로 적는 작업 → (보낸 항목, 켰을 때, 껐을 때)
+SWITCH_LABELS = {
+    "모델 켜고 끄기": ("is_enabled", "모델 켜기", "모델 끄기"),
+    "팀의 개발 도구 로그인 켜기, 끄기": (
+        "is_on",
+        "개발 도구 로그인 켜기",
+        "개발 도구 로그인 끄기",
+    ),
+    "계정의 팀, 직위, 사용 여부 변경": ("is_active", "계정 중지 해제", "계정 중지"),
+}
+
+# 목록의 내용 칸에 쓰는 짧은 말. {}에 값이 들어간다. 없으면 "이름 값"으로 적는다
+SHORT = {
+    "start_on": "{}",
+    "comment": "{}",
+    "reason": "{}",
+    "role": "{}",
+    "result": "{}",
+    "team_id": "{}",
+    "position_id": "{}",
+    "account_id": "{}",
+    "approved_usd": "{}",
+    "amount_usd": "{}",
+    "rows": "{}",
+    "accounts": "{}",
+    "gone": "{}",
+    "name": "{}",
+    "employee_no": "{}",
+    "is_enabled": "{}",
+    "enabled": "{}",
+    "is_on": "{}",
+    "allowed_aliases": "모델 {}",
+    "billed_to": "{} 부담",
+    "provider": "{}",
+    "models": "{}",
+    "url": "{}",
+    "issuer": "{}",
+    "category": "{}",
+    "suspended_through": "{}까지",
+    "expires_in_days": "{} 사용",
+    "overlap_hours": "이전 키 {} 유지",
+    "monthly_budget_usd": "월 {}",
+    "org_budget_usd": "월 {}",
+    "monthly_limit_usd": "월 {}",
+    "default_user_limit_usd": "한 명당 월 {}",
+    "requests_per_minute": "분당 {}",
+    "tokens_per_minute": "분당 {}",
+    "low_cost_alias": "초과 시 {} 전환",
 }
 
 FAILURES = {
@@ -155,6 +297,22 @@ def failure_of(status_code: int | None) -> str | None:
     return FAILURES.get(
         status_code, "서버 오류" if status_code >= 500 else "처리 못 함"
     )
+
+
+def _switch(action: dict) -> tuple[str, str] | None:
+    """(보낸 항목, 이름). 그 항목을 참이나 거짓으로 보내지 않았으면 None이다."""
+    field, on, off = SWITCH_LABELS.get(action["action"], ("", "", ""))
+    sent = action["details"]
+    if not isinstance(sent, dict) or type(sent.get(field)) is not bool:
+        return None
+    return field, on if sent[field] else off
+
+
+def label_of(action: dict) -> str:
+    """작업의 짧은 이름. 예: 계정의 팀, 직위, 사용 여부 변경 → 계정 중지"""
+    if found := _switch(action):
+        return found[1]
+    return LABELS.get(action["action"], action["action"])
 
 
 def _is_id(value) -> bool:
@@ -197,6 +355,8 @@ class Words:
         for action in actions:
             if found := _in_path(action["path"]):
                 wanted[found[0]].add(found[1])
+                if found[0] == "exception":
+                    wanted["exception_items"].add(found[1])
             sent = action["details"]
             if not isinstance(sent, dict):
                 continue
@@ -218,61 +378,125 @@ class Words:
     def _name(self, kind: str, key: int) -> str:
         return self.names.get((kind, key)) or f"{key}번(지금 없음)"
 
-    def target(self, action: dict) -> str | None:
-        """무엇에 한 일인지. 회사 전체 설정처럼 대상이 따로 없으면 None이다."""
+    def target(self, action: dict) -> tuple[str, str] | None:
+        """무엇에 한 일인지 (종류, 이름). 기록에서 알 수 없으면 None이다."""
         path, sent = action["path"], action["details"]
         if found := _in_path(path):
-            return self._name(*found)
+            return KINDS[found[0]], self._name(*found)
         if found := NAMED_PATH.match(path):
-            return unquote(found[1])
-        if not isinstance(sent, dict):
-            return None
+            return KINDS[found[1]], unquote(found[2])
+        if path.startswith(WHOLE):
+            return "", "회사 전체"
+        kind, name = (
+            self._sent_target(path, sent) if isinstance(sent, dict) else ("", "")
+        )
+        return (KINDS[kind], name) if name else None
+
+    def _sent_target(self, path: str, sent: dict) -> tuple[str, str]:
+        """주소에 번호가 없을 때 보낸 내용에서 찾은 대상"""
         if _is_id(sent.get("server_id")):
-            return self._name("mcp_server", sent["server_id"])
-        if isinstance(sent.get("account_ids"), list):
-            ids = filter(_is_id, sent["account_ids"])
-            return _list([self._name("account", key) for key in ids]) or None
+            return "mcp_server", self._name("mcp_server", sent["server_id"])
+        if isinstance(ids := sent.get("account_ids"), list):
+            return "account", _list(
+                [self._name("account", i) for i in ids if _is_id(i)]
+            )
         if "task_id" in sent:
-            return self.names.get(("task", str(sent["task_id"])))
+            return "task", self.names.get(("task", str(sent["task_id"])), "")
         if path == "/models":
-            return f"{sent.get('provider')}/{sent.get('model')}"
-        for name in (sent.get("display_name"), sent.get("name")):
-            if name and isinstance(name, str):
-                return name
-        if path == "/guardrails/items" and isinstance(sent.get("items"), list):
-            items = [item for item in sent["items"] if isinstance(item, dict)]
-            return _list([str(item.get("name")) for item in items]) or None
-        return None
+            return "models", f"{sent.get('provider')}/{sent.get('model')}"
+        for field, kind in (("accounts", "account"), ("items", "item")):
+            if path in ("/accounts/batch", "/guardrails/items") and isinstance(
+                rows := sent.get(field), list
+            ):
+                return kind, _list(
+                    [str(r.get("name")) for r in rows if type(r) is dict]
+                )
+        name = sent.get("display_name") or sent.get("name")
+        return NEW_KINDS.get(path, ""), (
+            name if path in NEW_KINDS and isinstance(name, str) else ""
+        )
 
     def facts(self, action: dict) -> list[tuple[str, str]]:
         """보낸 내용을 (이름, 값)으로. 뜻을 아는 항목만 적고 나머지는 원본에서 본다."""
         sent = action["details"]
         if not isinstance(sent, dict):
             return []
-        target, year = self.target(action), action["created_at"].year
+        items = self._exception_items(action)
+        return [("검사 대상", items)] * bool(items) + [
+            (label, value) for _, label, value in self._read(action)
+        ]
+
+    def _exception_items(self, action: dict) -> str:
+        found = _in_path(action["path"])
+        if not found or found[0] != "exception":
+            return ""
+        return self.names.get(("exception_items", found[1]), "")
+
+    def summary(self, action: dict) -> str:
+        """목록의 내용 칸에 적을 한 줄. 예: 월 $1,500 · 초과 시 chat-fast 전환"""
+        read = self._read(action)
+        if not read and action["action"] == "보안 예외 관리자 승인":
+            # 기간을 줄이지 않고 승인하면 아무것도 보내지 않는다
+            failed = failure_of(action["status_code"])
+            read = [] if failed else [("start_on", "기간", "신청한 기간 그대로")]
+        fields = {field for field, _, _ in read}
+        items = self._exception_items(action)
+        words = [items] if items else []
+        for field, label, value in read:
+            if field == "on_limit" and "low_cost_alias" in fields:
+                continue  # 전환할 모델에 함께 적는다
+            if value in ("한도 없음", "없음"):
+                words.append(value if value == "한도 없음" else f"{label} 없음")
+            elif label == "분류":
+                words.append(value)
+            elif action["action"] == "팀 이름 바꾸기":
+                words.append(f"새 이름 {value}")
+            elif field in IDS and action["method"] == "PATCH":
+                words.append(f"{label} {value}")  # 무엇을 바꿨는지 적는다
+            else:
+                words.append(SHORT.get(field, label + " {}").replace("{}", value))
+        return " · ".join(words)
+
+    def _read(self, action: dict) -> list[tuple[str, str, str]]:
+        """(보낸 항목, 이름, 값)"""
+        sent = action["details"]
+        if not isinstance(sent, dict):
+            return []
+        _, target = self.target(action) or ("", "")
+        year = action["created_at"].year
+        switch = _switch(action)
         found = []
         for field, value in sent.items():
+            if switch and field == switch[0]:
+                continue  # 작업 이름에 적혀 있다
             try:
-                fact = self._fact(field, value, sent, year, action["method"] == "POST")
-            except (ValueError, TypeError, InvalidOperation):
+                fact = self._fact(field, value, action, year)
+            except (ValueError, TypeError, KeyError, InvalidOperation):
                 # 형식이 틀려 거절된 값. 까닭을 알 수 있게 보낸 그대로 적는다
                 fact = (self._label(field), str(value))
             # 대상 칸에 있는 이름은 또 적지 않는다
-            if fact and fact[1] != target:
-                found.append((fact[0], fact[1][:200]))
+            if fact and (fact[1] != target or action["action"] == "팀 이름 바꾸기"):
+                found.append((field, fact[0], fact[1][:200]))
         return found
 
     @staticmethod
     def _label(field: str) -> str:
         if field in ("start_on", "end_on", "suspended_through"):
-            return {"start_on": "시작일", "end_on": "종료일"}.get(field, "중지 종료일")
+            return "시작일" if field == "start_on" else "종료일"
+        if field in ("provider", "models", "allowed_aliases"):
+            return "모델"
         if field in LIMITS | MONEY | TEXTS:
             return (LIMITS | MONEY | TEXTS)[field]
         return (IDS | SWITCHES | NUMBERS | CHOICES | COUNTS)[field][0]
 
     def _fact(
-        self, field: str, value, sent: dict, year: int, is_new: bool
+        self, field: str, value, action: dict, year: int
     ) -> tuple[str, str] | None:
+        sent, path, is_new = (
+            action["details"],
+            action["path"],
+            action["method"] == "POST",
+        )
         if field in LIMITS:
             return LIMITS[field], "한도 없음" if value is None else _money(value)
         if field in IDS:
@@ -283,11 +507,20 @@ class Words:
             if not _is_id(value):
                 raise ValueError(value)
             return label, self._name(kind, value)
+        if field == "models" and value == []:
+            return "대체 순서", "없음"
         if value is None or value == "" or value == []:
             return None
+        if is_new and (
+            field == "enabled" or (field == "name" and "display_name" in sent)
+        ):
+            return None  # 켜진 채로 만들어지고, 보이는 이름은 대상 칸에 있다
         if field == "start_on" and "end_on" in sent:
             start, end = _day(value, year), _day(sent["end_on"], year)
-            return "기간", start if start == end else f"{start}~{end}"
+            if start == end:
+                return "기간", start
+            month = start.rsplit(" ", 1)[0] + " "
+            return "기간", f"{start}~{end.removeprefix(month)}"
         if field == "end_on" and "start_on" in sent:
             try:
                 _day(sent["start_on"], year), _day(value, year)
@@ -309,6 +542,23 @@ class Words:
         if field in CHOICES:
             label, names = CHOICES[field]
             return label, names.get(value, str(value))
+        if field in ("rows", "gone"):
+            is_people = path.startswith("/accounts/")
+            count = f"{len(value)}{'명' if is_people else '개 조직'}"
+            if field == "rows":
+                return "명단", count
+            if path.endswith("/preview"):
+                return None  # 미리 보기만 하고 바꾸지 않았다
+            return "명단에 없음", f"{count} {'퇴사 처리' if is_people else '폐지'}"
+        if field == "provider":
+            return "모델", f"{value}/{sent.get('model')}"
+        if field == "models":
+            names = [f"{model['provider']}/{model['model']}" for model in value]
+            return "대체 순서", " → ".join(names)
+        if field == "allowed_aliases":
+            return "쓸 수 있는 모델", ", ".join(map(str, value))
+        if field == "items" and "category" in value[0]:
+            return "분류", ", ".join(dict.fromkeys(item["category"] for item in value))
         if field in COUNTS:
             label, unit = COUNTS[field]
             return label, f"{len(value)}{unit}"

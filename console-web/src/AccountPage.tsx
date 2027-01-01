@@ -1,7 +1,7 @@
 import { Plus, Upload } from 'lucide-react'
 import { type FormEvent, Fragment, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Place, type Position, type Team } from './consoleApi'
-import { dayLabel, exactTime, timeLabel } from './format'
+import { dayLabel, dayOf, exactTime, timeLabel, today } from './format'
 import { HrLock } from './HrLock'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -399,12 +399,17 @@ function PositionsDialog({ positions, accounts, onChange, onClose }: { positions
 }
 
 const resultOf = ({ status_code, failure }: AdminAction) => (status_code === null ? '확인 불가' : failure ? '실패' : '완료')
-const factsOf = ({ facts }: AdminAction) => facts.map(([name, value]) => `${name} ${value}`).join(' · ')
+/** 예: 김지훈 직원 */
+const ActionTarget = ({ action }: { action: AdminAction }) => (
+  <>
+    {action.target} <span className="small muted">{action.target_kind}</span>
+  </>
+)
 const ACTION_COLUMNS: Column<AdminAction>[] = [
-  { name: '작업', value: (a) => a.action, show: (a) => a.action },
-  { name: '대상', value: (a) => a.target, show: (a) => a.target ?? <span className="muted">-</span> },
-  { name: '내용', value: (a) => factsOf(a) || null, show: (a) => factsOf(a) || <span className="muted">-</span> },
   { name: '작업자', value: (a) => a.name, show: (a) => a.name },
+  { name: '작업', value: (a) => a.label, show: (a) => <b>{a.label}</b> },
+  { name: '대상', value: (a) => a.target, show: (a) => (a.target ? <ActionTarget action={a} /> : <span className="muted">-</span>) },
+  { name: '내용', value: (a) => a.summary || null, show: (a) => a.summary || <span className="muted">-</span> },
   {
     name: '결과',
     value: resultOf,
@@ -441,17 +446,40 @@ export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
 function Actions() {
   const loaded = useLoad(consoleApi.adminActions)
   const [open, setOpen] = useState<AdminAction | null>(null)
+  const [query, setQuery] = useState('')
+  const [{ start, end }, setDays] = useState({ start: '', end: '' }) // 비어 있으면 그쪽으로는 끝이 없다
   const { data } = loaded
+  const isFiltered = query.trim() !== '' || start !== '' || end !== ''
+  const words = query.trim().toLowerCase().split(/\s+/)
+  const shown = data?.filter((a) => {
+    const day = dayOf(a.created_at)
+    if (day < start || (end && day > end)) return false
+    const text = [a.label, a.target_kind, a.target, a.summary, a.name, a.employee_no, resultOf(a), a.failure].join(' ').toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
   return (
     <section className="card">
-      <h2>
-        작업 기록 <span className="muted">최근 100건</span>
-      </h2>
+      <div className="filters">
+        <h2>
+          작업 기록 <span className="muted">{shown && `${isFiltered ? '조회 결과' : '전체'} ${shown.length.toLocaleString('ko-KR')}건`}</span>
+        </h2>
+        <div className="action-filters">
+          <div className="date-range" role="group" aria-label="날짜별 조회">
+            <input type="date" aria-label="시작일" max={end || today()} value={start} onChange={(event) => setDays({ start: event.target.value, end })} />
+            <span aria-hidden>~</span>
+            <input type="date" aria-label="종료일" min={start} max={today()} value={end} onChange={(event) => setDays({ start, end: event.target.value })} />
+          </div>
+          <input type="search" className="action-search" aria-label="작업 기록 검색" placeholder="작업, 대상, 작업자 검색" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <button disabled={!isFiltered} onClick={() => (setQuery(''), setDays({ start: '', end: '' }))}>
+            초기화
+          </button>
+        </div>
+      </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data?.length === 0 && <p className="muted home-empty">기록 없음</p>}
-      {data && data.length > 0 && (
+      {shown?.length === 0 && <p className="muted home-empty">기록 없음</p>}
+      {shown && shown.length > 0 && (
         <div className="action-list">
-          <SortTable rows={data} columns={ACTION_COLUMNS} first="시각" keyOf={(a) => String(a.id)} onPick={setOpen} />
+          <SortTable key={`${query}|${start}|${end}`} rows={shown} columns={ACTION_COLUMNS} first="시각" pageSize={50} keyOf={(a) => String(a.id)} onPick={setOpen} />
         </div>
       )}
       {open && <ActionDetail action={open} onClose={() => setOpen(null)} />}
@@ -469,7 +497,7 @@ function ActionDetail({ action, onClose }: { action: AdminAction; onClose: () =>
     ...action.facts,
   ]
   return (
-    <Frame title={action.action} note={action.target ?? '회사 전체'} onClose={onClose}>
+    <Frame title={action.label} note={[action.target_kind, action.target].filter(Boolean).join(' ') || '대상 기록 없음'} onClose={onClose}>
       <dl className="connect-facts action-facts">
         {facts.map(([name, value], n) => (
           <Fragment key={n}>
@@ -480,7 +508,7 @@ function ActionDetail({ action, onClose }: { action: AdminAction; onClose: () =>
       </dl>
       <h3>원본 기록</h3>
       <pre className="action-raw" tabIndex={0}>
-        {`${method} ${path}\n응답 번호 ${status_code ?? '없음'}`}
+        {`${action.action}\n${method} ${path}\n응답 번호 ${status_code ?? '없음'}`}
         {details !== null && `\n${JSON.stringify(details, null, 2)}`}
       </pre>
     </Frame>
