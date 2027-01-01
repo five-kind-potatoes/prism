@@ -274,11 +274,11 @@ export function DeleteDialog({
 }
 
 const EMPTY: Item = { id: 0, version: 0, name: '', category: '회사 정보', how: 'shape', body: '', more: '', skip: '', prompt: PROMPT, week: 0 }
-const BODY: Record<How, [label: string, hint: string]> = {
-  shape: ['번호 예시', 'AB-12345'],
-  word: ['단어 (쉼표나 줄바꿈으로 구분)', ''],
-  regex: ['정규식', 'PRJ-[0-9]{4}'],
-  ai: ['판단 기준', '채용 합격 여부를 묻는 질문'],
+const BODY: Record<How, string> = {
+  shape: '번호 예시 (쉼표나 줄바꿈으로 구분)',
+  word: '단어 (쉼표나 줄바꿈으로 구분)',
+  regex: '정규식',
+  ai: '판단 기준',
 }
 /** 창이 작아도 시험 결과가 보이게 한다 */
 const show = (found: HTMLElement | null) => found?.scrollIntoView({ block: 'nearest' })
@@ -389,7 +389,7 @@ export function ItemForm({
                 {withAi(
                   'more',
                   '추가할 번호 예시',
-                  <input id="rail-more" maxLength={500} value={g.more} placeholder="1588-1234 (쉼표로 구분)" onChange={(e) => set({ more: e.target.value })} />,
+                  <input id="rail-more" maxLength={500} value={g.more} placeholder="쉼표로 구분" onChange={(e) => set({ more: e.target.value })} />,
                 )}
                 {g.more.trim() && <span className="small muted">{listOf(g.more).map(shapeText).join(' / ')}</span>}
               </div>
@@ -424,7 +424,7 @@ export function ItemForm({
                   </div>
                 )}
                 <label className="small muted" htmlFor="rail-body">
-                  {BODY[g.how][0]}
+                  {BODY[g.how]}
                 </label>
                 {withAi(
                   'find',
@@ -434,7 +434,6 @@ export function ItemForm({
                     rows={2}
                     maxLength={2000}
                     value={g.body}
-                    placeholder={BODY[g.how][1]}
                     onChange={(e) => set({ body: e.target.value })}
                   />,
                 )}
@@ -473,7 +472,7 @@ export function ItemForm({
                   id="rail-skip"
                   maxLength={500}
                   value={g.skip}
-                  placeholder={g.how === 'ai' ? '채용 공고 작성, 면접 질문 만들기' : '쉼표로 구분'}
+                  placeholder="쉼표로 구분"
                   onChange={(e) => set({ skip: e.target.value })}
                 />,
               )}
@@ -499,7 +498,7 @@ export function ItemForm({
               {withAi(
                 'sentence',
                 '시험 문장',
-                <textarea id="rail-try" rows={2} maxLength={1000} value={sentence} placeholder="제 사번은 AB-12345예요" onChange={(e) => setSentence(e.target.value)} />,
+                <textarea id="rail-try" rows={2} maxLength={1000} value={sentence} onChange={(e) => setSentence(e.target.value)} />,
               )}
               {sentence && (
                 <span className="rail-live" role="status" ref={show}>
@@ -553,7 +552,7 @@ export function ItemForm({
               <dd>{g.name}</dd>
             </div>
             <div>
-              <dt>{BODY[g.how][0].split(' (')[0]}</dt>
+              <dt>{BODY[g.how].split(' (')[0]}</dt>
               <dd>{tip.body}</dd>
             </div>
             <div>
