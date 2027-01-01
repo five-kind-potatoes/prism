@@ -1016,7 +1016,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-filters:has(> .primary) .action-search { flex-basis: 50%; }
   .action-list { height: max(312px, calc(100dvh - 322px)); }
 }
-@media (min-width: 761px) and (max-width: 860px) {
+@media (min-width: 761px) and (max-width: 910px) {
   .action-filters > select { flex: 1; }
   .action-list { height: max(312px, calc(100dvh - 370px)); }
 }
