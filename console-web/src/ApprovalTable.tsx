@@ -142,23 +142,23 @@ export function ApprovalTable({
     <section className="card approval-list" aria-label="목록">
       <div className="filters">
         <div className="approval-tools">
-          {hasKinds && (
-            <Choice
-              name="종류"
-              value={kind ? KIND_NAME[kind] : ''}
-              options={KINDS.map((value) => ({ name: KIND_NAME[value], count: found.filter((r) => r.kind === value).length }))}
-              onPick={(name) => {
-                setKind(KINDS.find((value) => KIND_NAME[value] === name) ?? null)
-                setPage(0)
-              }}
-            />
-          )}
           {hasName && (
             <div className="approval-team">
               <button onClick={() => setIsPickingTeam(true)}>
                 <Building2 size={16} aria-hidden /> {team?.name ?? '전체 부서'}
               </button>
             </div>
+          )}
+          {hasKinds && (
+            <Choice
+              name="종류"
+              value={kind ? KIND_NAME[kind] : ''}
+              options={KINDS.map((value) => KIND_NAME[value])}
+              onPick={(name) => {
+                setKind(KINDS.find((value) => KIND_NAME[value] === name) ?? null)
+                setPage(0)
+              }}
+            />
           )}
           <div className="approval-period" role="group" aria-label={dateName}>
             <span className="small muted">{dateName}</span>
