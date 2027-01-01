@@ -476,10 +476,13 @@ function Actions() {
         </div>
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {shown?.length === 0 && <p className="muted home-empty">기록 없음</p>}
-      {shown && shown.length > 0 && (
+      {shown && (
         <div className="action-list">
-          <SortTable key={`${query}|${start}|${end}`} rows={shown} columns={ACTION_COLUMNS} first="시각" pageSize={50} keyOf={(a) => String(a.id)} onPick={setOpen} />
+          {shown.length > 0 ? (
+            <SortTable key={`${query}|${start}|${end}`} rows={shown} columns={ACTION_COLUMNS} first="시각" pageSize={50} keyOf={(a) => String(a.id)} onPick={setOpen} />
+          ) : (
+            <p className="muted home-empty">기록 없음</p>
+          )}
         </div>
       )}
       {open && <ActionDetail action={open} onClose={() => setOpen(null)} />}
