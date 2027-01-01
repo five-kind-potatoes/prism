@@ -365,63 +365,65 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
           )}
         </div>
       </div>
-      <table className="usage-table rail-library">
-        <thead>
-          <tr className="small muted">
-            {COLUMNS.map(({ name }, n) => (
-              <th key={name} aria-sort={sort.column !== n ? undefined : sort.isDown ? 'descending' : 'ascending'}>
-                {n === 0 && (
-                  <input
-                    type="checkbox"
-                    aria-label="검사 대상 전체 선택"
-                    checked={rows.length > 0 && dropped.length === rows.length}
-                    onChange={(e) => setChecked(e.target.checked ? rows.map((i) => i.id) : [])}
-                  />
-                )}
-                <button className="rail-sort" onClick={() => setSort({ column: n, isDown: sort.column === n ? !sort.isDown : name === WEEK })}>
-                  {name}
-                  {sort.column !== n ? (
-                    <ChevronsUpDown size={13} aria-hidden />
-                  ) : sort.isDown ? (
-                    <ArrowDown size={13} aria-hidden />
-                  ) : (
-                    <ArrowUp size={13} aria-hidden />
+      <div className="rail-scroll" tabIndex={0} role="group" aria-label="검사 대상 목록">
+        <table className="usage-table rail-library">
+          <thead>
+            <tr className="small muted">
+              {COLUMNS.map(({ name }, n) => (
+                <th key={name} aria-sort={sort.column !== n ? undefined : sort.isDown ? 'descending' : 'ascending'}>
+                  {n === 0 && (
+                    <input
+                      type="checkbox"
+                      aria-label="검사 대상 전체 선택"
+                      checked={rows.length > 0 && dropped.length === rows.length}
+                      onChange={(e) => setChecked(e.target.checked ? rows.map((i) => i.id) : [])}
+                    />
                   )}
-                </button>
-              </th>
-            ))}
-            <th aria-label="고치기" />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((i) => (
-            <tr key={i.id}>
-              <th scope="row">
-                <label className="rail-all">
-                  <input type="checkbox" checked={checked.includes(i.id)} onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))} />
-                  <span>
-                    {i.name} {i.isOff && OFF}
-                  </span>
-                </label>
-              </th>
-              <td className="one-line" title={exampleOf(i)}>
-                {exampleOf(i)}
-              </td>
-              <td>{howOf(i)}</td>
-              <td>{i.category}</td>
-              <td className={i.users ? '' : 'muted'}>{i.users || '없음'}</td>
-              <td data-label={WEEK}>{i.week}건</td>
-              <td>
-                <span className="rail-tools">
-                  <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
-                    <Pencil size={15} aria-hidden />
+                  <button className="rail-sort" onClick={() => setSort({ column: n, isDown: sort.column === n ? !sort.isDown : name === WEEK })}>
+                    {name}
+                    {sort.column !== n ? (
+                      <ChevronsUpDown size={13} aria-hidden />
+                    ) : sort.isDown ? (
+                      <ArrowDown size={13} aria-hidden />
+                    ) : (
+                      <ArrowUp size={13} aria-hidden />
+                    )}
                   </button>
-                </span>
-              </td>
+                </th>
+              ))}
+              <th aria-label="고치기" />
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((i) => (
+              <tr key={i.id}>
+                <th scope="row">
+                  <label className="rail-all">
+                    <input type="checkbox" checked={checked.includes(i.id)} onChange={(e) => setChecked(toggle(checked, i.id, e.target.checked))} />
+                    <span>
+                      {i.name} {i.isOff && OFF}
+                    </span>
+                  </label>
+                </th>
+                <td className="one-line" title={exampleOf(i)}>
+                  {exampleOf(i)}
+                </td>
+                <td>{howOf(i)}</td>
+                <td>{i.category}</td>
+                <td className={i.users ? '' : 'muted'}>{i.users || '없음'}</td>
+                <td data-label={WEEK}>{i.week}건</td>
+                <td>
+                  <span className="rail-tools">
+                    <button className="icon" aria-label={`${i.name} 고치기`} title="고치기" onClick={() => setOpen(i)}>
+                      <Pencil size={15} aria-hidden />
+                    </button>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {isAsking && (
         <DeleteDialog
           name={nameAll(dropped)}
