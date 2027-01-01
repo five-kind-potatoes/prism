@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -22,6 +23,7 @@ type mask struct {
 	Confidential *float64          // 질문이 회사 기밀인 정도(0~1). 검사하지 않았으면 nil
 	ExceptionIDs []int64           // 질문을 통과시킨 보안 예외의 번호
 	InternalOnly bool              // 사내 AI로만 보내게 승인한 정보가 들어 있다
+	checked      *checkedQuestion  // 가리기 전의 요청. 학습용 보안 로그를 켰을 때만 쓴다
 	guards       guards            // 적용할 가드레일 항목
 	blocked      []*rule           // 걸린 항목 중에서 막는 것
 	seen         map[string]bool   // Logged에 이미 센 값
@@ -84,7 +86,11 @@ func checkWith(load loadRules, exceptions findExceptions, ask findPeople, score 
 		if err != nil {
 			log.Printf("기밀 점수를 매기지 못함: %v", err)
 		}
+		original := maps.Clone(req.fields) // 가릴 때는 항목을 새 글로 바꾸므로 원래 글은 그대로 남는다
 		m, err := maskRequest(req, g)
+		if m != nil {
+			m.checked = &checkedQuestion{fields: original, guards: g}
+		}
 		if m != nil && confidential != nil {
 			m.Confidential = confidential
 			if *confidential > confidentialLine {

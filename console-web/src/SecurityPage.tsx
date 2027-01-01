@@ -8,6 +8,7 @@ import { PRIVACY, REQUEST_PAGE } from './RecentRequests'
 import { securityRecordsLink } from './ActionPage'
 import { hitsLink } from './SecurityHits'
 import { SECURITY_STATS_PAGE } from './SecurityStatsPage'
+import { SecurityTrainingCard } from './SecurityTraining'
 import { Fact, LevelLabel, ReviewDialog, useToast, whereLabel } from './SecurityDialog'
 
 export const SECURITY_PAGE = '보안/보안총괄'
@@ -70,6 +71,7 @@ export function SecurityPage({ myNo }: { myNo: string }) {
         </div>
       )}
       {data && <Week week={data.week} />}
+      {data && <SecurityTrainingCard onDone={setMessage} />}
       {review && (
         <ReviewDialog
           task={review}

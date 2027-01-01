@@ -31,6 +31,7 @@ type gateway struct {
 	findEmployee   findEmployee
 	health         *health
 	save           saveLog
+	training       *trainingLog // 학습용 보안 로그. nil이면 남기지 않는다
 
 	timeout         time.Duration // 요청 하나에 허용하는 최대 시간
 	firstTokenLimit time.Duration
@@ -105,6 +106,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.As(err, &blocked):
 			entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
+			g.training.note(masked, id, "chat")
 			entry.reject(w, http.StatusBadRequest, "personal_info_blocked", blocked.Error())
 		default:
 			log.Printf("번호 검사 실패: id=%s: %v", id, err)
@@ -115,6 +117,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
+	g.training.note(masked, id, "chat")
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		writeError(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)

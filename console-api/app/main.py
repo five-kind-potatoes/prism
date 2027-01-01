@@ -24,6 +24,7 @@ from app import (
     security,
     security_exceptions,
     security_stats,
+    security_training,
     services,
     stats,
     teams,
@@ -59,6 +60,7 @@ app.include_router(mcp_oauth.my_router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
 app.include_router(security.router)
+app.include_router(security_training.router)
 app.include_router(security_exceptions.my_router)
 app.include_router(security_exceptions.router)
 app.include_router(requests.router)

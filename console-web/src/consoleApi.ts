@@ -13,7 +13,7 @@ export class ConsoleError extends Error {
 export const LOGIN_ENDED = 'prism-login-ended'
 
 /** 누구인지는 브라우저가 함께 보내는 로그인 쿠키로 서버가 안다 */
-async function call<T>(method: string, path: string, body?: object): Promise<T> {
+async function call<T>(method: string, path: string, body?: object, read: (response: Response) => Promise<unknown> = (response) => response.json()): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, { method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
@@ -22,7 +22,7 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
   }
   if (response.status === 204) return undefined as T
   if (response.status === 401 && !path.startsWith('/auth/')) dispatchEvent(new Event(LOGIN_ENDED))
-  const data = await response.json().catch(() => undefined) // 보여 줄 것이 없으면 null을 보내는 주소가 있다
+  const data = await (response.ok ? read(response) : response.json()).catch(() => undefined) // 보여 줄 것이 없으면 null을 보내는 주소가 있다
   if (!response.ok || data === undefined) {
     // 입력 형식이 틀리면(422) detail이 글자가 아니라 목록으로 온다
     const message = response.status === 422 ? '입력한 값을 확인해 주세요.' : '서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.'
@@ -598,6 +598,8 @@ export type GuardrailRecord = { id: number; guardrail_id: number | null; guardra
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
 export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
+/** 학습용 보안 로그. waiting은 확인을 기다리는 원문, ready는 확인이 끝난 문장의 수다 */
+export type SecurityTraining = { is_on: boolean; keep_days: number; waiting: number; ready: number; has_internal: boolean }
 /** 관리자가 판단할 일. 무엇을 올리는지는 서버의 app/security.py가 정한다 */
 export type SecurityTask = {
   id: string
@@ -723,6 +725,11 @@ export const consoleApi = {
   suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
   guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),
+  securityTraining: () => call<SecurityTraining>('GET', '/security/training'),
+  setSecurityTraining: (settings: Pick<SecurityTraining, 'is_on' | 'keep_days'>) => call<SecurityTraining>('PUT', '/security/training', settings),
+  deleteSecurityTraining: () => call<void>('DELETE', '/security/training'),
+  /** 한 줄에 문장 하나인 JSONL 파일 */
+  downloadSecurityTraining: () => call<Blob>('POST', '/security/training/download', undefined, (response) => response.blob()),
   securityReviews: () => readAll<SecurityReview>('/security/reviews'),
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),

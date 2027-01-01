@@ -144,6 +144,7 @@ func stripClaudeContextSuffix(alias string) string {
 
 func anthropicMessagesSpec() nativeSpec {
 	return nativeSpec{
+		source:           "messages",
 		defaultTask:      "anthropic-messages",
 		maxTokensFields:  []string{"max_tokens"},
 		normalizeAlias:   stripClaudeContextSuffix,

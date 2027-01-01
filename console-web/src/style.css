@@ -1199,6 +1199,12 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .security-bar a:last-child::before { border-start-end-radius: 4px; border-end-end-radius: 4px; }
 .security-bar a { min-width: 8px; }
 .security-bar a:hover::before { box-shadow: 0 0 0 2px var(--line); }
+.security-training { margin-top: 16px; }
+.security-training-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 12px; }
+.security-training-row label { display: flex; align-items: center; gap: 8px; }
+.security-training-row select { width: auto; }
+.security-training-row b { color: var(--text); }
+.security-training-row .security-actions { margin: 0 0 0 auto; }
 dialog.security-dialog { width: min(600px, calc(100vw - 32px)); }
 .security-title { display: flex; align-items: center; gap: 8px; }
 .security-title h2 { flex: 1; }

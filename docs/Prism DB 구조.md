@@ -110,6 +110,10 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `request_logs.user_id`는 서비스가 보낸 직원 ID입니다. `login_accounts.employee_no`와 같으면 화면에 이름이 보입니다. 명단에 없는 직원의 요청도 기록하므로 외래 키로 연결하지 않습니다.
 - `request_logs.team_id`는 돈을 낸 팀입니다. 키를 가진 팀과 다를 수 있습니다. `account_id`는 직원 한도에 들어간 요청에만 있습니다.
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
+- 학습용 보안 로그(`00053`)는 `request_logs`와 따로 둡니다. 처음에는 꺼져 있고, 보안총괄에서 켭니다(`security_training_settings`).
+  - `security_training_raws`에는 질문 원문을 `PROVIDER_KEY_SECRET`으로 암호화해 최대 7일만 둡니다. 사내 AI(`prism-local`)가 확인하면 바로 지우고, 기간 안에 확인하지 못해도 지웁니다.
+  - `security_training_logs`에는 이름과 번호를 가짜 값으로 바꾼 문장을 암호화해 남깁니다. `is_confidential`은 사내 AI의 답이고, `confidential_score`는 보안 모델의 점수입니다.
+  - 두 테이블의 `id`는 `request_logs.id`와 같지만, 먼저 저장될 수 있어 외래 키로 잇지 않습니다.
 - `request_logs.exception_ids`는 그 질문을 통과시킨 보안 예외(`security_exceptions.id`)입니다. `00050`에서 추가했고, 예외를 쓰지 않았으면 비어 있습니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
 - `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다.

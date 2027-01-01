@@ -90,10 +90,12 @@ func main() {
 		retryWaits:      retryWaits,
 	}
 	g.health = newHealth(store, g.probe)
+	g.training = newTrainingLog(db, box, g)
 	mcpGW := newMCPGateway(listMCPServersInDB(db, box), rules, ask, score, saveMCPLogInDB(db))
 	go limits.watch(ctx)
 	go budget.watch(ctx)
 	go g.health.watch(ctx)
+	go g.training.watch(ctx)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))
@@ -121,6 +123,7 @@ func main() {
 		log.Printf("답변을 다 마치지 못하고 종료합니다: %v", err)
 	}
 	mcpGW.saving.Wait() // 기밀 점수를 기다리는 MCP 기록까지 저장한다
+	g.training.finish()
 }
 
 // maxRequestTime은 요청 하나에 허용하는 최대 시간이다.

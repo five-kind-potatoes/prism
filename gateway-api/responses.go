@@ -22,6 +22,7 @@ func isOpenAIProvider(name string) bool {
 
 func openAIResponsesSpec() nativeSpec {
 	return nativeSpec{
+		source:           "responses",
 		defaultTask:      "openai-responses",
 		maxTokensFields:  []string{"max_output_tokens"},
 		providerMismatch: "POST /v1/responses는 OpenAI 계열 모델 별칭만 사용할 수 있습니다",

@@ -43,6 +43,7 @@ type nativeBridge struct {
 
 // nativeSpec은 네이티브 Passthrough 엔드포인트(/v1/messages, /v1/responses)의 프로토콜 차이를 정의한다.
 type nativeSpec struct {
+	source           string // 학습용 보안 로그에 남기는 주소 이름
 	defaultTask      string
 	maxTokensFields  []string
 	normalizeAlias   func(alias string) string
@@ -240,6 +241,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		switch {
 		case errors.As(err, &blocked):
 			entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
+			g.training.note(masked, id, spec.source)
 			entry.Status, entry.ErrorCode = http.StatusBadRequest, "personal_info_blocked"
 			spec.writeErr(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 		default:
@@ -251,6 +253,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 		return
 	}
 	entry.PersonalInfo, entry.LoggedInfo, entry.Confidential = masked.Counts, masked.Logged, masked.Confidential
+	g.training.note(masked, id, spec.source)
 	if unpaid != nil {
 		entry.Status, entry.ErrorCode = unpaid.status, unpaid.code
 		spec.writeErr(w, unpaid.status, unpaid.kind, unpaid.code, unpaid.message)
