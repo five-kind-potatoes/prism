@@ -11,6 +11,7 @@ import { BUDGET_PAGE, BudgetPage } from './BudgetPage'
 import { BUDGET_REQUEST_PAGE, BudgetRequestPage } from './BudgetRequestPage'
 import { GuardPage } from './GuardPage'
 import { HOME_PAGE, HomePage } from './HomePage'
+import { MCP_PAGE, McpPage } from './McpPage'
 import { MODEL_PAGE, ModelPage } from './ModelPage'
 import { MY_PAGE, MyPage } from './MyPage'
 import { KEY_PAGE, KeyPage } from './KeyPage'
@@ -52,6 +53,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
   [ROUTER_PAGE]: ({ me }) => <AutoRouterPage isAdmin={me.role === 'admin'} />,
+  [MCP_PAGE]: () => <McpPage />,
   [KEY_PAGE]: () => <KeyPage />,
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
@@ -73,6 +75,7 @@ const NEEDED: Record<string, Permission> = {
   [MODEL_PAGE]: 'model.view',
   [ALIAS_PAGE]: 'model.view',
   [ROUTER_PAGE]: 'model.view',
+  [MCP_PAGE]: 'model.view',
   [KEY_PAGE]: 'key.view',
   [SECURITY_PAGE]: 'security.edit',
   [GUARDRAIL_PAGE]: 'guardrail.edit',

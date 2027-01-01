@@ -4,10 +4,13 @@ import {
   Clock,
   Copy,
   KeyRound,
+  Loader2,
   Lock,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Wallet,
+  Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChatMessage, PrismErrorInfo } from "../types";
@@ -144,6 +147,83 @@ export function MessageItem({
           <strong>{APP_NAME}</strong>
           {message.status === "stopped" && <span className="stopped-tag">생성 중단됨</span>}
         </div>
+
+        {meta?.mcpSteps && meta.mcpSteps.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+            {meta.mcpSteps.map((step) => {
+              const blocked = step.status === "blocked_permission" || step.status === "blocked_guardrail" || step.isError;
+              const maskText = step.masked
+                ? Object.entries(step.masked)
+                    .map(([k, v]) => `${k} ${v}건 마스킹`)
+                    .join(", ")
+                : "";
+              return (
+                <details
+                  key={step.callId}
+                  style={{
+                    border: `1px solid ${blocked ? "#ef4444" : "var(--border, #e5e7eb)"}`,
+                    borderRadius: 8,
+                    padding: "6px 10px",
+                    fontSize: 12,
+                    background: blocked ? "rgba(239, 68, 68, 0.06)" : "rgba(37, 99, 235, 0.04)",
+                  }}
+                >
+                  <summary
+                    style={{
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      listStyle: "none",
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+                      {step.status === "running" ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : blocked ? (
+                        <ShieldAlert size={13} color="#dc2626" />
+                      ) : (
+                        <ShieldCheck size={13} color="#16a34a" />
+                      )}
+                      <Wrench size={12} />
+                      <code>{step.name}</code>
+                    </span>
+                    <span style={{ display: "inline-flex", gap: 8, fontSize: 11, opacity: 0.85 }}>
+                      {maskText && <span style={{ color: "#d97706" }}>🔒 {maskText}</span>}
+                      <span>
+                        {step.status === "running"
+                          ? "실행 중..."
+                          : step.status === "blocked_permission"
+                            ? "권한 차단"
+                            : step.status === "blocked_guardrail"
+                              ? "민감정보 차단"
+                              : step.status === "ok"
+                                ? "완료"
+                                : step.status}
+                      </span>
+                    </span>
+                  </summary>
+                  {step.preview && (
+                    <pre
+                      style={{
+                        margin: "6px 0 0",
+                        whiteSpace: "pre-wrap",
+                        wordBreak: "break-word",
+                        fontSize: 11,
+                        maxHeight: 200,
+                        overflowY: "auto",
+                        opacity: 0.85,
+                      }}
+                    >
+                      {step.preview}
+                    </pre>
+                  )}
+                </details>
+              );
+            })}
+          </div>
+        )}
 
         {meta?.error ? (
           <ErrorCard error={meta.error} canRetry={canRetry} onRetry={onRetry} />

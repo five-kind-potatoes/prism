@@ -14,6 +14,8 @@ from app import (
     guardrails,
     limits,
     login,
+    mcp,
+    mcp_oauth,
     models,
     org_import,
     providers,
@@ -50,6 +52,8 @@ app.include_router(budget_requests.my_router)
 app.include_router(budget_requests.router)
 app.include_router(models.router)
 app.include_router(auto_router.router)
+app.include_router(mcp.router)
+app.include_router(mcp_oauth.my_router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
 app.include_router(security.router)

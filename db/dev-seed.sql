@@ -65,4 +65,28 @@ WHERE employee_no IN ('emp-001', 'emp-014', 'emp-022', 'emp-027')
   AND (role = 'admin' OR (SELECT is_password_on FROM login_settings))
 ON CONFLICT DO NOTHING;
 
+-- 로컬 체험용 가짜 사내 MCP 서버들(CS·주문, Notion, Slack, GitHub).
+-- 실제 토큰을 넣으면 콘솔에서 주소만 원격 MCP로 바로 교체할 수 있다.
+INSERT INTO mcp_servers (name, display_name, description, url, auth_type, enabled, timeout_ms)
+VALUES
+    ('ops', '사내 CS·주문 MCP (시연용)', '고객 문의 메일 조회, 주문 조회, 환불 규정 검색, 답장 초안 저장', 'http://fake-mcp:8000/mcp', 'none', true, 15000),
+    ('notion', 'Notion MCP (사내 위키 시연용)', '장애 대응 런북, 2027 로드맵, 연차 규정 검색 및 새 페이지 작성', 'http://fake-mcp:8000/mcp/notion', 'none', true, 15000),
+    ('slack', 'Slack MCP (사내 메신저 시연용)', '장애 알람·CS·개발 채널 메시지 조회 및 공지 초안 저장', 'http://fake-mcp:8000/mcp/slack', 'none', true, 15000),
+    ('github', 'GitHub MCP (저장소 시연용)', '이슈·PR 목록 조회 및 새 이슈 생성', 'http://fake-mcp:8000/mcp/github', 'none', true, 15000)
+ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO mcp_permissions (server_id, team_id, api_key_id, allowed_tools, denied_tools, enabled)
+SELECT s.id, NULL, NULL, ARRAY[]::TEXT[], v.denied, true
+FROM (VALUES
+    ('ops', ARRAY['cancel_order', 'send_email']),
+    ('notion', ARRAY['delete_page']),
+    ('slack', ARRAY['post_message']),
+    ('github', ARRAY['merge_pull_request', 'delete_file'])
+) AS v(name, denied)
+JOIN mcp_servers s ON s.name = v.name
+WHERE NOT EXISTS (
+    SELECT 1 FROM mcp_permissions p
+    WHERE p.server_id = s.id AND p.team_id IS NULL AND p.api_key_id IS NULL
+);
+
 COMMIT;
