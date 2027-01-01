@@ -61,7 +61,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [SECURITY_STATS_PAGE]: () => <SecurityStatsPage />,
   [REQUEST_PAGE]: ({ requestId, section }) => <RequestsPage id={requestId} section={section} />,
   [BUDGET_PAGE]: () => <BudgetPage />,
-  [BUDGET_REQUEST_PAGE]: () => <BudgetRequestPage />,
+  [BUDGET_REQUEST_PAGE]: ({ inbox }) => <BudgetRequestPage inbox={inbox} />,
   [TEAM_PAGE]: () => <TeamPage />,
   [STATUS_PAGE]: () => <AiStatusPage />,
   [MODEL_PAGE]: () => <ModelPage />,
@@ -128,7 +128,7 @@ function usePage(pages: string[]): { page: string; link: string; id?: number; re
     addEventListener('hashchange', update)
     return () => removeEventListener('hashchange', update)
   }, [])
-  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|e\d+|hits\?.*)))?$/)!
+  const [, link, id, requestId, section] = hash.match(/^(.*?)(?:\/(?:(\d+)|([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})|(security|blocked|masked|[eb]\d+|budget|hits\?.*)))?$/)!
   const page = pages.find((page) => pageLink(page) === link)
   return page ? { page, link: hash, id: id ? Number(id) : undefined, requestId, section } : { page: pages[0], link: pageLink(pages[0]) }
 }
@@ -180,7 +180,7 @@ function App({ me }: { me: Me }) {
   const [openMenus, setOpenMenus] = useState([menuName]) // 펼쳐 둔 큰 메뉴. 다른 화면으로 가도 접지 않는다
   const inbox = useLoad(loadInbox)
   // 메뉴 옆에 보이는 기다리는 건수
-  const counts: Record<string, number> = { [APPROVAL_PAGE]: waitingCount(inbox.data), [EXCEPTION_PAGE]: inbox.data?.reviews.length ?? 0 }
+  const counts: Record<string, number> = { [APPROVAL_PAGE]: waitingCount(inbox.data), [EXCEPTION_PAGE]: inbox.data?.reviews.length ?? 0, [BUDGET_REQUEST_PAGE]: inbox.data?.budgetReviews.length ?? 0 }
   useEffect(() => {
     inbox.retry() // 그사이 온 결재가 있을 수 있어, 화면을 옮길 때마다 다시 읽는다
     setIsMenuOpen(false)

@@ -1448,6 +1448,12 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .my-request :is(.steps, .actions, blockquote, .notice) { margin-top: 12px; }
 .my-request blockquote { margin-inline: 0; padding: 0; background: none; }
 .my-request .actions { grid-template-columns: repeat(2, 120px); justify-content: end; }
+.kind-choices { display: grid; gap: 8px; margin-block: 16px; }
+.kind-choices + .actions { grid-template-columns: 1fr; }
+.kind-choices button { display: flex; align-items: center; justify-content: space-between; height: auto; padding: 12px 16px; }
+.kind-tag { display: inline-flex; align-items: center; gap: 4px; font-weight: var(--strong); white-space: nowrap; }
+.kind-tag.exception { background: light-dark(#ece8fd, #2c2550); color: light-dark(#5a35b8, #b9a5ff); }
+.kind-tag.budget { background: light-dark(#dcf3f0, #0f3532); color: light-dark(#0b6259, #63d0c2); }
 
 /* 전자결재와 보안 예외 승인의 표 */
 .request-warn { background: var(--amber-soft); color: var(--amber); }
@@ -1483,13 +1489,14 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .sign-boxes .pending :is(.sign-kind, .sign-state) { color: var(--blue-dark); font-weight: var(--strong); }
 .sign-boxes :is(.waiting, .absent) b { color: var(--muted); font-weight: 400; }
 .todo-card .rows { margin-top: 0; }
-.todo-card .rows a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; }
+.todo-card .kind-tag { justify-self: start; }
+.todo-card .rows a { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; }
 .paper-facts { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .paper-facts > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); }
 .paper-facts > div + div { border-top: 1px solid var(--line); }
 .paper-facts dt { padding: 10px 12px; background: var(--ground); color: var(--muted); }
 .paper-facts dd { padding: 10px 12px; white-space: pre-line; }
-.paper-facts ~ .notice { margin-top: 12px; }
+.paper-facts ~ :is(.notice, .limit-change, .team-left) { margin-top: 12px; }
 .paper-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .paper-actions button { min-width: 104px; height: 40px; }
 .bulk-list { max-height: 240px; margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -1497,8 +1504,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .bulk-list li > span > .small:last-child { display: block; }
 :is(.approval-dialog, .team-picker) .actions > :only-child { grid-column: 2; }
 @media (max-width: 760px) {
-  .todo-card .rows a { grid-template-columns: minmax(0, 1fr) auto; }
-  .todo-card .rows b { grid-column: 1 / -1; }
+  .todo-card .rows a { grid-template-columns: 84px minmax(0, 1fr); }
   .approval-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-block: 8px; }
   .approval-table thead th { width: auto; max-width: none; padding: 0; }
   .approval-table tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 0; }

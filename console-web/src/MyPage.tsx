@@ -1,9 +1,11 @@
 import { Download } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { APPROVAL_PAGE, ASK_BUDGET } from './ApprovalPage'
 import { type ConnectedPC, consoleApi, type MyBudgetRequest, type MyUsage } from './consoleApi'
 import { dayLabel, dollars, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { pageLink } from './menu'
 import { Meter, stepOf } from './Meter'
 import { SETUP_DOWNLOAD_URL, SETUP_FILENAME } from './toolSetup'
 
@@ -27,7 +29,6 @@ const loadUsage = async () => {
 
 function UsageCard() {
   const loaded = useLoad(loadUsage)
-  const [isOpen, setIsOpen] = useState(false)
   const { data } = loaded
   const usage = data?.usage
   const pending = data?.requests.find(({ status }) => status === 'pending')
@@ -36,9 +37,9 @@ function UsageCard() {
       <div className="card-head">
         <h2>이번 달 사용량</h2>
         {usage && usage.limit_usd !== null && !pending && (
-          <button className="primary" onClick={() => setIsOpen(true)}>
-            한도 신청
-          </button>
+          <a className="button primary" href={pageLink(APPROVAL_PAGE, ASK_BUDGET)}>
+            예산 신청
+          </a>
         )}
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
@@ -48,15 +49,6 @@ function UsageCard() {
           <Usage usage={usage} />
           <LastRequest requests={data.requests} onChange={loaded.retry} />
         </>
-      )}
-      {isOpen && usage && (
-        <RequestDialog
-          usage={usage}
-          onClose={() => {
-            setIsOpen(false)
-            loaded.retry()
-          }}
-        />
       )}
     </section>
   )
@@ -97,7 +89,7 @@ function LastRequest({ requests, onChange }: { requests: MyBudgetRequest[]; onCh
   if (!last) return null
   const title = {
     pending: `${dollars(last.amount_usd)} 올려 달라는 신청이 승인을 기다리고 있어요`,
-    approved: `신청이 승인돼서 월 한도가 ${dollars(last.limit_usd ?? 0)}로 올랐어요`,
+    approved: `신청이 승인돼서 월 한도가 ${dollars(last.limit_usd ?? 0)}로 바뀌었어요`,
     rejected: `${dollars(last.amount_usd)} 올려 달라는 신청이 반려됐어요`,
     canceled: '',
   }[last.status]
@@ -126,57 +118,6 @@ function LastRequest({ requests, onChange }: { requests: MyBudgetRequest[]; onCh
         </button>
       )}
     </div>
-  )
-}
-
-function RequestDialog({ usage, onClose }: { usage: MyUsage; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [amount, setAmount] = useState('')
-  const [reason, setReason] = useState('')
-  const { isSending, error, setError, send } = useSend()
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-  const limit = Number(usage.limit_usd)
-  const isValid = /^\d{1,7}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0
-  function save(event: FormEvent) {
-    event.preventDefault()
-    void send(async () => {
-      await consoleApi.sendBudgetRequest(amount, reason.trim())
-      dialog.current?.close()
-    })
-  }
-  return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="request-title">
-      <form onSubmit={save} onChange={() => setError('')}>
-        <h2 id="request-title">한도 신청</h2>
-        <label>
-          더 필요한 금액 (달러)
-          <input autoFocus required inputMode="decimal" placeholder="5" aria-invalid={amount !== '' && !isValid} aria-describedby="request-help" value={amount} onChange={(event) => setAmount(event.target.value.trim())} />
-          <span id="request-help" className={`small ${amount === '' || isValid ? 'muted' : 'over'}`}>
-            {isValid ? `승인되면 월 한도가 ${dollars(limit)}에서 ${dollars(limit + Number(amount))}로 올라요.` : amount === '' ? `지금 월 한도는 ${dollars(limit)}예요.` : '0보다 큰 금액을 소수 둘째 자리까지 적어 주세요.'}
-          </span>
-        </label>
-        <label>
-          이유
-          <textarea required maxLength={500} rows={3} placeholder="어떤 일에 필요한지 적어 주세요" value={reason} onChange={(event) => setReason(event.target.value)} />
-        </label>
-        <p className="small muted">팀장이나 예산 담당자가 승인해요. 올라간 한도는 다음 달에도 이어지고, 팀 예산이 끝나면 한도가 남아도 쓸 수 없어요.</p>
-        {error && (
-          <p role="alert" className="notice danger">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => dialog.current?.close()}>
-            취소
-          </button>
-          <button type="submit" className="primary" disabled={isSending || !isValid || !reason.trim()}>
-            신청하기
-          </button>
-        </div>
-      </form>
-    </dialog>
   )
 }
 

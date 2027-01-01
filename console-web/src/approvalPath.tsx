@@ -1,11 +1,11 @@
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronUp, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { type Absence, type ApprovalGroup, type Approver, type ApproverTeam, type ApprovalStep, consoleApi, type MySecurityException, type PathKind } from './consoleApi'
+import { type Absence, type ApprovalGroup, type Approver, type ApproverTeam, type ApprovalStep, consoleApi, type PathBody, type PathKind } from './consoleApi'
 import { dayLabel, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 
-/** 결재경로의 구분. 순서와 규칙은 서버(app/security_exceptions.py)와 같아야 한다. pass는 다음 사람에게 넘기고, final은 결재를 끝내고 보안 관리자에게 넘긴다 */
+/** 결재경로의 구분. 순서와 규칙은 서버(app/approval_path.py)와 같아야 한다. pass는 다음 사람에게 넘기고, final은 결재를 끝내고 마지막 담당자에게 넘긴다 */
 const KINDS: { name: PathKind; type: 'pass' | 'final' | 'absent'; about: string }[] = [
   { name: '검토', type: 'pass', about: '확인 후 다음 사람에게 전달' },
   { name: '협조', type: 'pass', about: '다른 부서의 동의' },
@@ -22,7 +22,7 @@ const MAX_STEPS = 20
 export type PathStep = Approver & { kind: PathKind; absence: Absence | null }
 export const stepOf = (person: Approver, kind: PathKind, absence: Absence = ABSENCES[0]): PathStep => ({ ...person, kind, absence: kind === '공석' ? absence : null })
 /** 서버에 보내는 모양 */
-export const pathBody = (path: PathStep[]) => path.map(({ id, kind, absence }) => ({ account_id: id, kind, absence }))
+export const pathBody = (path: PathStep[]): PathBody => path.map(({ id, kind, absence }) => ({ account_id: id, kind, absence }))
 /** 신청하는 사람 혼자 결재까지 하는지 */
 export const isSolo = (path: PathStep[], me: Approver) => path.filter(({ kind }) => kind !== '공석').every(({ id }) => id === me.id)
 /** 예: 전결, 공석(연가) */
@@ -447,17 +447,25 @@ function PeopleFinder(props: { me: Approver; chosen: number[]; picked?: number; 
 
 const STATUS = { waiting: '', pending: '처리 대기', approved: '승인', rejected: '반려', absent: '건너뜀' }
 
-const ADMIN = '보안 관리자'
+/** 결재경로를 거치는 신청. admin은 결재가 끝난 뒤 마지막으로 승인하는 사람이다 */
+export type Paper = { steps: ApprovalStep[]; status: 'pending' | 'approved' | 'rejected' | 'canceled'; state: string; decided_by: string | null; created_at: string; closed_at: string | null }
+export type Admin = '보안 관리자' | '예산 담당자'
+
+/** 지금 결재하는 사람 다음에 처리할 사람 */
+export function nextOf({ steps }: Paper, admin: Admin): string {
+  const next = steps.slice(steps.findIndex(({ status }) => status === 'pending') + 1).find(({ status }) => status === 'waiting')
+  return next ? `${next.kind} ${next.name}` : `${admin} 승인`
+}
 /** 지금 처리할 차례인 사람. 끝난 신청은 마지막으로 처리한 사람 */
-export function reviewerOf(r: MySecurityException): { name: string; position?: string | null } | undefined {
-  if (r.state === 'review' || r.decided_by) return { name: r.decided_by ?? ADMIN }
+export function reviewerOf(r: Paper, admin: Admin): { name: string; position?: string | null } | undefined {
+  if (r.state === 'review' || r.decided_by) return { name: r.decided_by ?? admin }
   return pendingStep(r.steps) ?? r.steps.findLast(({ status }) => status === 'approved' || status === 'rejected')
 }
 export const pendingStep = (steps: ApprovalStep[]) => steps.find(({ status }) => status === 'pending')
 
 /** 누가 어디까지 처리했는지를 결재칸으로 보인다. 신청한 사람과 결재하는 사람이 같은 것을 본다 */
-export function PathProgress({ drafter, request: r }: { drafter: string; request: MySecurityException }) {
-  const admin = r.decided_by ? (r.status === 'rejected' ? 'rejected' : 'approved') : r.state === 'review' ? 'pending' : 'waiting'
+export function PathProgress({ drafter, request: r, admin }: { drafter: string; request: Paper; admin: Admin }) {
+  const last = r.decided_by ? (r.status === 'rejected' ? 'rejected' : 'approved') : r.state === 'review' ? 'pending' : 'waiting'
   return (
     <ol className="sign-boxes" aria-label="결재경로">
       <SignBox kind="기안" name={drafter} status="approved" label="신청" at={r.created_at} />
@@ -465,7 +473,7 @@ export function PathProgress({ drafter, request: r }: { drafter: string; request
         <SignBox key={i} kind={kindLabel(step)} name={step.name} place={placeOf(step)} status={step.status} label={STATUS[step.status]} at={step.at} />
       ))}
       {/* 결재에서 반려됐거나, 관리자 승인이 생기기 전에 허용된 신청에는 없다 */}
-      {(r.decided_by || r.status === 'pending') && <SignBox kind="관리자 승인" name={r.decided_by ?? ADMIN} status={admin} label={STATUS[admin]} at={r.decided_by && r.closed_at} />}
+      {(r.decided_by || r.status === 'pending') && <SignBox kind="관리자 승인" name={r.decided_by ?? admin} status={last} label={STATUS[last]} at={r.decided_by && r.closed_at} />}
       {r.status === 'canceled' && <SignBox kind="기안" name={drafter} status="rejected" label="신청 취소" at={r.closed_at} />}
     </ol>
   )

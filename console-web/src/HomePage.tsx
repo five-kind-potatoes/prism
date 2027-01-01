@@ -57,7 +57,7 @@ const WaitingNotice = ({ count }: { count: number }) =>
 
 function BudgetCard() {
   const usage = useLoad(consoleApi.usage)
-  const waiting = useLoad(() => consoleApi.budgetRequests('pending')).data?.length ?? 0
+  const waiting = useLoad(() => consoleApi.budgetRequests('pending')).data?.filter((r) => r.state === 'review').length ?? 0 // 결재 중인 것은 아직 승인할 수 없다
   return (
     <section className="card budget-card">
       <div className="card-head">
