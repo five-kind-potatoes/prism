@@ -18,6 +18,22 @@ COMMENT ON COLUMN request_logs.answer_reuse IS '저장한 답변을 다시 쓴 �
 COMMENT ON COLUMN request_logs.saved_usd IS '저장한 답변을 쓰지 않았다면 들었을 비용. 그 답변을 처음 만들 때 든 금액이다';
 COMMENT ON COLUMN request_logs.trimmed_turns IS '대화가 길어 AI에 보내지 않은 앞부분의 질문 수';
 
+-- 팀의 하루 사용액이 평소보다 크게 늘면 하루에 한 번 남긴다
+CREATE TABLE usage_alerts (
+    team_id        BIGINT         NOT NULL REFERENCES teams (id) ON DELETE CASCADE,
+    day            DATE           NOT NULL,
+    used_usd       NUMERIC(14, 8) NOT NULL,
+    usual_usd      NUMERIC(14, 8),
+    top_service    TEXT,
+    top_usd        NUMERIC(14, 8),
+    created_at     TIMESTAMPTZ    NOT NULL DEFAULT now(),
+    PRIMARY KEY (team_id, day)
+);
+COMMENT ON TABLE usage_alerts IS '갑자기 늘어난 사용량 알림. 팀마다 하루에 한 번만 남긴다';
+COMMENT ON COLUMN usage_alerts.usual_usd IS '지난 14일 가운데 쓴 날의 하루 평균. 쓴 날이 3일이 안 되면 비어 있다';
+COMMENT ON COLUMN usage_alerts.top_service IS '그날 가장 많이 쓴 서비스의 이름';
+
 -- +goose Down
+DROP TABLE usage_alerts;
 ALTER TABLE request_logs DROP COLUMN answer_reuse, DROP COLUMN saved_usd, DROP COLUMN trimmed_turns;
 ALTER TABLE services DROP COLUMN answer_reuse, DROP COLUMN answer_reuse_minutes, DROP COLUMN answer_reuse_version, DROP COLUMN keep_turns;

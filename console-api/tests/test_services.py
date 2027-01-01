@@ -175,3 +175,13 @@ def test_직원용_키와_없는_서비스는_답변을_다시_쓸_수_없다(te
     gone = f"/services/{2**63 - 1}"
     assert client.put(f"{gone}/saving", json={"answer_reuse": "off"}).status_code == 404
     assert client.post(f"{gone}/saved-answers/clear").status_code == 404
+
+
+def test_갑자기_늘어난_사용량을_보여준다(team):
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO usage_alerts VALUES (%s, '2026-12-31', 12, 3, '챗봇', 10)",
+            (team["id"],),
+        )
+    found = [a for a in client.get("/usage-alerts").json() if a["team"] == team["name"]]
+    assert [(float(a["used_usd"]), a["top_service"]) for a in found] == [(12, "챗봇")]

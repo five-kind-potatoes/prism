@@ -413,6 +413,8 @@ export type EmployeeUsage = {
   requests: number
 }
 /** is_org면 아래 조직까지 합친 예산의 알림이다 */
+/** 평소보다 갑자기 많이 쓴 날. usual_usd는 평소 하루에 쓰는 금액이고, 쓴 날이 적으면 비어 있다 */
+export type UsageAlert = { team: string; day: string; used_usd: string; usual_usd: string | null; top_service: string | null; top_usd: string | null; created_at: string }
 export type BudgetAlert = { team: string; is_org: boolean; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 직원이 자기 한도를 올려 달라고 낸 신청 */
@@ -817,6 +819,7 @@ export const consoleApi = {
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
   rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
+  usageAlerts: () => call<UsageAlert[]>('GET', '/usage-alerts'),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 
   models: () => call<Model[]>('GET', '/models'),

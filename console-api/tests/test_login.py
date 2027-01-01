@@ -506,6 +506,11 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
                 " VALUES (%s, '2026-12-01', 1, 1)",
                 (team,),
             )
+            conn.execute(
+                "INSERT INTO usage_alerts (team_id, day, used_usd)"
+                " VALUES (%s, '2026-12-01', 1)",
+                (team,),
+            )
     try:
         browser, _ = log_in(account, password)
         coder, _ = log_in(developer, secret)
@@ -533,6 +538,7 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
         body = {"answer_reuse": "same"}
         assert browser.put(f"{path}/saving", json=body).status_code == 403
         assert browser.post(f"{path}/saved-answers/clear").status_code == 403
+        assert [a["team"] for a in browser.get("/usage-alerts").json()] == [name]
         assert browser.get("/employee-limits").json() == []
         today = datetime.now(ZoneInfo("Asia/Seoul")).date()
         stats = browser.get(f"/stats/usage?start={today}&end={today}").json()
@@ -546,7 +552,13 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
         assert root.get(f"/requests/{hidden}").status_code == 200
     finally:
         with connect() as conn:
-            for table in ("budget_alerts", "request_logs", "api_keys", "services"):
+            for table in (
+                "budget_alerts",
+                "usage_alerts",
+                "request_logs",
+                "api_keys",
+                "services",
+            ):
                 conn.execute(
                     f"DELETE FROM {table} WHERE team_id = ANY(%s)", ([mine, other],)
                 )
