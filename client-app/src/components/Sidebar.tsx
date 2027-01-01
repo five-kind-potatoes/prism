@@ -360,9 +360,9 @@ export function Sidebar({
                 {[employee.team, employee.employee_no].filter(Boolean).join(" · ")}
               </div>
               {usageText && <div className="profile-sub" title={`이번 달 ${usageText}`}>{usageText}</div>}
-              {/* 한도가 없으면 신청할 것도 없다. 신청은 콘솔의 내 페이지에서 한다 */}
+              {/* 한도가 없으면 신청할 것도 없다. 신청은 콘솔의 내 정보에서 한다 */}
               {usage?.limit_usd != null && consoleUrl && (
-                <a className="text-link-btn" href={`${consoleUrl}/#${encodeURI("내 페이지/내 페이지")}`} target="_blank" rel="noreferrer">
+                <a className="text-link-btn" href={`${consoleUrl}/#${encodeURI("내 페이지/내 정보")}`} target="_blank" rel="noreferrer">
                   한도 신청
                 </a>
               )}
