@@ -64,7 +64,7 @@ export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focu
   const hasOther = (key: TeamKey) => all.some((other) => isWorking(other) && other.id !== key.id && other.team_id === key.team_id && other.name === key.name)
   if (open?.type === 'issue') return <IssueForm teamName={team} onBack={close} />
   return (
-    <section className="card">
+    <section className="card key-card">
       <div className="card-head">
         <h2>Prism 키</h2>
         <div className="key-head-actions">
@@ -97,7 +97,7 @@ export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focu
       </div>
       {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
       <Failure error={error} />
-      <div className="key-table">
+      <div className="key-table" tabIndex={0} role="region" aria-label="Prism 키 목록">
         <div className="small muted" aria-hidden>
           <span>서비스</span>
           <span>키</span>
