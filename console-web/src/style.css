@@ -1260,6 +1260,10 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .security-stats, .security-tables { display: grid; gap: 16px; }
 .security-stats .gateway-card { margin: 0; }
 .security-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.filters:has(.date-range) { justify-content: flex-start; }
+.date-range { display: flex; align-items: center; gap: 8px; }
+.date-range input { width: 152px; height: 36px; }
+.filters + .notice { margin-bottom: 16px; }
 .security-legend { display: flex; gap: 16px; }
 .security-legend span { display: flex; align-items: center; gap: 8px; }
 .security-legend span::before { content: ''; width: 12px; height: 12px; border-radius: 3px; background: var(--blue); }

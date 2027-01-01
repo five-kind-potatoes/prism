@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { consoleApi, type GuardSum, type Judged, type SecurityStats } from './consoleApi'
-import { dayLabel, shortNumber, today } from './format'
+import { addDays, dayLabel, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
 import { tickStep } from './UsageCards'
 import { count, Figure, percent, PERIODS } from './UsagePage'
@@ -12,22 +12,53 @@ export const SECURITY_STATS_PAGE = '통계/보안통계'
 const ENOUGH = 20
 const found = (s: { blocked: number; masked: number }) => s.blocked + s.masked
 
+/** 서버가 한 번에 세는 가장 긴 기간(stats.py의 MAX_DAYS) */
+const MAX_DAYS = 92
+type Range = { start: string; end: string }
+const rangeOf = (period: string): Range => ({ start: PERIODS[period](), end: today() })
+
+/** 고른 날짜로 셀 수 없으면 그 이유. 셀 수 있으면 비어 있다 */
+function wrongRange({ start, end }: Range): string {
+  if (!start || !end) return '시작일과 종료일 입력 필요'
+  if (start > end) return '종료일은 시작일 이후로 선택 필요'
+  if (end > today()) return '오늘까지만 선택 가능'
+  return addDays(start, MAX_DAYS) <= end ? `최대 ${MAX_DAYS}일까지 선택 가능` : ''
+}
+
 /** 통계 > 보안통계. 요청 기록과 보안총괄의 판단을 서버가 더한 값이다 */
 export function SecurityStatsPage() {
-  const [period, setPeriod] = useState('최근 7일') // 보안총괄의 "최근 7일"에서 넘어오면 같은 숫자가 보인다
-  const loaded = useLoad(() => consoleApi.securityStats(PERIODS[period](), today()), period)
+  const [period, setPeriod] = useState('최근 7일') // 보안총괄의 "최근 7일"에서 넘어오면 같은 숫자가 보인다. 날짜를 직접 고르면 비어 있다
+  const [picked, setPicked] = useState(() => rangeOf(period)) // 날짜 칸에 보이는 값
+  const [range, setRange] = useState(picked) // 통계를 불러온 기간. 날짜를 고치는 동안에는 바꾸지 않는다
+  const error = wrongRange(picked)
+  const loaded = useLoad(() => consoleApi.securityStats(range.start, range.end), `${range.start}|${range.end}`)
   const { data } = loaded
+  function pick(next: Range, name = '') {
+    setPeriod(name)
+    setPicked(next)
+    if (!wrongRange(next)) setRange(next)
+  }
   return (
     <>
       <div className="filters">
         <div className="tabs" role="group" aria-label="기간">
           {['최근 7일', '최근 30일', '이번 달'].map((name) => (
-            <button key={name} aria-pressed={name === period} onClick={() => setPeriod(name)}>
+            <button key={name} aria-pressed={name === period} onClick={() => pick(rangeOf(name), name)}>
               {name}
             </button>
           ))}
         </div>
+        <div className="date-range" role="group" aria-label="기간 직접 선택">
+          <input type="date" aria-label="시작일" aria-invalid={error !== ''} max={picked.end || today()} value={picked.start} onChange={(event) => pick({ ...picked, start: event.target.value })} />
+          <span aria-hidden>~</span>
+          <input type="date" aria-label="종료일" aria-invalid={error !== ''} min={picked.start} max={today()} value={picked.end} onChange={(event) => pick({ ...picked, end: event.target.value })} />
+        </div>
       </div>
+      {error && (
+        <p role="alert" className="notice danger">
+          {error}
+        </p>
+      )}
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
         <div className="security-stats">
