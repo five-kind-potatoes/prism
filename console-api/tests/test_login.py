@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import ForeignKeyViolation
 
+from app.action_words import LABELS, SWITCH_LABELS
 from app.auth import BY_TEAM, COOKIES, FILTERED, NEEDED, PERMISSIONS
 from app.db import connect
 from app.login import MAX_FAILURES, SESSION_HOURS
@@ -877,7 +878,35 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
         ("시험", [["팀", "없음"]], None),
         ("시험", [["월 한도", "1e999999"]], "입력값 오류"),
         (gone, [["시작일", "내일"]], "입력값 오류"),
-        (gone, [["기간", "2020년 1월 1일~2020년 1월 7일"]], "대상 없음"),
+        (gone, [["기간", "2020년 1월 1일~7일"]], "대상 없음"),
         (None, [], "입력값 오류"),
     ]
     assert found[0]["path"] == "/accounts/roles"  # 원본도 그대로 준다
+    assert [a["label"] for a in reversed(found)] == [
+        *("직원 한도 변경", "계정 변경", "직원 한도 변경"),
+        *("보안 예외 승인", "보안 예외 승인", "역할 변경"),
+    ]
+    assert found[-1]["summary"] == "월 $20.50"
+    assert found[-1]["target_kind"] == "직원"
+    # 나눠 받아도 빠지거나 겹치지 않는다
+    rest = root.get(f"/admin-actions?limit=4&before={found[1]['id']}").json()
+    assert rest == found[2:]
+
+
+def test_작업_이름에_켰는지_껐는지를_적는다(make):
+    account, _ = make()
+    path = f"/accounts/{account['id']}"
+    for is_active in (False, True):
+        root.patch(path, json={"is_active": is_active})
+    found = root.get("/admin-actions?limit=2").json()
+    assert [(a["label"], a["facts"]) for a in found] == [
+        ("계정 중지 해제", []),
+        ("계정 중지", []),
+    ]
+
+
+def test_짧은_작업_이름은_지금_있는_작업에만_붙인다():
+    """작업 이름이 바뀌면 여기서 알 수 있다."""
+    paths = app.openapi()["paths"].values()
+    names = {work["summary"] for path in paths for work in path.values()}
+    assert (LABELS.keys() | SWITCH_LABELS.keys()) <= names

@@ -81,6 +81,8 @@ export type LoginSettings = {
   links: { console: string; chat: string }
 }
 export type Connection = { issuer: string; client_id: string; client_secret?: string; match_by: MatchBy; employee_no_claim: string }
+/** 서버가 한 번에 주는 작업 기록의 최대 건수 */
+const ACTION_LIMIT = 1000
 export type AdminAction = {
   id: number
   /** 비어 있으면 사람이 아니라 관리자 토큰을 쓴 프로그램이다 */
@@ -92,10 +94,16 @@ export type AdminAction = {
   details: unknown
   status_code: number | null
   created_at: string
-  /** 무엇에 한 일인지. 회사 전체 설정처럼 대상이 따로 없으면 null */
+  /** 화면에 보일 짧은 작업 이름. 저장된 이름은 action이다 */
+  label: string
+  /** 대상의 종류. 예: 직원, 팀 */
+  target_kind: string
+  /** 무엇에 한 일인지. 기록에서 알 수 없으면 null */
   target: string | null
   /** 보낸 내용을 [이름, 값]으로 읽기 쉽게 바꾼 것 */
   facts: [string, string][]
+  /** 목록에 보일 한 줄. facts보다 짧다 */
+  summary: string
   /** 실패한 까닭 */
   failure: string | null
 }
@@ -531,7 +539,16 @@ export const consoleApi = {
     call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
   rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
-  adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
+  /** 남아 있는 기록을 모두 읽는다. 많으면 서버가 나눠 주므로 끝까지 이어 받는다 */
+  adminActions: async () => {
+    const all: AdminAction[] = []
+    for (;;) {
+      const last = all.at(-1)
+      const more = await call<AdminAction[]>('GET', `/admin-actions?limit=${ACTION_LIMIT}${last ? `&before=${last.id}` : ''}`)
+      all.push(...more)
+      if (more.length < ACTION_LIMIT) return all
+    }
+  },
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
   /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
