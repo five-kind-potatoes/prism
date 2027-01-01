@@ -33,7 +33,7 @@ class CompanyKey(BaseModel):
     """AI 회사에서 받은 키"""
 
     provider: str
-    updated_at: datetime | None  # 비어 있으면 켜진 모델이 있는데 키가 없다
+    updated_at: datetime | None  # 비어 있으면 별칭에 연결한 모델이 있는데 키가 없다
 
 
 class KeyStatus(BaseModel):
@@ -106,7 +106,11 @@ def read_keys(cur) -> KeyStatus:
         SELECT provider, k.updated_at
         FROM provider_keys k
         FULL JOIN (SELECT DISTINCT provider FROM models
-                   WHERE is_enabled AND provider = ANY(%s)) used USING (provider)
+                   WHERE is_enabled AND provider = ANY(%s)
+                     -- 별칭이 부르지 않는 모델은 켜져 있어도 쓰이지 않아 키가 없어도 된다
+                     AND (id IN (SELECT model_id FROM model_aliases)
+                          OR id IN (SELECT model_id FROM model_fallbacks))
+                  ) used USING (provider)
         ORDER BY provider
         """,
         (list(get_args(ProviderName)),),

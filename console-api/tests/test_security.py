@@ -435,3 +435,34 @@ def test_키_수는_키_관리_화면과_같다(employee):
     statuses = [key["status"] for key in root.get("/keys").json()]
     assert found["working"] == statuses.count("사용 중") + statuses.count("교체됨")
     assert found["issued"] >= 1
+
+
+def test_별칭이_부르는_모델의_회사만_키가_없다고_알린다():
+    def missing():
+        found = root.get("/security").json()["keys"]["companies"]
+        return "gemini" in [c["provider"] for c in found if not c["updated_at"]]
+
+    name = f"test-{uuid.uuid4().hex[:12]}"
+    with connect() as conn:
+        if conn.execute(
+            "SELECT 1 FROM provider_keys WHERE provider = 'gemini'"
+        ).fetchone():
+            pytest.skip("gemini 키가 이미 있음")
+        (model,) = conn.execute(
+            "INSERT INTO models (provider, name, input_price, cached_price,"
+            " cache_write_price, output_price) VALUES ('gemini', %s, 1, 1, 1, 1)"
+            " RETURNING id",
+            (name,),
+        ).fetchone()
+    try:
+        before = missing()
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO model_aliases (alias, model_id) VALUES (%s, %s)",
+                (name, model),
+            )
+        assert (before, missing()) == (False, True)
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM model_aliases WHERE alias = %s", (name,))
+            conn.execute("DELETE FROM models WHERE id = %s", (model,))

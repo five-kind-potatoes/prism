@@ -680,7 +680,7 @@ export type SecurityOverview = {
     issued: number
     revoked: number
     to_check: KeyToCheck[]
-    /** updated_at이 비어 있으면 켜진 모델이 있는데 키가 없다 */
+    /** updated_at이 비어 있으면 별칭에 연결한 모델이 있는데 키가 없다 */
     companies: { provider: string; updated_at: string | null }[]
   }
   tasks: SecurityTask[]
