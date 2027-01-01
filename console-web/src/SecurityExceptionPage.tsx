@@ -1,11 +1,12 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { currentStep } from './approvalPath'
+import { type Inbox, waitingException } from './ApprovalPage'
 import { ApprovalTable } from './ApprovalTable'
 import { consoleApi, type SecurityException } from './consoleApi'
 import { ExceptionDetail } from './ExceptionDetail'
 import { addDays, dayLabel, today } from './format'
 import { useSend } from './KeyPage'
-import { useLoad, Waiting } from './load'
+import { type Loading, useLoad, Waiting } from './load'
 import { can } from './login'
 import { stateOf } from './MyExceptionCard'
 import { useToast } from './SecurityDialog'
@@ -61,12 +62,17 @@ export function PeriodFields({ period, limit, onChange }: { period: Period; limi
   )
 }
 
-/** 직원들이 낸 보안 예외 신청을 모두 본다. 결재는 신청한 직원이 정한 사람이 전자결재에서 하고, 여기서는 적용 중인 예외를 일찍 끝낼 수 있다 */
-export function SecurityExceptionPage() {
+/** 직원들이 낸 보안 예외 신청을 모두 본다. 내가 결재할 차례인 것은 전자결재와 똑같이 여기서도 처리하고, 적용 중인 예외는 일찍 끝낼 수 있다 */
+export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
   const [status, setStatus] = useState<Status>('pending')
   const loaded = useLoad(() => consoleApi.securityExceptions(status), status)
   const { data } = loaded
   const [toast, setMessage] = useToast()
+  const myTurn = new Map(inbox.data?.exceptions.filter((r) => r.is_my_turn).map((r) => [r.id, r]))
+  function refresh() {
+    loaded.retry()
+    inbox.retry() // 메뉴의 결재대기 건수
+  }
   return (
     <>
       <div className="filters">
@@ -85,28 +91,36 @@ export function SecurityExceptionPage() {
           hasKinds={false}
           hasMyKind={false}
           hasReviewer
-          rows={sorted(data, status).map((r) => ({
-            key: String(r.id),
-            kind: 'exception',
-            title: r.title,
-            about: itemNames(r),
-            reason: r.reason,
-            name: r.name,
-            team: r.team,
-            at: r.created_at,
-            reviewer: currentStep(r.steps),
-            state: (r.state === 'pending' ? stateOf(r) : LABEL[r.state]) + (r.is_solo ? ' · 1인 결재' : ''),
-            stateStyle: STYLE[r.state],
-            detail: (
-              <Detail
-                request={r}
-                onStop={(isDone) => {
-                  if (isDone) setMessage('예외 종료')
-                  loaded.retry() // 그만둔 까닭이 다른 사람이 먼저 끝내서일 수 있다
-                }}
-              />
-            ),
-          }))}
+          onBulkDone={status === 'pending' ? refresh : undefined}
+          rows={sorted(data, status).map((r) => {
+            const received = r.state === 'pending' && myTurn.get(r.id)
+            const mine = received && waitingException(received, refresh)
+            return {
+              key: String(r.id),
+              kind: 'exception',
+              title: r.title,
+              about: itemNames(r),
+              reason: r.reason,
+              name: r.name,
+              team: r.team,
+              at: r.created_at,
+              reviewer: currentStep(r.steps),
+              state: (r.state === 'pending' ? (mine && !mine.bulk ? mine.state : stateOf(r)) : LABEL[r.state]) + (r.is_solo ? ' · 1인 결재' : ''),
+              stateStyle: STYLE[r.state],
+              bulk: mine ? mine.bulk : undefined,
+              detail: mine ? (
+                mine.detail
+              ) : (
+                <Detail
+                  request={r}
+                  onStop={(isDone) => {
+                    if (isDone) setMessage('예외 종료')
+                    loaded.retry() // 그만둔 까닭이 다른 사람이 먼저 끝내서일 수 있다
+                  }}
+                />
+              ),
+            }
+          })}
         />
       )}
       {toast}

@@ -71,7 +71,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
   [GUARDRAIL_PAGE]: () => <GuardPage />,
-  [EXCEPTION_PAGE]: () => <SecurityExceptionPage />,
+  [EXCEPTION_PAGE]: ({ inbox }) => <SecurityExceptionPage inbox={inbox} />,
 }
 
 /** 화면마다 필요한 권한. 여기 없는 화면은 전체 관리자에게만 보인다 */

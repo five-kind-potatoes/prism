@@ -1,4 +1,4 @@
-import { Building2, ShieldAlert, Wallet, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Building2, ChevronsUpDown, ShieldAlert, Wallet, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
 import { dayOf } from './format'
@@ -44,6 +44,23 @@ export const nameOf = ({ title, about }: ApprovalRow) => title ?? about
 
 const PAGE_SIZE = 20
 
+const byText = (valueOf: (r: ApprovalRow) => string) => (a: ApprovalRow, b: ApprovalRow) => valueOf(a).localeCompare(valueOf(b), 'ko', { numeric: true })
+const byDate = (a: ApprovalRow, b: ApprovalRow) => Date.parse(a.at) - Date.parse(b.at)
+const byState = byText((r) => r.state.replace(/^\d+일째 /, ''))
+/** 칸마다 오름차순으로 견주는 방법 */
+const ORDERS = {
+  kind: byText((r) => KIND_NAME[r.kind]),
+  title: byText((r) => r.title ?? ''),
+  about: byText((r) => r.about),
+  name: byText((r) => r.name),
+  date: byDate,
+  myKind: byText((r) => r.myKind ?? ''),
+  reviewer: byText((r) => r.reviewer?.name ?? ''),
+  // 상태가 같으면 오래된 것부터
+  state: (a: ApprovalRow, b: ApprovalRow) => byState(a, b) || byDate(a, b),
+}
+type Sort = { column: keyof typeof ORDERS; isDown: boolean }
+
 export function KindTag({ kind }: { kind: Kind }) {
   const Icon = kind === 'exception' ? ShieldAlert : Wallet
   return (
@@ -53,7 +70,7 @@ export function KindTag({ kind }: { kind: Kind }) {
   )
 }
 
-/** 신청을 한 건에 한 줄로 보이는 표. 줄을 누르면 창에서 내용을 본다. 순서는 rows를 주는 쪽에서 정한다 */
+/** 신청을 한 건에 한 줄로 보이는 표. 줄을 누르면 창에서 내용을 본다. 칸 이름을 눌러 정렬하기 전에는 rows의 순서대로 보인다 */
 export function ApprovalTable({
   rows,
   dateName = '신청일',
@@ -81,6 +98,7 @@ export function ApprovalTable({
   const [to, setTo] = useState('')
   const [team, setTeam] = useState<PickedTeam | null>(null) // 신청한 직원의 부서. null이면 전체
   const [isPickingTeam, setIsPickingTeam] = useState(false)
+  const [sort, setSort] = useState<Sort | null>(null)
   const [page, setPage] = useState(0)
   const [openKey, setOpenKey] = useState<string | null>(first ?? null)
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
@@ -92,7 +110,8 @@ export function ApprovalTable({
     if (team && !team.names.includes(r.team ?? '')) return false
     return (!from || day >= from) && (!to || day <= to) && [r.title ?? '', r.about, r.reason, r.name, r.team ?? '', r.reviewer?.name ?? ''].some((value) => value.toLowerCase().includes(word))
   })
-  const shown = kind ? found.filter((r) => r.kind === kind) : found
+  const picked = kind ? found.filter((r) => r.kind === kind) : found
+  const shown = sort ? picked.toSorted((a, b) => ORDERS[sort.column](a, b) * (sort.isDown ? -1 : 1)) : picked
   const lastPage = Math.max(Math.ceil(shown.length / PAGE_SIZE) - 1, 0)
   const now = Math.min(page, lastPage) // 처리한 줄이 빠져 쪽이 줄었을 수 있다
   const onPage = shown.slice(now * PAGE_SIZE, (now + 1) * PAGE_SIZE)
@@ -107,6 +126,16 @@ export function ApprovalTable({
     for (const { key } of targets) isOn ? next.add(key) : next.delete(key)
     setChecked(next)
   }
+  const columns: { column: Sort['column']; name: string; isShown?: boolean }[] = [
+    { column: 'kind', name: '종류', isShown: hasKinds },
+    { column: 'title', name: '제목' },
+    { column: 'about', name: '내용' },
+    { column: 'name', name: '신청자', isShown: hasName },
+    { column: 'date', name: dateName },
+    { column: 'myKind', name: '내 구분', isShown: hasMyKind },
+    { column: 'reviewer', name: '검토자', isShown: hasReviewer },
+    { column: 'state', name: '결재상태' },
+  ]
   return (
     <section className="card approval-list" aria-label="목록">
       <div className="filters">
@@ -209,14 +238,26 @@ export function ApprovalTable({
                   <input type="checkbox" aria-label="이 쪽 모두 선택" disabled={checkable.length === 0} checked={isAllChecked} onChange={(event) => check(checkable, event.target.checked)} />
                 </th>
               )}
-              {hasKinds && <th>종류</th>}
-              <th className="title">제목</th>
-              <th className="about">내용</th>
-              {hasName && <th>신청자</th>}
-              <th>{dateName}</th>
-              {hasMyKind && <th>내 구분</th>}
-              {hasReviewer && <th>검토자</th>}
-              <th>결재상태</th>
+              {columns
+                .filter(({ isShown = true }) => isShown)
+                .map(({ column, name }) => {
+                  const isDown = sort?.column === column ? sort.isDown : null // 이 칸으로 정렬하지 않았으면 null
+                  const Icon = isDown === null ? ChevronsUpDown : isDown ? ArrowDown : ArrowUp
+                  return (
+                    <th key={column} className={column} aria-sort={isDown === null ? undefined : isDown ? 'descending' : 'ascending'}>
+                      <button
+                        className="sort"
+                        onClick={() => {
+                          // 날짜는 최근 것부터
+                          setSort({ column, isDown: isDown === null ? column === 'date' : !isDown })
+                          setPage(0)
+                        }}
+                      >
+                        {name} <Icon size={13} aria-hidden />
+                      </button>
+                    </th>
+                  )
+                })}
             </tr>
           </thead>
           <tbody>

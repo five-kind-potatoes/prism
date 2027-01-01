@@ -100,7 +100,7 @@ const RESULT = { pending: '승인 대기', approved: '승인', rejected: '반려
 const exceptionRow = (r: MySecurityException) => ({ key: `e${r.id}`, kind: 'exception' as const, title: r.title, about: itemNames(r), reason: r.reason, at: r.created_at })
 const budgetRow = (r: MyBudgetRequest) => ({ key: `b${r.id}`, kind: 'budget' as const, title: r.title, about: dollars(r.approved_usd ?? r.amount_usd), reason: r.reason, at: r.created_at })
 
-function waitingException(r: ReceivedException, onDone: () => void): ApprovalRow {
+export function waitingException(r: ReceivedException, onDone: () => void): ApprovalRow {
   const canApprove = r.is_requestable && !r.is_expired
   const next = r.steps.slice(r.steps.findIndex(({ status }) => status === 'pending') + 1).find(({ status }) => status === 'waiting')
   return {
