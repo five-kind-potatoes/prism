@@ -464,17 +464,51 @@ def chat(content):
     return {"choices": [{"message": {"content": content}}]}
 
 
-def test_AI_추천은_항목_이름만_보낸다(answer):
-    tip = {
-        "criteria": "특정 직원의 연봉을 묻는 질문",
-        "exclude": "제도 설명",
-    }
+def ask(part="find", method="ai"):
+    body = {"name": "연봉", "part": part, "method": method}
+    return client.post("/guardrails/suggest", json=body)
+
+
+@pytest.mark.parametrize(
+    ("part", "method", "tip"),
+    [
+        ("find", "ai", {"find": ["직원의 연봉을 묻는 질문"], "skip": ["제도 설명"]}),
+        ("find", "word", {"find": ["연봉", "성과급"], "skip": ["연봉 계산법"]}),
+        ("find", "shape", {"find": ["EMP-12345"], "skip": []}),
+        ("find", "regex", {"find": ["PRJ-[0-9]{4}"], "skip": []}),
+        ("more", "shape", {"find": ["1588-1234"]}),
+        ("skip", "word", {"skip": ["{값} 홈페이지"]}),
+        ("skip", "ai", {"skip": ["제도 설명"]}),
+        ("sentence", "word", {"sentences": ["{값} 알려줘", "인사말 써줘"]}),
+    ],
+)
+def test_AI_추천은_항목_이름만_보낸다(answer, part, method, tip):
     sent = answer(200, chat(f"```json\n{json.dumps(tip, ensure_ascii=False)}\n```"))
-    response = client.post("/guardrails/suggest", json={"name": "연봉"})
-    assert response.status_code == 200 and response.json() == tip
+    response = ask(part, method)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"find": [], "skip": [], "sentences": []} | tip
     body = sent[0][1]["json"]
     assert body["model"] == "prism-local"
     assert body["messages"][-1]["content"] == "검사 항목의 이름: 연봉"
+
+
+@pytest.mark.parametrize(
+    ("part", "method", "tip"),
+    [
+        ("find", "ai", {"find": ["짧음"]}),
+        ("find", "word", {"find": ["가"]}),
+        ("find", "shape", {"find": ["번호"]}),
+        ("find", "regex", {"find": ["(?=가)"]}),
+        ("more", "shape", {"find": []}),
+        ("skip", "word", {"skip": []}),
+        ("skip", "ai", {"skip": ["{값} 홈페이지"]}),
+        ("sentence", "word", {"sentences": ["값 없는 문장", "인사말 써줘"]}),
+        ("sentence", "word", {"sentences": ["{값} 알려줘"]}),
+    ],
+)
+def test_쓸_수_없는_AI_추천은_돌려주지_않는다(answer, part, method, tip):
+    answer(200, chat(json.dumps(tip, ensure_ascii=False)))
+    assert ask(part, method).status_code == 502
 
 
 @pytest.mark.parametrize(
@@ -482,7 +516,6 @@ def test_AI_추천은_항목_이름만_보낸다(answer):
     [
         (200, chat("추천할 수 없습니다"), 502),
         (200, chat(None), 502),
-        (200, chat('{"criteria": "짧음"}'), 502),
         (401, {"error": {"message": "키가 틀림"}}, 503),
         (400, {"error": {"message": "금지어가 있어"}}, 400),
         (500, {}, 502),
@@ -490,13 +523,13 @@ def test_AI_추천은_항목_이름만_보낸다(answer):
 )
 def test_AI_추천이_실패하면_이유를_알린다(answer, status, reply, expected):
     answer(status, reply)
-    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    response = ask()
     assert response.status_code == expected and response.json()["detail"]
 
 
 def test_사내_LLM이_꺼져_있으면_알린다(answer):
     sent = answer(503, {"error": {"message": "답할 수 있는 LLM이 없습니다"}})
-    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    response = ask()
     assert response.status_code == 502 and "사내 LLM" in response.json()["detail"]
     assert len(sent) == 1, "다른 AI로 다시 보내지 않는다"
 
@@ -541,7 +574,7 @@ def test_이름과_주소는_찾는_서버가_켜져_있어야_담는다(monkeyp
 
 def test_콘솔용_키가_없으면_알린다(monkeypatch):
     monkeypatch.setattr(gateway, "PRISM_KEY", "")
-    response = client.post("/guardrails/suggest", json={"name": "연봉"})
+    response = ask()
     assert response.status_code == 503 and "키" in response.json()["detail"]
 
 

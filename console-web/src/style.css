@@ -1249,7 +1249,7 @@ dialog.rail-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100
 .rail-form legend { margin-bottom: 8px; padding: 0; }
 .rail-hows b, .rail-hows .small { display: block; }
 .rail-hows input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 3px 0 0; }
-.rail-live { padding: 8px 12px; border-radius: 8px; background: var(--ground); }
+.rail-live { padding: 8px 12px; white-space: pre-wrap; border-radius: 8px; background: var(--ground); }
 .rail-result { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .rail-result blockquote, .rail-result .rows { margin: 0; }
 .rail-hits li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-block: 8px; }
@@ -1356,6 +1356,11 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-form > .rail-form { margin-top: 0; }
 /* 찾는 규칙마다 칸이 달라도 창 크기가 그대로이게 한다. 안쪽 여백은 테두리가 잘리지 않게 둔다 */
 .rail-fields { align-content: start; height: min(600px, calc(100dvh - 240px)); margin: 0 -8px; padding: 4px 8px; overflow-y: auto; }
+.rail-ai { position: relative; }
+.rail-ai :is(input, textarea) { display: block; padding-right: 44px; }
+.rail-ai button.icon { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; min-height: 0; }
+.rail-ai [aria-busy='true'] { animation: rail-writing 1s ease-in-out infinite alternate; }
+@keyframes rail-writing { from { opacity: 0.25; } to { opacity: 1; } }
 .rail-field .row { min-height: 0; }
 .rail-field .row button { height: 32px; }
 .rail-tip { margin: 16px 0 0; }

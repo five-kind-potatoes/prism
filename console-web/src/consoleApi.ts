@@ -764,7 +764,8 @@ export const consoleApi = {
   saveItem: (id: number, body: GuardrailItem & { version: number; reason: string }) => call<SavedItem>('PUT', `/guardrails/items/${id}`, body),
   deleteItems: (ids: number[], reason: string) => call<void>('DELETE', `/guardrails/items?${ids.map((id) => `id=${id}&`).join('')}reason=${encodeURIComponent(reason)}`),
   tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
-  suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
+  suggestItem: (name: string, method: GuardrailItem['method'], part: 'find' | 'more' | 'skip' | 'sentence') =>
+    call<{ find: string[]; skip: string[]; sentences: string[] }>('POST', '/guardrails/suggest', { name, method, part }),
   guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),
   securityReviews: () => readAll<SecurityReview>('/security/reviews'),
