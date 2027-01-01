@@ -46,7 +46,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `login_locks` | 로그인이 잠긴 기록 |
 | `security_reviews` | 보안총괄에서 관리자가 내린 판단 |
 | `login_settings` | 켜 둔 로그인 방식과 회사 로그인 연결 정보. 줄은 하나만 있음 |
-| `company_logins` | 직원과 회사 계정의 연결 |
+| `social_logins` | 구글, 마이크로소프트 로그인의 연결 정보. 한 줄씩 있음. `00048`에서 추가해 그림에는 없음 |
+| `company_logins` | 직원과 회사, 구글, 마이크로소프트 계정의 연결 |
 | `company_login_tries` | 회사 로그인 화면에서 돌아오기를 기다리는 시도 |
 | `positions` | 직위. 정보일 뿐이고 콘솔 권한과 상관없음 |
 | `tool_login_codes`, `tool_logins`, `tool_tokens` | 개발 도구 로그인의 1회용 코드(2분), 연결한 PC(30일), 요청에 붙이는 토큰(1시간). `00042`에서 추가해 그림에는 없음 |
@@ -100,7 +101,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `login_settings.is_password_on`은 직원의 비밀번호 로그인입니다. 처음에는 꺼져 있고, 켰다가 끄면 직원의 `login_passwords`를 지웁니다.
 - `login_accounts`에는 비밀번호나 회사 계정 번호가 없습니다. 로그인 방식을 바꿔도 직원과 권한은 그대로 씁니다.
 - 회사 로그인은 처음 한 번만 사번이나 이메일로 직원을 찾고, 그다음부터는 `company_logins`에 남긴 회사의 고유 번호로 찾습니다. 이메일을 다른 사람이 물려받아도 이 직원으로 들어올 수 없습니다.
-- `login_settings.encrypted_secret`은 공급사 키처럼 `PROVIDER_KEY_SECRET`으로 암호화합니다.
+- `login_settings.encrypted_secret`과 `social_logins.encrypted_secret`은 공급사 키처럼 `PROVIDER_KEY_SECRET`으로 암호화합니다.
 - `request_logs.user_id`에는 `login_accounts.employee_no`와 같은 값이 남지만 외래 키는 아닙니다. 다른 서비스가 보낸 직원 ID도 있기 때문입니다.
 
 **기록과 알림**

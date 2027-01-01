@@ -73,7 +73,13 @@ def find_server(issuer: str) -> dict:
 
 
 def login_url(
-    server: dict, client_id: str, back_to: str, state: str, nonce: str, verifier: str
+    server: dict,
+    client_id: str,
+    back_to: str,
+    state: str,
+    nonce: str,
+    verifier: str,
+    extra: dict[str, str],
 ) -> str:
     """직원의 브라우저를 보낼 회사 로그인 화면의 주소"""
     digest = hashlib.sha256(verifier.encode()).digest()
@@ -86,6 +92,7 @@ def login_url(
         "nonce": nonce,
         "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
         "code_challenge_method": "S256",
+        **extra,
     }
     url = server["authorization_endpoint"]
     return f"{url}{'&' if '?' in url else '?'}{urlencode(query)}"
@@ -99,8 +106,12 @@ def fetch_identity(
     code: str,
     nonce: str,
     verifier: str,
+    asks_more: bool = True,
 ) -> dict:
-    """돌아온 code를 직원 정보로 바꾼다. 정말 회사가 보낸 것인지 여기서 검사한다."""
+    """돌아온 code를 직원 정보로 바꾼다. 정말 회사가 보낸 것인지 여기서 검사한다.
+
+    asks_more를 끄면 서명된 토큰에 있는 값만 쓴다.
+    """
     form = {
         "grant_type": "authorization_code",
         "code": code,
@@ -119,7 +130,7 @@ def fetch_identity(
     tokens = _call("POST", server["token_endpoint"], data=form, headers=headers)
     claims = read_id_token(server, client_id, tokens.get("id_token"), nonce)
     # 이메일이나 사번을 따로 물어봐야 알려 주는 회사도 있다
-    if server.get("userinfo_endpoint") and tokens.get("access_token"):
+    if asks_more and server.get("userinfo_endpoint") and tokens.get("access_token"):
         more = _call(
             "GET",
             server["userinfo_endpoint"],

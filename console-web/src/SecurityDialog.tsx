@@ -102,7 +102,7 @@ export function ReviewDialog({ task, isOwn, onClose, onDone }: Props) {
           <dl className="security-facts">
             <Fact name="이번 차단" value={`${task.count}회`} />
             <Fact name="최근 30일" value={`${task.month_count}회`} />
-            <Fact name="이전 검토" value={task.past_reviews ? `${task.past_reviews}회` : '없음'} />
+            <Fact name="이전 처리 횟수" value={task.past_reviews ? `${task.past_reviews}회` : '없음'} />
           </dl>
           <Hits hits={task.hits} />
           {!task.person && <p>직원 정보 없는 요청. 계정 중지 불가.</p>}
@@ -111,13 +111,10 @@ export function ReviewDialog({ task, isOwn, onClose, onDone }: Props) {
         </>
       )}
       {task.type === 'login' && (
-        <>
-          <dl className="security-facts">
-            <Fact name="실패" value={`${task.count}회`} />
-            <Fact name="이전 검토" value={task.past_reviews ? `${task.past_reviews}회` : '없음'} />
-          </dl>
-          <p>본인 여부 확인 후 비밀번호 재설정 또는 계정 중지.{!isAdmin() && ' 전체 관리자에게 요청 필요.'}</p>
-        </>
+        <dl className="security-facts">
+          <Fact name="실패" value={`${task.count}회`} />
+          <Fact name="이전 처리 횟수" value={task.past_reviews ? `${task.past_reviews}회` : '없음'} />
+        </dl>
       )}
       {task.type === 'guard' && <p>모든 팀의 질문에 적용되는 기본 검사.</p>}
       {error && (
@@ -150,11 +147,8 @@ export function ReviewDialog({ task, isOwn, onClose, onDone }: Props) {
                   계정 중지
                 </button>
               )}
-              <button type="button" disabled={isSending} onClick={() => finish('개인정보 아님')}>
-                개인정보 아님
-              </button>
-              <button type="button" className="primary" disabled={isSending} onClick={() => finish('개인정보 맞음')}>
-                개인정보 맞음
+              <button type="button" className="primary" disabled={isSending} onClick={() => finish('확인 완료')}>
+                확인 완료
               </button>
             </>
           )}

@@ -52,12 +52,14 @@ export async function secondsLeft(isRefresh: boolean): Promise<number> {
 
 /** 회사 로그인을 마치지 못하고 돌아온 까닭. console-api(app/company_login.py)가 주소에 붙여 보낸다 */
 const REASONS: Record<string, string> = {
-  off: "회사 로그인 사용 중지 상태.",
+  off: "사용 중지된 로그인 방식.",
   unknown: "프리즘 미등록 직원. 전체 관리자에게 등록 요청 필요.",
+  not_company: "회사 계정 아님. 회사에서 받은 계정으로 로그인 필요.",
+  no_value: "이메일 미확인 계정. 전체 관리자에게 문의 필요.",
   other_account: "다른 회사 계정과 연결된 직원. 전체 관리자에게 연결 해제 요청 필요.",
-  cancelled: "회사 로그인 취소 또는 거절.",
+  cancelled: "로그인 취소 또는 거절.",
   expired: "로그인 시간 초과 또는 다른 창에서 시작한 로그인. 재시도 필요.",
-  failed: "회사 로그인 서버 연결 실패. 잠시 후 재시도.",
+  failed: "로그인 서버 연결 실패. 잠시 후 재시도.",
 };
 
 /** 주소에서 결과를 한 번 읽고 지운다. 새로고침하면 다시 나오지 않는다 */
@@ -70,8 +72,10 @@ export function takeLoginError(): string {
 
 export const COMPANY_LOGIN_URL = "/api/client/company/start";
 
+export type LoginMethods = { password: boolean; company: boolean; google?: boolean; microsoft?: boolean };
+
 /** 직원이 지금 쓸 수 있는 로그인 방식. 데스크톱 앱은 아직 비밀번호만 된다 */
-export async function loadLoginMethods(): Promise<{ password: boolean; company: boolean }> {
+export async function loadLoginMethods(): Promise<LoginMethods> {
   try {
     if (!window.prismDesktop) {
       const res = await fetch("/api/client/methods");

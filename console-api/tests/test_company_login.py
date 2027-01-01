@@ -45,7 +45,7 @@ class Company:
 
     def request(self, method, url, data=None, headers=None, **_):
         path = urlsplit(url).path
-        if path == "/.well-known/openid-configuration":
+        if path.endswith("/.well-known/openid-configuration"):
             return httpx2.Response(200, json=self.server)
         if path == "/jwks":
             key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key()))
@@ -331,7 +331,8 @@ def test_연결_시험을_통과해야_켤_수_있다(company):
     assert settings["test_value"] == "nobody@company.example"
     assert settings["test_name"] is None
     assert admin.put("/login-settings/methods", json=on).status_code == 200
-    assert browser.get("/auth/methods").json() == {"password": True, "company": True}
+    methods = browser.get("/auth/methods").json()
+    assert methods["password"] and methods["company"]
 
     # 시험은 시작한 관리자의 콘솔 로그인이 살아 있어야 한다
     go(admin, company, admin.post("/login-settings/test").json()["url"])

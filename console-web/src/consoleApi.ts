@@ -79,19 +79,54 @@ export type LoginSettings = {
   test_name: string | null
   callback_urls: string[]
   links: { console: string; chat: string }
+  socials: Record<Social, SocialSettings>
 }
+/** 회사 로그인이 없는 회사가 쓰는 로그인 */
+export type Social = 'google' | 'microsoft'
+/** company는 우리 회사 계정인지 확인하는 값. 구글은 회사 도메인, 마이크로소프트는 테넌트 ID */
+export type SocialSettings = { is_on: boolean; client_id: string | null; has_secret: boolean; company: string | null; is_personal_allowed: boolean; tested_at: string | null; test_value: string | null; test_name: string | null }
+export type SocialConnection = { client_id: string; client_secret?: string; company: string; is_personal_allowed: boolean }
+export type LoginMethods = { password: boolean; company: boolean } & Record<Social, boolean>
 export type Connection = { issuer: string; client_id: string; client_secret?: string; match_by: MatchBy; employee_no_claim: string }
+/** 서버가 한 번에 주는 기록의 최대 건수 */
+const RECORD_LIMIT = 1000
+/** 남아 있는 기록을 모두 읽는다. 많으면 서버가 나눠 주므로 끝까지 이어 받는다 */
+async function readAll<T extends { id: number }>(path: string): Promise<T[]> {
+  const all: T[] = []
+  for (;;) {
+    const last = all.at(-1)
+    const more = await call<T[]>('GET', `${path}?limit=${RECORD_LIMIT}${last ? `&before=${last.id}` : ''}`)
+    all.push(...more)
+    if (more.length < RECORD_LIMIT) return all
+  }
+}
 export type AdminAction = {
   id: number
   /** 비어 있으면 사람이 아니라 관리자 토큰을 쓴 프로그램이다 */
   employee_no: string | null
   name: string
+  /** 작업한 사람이 지금 속한 부서 */
+  team: string | null
   action: string
   method: string
   path: string
   details: unknown
   status_code: number | null
   created_at: string
+  /** 어떤 기록인지. 예: 조직, 예산, 보안 */
+  category: string
+  /** 화면에 보일 짧은 작업 이름. 저장된 이름은 action이다 */
+  label: string
+  /** 대상의 종류. 예: 직원, 팀 */
+  target_kind: string
+  /** 무엇에 한 일인지. 기록에서 알 수 없으면 null */
+  target: string | null
+  /** 보낸 내용을 [이름, 값]으로 읽기 쉽게 바꾼 것 */
+  facts: [string, string][]
+  /** 목록에 보일 한 줄. facts보다 짧다 */
+  summary: string
+  /** 실패한 까닭 */
+  failure: string | null
 }
 
 /** 개인정보를 찾은 요청을 어떻게 했는지. 막음 또는 가림 */
@@ -215,6 +250,8 @@ export type RequestLog = {
   user_id: string | null
   /** 직원 명단에 있는 이름. 명단에 없으면 null */
   employee: string | null
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   task_name: string | null
   prompt_version: string | null
   model_alias: string
@@ -443,7 +480,7 @@ export type SecurityStats = {
 
 /** 직원의 질문인지 AI가 부른 MCP 도구인지. 비어 있으면 둘 다다 */
 export type GuardSource = '' | 'question' | 'mcp'
-/** 걸린 질문과 MCP 호출을 고르는 조건. found는 막거나 가린 것이다. 비워 두면 전체다 */
+/** 걸린 질문과 MCP 호출을 고르는 조건. found는 막거나 가린 것이다. 비워 두면 전체다. team은 부서 이름들을 줄바꿈으로 이은 것이고 첫 줄이 고른 부서다 */
 export type HitFilter = { start: string; end: string; result: 'found' | 'blocked' | 'masked' | 'logged'; kind: string; team: string; source: GuardSource }
 /** 걸린 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다 */
 export type GuardHit = {
@@ -533,7 +570,8 @@ export type GuardrailMember = GuardAction & { id: number }
 export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
 export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
-export type GuardrailRecord = { id: number; guardrail: string; summary: string; reason: string | null; name: string; created_at: string }
+/** guardrail_id가 비어 있으면 가드레일이 아니라 검사 대상을 바꾼 기록이다 */
+export type GuardrailRecord = { id: number; guardrail_id: number | null; guardrail: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
 export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
@@ -564,20 +602,27 @@ export type SecurityOverview = {
   /** 최근 7일에 막거나 가린 질문과 MCP 호출의 수 */
   week: Record<Privacy | `mcp_${Privacy}`, number>
 }
-export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
+export type SecurityResult = '확인 완료' | '계정 중지' | '꺼진 상태 유지'
 /** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */
 export type SecurityReview = {
   id: number
-  result: SecurityResult | '다시 열기'
+  /** 개인정보 맞음·아님은 전에 남긴 기록에만 있다 */
+  result: SecurityResult | '개인정보 맞음' | '개인정보 아님' | '다시 열기'
   task: SecurityTask
   reason: string | null
   /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */
   suspended_through: string | null
+  /** 비어 있으면 관리자 토큰을 쓴 프로그램이다 */
+  employee_no: string | null
   name: string
+  team: string | null
   created_at: string
   can_reopen: boolean
 }
 
+export type RequestSearch = { query: string; kind: string; /** 부서 이름들. 비어 있으면 전체 */ place: string[]; start: string; end: string; sort: 'id' | 'service' | 'place' | 'person' | 'model' | 'kind' | 'at'; is_down: boolean; limit: number; offset: number }
+/** 고른 조건에 맞는 요청의 한 쪽 */
+export type RequestPage = { total: number; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
@@ -612,10 +657,13 @@ export const consoleApi = {
   cancelBudgetRequest: (id: number) => call<void>('DELETE', `/auth/me/budget-requests/${id}?app=console`),
   myPCs: () => call<ConnectedPC[]>('GET', '/auth/tools/logins'),
   disconnectPC: (id: number) => call<void>('DELETE', `/auth/tools/logins/${id}`),
-  loginMethods: () => call<{ password: boolean; company: boolean }>('GET', '/auth/methods'),
+  loginMethods: () => call<LoginMethods>('GET', '/auth/methods'),
   loginSettings: () => call<LoginSettings>('GET', '/login-settings'),
   setConnection: (connection: Connection) => call<LoginSettings>('PUT', '/login-settings/connection', connection),
   setLoginMethods: (isPasswordOn: boolean, isCompanyOn: boolean) => call<LoginSettings>('PUT', '/login-settings/methods', { is_password_on: isPasswordOn, is_company_on: isCompanyOn }),
+  setSocial: (name: Social, connection: SocialConnection) => call<LoginSettings>('PUT', `/login-settings/socials/${name}`, connection),
+  switchSocial: (name: Social, isOn: boolean) => call<LoginSettings>('PUT', `/login-settings/socials/${name}/switch`, { is_on: isOn }),
+  startSocialTest: (name: Social) => call<{ url: string }>('POST', `/login-settings/socials/${name}/test`),
   startLoginTest: () => call<{ url: string }>('POST', '/login-settings/test'),
   unlinkCompanyLogin: (id: number) => call<Account>('DELETE', `/accounts/${id}/company-login`),
   accounts: () => call<Account[]>('GET', '/accounts'),
@@ -647,9 +695,9 @@ export const consoleApi = {
   deleteItems: (ids: number[], reason: string) => call<void>('DELETE', `/guardrails/items?${ids.map((id) => `id=${id}&`).join('')}reason=${encodeURIComponent(reason)}`),
   tryGuardrail: (text: string, items: (GuardrailItem & GuardAction)[]) => call<TrialResult>('POST', '/guardrails/try', { text, items }),
   suggestItem: (name: string) => call<{ criteria: string; exclude: string }>('POST', '/guardrails/suggest', { name }),
-  guardrailChanges: () => call<GuardrailRecord[]>('GET', '/guardrails/changes'),
+  guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
   security: () => call<SecurityOverview>('GET', '/security'),
-  securityReviews: () => call<SecurityReview[]>('GET', '/security/reviews'),
+  securityReviews: () => readAll<SecurityReview>('/security/reviews'),
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
   reviewSecurityTask: ({ id, at }: SecurityTask, result: SecurityResult, suspension?: { reason: string; suspended_through: string | null }) => call<SecurityReview>('POST', '/security/reviews', { task_id: id, seen_until: at, result, ...suspension }),
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
@@ -659,11 +707,10 @@ export const consoleApi = {
     call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
   rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
-  adminActions: () => call<AdminAction[]>('GET', '/admin-actions'),
+  adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  /** 개인정보를 찾아 막거나 가린 요청. start는 그날부터(한국 시각) */
-  privacyRequests: (privacy: Privacy, start: string) => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}&privacy=${privacy}&start=${start}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
@@ -694,7 +741,7 @@ export const consoleApi = {
   /** 기간은 stats와 같다 */
   securityStats: (start: string, end: string, source: GuardSource) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}${source && `&source=${source}`}`),
   /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
-  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).filter(([, value]) => value))}`),
+  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).flatMap(([name, value]) => (value ? value.split('\n').map((one) => [name, one]) : [])))}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),

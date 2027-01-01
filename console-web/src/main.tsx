@@ -3,7 +3,8 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { ACCOUNT_PAGE, AccountPage, ACTION_PAGE, ActionPage, PERMISSION_PAGE } from './AccountPage'
+import { ACCOUNT_PAGE, AccountPage, PERMISSION_PAGE } from './AccountPage'
+import { ACTION_PAGE, ActionPage } from './ActionPage'
 import { ALIAS_PAGE, AliasPage } from './AliasPage'
 import { AiStatusPage, STATUS_PAGE } from './AiStatus'
 import { APPROVAL_PAGE, ApprovalPage, type Inbox, loadInbox, waitingCount } from './ApprovalPage'
@@ -71,7 +72,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
   [PERMISSION_PAGE]: ({ me }) => <PermissionPage myNo={me.employee_no} />,
   [LOGIN_SETTINGS_PAGE]: () => <LoginSettingsPage />,
-  [ACTION_PAGE]: ({ section }) => <ActionPage isSecurity={section === 'security'} />,
+  [ACTION_PAGE]: ({ section }) => <ActionPage key={section} first={section === 'security' ? '보안' : ''} />,
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
   [GUARDRAIL_PAGE]: () => <GuardPage />,

@@ -216,6 +216,7 @@ class ChangeRecord(BaseModel):
     reason: str | None
     employee_no: str | None  # 비어 있으면 관리자 토큰을 쓴 프로그램이다
     name: str
+    team: str | None  # 바꾼 사람이 지금 속한 부서
     created_at: datetime
 
 
@@ -595,12 +596,23 @@ def list_guardrails() -> list[Guardrail]:
 
 @router.get("/changes", summary="가드레일 변경 기록")
 def list_changes(
-    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    before: Annotated[int, Query(ge=1, lt=2**63)] = 2**63 - 1,
 ) -> list[ChangeRecord]:
-    """누가 언제 왜 바꿨는지 최근 것부터 본다. 고치거나 지우는 기능은 없다."""
+    """누가 언제 왜 바꿨는지 최근 것부터 본다. 고치거나 지우는 기능은 없다.
+
+    더 오래된 것은 받은 마지막 id를 before에 넣어 이어서 받는다.
+    """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT * FROM guardrail_changes ORDER BY id DESC LIMIT %s", (limit,)
+            """
+            SELECT c.*, t.name AS team
+            FROM guardrail_changes c
+            LEFT JOIN login_accounts a ON a.employee_no = c.employee_no
+            LEFT JOIN teams t ON t.id = a.team_id
+            WHERE c.id < %s ORDER BY c.id DESC LIMIT %s
+            """,
+            (before, limit),
         )
         return [ChangeRecord(**row) for row in cur]
 

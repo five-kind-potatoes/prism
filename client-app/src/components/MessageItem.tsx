@@ -146,6 +146,20 @@ export function MessageItem({
         <div className="assistant-meta-line">
           <strong>{APP_NAME}</strong>
           {message.status === "stopped" && <span className="stopped-tag">생성 중단됨</span>}
+          {message.status === "streaming" && meta?.agentStatus && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                fontSize: 11.5,
+                opacity: 0.72,
+              }}
+            >
+              <Loader2 size={11} className="spin" />
+              <span>{meta.agentStatus}</span>
+            </span>
+          )}
         </div>
 
         {meta?.mcpSteps && meta.mcpSteps.length > 0 && (
@@ -157,6 +171,14 @@ export function MessageItem({
                     .map(([k, v]) => `${k} ${v}건 마스킹`)
                     .join(", ")
                 : "";
+              const timingText = step.cached
+                ? "캐시"
+                : typeof step.latencyMs === "number"
+                  ? step.latencyMs >= 1000
+                    ? `${(step.latencyMs / 1000).toFixed(1)}s`
+                    : `${step.latencyMs}ms`
+                  : "";
+              const hasArgs = step.arguments && Object.keys(step.arguments).length > 0;
               return (
                 <details
                   key={step.callId}
@@ -191,6 +213,7 @@ export function MessageItem({
                     </span>
                     <span style={{ display: "inline-flex", gap: 8, fontSize: 11, opacity: 0.85 }}>
                       {maskText && <span style={{ color: "#d97706" }}>🔒 {maskText}</span>}
+                      {timingText && <span style={{ opacity: 0.7 }}>{timingText}</span>}
                       <span>
                         {step.status === "running"
                           ? "실행 중..."
@@ -204,6 +227,24 @@ export function MessageItem({
                       </span>
                     </span>
                   </summary>
+                  {hasArgs && (
+                    <pre
+                      style={{
+                        margin: "6px 0 0",
+                        padding: "5px 8px",
+                        borderRadius: 6,
+                        background: "rgba(15, 23, 42, 0.05)",
+                        whiteSpace: "pre-wrap",
+                        wordBreak: "break-word",
+                        fontSize: 11,
+                        maxHeight: 120,
+                        overflowY: "auto",
+                        opacity: 0.82,
+                      }}
+                    >
+                      {`인자: ${JSON.stringify(step.arguments)}`}
+                    </pre>
+                  )}
                   {step.preview && (
                     <pre
                       style={{

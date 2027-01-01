@@ -4355,6 +4355,13 @@ button:disabled {
   color: #fff;
 }
 
+.login-card .company-login.social {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .login-card button:disabled {
   opacity: 0.5;
   cursor: default;

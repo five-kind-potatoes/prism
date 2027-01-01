@@ -36,7 +36,7 @@ SERIOUS_CHECKS = {"rrn", "passport", "license", "card", "password", "key"}
 
 Result = Literal[
     "확인 완료",
-    "개인정보 맞음",
+    "개인정보 맞음",  # 이것과 아래는 전에 남긴 기록에만 있다
     "개인정보 아님",
     "계정 중지",
     "꺼진 상태 유지",
@@ -44,7 +44,7 @@ Result = Literal[
 ]
 # 처리할 일의 종류마다 고를 수 있는 판단
 CHOICES: dict[str, set[str]] = {
-    "info": {"개인정보 맞음", "개인정보 아님", "계정 중지"},
+    "info": {"확인 완료", "계정 중지"},
     "login": {"확인 완료", "계정 중지"},
     "guard": {"꺼진 상태 유지"},
 }
@@ -100,9 +100,7 @@ class Overview(BaseModel):
 class NewReview(BaseModel):
     task_id: Annotated[str, Field(max_length=500)]
     seen_until: datetime | None = None  # 화면에 보인 Task.at을 그대로 보낸다
-    result: Literal[
-        "확인 완료", "개인정보 맞음", "개인정보 아님", "계정 중지", "꺼진 상태 유지"
-    ]
+    result: Literal["확인 완료", "계정 중지", "꺼진 상태 유지"]
     # 아래 두 칸은 계정 중지에만 쓴다. 마지막 날을 비우면 풀 때까지다
     reason: text(100, 1) | None = None
     suspended_through: date | None = None
@@ -130,6 +128,7 @@ class Review(BaseModel):
     suspended_through: date | None
     employee_no: str | None  # 비어 있으면 관리자 토큰을 쓴 프로그램이다
     name: str
+    team: str | None  # 처리한 사람이 지금 속한 부서
     created_at: datetime
     # 판단만 남긴 것은 다시 열 수 있다. 계정 중지는 사용자관리에서 푼다
     can_reopen: bool
@@ -373,22 +372,29 @@ def write_review(
 
 
 def read_reviews(
-    conn: Connection, limit: int = 1, review_id: int | None = None
+    conn: Connection,
+    limit: int = 1,
+    review_id: int | None = None,
+    before: int | None = None,
 ) -> list[Review]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT *, result NOT IN ('계정 중지', '다시 열기')
+            SELECT *,
+                (SELECT t.name FROM login_accounts a JOIN teams t ON t.id = a.team_id
+                 WHERE a.employee_no = r.employee_no) AS team,
+                result NOT IN ('계정 중지', '다시 열기')
                 AND NOT EXISTS (SELECT 1 FROM security_reviews later
                                 WHERE later.task_id = r.task_id AND later.id > r.id)
                 AND (task_id LIKE 'guard:%%'
                      OR seen_until > now() - make_interval(days => %(days)s))
                 AS can_reopen
             FROM security_reviews r
-            WHERE %(id)s::bigint IS NULL OR id = %(id)s
+            WHERE (%(id)s::bigint IS NULL OR id = %(id)s)
+                AND (%(before)s::bigint IS NULL OR id < %(before)s)
             ORDER BY id DESC LIMIT %(limit)s
             """,
-            {"id": review_id, "limit": limit, "days": DAYS},
+            {"id": review_id, "before": before, "limit": limit, "days": DAYS},
         )
         rows = cur.fetchall()
         off = {f"guard:{check}" for check in off_checks(cur)}
@@ -443,11 +449,15 @@ def read_overview() -> Overview:
 
 @router.get("/reviews", summary="보안 처리 기록")
 def list_reviews(
-    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    before: Annotated[int | None, Query(ge=1, lt=2**63)] = None,
 ) -> list[Review]:
-    """누가 어떻게 판단했는지 최근 것부터 본다. 고치거나 지우는 기능은 없다."""
+    """누가 어떻게 판단했는지 최근 것부터 본다. 고치거나 지우는 기능은 없다.
+
+    더 오래된 것은 받은 마지막 id를 before에 넣어 이어서 받는다.
+    """
     with connect() as conn:
-        return read_reviews(conn, limit)
+        return read_reviews(conn, limit, before=before)
 
 
 @router.post("/reviews", status_code=201, summary="보안 처리")

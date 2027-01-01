@@ -162,6 +162,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
     ("PUT", "/teams/{team_id}/tool-login"): "key.edit",
     ("GET", "/requests"): "record.view",
+    ("GET", "/requests/search"): "record.view",
     ("GET", "/requests/{request_id}"): "record.view",
     ("GET", "/stats/usage"): "stats.view",
     # 보안 관리자는 사용량을 볼 수 없으므로 통계 권한과 나눈다
@@ -194,6 +195,7 @@ FILTERED = {
     "/key-owners",
     "/keys",
     "/requests",
+    "/requests/search",
     "/requests/{request_id}",
     "/stats/usage",
     "/mcp/logs",

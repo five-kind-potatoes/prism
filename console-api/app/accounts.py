@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.action_words import Words, category_of, failure_of, label_of
 from app.auth import CAN_LOG_IN, COMPANY_ROLES, PLACE, ROLE, ROLES, require_admin
 from app.db import connect
 from app.passwords import hash_password, new_password
@@ -157,12 +158,21 @@ class AdminAction(BaseModel):
     id: int
     employee_no: str | None
     name: str
+    team: str | None  # 작업한 사람이 지금 속한 부서
     action: str
     method: str
     path: str
     details: object | None
     status_code: int | None
     created_at: datetime
+    # 아래는 모두 저장된 값이 아니라 위의 기록을 읽기 쉽게 바꾼 것이다
+    category: str
+    label: str
+    target_kind: str
+    target: str | None
+    facts: list[tuple[str, str]]
+    summary: str
+    failure: str | None
 
 
 COLUMNS = SQL(
@@ -520,14 +530,40 @@ def delete_position(position_id: AccountId) -> None:
 
 @actions_router.get("", summary="최근 관리 작업")
 def list_actions(
-    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    before: Annotated[int, Query(ge=1, lt=2**63)] = 2**63 - 1,
 ) -> list[AdminAction]:
-    """누가 언제 무엇을 바꿨는지 최근 것부터 본다."""
+    """누가 언제 무엇을 바꿨는지 최근 것부터 본다.
+
+    더 오래된 것은 받은 마지막 id를 before에 넣어 이어서 받는다.
+    """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT * FROM admin_actions ORDER BY id DESC LIMIT %s", (limit,))
-        return [
-            AdminAction(
-                **row | {"details": row["details"] and json.loads(row["details"])}
-            )
+        cur.execute(
+            """
+            SELECT l.*, t.name AS team
+            FROM admin_actions l
+            LEFT JOIN login_accounts a ON a.employee_no = l.employee_no
+            LEFT JOIN teams t ON t.id = a.team_id
+            WHERE l.id < %s ORDER BY l.id DESC LIMIT %s
+            """,
+            (before, limit),
+        )
+        rows = [
+            row | {"details": row["details"] and json.loads(row["details"])}
             for row in cur
         ]
+        words = Words(conn, rows)
+    return [
+        AdminAction(
+            **row,
+            category=category_of(row["path"]),
+            label=label_of(row),
+            target_kind=target[0],
+            target=target[1],
+            facts=words.facts(row),
+            summary=words.summary(row),
+            failure=failure_of(row["status_code"]),
+        )
+        for row in rows
+        for target in [words.target(row) or ("", None)]
+    ]
