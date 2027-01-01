@@ -10,6 +10,7 @@ import { usePeopleFilter } from './peopleFilter'
 import { hasScope, roleName } from './roles'
 import { RosterDialog } from './RosterDialog'
 import { useSuspendPeriod } from './SuspendPeriod'
+import { SOCIALS } from './socials'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
@@ -23,7 +24,7 @@ const Failure = ({ error }: { error: string }) =>
 
 const loadAccounts = async () => {
   const [accounts, teams, positions, login] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions(), consoleApi.loginSettings()])
-  return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: login.issuer !== null && login.match_by === 'email' }
+  return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: (login.issuer !== null && login.match_by === 'email') || SOCIALS.some((name) => login.socials[name].client_id !== null) }
 }
 type Work = 'move' | 'password'
 

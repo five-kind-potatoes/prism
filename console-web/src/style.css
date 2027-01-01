@@ -124,6 +124,9 @@ nav a[aria-current] svg { color: inherit; }
 .login-methods .rows a.side-link { width: auto; margin: -6px -12px -6px 0; padding: 6px 12px; color: var(--blue-dark); }
 .login-methods, .login-company, .login-servers { margin-bottom: 16px; }
 .login-passed { background: var(--green-soft); color: var(--green); }
+/* 로고와 이름을 한 줄에 */
+.login-name { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+.login-company .tabs { flex-wrap: wrap; margin-top: 12px; }
 .login-address { overflow-wrap: anywhere; }
 .avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: var(--strong); }
 main { flex: 1; }
