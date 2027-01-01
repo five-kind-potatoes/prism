@@ -107,3 +107,81 @@ def test_없거나_다른_팀의_서비스는_한도를_바꿀_수_없다(team):
         path = f"/teams/{team_id}/services/{service_id}/limit"
         assert client.put(path, json={"monthly_limit_usd": 1}).status_code == 404
     assert services(team) == [service]
+
+
+def test_비용_줄이기를_정하고_저장한_답변을_비운다(team):
+    key = issue(team)
+    [service] = services(team)
+    assert (service["answer_reuse"], service["keep_turns"]) == ("off", None)
+    path = f"/services/{service['id']}"
+    body = {"answer_reuse": "similar", "answer_reuse_minutes": 360, "keep_turns": 20}
+    changed = client.put(f"{path}/saving", json=body).json()
+    assert changed == service | body
+
+    def version():
+        with connect() as conn:
+            return conn.execute(
+                "SELECT answer_reuse_version FROM services WHERE id = %s",
+                (service["id"],),
+            ).fetchone()[0]
+
+    before = version()
+    assert client.post(f"{path}/saved-answers/clear").json() == changed
+    assert version() == before + 1
+
+    # 다시 쓴 답변의 건수와 아낀 금액을 이번 달 것만 센다
+    add_log(team, key, None, 0)
+    add_log(team, key, None, 0, days_ago=40)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE request_logs SET answer_reuse = 'same', saved_usd = 0.5"
+            " WHERE team_id = %s",
+            (team["id"],),
+        )
+    [found] = services(team)
+    assert (found["reused"], float(found["saved_usd"])) == (1, 0.5)
+    [log] = [
+        log for log in client.get(f"/requests?team_id={team['id']}&limit=1").json()
+    ]
+    assert (log["answer_reuse"], float(log["saved_usd"])) == ("same", 0.5)
+    assert client.get("/requests/search?kind=저장한 답변").json()["total"] >= 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"answer_reuse": "all"},
+        {"answer_reuse": "same", "answer_reuse_minutes": 5},
+        {"answer_reuse": "same", "answer_reuse_minutes": 2000},
+        {"answer_reuse": "off", "keep_turns": 1},
+        {},
+    ],
+)
+def test_비용_줄이기의_잘못된_값을_거부한다(team, body):
+    issue(team)
+    [service] = services(team)
+    assert client.put(f"/services/{service['id']}/saving", json=body).status_code == 422
+
+
+def test_직원용_키와_없는_서비스는_답변을_다시_쓸_수_없다(team):
+    with connect() as conn:
+        service = conn.execute(
+            "INSERT INTO services (team_id, name) VALUES (%s, '직원용 키') RETURNING id",
+            (team["id"],),
+        ).fetchone()[0]
+    path = f"/services/{service}/saving"
+    assert client.put(path, json={"answer_reuse": "same"}).status_code == 422
+    assert client.put(path, json={"answer_reuse": "off", "keep_turns": 10}).is_success
+    gone = f"/services/{2**63 - 1}"
+    assert client.put(f"{gone}/saving", json={"answer_reuse": "off"}).status_code == 404
+    assert client.post(f"{gone}/saved-answers/clear").status_code == 404
+
+
+def test_갑자기_늘어난_사용량을_보여준다(team):
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO usage_alerts VALUES (%s, '2026-12-31', 12, 3, '챗봇', 10)",
+            (team["id"],),
+        )
+    found = [a for a in client.get("/usage-alerts").json() if a["team"] == team["name"]]
+    assert [(float(a["used_usd"]), a["top_service"]) for a in found] == [(12, "챗봇")]

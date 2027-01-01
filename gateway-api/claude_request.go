@@ -114,6 +114,9 @@ func (req chatRequest) claudeBody(m model) (body []byte, ignored []string, err e
 			out["tool_choice"] = converted
 		}
 	}
+	if messages, ok := out["messages"].([]claudeMessage); ok && len(messages) > 0 {
+		markForCache(out, messages, req.repeats)
+	}
 	slices.Sort(ignored)
 	body, err = json.Marshal(out)
 	return body, slices.Compact(ignored), err

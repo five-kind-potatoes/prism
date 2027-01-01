@@ -541,6 +541,7 @@ export function App({ employee }: { employee: Employee }) {
       activeRefs: PrismReference[],
       activePersona: PersonaMode,
       projectForTurn: Project | null,
+      fresh = false,
     ) => {
       const startedAt = performance.now();
       const assistantId = makeId("msg");
@@ -857,6 +858,7 @@ export function App({ employee }: { employee: Employee }) {
               messages: outgoing,
               references: mergedRefs,
               service: "general",
+              fresh,
             },
             callbacks,
             controller.signal,
@@ -1016,6 +1018,7 @@ export function App({ employee }: { employee: Employee }) {
       references,
       persona,
       activeProject,
+      true,
     );
   }, [
     activeThread,

@@ -307,6 +307,11 @@ export type RequestLog = {
   confidential_score: number | null
   first_token_ms: number | null
   latency_ms: number
+  /** 저장한 답변을 다시 썼는지. AI를 불렀으면 비어 있다 */
+  answer_reuse: 'same' | 'similar' | null
+  saved_usd: string | null
+  /** 대화가 길어 AI에 보내지 않은 앞부분의 질문 수 */
+  trimmed_turns: number | null
   created_at: string
 }
 
@@ -377,8 +382,18 @@ export type Service = {
   /** 한도가 없거나 0이면 비어 있다 */
   used_percent: number | null
   requests: number
+  /** same은 같은 질문, similar는 말투만 다른 질문까지 저장한 답변을 다시 쓴다 */
+  answer_reuse: 'off' | 'same' | 'similar'
+  /** 답변을 저장해 두는 시간(분) */
+  answer_reuse_minutes: number
+  /** 긴 대화에서 남길 최근 질문 수. 비어 있으면 줄이지 않는다 */
+  keep_turns: number | null
+  /** 이번 달에 저장한 답변을 다시 쓴 요청과 아낀 금액 */
+  reused: number
+  saved_usd: string
   created_at: string
 }
+export type Saving = Pick<Service, 'answer_reuse' | 'answer_reuse_minutes' | 'keep_turns'>
 /** 직원용 키를 받을 수 있는 직원 */
 export type KeyOwner = { id: number; employee_no: string; name: string; team_id: number }
 /** 직원의 한도와 이번 달 사용량. 질문한 직원의 팀이 비용을 내는 서비스와 직원용 키만 센다 */
@@ -398,6 +413,8 @@ export type EmployeeUsage = {
   requests: number
 }
 /** is_org면 아래 조직까지 합친 예산의 알림이다 */
+/** 평소보다 갑자기 많이 쓴 날. usual_usd는 평소 하루에 쓰는 금액이고, 쓴 날이 적으면 비어 있다 */
+export type UsageAlert = { team: string; day: string; used_usd: string; usual_usd: string | null; top_service: string | null; top_usd: string | null; created_at: string }
 export type BudgetAlert = { team: string; is_org: boolean; month: string; budget_usd: string; used_usd: string; created_at: string }
 
 /** 직원이 자기 한도를 올려 달라고 낸 신청 */
@@ -783,6 +800,8 @@ export const consoleApi = {
   setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
   /** 전체 관리자만 할 수 있다 */
   setBilling: (service: Service, billedTo: Service['billed_to']) => call<Service>('PUT', `/services/${service.id}/billing`, { billed_to: billedTo }),
+  setSaving: (service: Service, saving: Saving) => call<Service>('PUT', `/services/${service.id}/saving`, saving),
+  clearAnswers: (service: Service) => call<Service>('POST', `/services/${service.id}/saved-answers/clear`),
   /** 직원용 키를 받을 수 있는 직원 */
   keyOwners: () => call<KeyOwner[]>('GET', '/key-owners'),
   employeeLimits: () => call<EmployeeUsage[]>('GET', '/employee-limits'),
@@ -800,6 +819,7 @@ export const consoleApi = {
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
   rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
+  usageAlerts: () => call<UsageAlert[]>('GET', '/usage-alerts'),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 
   models: () => call<Model[]>('GET', '/models'),

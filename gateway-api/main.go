@@ -84,6 +84,8 @@ func main() {
 		budget:          budget,
 		findEmployee:    findEmployeeInDB(db),
 		save:            saveLogInDB(db),
+		store:           store,
+		box:             box,
 		timeout:         maxRequestTime,
 		firstTokenLimit: firstTokenLimit,
 		answerLimit:     answerLimit,
@@ -94,6 +96,7 @@ func main() {
 	go limits.watch(ctx)
 	go budget.watch(ctx)
 	go g.health.watch(ctx)
+	go watchUsage(ctx, db)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, showKey))
 	mux.HandleFunc("GET /v1/models", requireKey(find, showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))

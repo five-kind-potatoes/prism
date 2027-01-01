@@ -14,12 +14,13 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 |---|---|---|
 | `teams` | 팀, 월 예산과 초과 방식, 분당 한도 | 1, 4 |
 | `api_keys` | 서비스에 발급한 Prism 키와 만료·폐기·교체 상태 | 1, 3, 4 |
-| `services` | 서비스와 월 한도 | A-1 |
+| `services` | 서비스와 월 한도, 비용 줄이기 설정(`00053`에서 추가) | A-1, A-5 |
 | `request_logs` | AI 요청마다 한 줄씩 남기는 기록 | 1, 3, 4 |
 | `models` | 실제로 호출하는 모델과 요금 | 2 |
 | `model_aliases` | 서비스가 부르는 이름(별칭)과 연결된 모델 | 2 |
 | `provider_keys` | OpenAI와 Anthropic의 원본 키 | 3 |
 | `budget_alerts` | 팀 예산이나 조직 전체 예산(`is_org`)의 80%를 넘었다는 알림 | 4 |
+| `usage_alerts` | 하루 사용액이 평소보다 크게 는 팀의 알림. `00053`에서 추가해 그림에는 없음 | A-5 |
 | `model_fallbacks` | 원래 모델이 실패했을 때 쓸 모델과 순서 | 4 |
 | `budget_months` | 팀마다 한 달 동안 쓴 금액과 예약한 금액 | 보완 5 |
 | `service_budget_months` | 서비스마다 한 달 동안 쓴 금액과 예약한 금액 | A-1 |
@@ -111,6 +112,8 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `request_logs.team_id`는 돈을 낸 팀입니다. 키를 가진 팀과 다를 수 있습니다. `account_id`는 직원 한도에 들어간 요청에만 있습니다.
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
 - `request_logs.exception_ids`는 그 질문을 통과시킨 보안 예외(`security_exceptions.id`)입니다. `00050`에서 추가했고, 예외를 쓰지 않았으면 비어 있습니다.
+- `request_logs.answer_reuse`는 저장한 답변을 다시 쓴 요청에만 있습니다(`same`, `similar`). 이때 `cost_usd`는 0이고, 아낀 금액은 `saved_usd`에 있습니다. `trimmed_turns`는 긴 대화에서 빼고 보낸 질문 수입니다. 세 칸은 `00053`에서 추가했습니다.
+- `services.answer_reuse_version`이 바뀌면 그전에 저장한 답변은 쓰지 않습니다. 답변은 DB가 아니라 Redis에 있습니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
 - `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다. 라우터의 점수, 기준값, 점수를 움직인 특징, 판단 시간은 `route_logs`에 요청 ID로 이어 남깁니다(`00052`). 질문 원문은 남기지 않습니다.
-- `budget_alerts`는 팀, 달, 예산 금액, 예산의 종류(`is_org`)가 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다.
+- `budget_alerts`는 팀, 달, 예산 금액, 예산의 종류(`is_org`)가 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다. `usage_alerts`는 팀마다 하루에 한 번만 남습니다.
