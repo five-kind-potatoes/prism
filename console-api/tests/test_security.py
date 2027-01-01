@@ -431,6 +431,13 @@ def test_확인할_키를_까닭과_함께_보여_준다(employee):
             keys["안 씀"]: ["미사용"],
         }
         assert mine[keys["직원"]]["employee"] == "홍길동"
+        root.patch(
+            f"/accounts/{account}",
+            json={"is_active": False, "suspended_through": "2999-12-31"},
+        )
+        found = root.get("/security").json()["keys"]
+        assert found["working"] == working - 1
+        assert keys["직원"] not in {k["id"] for k in found["to_check"]}, "돌아올 사람"
         assert "secret-start" not in json.dumps(found), "키의 앞부분은 보내지 않는다"
     finally:
         with connect() as conn:

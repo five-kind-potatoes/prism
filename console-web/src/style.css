@@ -552,8 +552,6 @@ textarea { height: auto; padding-block: 8px; resize: vertical; }
 .request-row:hover { background: var(--ground); }
 .request-row b { font-weight: var(--strong); }
 .request-row > :nth-child(even) { justify-self: end; }
-.request-result { display: inline-flex; align-items: center; gap: 4px; }
-.request-result.over { font-weight: var(--strong); }
 /* 요청을 크게 보는 창과 상세 */
 dialog.wide { width: min(960px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 64px)); padding: 0; overflow: hidden; transition: opacity 0.15s, transform 0.15s; }
 dialog.wide[open] { display: block; }
@@ -1012,34 +1010,34 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-list { display: flex; flex-direction: column; height: max(312px, calc(100dvh - 274px - var(--tabs, 0px))); }
   .action-list .usage-table { table-layout: fixed; }
   .action-list .usage-table tbody :is(th, td) { height: 52px; padding-block: 0; }
-  .by-action thead th:nth-child(1) { width: 104px; }
-  .by-action thead th:nth-child(2) { width: 80px; }
-  .by-action thead th:nth-child(3) { width: 208px; }
-  .by-action thead th:nth-child(5) { width: 24%; }
-  .by-action thead th:nth-child(6) { width: 136px; }
-  .by-action thead th:nth-child(7) { width: 144px; }
-  .by-request thead th:nth-child(1) { width: 96px; }
-  .by-request thead th:nth-child(2) { width: 96px; }
-  .by-request thead th:nth-child(3) { width: 136px; }
-  .by-request thead th:nth-child(6) { width: 208px; }
-  .by-request thead th:nth-child(7) { width: 144px; }
-  .by-hit thead th:nth-child(1) { width: 80px; }
-  .by-hit thead th:nth-child(2) { width: 96px; }
-  .by-hit thead th:nth-child(3) { width: 136px; }
-  .by-hit thead th:nth-child(5) { width: 88px; }
-  .by-hit thead th:nth-child(7) { width: 144px; }
+  /* 모든 기록 표에 있는 칸은 너비가 같다 */
+  .action-list .c-check { width: 32px; }
+  .action-list .c-kind { width: 104px; }
+  .action-list .c-person { width: 88px; }
+  .action-list .c-team { width: 112px; }
+  .action-list .c-result { width: 136px; }
+  .action-list .c-time { width: 144px; }
+  .by-action .c-action { width: 208px; }
+  .by-action .c-note { width: 22%; }
+  .by-request .c-id { width: 96px; }
+  .by-request .c-result { width: 168px; }
+  .by-hit .c-kind { width: 80px; }
+  .by-hit .c-result { width: 88px; }
+  .by-approval .c-mine { width: 80px; }
+  .by-approval .c-reviewer { width: 136px; }
+  .by-approval .c-result { width: 176px; }
   /* 두 줄까지만 보이고 나머지는 눌러서 본다 */
   .action-list .two-lines { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-list .table-pages { margin-top: auto; }
 }
-/* 탐지 내역은 드롭다운이 많아 칸을 줄이고, 일찍 두 줄이 된다 */
+/* 탐지 내역과 라우팅 기록은 드롭다운이 많아 일찍 두 줄이 된다 */
 @media (min-width: 1276px) {
   .card:has(> .by-hit) .action-filters > :is(select, .team-button) { width: clamp(112px, 100vw - 1168px, 128px); }
 }
 @media (min-width: 761px) and (max-width: 1275px) {
-  .card:has(> .by-hit) .action-filters > :is(select, .team-button) { flex: 1 1 96px; width: 96px; }
-  .card:has(> .by-hit) .action-filters { flex-wrap: wrap; }
-  .card:has(> .by-hit) .action-search { flex-basis: 100%; }
+  .card:has(> :is(.by-hit, .by-route)) .action-filters > :is(select, .team-button) { flex: 1 1 96px; width: 96px; }
+  .card:has(> :is(.by-hit, .by-route)) .action-filters { flex-wrap: wrap; }
+  .card:has(> :is(.by-hit, .by-route)) .action-search { flex-basis: 100%; }
   .by-hit { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
 }
 @media (min-width: 761px) and (max-width: 1160px) {
@@ -1056,28 +1054,35 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-list.by-hit { height: max(312px, calc(100dvh - 370px - var(--tabs, 0px))); }
 }
 /* 창이 좁으면 옆으로 밀지 않고 덜 중요한 칸부터 뺀다. 뺀 내용은 줄을 누르면 보인다 */
+@media (min-width: 761px) and (max-width: 1500px) {
+  .by-action .c-result { display: none; }
+  .action-failed { display: inline; }
+}
 @media (min-width: 761px) and (max-width: 1400px) {
-  .by-action :is(th, td):nth-child(5) { display: none; }
-  .by-request :is(th, td):nth-child(1) { display: none; }
+  .by-request .c-id { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1360px) {
+  :is(.by-action .c-note, .by-approval .c-about) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1240px) {
+  .by-approval :is(.c-mine, .c-reviewer) { display: none; }
 }
 @media (min-width: 761px) and (max-width: 1140px) {
-  .by-action :is(th, td):is(:nth-child(2), :nth-child(6)) { display: none; }
-  .action-failed { display: inline; }
-  .by-request :is(th, td):nth-child(5) { display: none; }
-  .by-request thead th:nth-child(6) { width: 176px; }
-  .by-hit :is(th, td):nth-child(1) { display: none; }
+  :is(.by-action .c-team, .by-request .c-model, .by-hit .c-kind) { display: none; }
 }
-@media (min-width: 761px) and (max-width: 940px) {
-  .by-action :is(th, td):nth-child(1) { display: none; }
+@media (min-width: 761px) and (max-width: 1060px) {
+  .action-list .c-team, .by-action .c-kind { display: none; }
 }
-@media (min-width: 761px) and (max-width: 1020px) {
-  :is(.by-request, .by-hit) :is(th, td):nth-child(3) { display: none; }
+@media (min-width: 761px) and (max-width: 960px) {
+  .by-approval .c-kind { display: none; }
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  .by-action .c-person { display: none; }
 }
 @media (min-width: 761px) and (max-width: 860px) {
-  .by-request thead th:nth-child(2) { width: 80px; }
-  .by-request thead th:nth-child(6) { width: 136px; }
-  :is(.by-request, .by-hit) thead th:nth-child(7) { width: 128px; }
-  .by-hit :is(th, td):nth-child(4) { display: none; }
+  .action-list .c-time { width: 128px; }
+  .by-request .c-result { width: 136px; }
+  :is(.by-hit .c-where, .by-approval .c-person) { display: none; }
 }
 
 /* 정책관리 */
@@ -1314,18 +1319,24 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .rail-warn p { margin: 0; } .rail-warn p + p { margin-top: 4px; color: var(--muted); }
 .rail-users, .rail-field .rail-live { margin: 0; }
 .rail-try textarea { max-height: 240px; field-sizing: content; }
-/* 오른쪽 카드와 아래 끝을 맞춘다. 문장이나 결과가 길면 카드를 늘리지 않고 안에서 스크롤한다 */
+/* 가드레일을 바꿔 눌러도 카드 크기와 정책 위치가 그대로 있게, 높이를 정해 두고 긴 목록은 안에서 스크롤한다 */
 @media (min-width: 1001px) {
-  .rail-try { display: flex; flex-direction: column; align-self: stretch; min-height: 480px; contain: size; }
+  .content:has(> .rail-split:not([hidden])) { padding-bottom: 16px; }
+  .rail-split { grid-template-rows: auto minmax(0, 1fr); height: 960px; }
+  .rail-detail { display: flex; flex-direction: column; min-height: 0; }
+  .rail-detail > * { flex: none; }
+  .rail-detail > .rail-items { flex: 1 1 0; min-height: 104px; max-height: none; scrollbar-gutter: stable; }
+  .rail-detail > .rail-policies { flex: 0 1 auto; min-height: 48px; }
+  .rail-try { display: flex; flex-direction: column; align-self: stretch; min-height: 0; contain: size; }
   .rail-try .rail-form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
   .rail-try textarea { flex: 1 1 0; min-height: 88px; max-height: none; resize: none; field-sizing: fixed; }
   .rail-try .rail-live-result { flex: 2 1 0; min-height: 0; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
 }
-/* 넓은 화면에서는 목록, 자세한 내용, 문장 시험을 나란히 놓는다. 높이는 가운데 카드를 따르고 양쪽은 안에서 스크롤한다 */
+/* 넓은 화면에서는 목록, 자세한 내용, 문장 시험을 나란히 놓고, 왼쪽 메뉴와 밑단을 맞춘다 */
 @media (min-width: 1200px) {
-  .rail-split { grid-template: minmax(600px, auto) / 300px minmax(0, 1.4fr) minmax(300px, 1fr); }
+  .rail-split { grid-template: minmax(0, 1fr) / 300px minmax(0, 1.4fr) minmax(300px, 1fr); height: max(600px, calc(100dvh - 241px)); } /* 위의 머리와 탭, 아래 16px */
   .rail-split > .rail-detail { grid-area: 1 / 2; }
-  .rail-try { grid-area: 1 / 3; min-height: 0; }
+  .rail-try { grid-area: 1 / 3; }
   .rail-try .rail-hits li { grid-template-columns: 80px minmax(0, 1fr) auto; }
   .rail-list { display: flex; flex-direction: column; align-self: stretch; contain: size; }
   .rail-rows { max-height: none; min-height: 0; }
@@ -1394,15 +1405,17 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .score-bar em { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text); }
 .factors { display: flex; flex-wrap: wrap; column-gap: 10px; }
 .route-summary { margin-bottom: 20px; }
-.by-route { height: max(312px, calc(100dvh - 386px)); }
+.card:has(> .by-route) { --tabs: 112px; } /* 위의 요약 */
 @media (min-width: 761px) {
-  .by-route thead th:nth-child(1) { width: 144px; }
-  .by-route thead th:nth-child(3) { width: 128px; }
-  .by-route thead th:nth-child(4) { width: 34%; }
-  .by-route thead th:nth-child(5) { width: 208px; }
-  .by-route thead th:nth-child(6) { width: 104px; }
+  .by-route .c-alias { width: 104px; }
+  .by-route .c-judge { width: 26%; }
+  .by-route .c-score { width: 208px; }
+  .by-route .c-took { width: 96px; }
   .by-route .factors { max-height: 20px; overflow: hidden; }
 }
+@media (min-width: 761px) and (max-width: 1500px) { .by-route .c-took { display: none; } }
+@media (min-width: 761px) and (max-width: 1440px) { .by-route .c-score { display: none; } }
+@media (min-width: 761px) and (max-width: 960px) { .by-route .c-judge { display: none; } }
 .model-actions { white-space: nowrap; }
 .model-actions .icon { margin-left: 8px; vertical-align: middle; }
 
@@ -1444,8 +1457,18 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .mcp-form-grid label { display: grid; gap: 4px; }
 .mcp-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .mcp-check input { width: 16px; height: 16px; margin: 0; flex: none; }
-.mcp-run-row { cursor: pointer; }
-.mcp-run-row[aria-selected='true'] { background: var(--selected); }
+.run-states { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+@media (min-width: 761px) {
+  .action-list.by-mcp { height: auto; } /* 한 화면에 표가 둘이라 창 높이에 맞추지 않는다 */
+  .by-mcp .c-calls { width: 168px; }
+  .by-mcp .c-cost { width: 96px; }
+  .by-mcp .c-took { width: 96px; }
+  .by-mcp .c-found { width: 24%; }
+}
+@media (min-width: 761px) and (max-width: 1240px) { .by-mcp :is(.c-cost, .c-took) { display: none; } }
+@media (min-width: 761px) and (max-width: 1100px) { .by-mcp .c-team { display: none; } }
+@media (min-width: 761px) and (max-width: 800px) { .by-mcp .c-result { width: 104px; } }
+@media (min-width: 761px) and (max-width: 960px) { .by-mcp :is(.c-calls, .c-found) { display: none; } }
 .mcp-timeline { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 @media (max-width: 960px) {
   .mcp-table { table-layout: auto; }
@@ -1480,22 +1503,9 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 
 /* 전자결재와 보안 예외 승인의 표 */
 .request-warn { background: var(--amber-soft); color: var(--amber); }
-.approval-list .filters { margin-bottom: 8px; }
-.approval-table { width: 100%; border-collapse: collapse; }
-.approval-table :is(th, td) { padding: 10px 16px 10px 0; vertical-align: middle; font-weight: 400; text-align: left; white-space: nowrap; }
-.approval-table :is(th, td):last-child { padding-right: 0; }
-.approval-table :is(.title, .about) { max-width: min(360px, 16vw); } /* 남는 폭은 모든 칸이 나눠 갖는다 */
-.approval-table tbody tr { position: relative; border-top: 1px solid var(--line); }
-.approval-table tbody tr:hover { background: var(--ground); }
-.approval-table .check { width: 1px; padding-left: 8px; }
-.approval-table .sort { gap: 4px; height: 28px; margin: -8px; padding: 0 8px; border: 0; background: none; color: inherit; }
-.approval-table :is(.sort:hover, [aria-sort] .sort) { color: var(--text); }
-.approval-table input { position: relative; z-index: 1; display: block; width: 16px; height: 16px; margin: 0; }
-.row-open { display: block; width: 100%; height: auto; padding: 0; border: 0; background: none; font-weight: var(--strong); text-align: left; }
-.row-open:hover { background: none; }
-.row-open span { font-weight: 400; }
-.row-open::after { content: ''; position: absolute; inset: 0; } /* 줄 어디를 눌러도 열린다 */
-.pages { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
+.action-list .c-check { padding-left: 0; }
+.action-list .c-check input { display: block; width: 16px; height: 16px; margin: 0; }
+.approval-list { --tabs: 56px; } /* 위의 상태 탭 */
 .approval-dialog { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .approval-dialog > .row { margin-bottom: 16px; }
 .approval-dialog > .row button { margin: -8px; }
@@ -1528,11 +1538,6 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 :is(.approval-dialog, .team-picker) .actions > :only-child { grid-column: 2; }
 @media (max-width: 760px) {
   .todo-card .rows a { grid-template-columns: 84px minmax(0, 1fr); }
-  .approval-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-block: 8px; }
-  .approval-table thead th { width: auto; max-width: none; padding: 0; }
-  .approval-table tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 0; }
-  .approval-table tbody :is(th, td) { padding: 0; }
-  .approval-table tbody :is(.title, .about) { flex: 1 0 100%; order: -1; max-width: 100%; }
 }
 
 /* 보안 예외 신청 창과 결재경로 */

@@ -17,7 +17,13 @@ export function RosterDialog({ hasPasswords, onClose }: { hasPasswords: boolean;
       preview={consoleApi.previewRoster}
       upload={consoleApi.importRoster}
       sub={(result) => result.employee_no || '사번 없음'}
-      gone={{ ask: (count) => `명단에 없는 ${count}명을 퇴사 처리하고 계정 중지`, note: '사용 기록은 남고, 계정은 지우지 않아요. 직접 등록한 계정은 묻지 않아요.' }}
+      gone={{
+        ask: (missing) => {
+          const keys = missing.reduce((sum, result) => sum + result.keys, 0)
+          return `명단에 없는 ${missing.length}명을 퇴사 처리하고 계정 중지${keys ? `, Prism 키 ${keys}개 폐기` : ''}`
+        },
+        note: '사용 기록은 남고, 계정은 지우지 않아요. 폐기한 키는 되돌릴 수 없어요. 직접 등록한 계정은 묻지 않아요.',
+      }}
       confirm={{
         ask: ({ old_name, name, employee_no }) => (old_name ? `${old_name} → ${name} (${employee_no})` : ''),
         note: '이름이 바뀐 직원이 있어요. 같은 사람이면 체크해 주세요. 다른 사람이면 이전 사람의 권한과 사용 기록이 넘어가니, 파일에서 새 사번으로 고쳐 주세요.',

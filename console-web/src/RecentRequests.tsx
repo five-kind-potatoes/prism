@@ -1,11 +1,12 @@
-import { Ban, Check, ChevronLeft, Copy, Maximize2, X } from 'lucide-react'
+import { Check, ChevronLeft, Copy, Maximize2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { consoleApi, ConsoleError, type Privacy, type RequestLog, type RequestSearch, type TeamKey } from './consoleApi'
-import { addDays, daysSince, exactTime, shortTime, timeLabel, today } from './format'
+import { addDays, daysSince, exactTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { KEY_PAGE } from './KeyPage'
+import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { HitList } from './SecurityHits'
 import { type Column, PagedTable, type Sort } from './SortTable'
@@ -89,12 +90,7 @@ export function result(r: RequestLog): { kinds: Kind[]; isStopped: boolean; labe
 
 function Result({ request }: { request: RequestLog }) {
   const { isStopped, label } = result(request)
-  return (
-    <span className={`small request-result ${isStopped ? 'over' : 'muted'}`}>
-      {isStopped && <Ban size={14} aria-hidden />}
-      {label}
-    </span>
-  )
+  return <State tone={isStopped ? 'bad' : label === '개인정보 마스킹' ? 'masked' : 'plain'}>{label}</State>
 }
 
 const usd = (amount: string | null) => (amount === null ? '없음' : `$${Number(amount).toFixed(5)}`)
@@ -260,23 +256,27 @@ export const PRIVACY: Record<Privacy, string> = { blocked: '막음', masked: '�
 const PRIVACY_KIND: Record<Privacy, Kind> = { blocked: '개인정보 차단', masked: '개인정보 마스킹' }
 
 const COLUMNS: (Column<RequestLog> & { sort: RequestSearch['sort'] })[] = [
-  { name: '요청 ID', sort: 'id', value: (r) => r.id, show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
-  { name: '직원', sort: 'person', value: nameOf, show: (r) => nameOf(r) ?? <span className="muted">미입력</span> },
-  { name: '부서', sort: 'place', value: (r) => r.place, show: (r) => r.place },
+  { ...personColumn<RequestLog>(nameOf), sort: 'person' },
+  { ...teamColumn<RequestLog>((r) => r.place), sort: 'place' },
   { name: '서비스', sort: 'service', value: (r) => r.service, show: (r) => <b className="two-lines">{r.service}</b> },
   {
     name: '응답 모델',
+    size: 'c-model',
     sort: 'model',
     value: (r) => r.provider_model,
-    show: (r) => (
-      <span className="two-lines">
-        {r.provider_model ?? <span className="muted">모델 미호출</span>}
-        {r.requested_alias && ' (자동 선택)'}
-      </span>
-    ),
+    show: (r) =>
+      r.provider_model ? (
+        <span className="two-lines">
+          {r.provider_model}
+          {r.requested_alias && ' (자동 선택)'}
+        </span>
+      ) : (
+        <Nothing />
+      ),
   },
-  { name: '결과', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
-  { name: '시각', sort: 'at', value: (r) => Date.parse(r.created_at), show: (r) => shortTime(r.created_at) },
+  { name: '요청 ID', size: 'c-id', sort: 'id', value: (r) => r.id, show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
+  { name: '결과', size: 'c-result', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
+  { ...timeColumn<RequestLog>((r) => r.created_at), sort: 'at' },
 ]
 type ListState = { query: string; kind: string; place: PickedTeam | null; period: { start: string; end: string }; sort: Sort; page: number }
 const NEWEST: Sort = { name: '시각', isDown: true }

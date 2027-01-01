@@ -1,4 +1,4 @@
-import { Check, Copy, Pencil, Plug, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Check, Copy, Pencil, Plug, Plus, RefreshCw, Search, ShieldAlert, Trash2, X } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   type AgentRunDetail,
@@ -8,24 +8,16 @@ import {
   type McpPreset,
   type McpServer,
 } from './consoleApi'
-import { exactTime, timeLabel } from './format'
+import { timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
+import { AgentRuns, MAX_LOGS, McpCalls } from './McpLogs'
 import { defaultGatewayUrl } from './toolSetup'
 
 export const MCP_PAGE = 'AI 모델관리/MCP 게이트웨이'
 
 type Tab = 'servers' | 'permissions' | 'logs' | 'connect'
-
-const STATUS_META: Record<string, { text: string; cls: string }> = {
-  ok: { text: '완료', cls: 'login-passed' },
-  blocked_permission: { text: '권한 차단', cls: 'request-rejected' },
-  blocked_guardrail: { text: '민감정보 차단', cls: 'request-rejected' },
-  upstream_error: { text: '서버 오류', cls: 'request-rejected' },
-  timeout: { text: '시간 초과', cls: 'step-90' },
-  invalid_request: { text: '잘못된 요청', cls: 'request-canceled' },
-}
 
 const GATEWAY_BASE = (import.meta.env.VITE_GATEWAY_URL || defaultGatewayUrl()).replace(/\/+$/, '')
 
@@ -62,7 +54,7 @@ async function loadMcpAll() {
 }
 
 async function loadMcpLogsAndRuns() {
-  const [logs, runs] = await Promise.all([consoleApi.mcpLogs(40), consoleApi.agentRuns(20)])
+  const [logs, runs] = await Promise.all([consoleApi.mcpLogs(MAX_LOGS), consoleApi.agentRuns(MAX_LOGS)])
   return { logs, runs }
 }
 
@@ -761,57 +753,8 @@ export function McpPage() {
                   </button>
                 </div>
 
-                {logsLoaded.data.runs.length === 0 ? (
-                  <div className="empty">
-                    <p className="muted">아직 기록된 에이전트 작업이 없습니다. 사내 앱에서 MCP 도구를 켜고 질문하면 여기에 모입니다.</p>
-                  </div>
-                ) : (
-                  <div className="mcp-table-wrap">
-                    <table className="mcp-table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '24%' }}>작업 ID</th>
-                          <th style={{ width: '20%' }}>팀 · 직원</th>
-                          <th style={{ width: '18%' }}>호출 수</th>
-                          <th style={{ width: '16%' }}>보안</th>
-                          <th style={{ width: '10%' }}>총 비용</th>
-                          <th style={{ width: '12%' }}>시각</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {logsLoaded.data.runs.map((run) => (
-                          <tr
-                            key={run.run_id}
-                            className="mcp-run-row"
-                            aria-selected={selectedRun?.summary.run_id === run.run_id}
-                            onClick={() => void openRun(run.run_id)}
-                          >
-                            <td>
-                              <code className="tag">{run.run_id}</code>
-                              {loadingRunId === run.run_id && <span className="small muted"> 불러오는 중...</span>}
-                            </td>
-                            <td className="small">
-                              {run.team}
-                              {run.employee ? ` · ${run.employee}` : run.user_id ? ` · ${run.user_id}` : ''}
-                            </td>
-                            <td className="small">
-                              LLM {run.llm_calls}회 · MCP {run.mcp_calls}회
-                            </td>
-                            <td className="small">
-                              {run.blocked_calls > 0 && <span className="status request-rejected">차단 {run.blocked_calls}</span>}{' '}
-                              {run.masked_calls > 0 && <span className="status rail-mask">마스킹 {run.masked_calls}</span>}
-                              {run.blocked_calls === 0 && run.masked_calls === 0 && <span className="muted">정상</span>}
-                            </td>
-                            <td className="small">${Number(run.total_cost_usd).toFixed(5)}</td>
-                            <td className="small muted" title={exactTime(run.started_at)}>
-                              {timeLabel(run.started_at)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <AgentRuns runs={logsLoaded.data.runs} onPick={(run) => void openRun(run.run_id)} />
+                {loadingRunId && <p className="small muted">불러오는 중...</p>}
 
                 {selectedRun && (
                   <div className="mcp-timeline">
@@ -860,60 +803,7 @@ export function McpPage() {
                 <div className="card-head">
                   <h2>최근 MCP 도구 호출 로그</h2>
                 </div>
-                {logsLoaded.data.logs.length === 0 ? (
-                  <div className="empty">
-                    <p className="muted">최근 MCP 도구 호출 기록이 없습니다.</p>
-                  </div>
-                ) : (
-                  <div className="mcp-table-wrap">
-                    <table className="mcp-table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '13%' }}>시각</th>
-                          <th style={{ width: '18%' }}>팀 · 직원</th>
-                          <th style={{ width: '29%' }}>도구</th>
-                          <th style={{ width: '13%' }}>결과</th>
-                          <th style={{ width: '17%' }}>개인정보 탐지</th>
-                          <th style={{ width: '10%' }}>시간</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {logsLoaded.data.logs.map((log) => {
-                          const st = STATUS_META[log.status] ?? { text: log.status, cls: 'request-canceled' }
-                          return (
-                            <tr key={log.id}>
-                              <td className="small muted" title={exactTime(log.created_at)}>
-                                {timeLabel(log.created_at)}
-                              </td>
-                              <td className="small">
-                                {log.team} · {log.employee || log.user_id || log.service}
-                              </td>
-                              <td>
-                                <code className="tag">
-                                  {log.server_name}__{log.tool_name}
-                                </code>
-                                {log.run_id && <div className="small muted" style={{ marginTop: 2 }}>run: {log.run_id}</div>}
-                              </td>
-                              <td>
-                                <span className={`status mcp-status ${st.cls}`}>
-                                  {st.cls === 'request-rejected' ? <ShieldAlert size={12} /> : <ShieldCheck size={12} />} {st.text}
-                                </span>
-                              </td>
-                              <td className="small">
-                                {log.personal_info ? (
-                                  <span className="status rail-mask">{formatPii(log.personal_info)}</span>
-                                ) : (
-                                  <span className="muted">-</span>
-                                )}
-                              </td>
-                              <td className="small muted">{log.latency_ms}ms</td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <McpCalls logs={logsLoaded.data.logs} />
               </section>
             </>
           )}

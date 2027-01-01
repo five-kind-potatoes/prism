@@ -129,14 +129,6 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
             onText(e.target.value)
           }}
         />
-        <button className="primary" disabled={isSending || !items.length || !text.trim()}>
-          <Send size={16} aria-hidden /> {isSending ? '검사 중' : '전송'}
-        </button>
-        {error && (
-          <p role="alert" className="notice danger">
-            {error}
-          </p>
-        )}
         {/* 보낸 뒤에 문장이나 처리를 바꾸면 맞지 않는 결과라서 지운다 */}
         {trial?.key === key && (
           <div className="rail-live-result" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
@@ -145,6 +137,15 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
             </section>
           </div>
         )}
+        {error && (
+          <p role="alert" className="notice danger">
+            {error}
+          </p>
+        )}
+        {/* 결과가 나와도 버튼 자리가 그대로이게 맨 아래에 둔다 */}
+        <button className="primary" disabled={isSending || !items.length || !text.trim()}>
+          <Send size={16} aria-hidden /> {isSending ? '검사 중' : '전송'}
+        </button>
       </form>
     </section>
   )

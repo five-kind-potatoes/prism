@@ -53,7 +53,7 @@ export type NewAccount = Place & { employee_no: string; name: string; email: str
 export type RosterRow = { employee_no: string; name: string; email: string; team_code: string; team: string; position: string }
 /** 파일을 올리면 한 줄이 어떻게 되는지 */
 export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)이거나 이름이 바뀔 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
-export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null }
+export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null; /** 파일에 없는 직원을 퇴사 처리하면 폐기되는 Prism 키의 수 */ keys: number }
 /** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
 export type BudgetRow = { code: string; name: string; budget: string }
 /** parent는 위 조직의 코드다. 비어 있으면 맨 위 조직이다 */
@@ -142,6 +142,8 @@ export type RouteLog = {
   id: string
   at: string
   service: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   person: string | null
   task_name: string | null
   /** 실제로 보낸 별칭 */
@@ -158,7 +160,7 @@ export type RouteLog = {
   router_version: string | null
   took_ms: number | null
 }
-export type RouteSearch = { query: string; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
+export type RouteSearch = { query: string; /** 부서 이름들. 비면 전체 */ place: string[]; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'place' | 'person' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
 export type RoutePage = { total: number; counts: { requests: number; fast: number; scored: number; unsure: number; rule: number; failed: number; took_ms: number | null }; logs: RouteLog[] }
 
 export type RouterSettings = { is_on: boolean; level: number }
@@ -224,6 +226,8 @@ export type McpCallLog = {
   id: string
   run_id: string | null
   team: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   service: string
   user_id: string | null
   employee: string | null
@@ -240,6 +244,8 @@ export type McpCallLog = {
 export type AgentRunSummary = {
   run_id: string
   team: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   user_id: string | null
   employee: string | null
   llm_calls: number
@@ -714,6 +720,9 @@ export type RequestPage = { total: number; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
+/** 빈 칸은 빼고, 목록은 같은 이름으로 여러 번 적는다 */
+const paramsOf = (search: RequestSearch | RouteSearch) => new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))
+
 export const consoleApi = {
   me: () => call<Me>('GET', '/auth/me?app=console'),
   login: (loginId: string, password: string) => call<Me>('POST', '/auth/login', { login_id: loginId, password, app: 'console' }),
@@ -802,12 +811,12 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${paramsOf(search)}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
   routerSavings: () => call<RouterSavings>('GET', '/router/savings'),
-  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => (value === '' ? [] : [[name, String(value)]])))}`),
+  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${paramsOf(search)}`),
   testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),

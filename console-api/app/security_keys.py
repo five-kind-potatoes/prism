@@ -13,7 +13,8 @@ SOON_DAYS = 7  # 만료가 이만큼 남으면 알린다. 콘솔의 키 관리 �
 UNUSED_DAYS = 30  # 이만큼 안 쓴 키를 알린다. 만료된 키도 이만큼만 보여준다
 
 # 중지된 직원의 키는 중지된 동안 막히지만 폐기된 것은 아니어서, 중지가 풀리면 다시 쓸 수 있다.
-# 다시 쓰면 안 되는 사람(퇴사 등)의 키는 폐기하도록 알린다
+# 명단에서 퇴사 처리하면 키도 폐기되지만, 기간 없이 중지만 한 사람의 키는 폐기할지 정하도록 알린다.
+# 기간을 정한 중지는 돌아올 사람이라 알리지 않는다
 Problem = Literal["중지된 직원", "만료됨", "곧 만료", "미사용", "만료일 없음"]
 
 
@@ -58,7 +59,8 @@ KEYS = SQL(
                t.name AS team, used.last_used_at,
                (SELECT a.name FROM login_accounts a WHERE a.id = k.account_id)
                    AS employee,
-               EXISTS (SELECT 1 FROM login_accounts WHERE id = k.account_id AND NOT {})
+               EXISTS (SELECT 1 FROM login_accounts WHERE id = k.account_id
+                         AND suspended_through IS NULL AND NOT {})
                    AS is_suspended,
                COALESCE(k.expires_at <= now(), false) AS is_expired
         FROM api_keys k

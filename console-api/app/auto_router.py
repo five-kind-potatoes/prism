@@ -188,6 +188,7 @@ Kind = Literal["clear", "unsure", "rule", "failed", "other"]
 LOGS = """
     WITH logs AS (
         SELECT r.id, r.created_at AS at, COALESCE(s.name, k.name) AS service,
+               COALESCE(mine.name, t.name) AS place,
                COALESCE(a.name, r.user_id) AS person, r.task_name,
                r.model_alias AS alias, r.provider_model AS model,
                r.route_reason AS reason, r.status_code, l.picked_alias, l.score,
@@ -203,9 +204,11 @@ LOGS = """
                    ELSE 'other'
                END AS kind
         FROM request_logs r
+        JOIN teams t ON t.id = r.team_id
         JOIN api_keys k ON k.id = r.api_key_id
         LEFT JOIN services s ON s.id = k.service_id
         LEFT JOIN login_accounts a ON a.employee_no = r.user_id
+        LEFT JOIN teams mine ON mine.id = a.team_id
         LEFT JOIN route_logs l ON l.request_id = r.id
         WHERE r.requested_alias = 'prism-auto'
           AND (%(teams)s::bigint[] IS NULL OR r.team_id = ANY(%(teams)s))
@@ -217,15 +220,18 @@ LOGS = """
         SELECT * FROM logs
         WHERE (%(alias)s::text IS NULL OR alias = %(alias)s)
           AND (%(kind)s::text IS NULL OR kind = %(kind)s)
+          AND (%(places)s::text[] IS NULL OR place = ANY(%(places)s))
           AND NOT EXISTS (
               SELECT 1 FROM unnest(%(words)s::text[]) word
-              WHERE strpos(lower(concat_ws(' ', id, service, person, task_name, model)),
-                           word) = 0)
+              WHERE strpos(lower(concat_ws(' ', id, service, place, person, task_name,
+                                           model)), word) = 0)
     )
 """
 SORTS = {
     "at": "at",
     "service": "lower(service)",
+    "place": "lower(place)",
+    "person": "lower(person)",
     "alias": "alias",
     "kind": "kind",
     "score": "score",
@@ -239,6 +245,7 @@ class RouteLog(BaseModel):
     id: UUID  # 요청 ID
     at: datetime
     service: str
+    place: str  # 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀
     person: str | None
     task_name: str | None
     alias: str  # 실제로 보낸 별칭
@@ -277,17 +284,20 @@ class RoutePage(BaseModel):
 def list_logs(
     teams: AllowedTeams,
     query: Annotated[str, Query(max_length=200)] = "",
+    place: Annotated[list[str] | None, Query(max_length=1000)] = None,  # 부서 이름들
     alias: Annotated[str | None, Query(max_length=100)] = None,
     kind: Kind | None = None,
     start: date | None = None,
     end: date | None = None,
-    sort: Literal["at", "service", "alias", "kind", "score", "took"] = "at",
+    sort: Literal[
+        "at", "service", "place", "person", "alias", "kind", "score", "took"
+    ] = "at",
     is_down: bool = True,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, lt=2**31)] = 0,
 ) -> RoutePage:
     """start와 end는 한국 시각이고 비우면 그쪽으로 끝이 없다."""
-    if any("\x00" in value for value in (query, alias or "")):
+    if any("\x00" in value for value in (query, alias or "", *(place or []))):
         raise HTTPException(422, "쓸 수 없는 글자가 있습니다")
     if end == date.max:
         end = None
@@ -298,6 +308,7 @@ def list_logs(
         "until": end and end + timedelta(days=1),
         "alias": alias,
         "kind": kind,
+        "places": place,
         "words": query.lower().split(),
         "limit": limit,
         "offset": offset,

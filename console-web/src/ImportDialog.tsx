@@ -19,7 +19,7 @@ type Props<Row, Result extends ImportResult> = {
   preview: (rows: Row[]) => Promise<Result[]>
   upload: (rows: Row[], gone: number[], confirmed: number[]) => Promise<Result[]>
   /** 전에 받았는데 파일에서 빠진 것을 어떻게 처리할지. 관리자가 골라야 처리한다 */
-  gone?: { ask: (count: number) => string; note: string }
+  gone?: { ask: (missing: Result[]) => string; note: string }
   /** 하나씩 확인해야 올릴 수 있는 줄. 확인할 것이 없는 줄이면 ask가 빈 글을 준다 */
   confirm?: { ask: (result: Result) => string; note: string }
   /** 이름 옆에 작게 적을 말 */
@@ -119,7 +119,7 @@ export function ImportDialog<Row, Result extends ImportResult>({ title, doneTitl
               <div className="notice warn import-ask">
                 <label className="check">
                   <input type="checkbox" checked={isGone} onChange={(event) => (setIsGone(event.target.checked), setIsSure(false))} />
-                  {gone.ask(missing)}
+                  {gone.ask(results.filter(({ status }) => status === 'missing'))}
                 </label>
                 <span className="small">{gone.note}</span>
                 {isGone && isMany && (
