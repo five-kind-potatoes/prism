@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { consoleApi, type GuardSource, type GuardSum, type HitFilter, type SecurityStats } from './consoleApi'
 import { DateRange, type Range } from './DateRange'
+import { ExportButton } from './ExportDialog'
+import { type Cell, type Part, percentCell, periodText, shortDay } from './exportFile'
 import { addDays, dayLabel, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
 import { hitsLink, SOURCES } from './SecurityHits'
-import { type Column, SortTable } from './SortTable'
+import { type Column, sortRows, SortTable, tableOf } from './SortTable'
 import { tickStep } from './UsageCards'
 import { count, Figure, percent } from './UsagePage'
 
@@ -36,6 +38,7 @@ export function SecurityStatsPage() {
             </button>
           ))}
         </div>
+        <ExportButton page="보안통계" facts={[['조회 기간', periodText(range)], ['구분', source && SOURCES[source]]]} total={data ? undefined : 0} hasPeople={false} make={() => ({ parts: statsParts(data!) })} />
       </div>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
@@ -165,6 +168,7 @@ const KIND_COLUMNS: Column<KindRow>[] = [
   {
     name: '종류',
     value: (k) => k.name,
+    file: (k) => (k.is_checked ? k.name : `${k.name} (미검사)`),
     show: (k) => (
       <>
         {k.name} {!k.is_checked && <span className="small muted">미검사</span>}
@@ -202,6 +206,7 @@ const TEAM_COLUMNS: Column<TeamRow>[] = [
   {
     name: '탐지 비율',
     value: (t) => (t.requests < ENOUGH ? null : found(t) / t.requests),
+    file: (t) => (t.requests < ENOUGH ? null : percentCell(found(t), t.requests)),
     show: (t) => (t.requests < ENOUGH ? '-' : percent(found(t), t.requests)),
   },
   { name: '주요 종류', value: (t) => t.top_kind, show: (t) => t.top_kind ?? '-' },
@@ -218,4 +223,40 @@ function Teams({ teams, onOpen }: { teams: TeamRow[]; onOpen: Open }) {
       </div>
     </section>
   )
+}
+
+const DAY_COLUMNS: Column<Day>[] = [
+  { name: '날짜', value: (d) => d.day, show: (d) => d.day },
+  number('요청', (d) => d.requests),
+  number('막음', (d) => d.blocked),
+  number('가림', (d) => d.masked),
+  { name: '탐지 비율', value: (d) => share(found(d), d), file: (d) => percentCell(found(d), d.requests), show: (d) => percent(found(d), d.requests) },
+]
+
+/** 내보낼 내용. 화면의 카드와 같은 순서이고, 막대그래프 아래에 그 숫자를 표로 붙인다 */
+function statsParts({ current, previous, days, kinds, teams }: SecurityStats): Part[] {
+  const sums: [string, (sum: GuardSum) => Cell][] = [
+    ['요청', (sum) => sum.requests],
+    ['막음', (sum) => sum.blocked],
+    ['가림', (sum) => sum.masked],
+    ['탐지 비율', (sum) => percentCell(found(sum), sum.requests)],
+  ]
+  return [
+    { type: 'table', title: '합계', columns: [{ name: '구분' }, { name: '조회 기간' }, { name: `직전 ${days.length}일` }], rows: sums.map(([name, of]) => [name, of(current), of(previous)]) },
+    {
+      type: 'chart',
+      title: '일별 추이',
+      labels: days.map(({ day }) => shortDay(day)),
+      parts: [
+        { name: '막음', color: '#b93a2f', values: days.map((d) => d.blocked) },
+        { name: '가림', color: '#2470d8', values: days.map((d) => d.masked) },
+        { name: '그 외 요청', color: '#b9c0cc', values: days.map((d) => d.requests - found(d)) },
+      ],
+      show: VIEWS.all.tick,
+      least: 1,
+    },
+    tableOf('일별 현황', DAY_COLUMNS, days),
+    tableOf('민감정보 종류별 탐지 현황', KIND_COLUMNS, sortRows(kinds, KIND_COLUMNS, { name: '탐지', isDown: true })),
+    tableOf(`팀별 민감정보 탐지 현황 (${ENOUGH}건 미만 비율 제외)`, TEAM_COLUMNS, sortRows(teams, TEAM_COLUMNS, { name: '탐지 비율', isDown: true })),
+  ]
 }

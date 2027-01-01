@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { consoleApi, type GuardHit, type GuardSource, type HitFilter } from './consoleApi'
+import { MAX_ROWS } from './exportFile'
+import { ExportButton, filterFacts } from './ExportDialog'
 import { today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
-import { type Column, SortTable } from './SortTable'
+import { type Column, type Sort, sortRows, SortTable, tableOf } from './SortTable'
 import { TeamButton } from './TeamPicker'
 
 /** RecentRequests.tsx가 이 파일을 쓰므로 거기서 가져오지 않고 적는다 */
@@ -50,14 +52,17 @@ export function HitList({ section }: { section: string }) {
   const filter = readFilter(section)
   const { start, end, result, kind, team, source } = filter
   const [query, setQuery] = useState(() => new URLSearchParams(section.slice('hits?'.length)).get('query') ?? '')
+  const sorting = useState<Sort | null>({ name: '시각', isDown: true })
   const [rowCount, listRef] = useRowsThatFit()
   const search = JSON.stringify(filter)
   const loaded = useLoad(() => consoleApi.securityHits(filter), search)
   const stats = useLoad(() => consoleApi.securityStats(start, end, source), `${start}|${end}|${source}`) // 고를 수 있는 종류
   const { data } = loaded
   const word = query.trim().toLowerCase()
-  const shown = data?.hits.filter((h) => [h.employee ?? '', h.user_id ?? '', h.service, h.tool ?? '', h.team, resultOf(h), kindsOf(h)].some((text) => text.toLowerCase().includes(word)))
+  const matches = (h: GuardHit) => [h.employee ?? '', h.user_id ?? '', h.service, h.tool ?? '', h.team, resultOf(h), kindsOf(h)].some((text) => text.toLowerCase().includes(word))
+  const shown = data?.hits.filter(matches)
   const change = (next: Partial<HitFilter>) => location.replace(hitsLink({ ...filter, ...next }, query))
+  const picked = team ? { name: team.split('\n')[0], names: team.split('\n') } : null
   const kinds = [...new Set([...(stats.data?.kinds ?? []).map(({ name }) => name), ...(kind ? [kind] : [])])]
   return (
     <section className="card">
@@ -73,8 +78,21 @@ export function HitList({ section }: { section: string }) {
         period={{ start, end }}
         onPeriod={change}
         maxDays={MAX_DAYS}
+        action={
+          <ExportButton
+            page="탐지 내역"
+            facts={filterFacts({ start, end }, picked, ['구분', source && SOURCES[source]], ['결과', RESULTS[result]], ['종류', kind], ['검색', query.trim()])}
+            total={!shown ? 0 : word ? shown.length : data!.total}
+            hasPeople
+            make={async (limit) => {
+              // 화면에는 최근 것만 있어서, 더 있으면 다시 받는다
+              const hits = data!.total > data!.hits.length ? (await consoleApi.securityHits(filter, MAX_ROWS)).hits : data!.hits
+              return { parts: [tableOf('탐지 내역', COLUMNS, sortRows(hits.filter(matches), COLUMNS, sorting[0]).slice(0, limit))] }
+            }}
+          />
+        }
       >
-        <TeamButton picked={team ? { name: team.split('\n')[0], names: team.split('\n') } : null} onPick={(next) => change({ team: next?.names.join('\n') ?? '' })} />
+        <TeamButton picked={picked} onPick={(next) => change({ team: next?.names.join('\n') ?? '' })} />
         <Choice name="구분" value={source && SOURCES[source]} options={[SOURCES.question, SOURCES.mcp]} onPick={(next) => change({ source: next === SOURCES.mcp ? 'mcp' : next ? 'question' : '' })} />
         <select aria-label="결과" value={result} onChange={(event) => change({ result: event.target.value as HitFilter['result'] })}>
           {Object.entries(RESULTS).map(([value, name]) => (
@@ -93,7 +111,7 @@ export function HitList({ section }: { section: string }) {
             search={`${search}|${word}`}
             rows={shown}
             columns={COLUMNS}
-            first="시각"
+            sorting={sorting}
             pageSize={rowCount}
             keyOf={(h) => h.id}
             canPick={(h) => h.source === 'question'} // MCP 호출은 상세 화면이 없고 이 줄에 적힌 것이 전부다

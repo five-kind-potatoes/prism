@@ -2,10 +2,11 @@ import { ShieldAlert, Wallet, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
 import type { SendsTo } from './consoleApi'
+import { ExportButton, filterFacts } from './ExportDialog'
 import { dayOf } from './format'
 import { Nothing, personColumn, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
-import { type Column, SortTable } from './SortTable'
+import { type Column, type Sort, sortRows, SortTable, tableOf } from './SortTable'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export type Kind = 'exception' | 'budget'
@@ -67,6 +68,7 @@ export function ApprovalTable({
   hasReviewer = false,
   first,
   onBulkDone,
+  exportAs,
 }: {
   rows: ApprovalRow[]
   dateName?: string
@@ -79,7 +81,10 @@ export function ApprovalTable({
   first?: string
   /** 주면 줄마다 체크 칸이 생기고 여러 건을 한꺼번에 승인할 수 있다 */
   onBulkDone?: () => void
+  /** 주면 내보내기 단추가 생긴다. page는 파일의 제목, state는 위에서 고른 상태다 */
+  exportAs?: { page: string; state: string }
 }) {
+  const sorting = useState<Sort | null>(null)
   const [text, setText] = useState('')
   const [period, setPeriod] = useState({ start: '', end: '' }) // 찾을 기간. 한쪽만 고를 수도 있다
   const [team, setTeam] = useState<PickedTeam | null>(null) // 신청한 직원의 부서. null이면 전체
@@ -109,7 +114,7 @@ export function ApprovalTable({
     for (const key of keys) isOn ? next.add(key) : next.delete(key)
     setChecked(next)
   }
-  const columns: (Column<ApprovalRow> | false)[] = [
+  const all: (Column<ApprovalRow> | false)[] = [
     hasKinds && { name: '종류', size: 'c-kind', value: (r) => KIND_NAME[r.kind], show: (r) => <KindTag kind={r.kind} /> },
     hasName && personColumn((r) => r.name, '신청자'),
     hasName && teamColumn((r) => r.team),
@@ -120,6 +125,7 @@ export function ApprovalTable({
       name: '검토자',
       size: 'c-reviewer',
       value: (r) => r.reviewer?.name ?? null,
+      file: ({ reviewer }) => (reviewer ? [reviewer.name, reviewer.position].filter(Boolean).join(' ') : null),
       show: ({ reviewer }) =>
         reviewer ? (
           <>
@@ -133,6 +139,8 @@ export function ApprovalTable({
     { name: '결재상태', size: 'c-result', value: (r) => r.state.replace(/^\d+일째 /, ''), show: (r) => <StateBadge row={r} /> },
     timeColumn((r) => r.at, dateName),
   ]
+  const columns = all.filter((column) => column !== false)
+  const fileColumns = columns.toSpliced(-2, 0, { name: '사유', value: (r) => r.reason || null, show: (r) => r.reason }) // 화면에서는 줄을 눌러야 보인다
   return (
     <section className="card approval-list" aria-label="목록">
       <RecordFilters
@@ -143,11 +151,25 @@ export function ApprovalTable({
         period={period}
         onPeriod={setPeriod}
         action={
-          onBulkDone && (
-            <button className="primary" disabled={chosen.length === 0} onClick={() => setApproving(chosen)}>
-              일괄 승인{chosen.length > 0 && ` ${chosen.length}건`}
-            </button>
-          )
+          <>
+            {exportAs && (
+              <ExportButton
+                page={exportAs.page}
+                facts={filterFacts(period, team, ['상태', exportAs.state], ['검색', text.trim()])}
+                total={shown.length}
+                hasPeople
+                make={(limit) => {
+                  const picked = sortRows(shown, columns, sorting[0]).slice(0, limit)
+                  return { parts: [tableOf(exportAs.page, fileColumns, picked)], people: picked.map((r) => r.reviewer?.name ?? '') }
+                }}
+              />
+            )}
+            {onBulkDone && (
+              <button className="primary" disabled={chosen.length === 0} onClick={() => setApproving(chosen)}>
+                일괄 승인{chosen.length > 0 && ` ${chosen.length}건`}
+              </button>
+            )}
+          </>
         }
       >
         {hasName && <TeamButton picked={team} onPick={setTeam} />}
@@ -159,7 +181,8 @@ export function ApprovalTable({
         ) : (
           <SortTable
             rows={shown}
-            columns={columns.filter((column) => column !== false)}
+            columns={columns}
+            sorting={sorting}
             pageSize={rowCount}
             search={[text, period.start, period.end, team?.name, kind].join('|')}
             keyOf={(r) => r.key}

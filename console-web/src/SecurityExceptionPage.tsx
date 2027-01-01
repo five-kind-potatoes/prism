@@ -96,6 +96,7 @@ export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
           key={tab}
           hasMyKind={false}
           hasReviewer
+          exportAs={{ page: '보안 예외', state: TABS.find(([value]) => value === tab)![1] }}
           onBulkDone={tab === 'review' && canEdit ? refresh : undefined}
           rows={sorted(rows, status).map((r) => {
             const canApprove = r.is_requestable && !r.is_expired

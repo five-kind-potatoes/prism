@@ -48,6 +48,9 @@ export function can(permission: Permission, teamId?: number): boolean {
   return teams === null || (teams !== undefined && (teamId === undefined || teams.includes(teamId)))
 }
 
+/** 지금 로그인한 사람. 내보낸 파일의 출력자로 적는다 */
+export const whoAmI = () => me
+
 /** 전체 관리자만 할 수 있는 일에 쓴다 */
 export const isAdmin = () => me?.role === 'admin'
 

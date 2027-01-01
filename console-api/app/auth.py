@@ -105,6 +105,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams"): ANYONE,  # 여러 화면에서 팀을 고를 때 쓴다
     ("GET", "/aliases"): ANYONE,
     ("POST", "/router/test"): "model.view",
+    ("POST", "/exports"): ANYONE,  # 화면마다 필요한 권한은 app/exports.py가 본다
     ("GET", "/router/logs"): "record.view",
     ("GET", "/router/settings"): "model.view",
     ("PUT", "/router/settings"): "model.edit",

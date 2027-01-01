@@ -811,6 +811,8 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
+  /** 내보내기 전에 작업 기록에 남긴다. 통계는 count를, 직원이 없는 통계는 is_masked를 비운다 */
+  recordExport: (sent: { page: string; file: string; count: number | null; is_masked: boolean | null; conditions: string }) => call<void>('POST', '/exports', sent),
   searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${paramsOf(search)}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
@@ -845,7 +847,7 @@ export const consoleApi = {
   /** 기간은 stats와 같다 */
   securityStats: (start: string, end: string, source: GuardSource) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}${source && `&source=${source}`}`),
   /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
-  securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).flatMap(([name, value]) => (value ? value.split('\n').map((one) => [name, one]) : [])))}`),
+  securityHits: (filter: HitFilter, limit?: number) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries({ ...filter, limit: limit ? String(limit) : '' }).flatMap(([name, value]) => (value ? value.split('\n').map((one) => [name, one]) : [])))}`),
   budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}&limit=500`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
   approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
