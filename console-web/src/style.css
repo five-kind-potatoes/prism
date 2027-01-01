@@ -1447,8 +1447,16 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .mcp-form-grid label { display: grid; gap: 4px; }
 .mcp-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .mcp-check input { width: 16px; height: 16px; margin: 0; flex: none; }
-.mcp-run-row { cursor: pointer; }
-.mcp-run-row[aria-selected='true'] { background: var(--selected); }
+.run-states { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+@media (min-width: 761px) {
+  .action-list.by-mcp { height: auto; } /* 한 화면에 표가 둘이라 창 높이에 맞추지 않는다 */
+  .by-mcp .c-calls { width: 168px; }
+  .by-mcp .c-cost { width: 96px; }
+  .by-mcp .c-took { width: 96px; }
+  .by-mcp .c-found { width: 24%; }
+}
+@media (min-width: 761px) and (max-width: 1140px) { .by-mcp :is(.c-cost, .c-took) { display: none; } }
+@media (min-width: 761px) and (max-width: 960px) { .by-mcp :is(.c-calls, .c-found) { display: none; } }
 .mcp-timeline { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 @media (max-width: 960px) {
   .mcp-table { table-layout: auto; }

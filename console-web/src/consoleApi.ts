@@ -226,6 +226,8 @@ export type McpCallLog = {
   id: string
   run_id: string | null
   team: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   service: string
   user_id: string | null
   employee: string | null
@@ -242,6 +244,8 @@ export type McpCallLog = {
 export type AgentRunSummary = {
   run_id: string
   team: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   user_id: string | null
   employee: string | null
   llm_calls: number

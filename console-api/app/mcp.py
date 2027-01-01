@@ -514,6 +514,7 @@ class McpCallLog(BaseModel):
     id: UUID
     run_id: str | None
     team: str
+    place: str  # 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀
     service: str
     user_id: str | None
     employee: str | None
@@ -531,6 +532,7 @@ class McpCallLog(BaseModel):
 class AgentRunSummary(BaseModel):
     run_id: str
     team: str
+    place: str  # 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀
     user_id: str | None
     employee: str | None
     llm_calls: int
@@ -1198,6 +1200,10 @@ def delete_permission(perm_id: int) -> None:
         raise HTTPException(404, "MCP 권한 정책을 찾을 수 없습니다")
 
 
+# 화면이 받아서 거르는 기록의 최대 건수
+MAX_LOGS = 2000
+
+
 @router.get("/logs", summary="최근 MCP 도구 호출 로그")
 def list_mcp_logs(
     teams: AllowedTeams,
@@ -1205,12 +1211,14 @@ def list_mcp_logs(
     server_name: str | None = None,
     status: str | None = None,
     run_id: str | None = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    limit: Annotated[int, Query(ge=1, le=MAX_LOGS)] = 30,
 ) -> list[McpCallLog]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT l.id, l.run_id, t.name AS team, COALESCE(s.name, k.name) AS service,
+            SELECT l.id, l.run_id, t.name AS team,
+                   COALESCE(mine.name, t.name) AS place,
+                   COALESCE(s.name, k.name) AS service,
                    l.user_id, a.name AS employee, l.server_id, l.server_name, l.tool_name,
                    l.status, l.error_code, l.personal_info, l.logged_info, l.latency_ms, l.created_at
             FROM mcp_call_logs l
@@ -1218,6 +1226,7 @@ def list_mcp_logs(
             JOIN api_keys k ON k.id = l.api_key_id
             LEFT JOIN services s ON s.id = k.service_id
             LEFT JOIN login_accounts a ON a.employee_no = l.user_id
+            LEFT JOIN teams mine ON mine.id = a.team_id
             WHERE (%(team_id)s::bigint IS NULL OR l.team_id = %(team_id)s)
               AND (%(teams)s::bigint[] IS NULL OR l.team_id = ANY(%(teams)s))
               AND (%(server_name)s::text IS NULL OR l.server_name = %(server_name)s)
@@ -1262,6 +1271,7 @@ RUNS_SUMMARY_SQL = """
     )
     SELECT c.run_id,
            MAX(t.name) AS team,
+           COALESCE(MAX(mine.name), MAX(t.name)) AS place,
            MAX(c.user_id) AS user_id,
            MAX(a.name) AS employee,
            SUM(c.llm_call)::int AS llm_calls,
@@ -1274,13 +1284,14 @@ RUNS_SUMMARY_SQL = """
     FROM combined c
     JOIN teams t ON t.id = c.team_id
     LEFT JOIN login_accounts a ON a.employee_no = c.user_id
+    LEFT JOIN teams mine ON mine.id = a.team_id
 """
 
 
 @router.get("/runs", summary="최근 에이전트 작업(run_id) 목록")
 def list_agent_runs(
     teams: AllowedTeams,
-    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    limit: Annotated[int, Query(ge=1, le=MAX_LOGS)] = 20,
 ) -> list[AgentRunSummary]:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
