@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown, ShieldAlert, Wallet, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BulkApproval } from './BulkApproval'
+import type { SendsTo } from './consoleApi'
 import { dayOf } from './format'
 import { Choice, RecordFilters } from './RecordFilters'
 import { type PickedTeam, TeamButton } from './TeamPicker'
@@ -37,7 +38,9 @@ export type Bulk = {
   note: string
   /** 승인하면 바로 생기는 문제 */
   warning?: string
-  approve: () => Promise<unknown>
+  /** 보안 예외에만 있다. 주면 보낼 곳을 고르는 칸이 나온다 */
+  hasInternalAI?: boolean
+  approve: (sendsTo: SendsTo) => Promise<unknown>
 }
 
 /** 제목이 없는 신청은 무엇을 신청했는지로 부른다 */

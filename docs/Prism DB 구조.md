@@ -27,7 +27,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 | `budget_holds` | 답변 중인 요청마다 한 줄씩 있는 예산 예약 | 보완 5 |
 | `budget_requests` | 직원이 자기 한도를 올려 달라고 낸 신청(제목은 `00049`에서 추가)과 처리 결과. `00038`에서 추가해 그림에는 없음 | 예산 신청 |
 | `budget_request_steps` | 신청한 직원이 정한 결재자와 순서, 구분, 처리 결과. 칸은 `security_exception_steps`와 같음. `00049`에서 추가 | 예산 신청 |
-| `security_exceptions` | 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청과 결과(제목, 신청 기간, 허용 기간, 승인한 보안 관리자). `00046`에서 추가해 그림에는 없음 | 보안 예외 신청 |
+| `security_exceptions` | 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청과 결과(제목, 신청 기간, 허용 기간, 승인한 보안 관리자, `00050`에서 추가한 보낼 곳). `00046`에서 추가해 그림에는 없음 | 보안 예외 신청 |
 | `security_exception_items` | 신청마다 고른 검사 대상. 여러 개일 수 있음. `00046`에서 추가 | 보안 예외 신청 |
 | `security_exception_steps` | 신청한 직원이 정한 결재자와 순서, 구분(검토, 협조, 결재, 전결, 대결, 전대결, 공석), 처리 결과. `00046`에서 추가 | 보안 예외 신청 |
 | `approval_groups`, `approval_group_steps` | 직원이 이름을 붙여 저장한 결재경로(보고경로그룹). `00046`에서 추가 | 보안 예외 신청 |
@@ -110,6 +110,7 @@ Prism이 PostgreSQL에 저장하는 테이블과 그 관계를 정리한 문서�
 - `request_logs.user_id`는 서비스가 보낸 직원 ID입니다. `login_accounts.employee_no`와 같으면 화면에 이름이 보입니다. 명단에 없는 직원의 요청도 기록하므로 외래 키로 연결하지 않습니다.
 - `request_logs.team_id`는 돈을 낸 팀입니다. 키를 가진 팀과 다를 수 있습니다. `account_id`는 직원 한도에 들어간 요청에만 있습니다.
 - `request_logs`에는 질문과 답변 원문을 저장하지 않습니다. `personal_info`에도 찾은 번호의 종류와 개수만 남깁니다.
+- `request_logs.exception_ids`는 그 질문을 통과시킨 보안 예외(`security_exceptions.id`)입니다. `00050`에서 추가했고, 예외를 쓰지 않았으면 비어 있습니다.
 - `cost_usd`는 실제 비용이고, 계산할 수 없으면 비워 둡니다. `budget_usd`는 예산에서 뺀 금액이라 `cost_usd`보다 클 수 있습니다.
 - `request_logs.model_alias`는 요청한 이름을 글자 그대로 남긴 것이며 외래 키가 아닙니다. `prism-auto`로 온 요청은 라우터가 고른 별칭을 여기에 남기고, 처음 부른 이름은 `requested_alias`에, 고른 이유는 `route_reason`에 남깁니다. 두 칸은 `00014`에서 추가해 위의 그림에는 없습니다.
 - `budget_alerts`는 팀, 달, 예산 금액, 예산의 종류(`is_org`)가 같으면 한 번만 남습니다. 예산을 바꾸면 새 예산으로 다시 알립니다.

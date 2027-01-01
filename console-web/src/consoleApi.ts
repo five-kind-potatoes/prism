@@ -257,6 +257,8 @@ export type RequestLog = {
   model_alias: string
   /** 라우터를 거친 요청이 처음 부른 별칭(prism-auto). 거치지 않았으면 없다 */
   requested_alias: string | null
+  /** 이 질문을 통과시킨 보안 예외 신청의 번호 */
+  exception_ids: number[] | null
   /** 라우터가 model_alias를 고른 이유 */
   route_reason: string | null
   provider: string | null
@@ -421,6 +423,8 @@ export type ApproverTeam = { id: number; name: string; parent_id: number | null 
 export type Approver = { id: number; name: string; team: string | null; position: string | null }
 /** 결재 한 단계. waiting은 앞사람을 기다리는 것, absent는 자리에 없어 건너뛰는 사람 */
 export type ApprovalStep = Omit<Approver, 'id'> & { kind: PathKind; absence: Absence | null; status: 'waiting' | 'pending' | 'approved' | 'rejected' | 'absent'; at: string | null }
+/** 보안 예외로 통과한 질문을 보낼 곳. 사내 AI 또는 외부 AI */
+export type SendsTo = 'internal' | 'external'
 /** 다른 사람이 보는 보안 예외 신청 */
 export type SecurityException = MySecurityException & {
   employee_no: string
@@ -430,6 +434,8 @@ export type SecurityException = MySecurityException & {
   is_requestable: boolean
   /** 승인하기 전에 종료일이 지났다 */
   is_expired: boolean
+  /** 회사에 사내 AI가 등록되어 있다. 없으면 사내 AI로 보내게 승인할 수 없다 */
+  has_internal_ai: boolean
 }
 export type ReceivedException = SecurityException & MyPart
 /** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
@@ -449,6 +455,8 @@ export type MySecurityException = {
   /** 허용하는 첫날과 마지막 날 */
   since: string | null
   through: string | null
+  /** 보안 관리자가 승인하면서 고른 곳. 승인 전에는 null */
+  sends_to: SendsTo | null
   steps: ApprovalStep[]
   /** 1인 결재. 신청한 직원이 혼자 결재까지 했다 */
   is_solo: boolean
@@ -721,8 +729,8 @@ export const consoleApi = {
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
   securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
   /** 결재가 끝난 신청을 보안 관리자가 처리한다. 기간을 보내지 않으면 신청한 기간 그대로 허용한다 */
-  approveSecurityException: (id: number, period?: { start: string; end: string }) =>
-    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
+  approveSecurityException: (id: number, sendsTo: SendsTo, period?: { start: string; end: string }) =>
+    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, { sends_to: sendsTo, ...(period && { start_on: period.start, end_on: period.end }) }),
   rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => readAll<AdminAction>('/admin-actions'),

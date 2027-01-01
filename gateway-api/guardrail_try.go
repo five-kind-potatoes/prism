@@ -46,7 +46,7 @@ func tryGuardrails(ask findPeople, score scoreQuestion) http.HandlerFunc {
 		var g guards
 		var order []int // g의 항목이 body.Items의 몇 번째인지
 		for i, item := range body.Items {
-			made, err := guardrailItem{item.Name, item.BuiltIn, item.Method, item.Values, item.Examples, item.Skips, item.Action}.rule()
+			made, err := guardrailItem{Name: item.Name, BuiltIn: item.BuiltIn, Method: item.Method, Values: item.Values, Examples: item.Examples, Skips: item.Skips, Action: item.Action}.rule()
 			if err != nil {
 				refuse(item.Name + ": 검사할 수 없는 대상입니다")
 				return

@@ -880,7 +880,11 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
     root.post(f"/security-exceptions/{10**17}/approve", json={"start_on": "내일"})
     root.post(
         f"/security-exceptions/{10**17}/approve",
-        json={"start_on": "2020-01-01", "end_on": "2020-01-07"},
+        json={
+            "sends_to": "external",
+            "start_on": "2020-01-01",
+            "end_on": "2020-01-07",
+        },
     )
     root.put("/accounts/roles", json=[1])
 
@@ -892,7 +896,11 @@ def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, t
         ("시험", [["팀", "없음"]], None),
         ("시험", [["월 한도", "1e999999"]], "입력값 오류"),
         (gone, [["시작일", "내일"]], "입력값 오류"),
-        (gone, [["기간", "2020년 1월 1일~7일"]], "대상 없음"),
+        (
+            gone,
+            [["보낼 곳", "외부 AI"], ["기간", "2020년 1월 1일~7일"]],
+            "대상 없음",
+        ),
         (None, [], "입력값 오류"),
     ]
     assert found[0]["path"] == "/accounts/roles"  # 원본도 그대로 준다

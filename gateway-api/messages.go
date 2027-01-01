@@ -50,13 +50,19 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	alias = stripClaudeContextSuffix(alias)
 	caller := callerFrom(r.Context())
 	// 토큰 수 계산 요청에도 민감정보가 포함될 수 있어 차단/마스킹을 동일하게 적용한다.
-	if _, err := g.check(r.Context(), &chatRequest{fields: fields}); err != nil {
+	masked, err := g.check(r.Context(), &chatRequest{AccountID: caller.AccountID, fields: fields})
+	if err != nil {
 		var blocked errBlocked
 		if errors.As(err, &blocked) {
 			writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "personal_info_blocked", blocked.forTools())
 			return
 		}
 		writeAnthropicError(w, http.StatusServiceUnavailable, "server_error", "privacy_check_unavailable", "개인정보를 검사하지 못해 요청을 보내지 않았습니다. 잠시 후 다시 시도하세요")
+		return
+	}
+
+	if masked.InternalOnly { // 사내 AI로만 보낼 질문은 세기 위해서도 밖으로 보내지 않는다
+		writeJSON(w, http.StatusOK, object{"input_tokens": max(1, len(body)/4)})
 		return
 	}
 
@@ -243,7 +249,7 @@ func parseAnthropicAnswer(body []byte) (*usage, error) {
 type anthropicStreamHook struct {
 	mask          *mask
 	used          claudeUsage
-	hasFinalUsage bool // message_delta의 최종 output_tokens를 받았는지 (message_start의 임시 1토큰은 제외)
+	hasFinalUsage bool           // message_delta의 최종 output_tokens를 받았는지 (message_start의 임시 1토큰은 제외)
 	held          map[int]string // 블록 인덱스별로 이름표 시작일 수 있어 보류한 글자
 	heldType      map[int]string // "text_delta" 또는 "input_json_delta"
 }

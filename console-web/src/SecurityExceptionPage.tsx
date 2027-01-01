@@ -125,7 +125,8 @@ export function SecurityExceptionPage({ inbox }: { inbox: Loading<Inbox> }) {
                 r.state === 'review' && canApprove
                   ? {
                       note: `허용 ${periodLabel(r.start_on < today() ? today() : r.start_on, r.end_on)}`,
-                      approve: () => consoleApi.approveSecurityException(r.id), // 신청한 기간 그대로
+                      hasInternalAI: r.has_internal_ai,
+                      approve: (sendsTo) => consoleApi.approveSecurityException(r.id, sendsTo), // 신청한 기간 그대로
                     }
                   : undefined,
             }

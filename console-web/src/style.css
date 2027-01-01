@@ -1528,6 +1528,12 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .exception-choices .check span span { display: block; }
 .exception-period { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
 .exception-period p { grid-column: 1 / -1; margin: 0; }
+.sends-to { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.sends-to legend { margin-bottom: 8px; padding: 0; }
+.sends-to label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.sends-to label:has(:checked) { border-color: var(--button); }
+.sends-to label:has(:disabled) { color: var(--muted); cursor: default; }
+.sends-to input { margin: 0; }
 .path-list { display: grid; margin: 0 0 8px; padding: 0; border: 1px solid var(--line); border-radius: 8px; list-style: none; }
 .path-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; }
 .path-list li + li { border-top: 1px solid var(--line); }

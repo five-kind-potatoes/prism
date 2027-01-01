@@ -38,6 +38,7 @@ const ERRORS: Record<string, [kind: Kind, reason: string, label?: string]> = {
   cost_not_predictable: ['기타', '최대 비용을 미리 계산할 수 없어 모델 호출을 차단했어요.', '비용 예측 불가'],
   unsupported_parameter: ['기타', '모델이 지원하지 않는 항목이 있어 요청을 처리하지 못했어요.', '미지원 항목'],
   provider_not_configured: ['응답 실패', '이 모델의 공급사 키가 등록되지 않아 모델을 호출하지 못했어요.'],
+  internal_ai_unavailable: ['응답 실패', '사내 AI로만 보내게 승인한 정보가 있는데 사내 AI를 쓸 수 없어 보내지 않았어요.', '사내 AI 사용 불가'],
   provider_key_unavailable: ['응답 실패', '공급사 키를 확인하지 못해 모델을 호출하지 못했어요.'],
   provider_rejected_request: ['응답 실패', '모델 공급사가 요청 내용을 거절했어요. 서비스가 보낸 항목을 확인해야 해요.'],
   stream_interrupted: ['응답 실패', '응답을 보내던 중에 모델 공급사와의 연결이 끊겼어요.'],
@@ -428,6 +429,7 @@ function RequestDetail({ request: r }: { request: RequestLog }) {
           items={[
             ...Object.entries(r.personal_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 ${r.error_code === 'personal_info_blocked' ? '차단' : '마스킹'}`]),
             ...Object.entries(r.logged_info ?? {}).map(([kind, n]): [string, string] => [kind, `${n}건 기록만`]),
+            ...(r.exception_ids?.length ? [['보안 예외 적용', r.exception_ids.map((id) => `${id}번`).join(', ')] as [string, string]] : []),
             ...(r.confidential_score === null ? [] : [['기밀 점수', `${Math.round(r.confidential_score * 100)}점`] as [string, string]]),
             ...(r.personal_info || r.logged_info ? [] : [['탐지 항목', '없음'] as [string, string]]),
           ]}

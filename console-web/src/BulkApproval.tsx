@@ -1,11 +1,14 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type ApprovalRow, KindTag, nameOf } from './ApprovalTable'
+import { firstSendsTo, SendsToFields } from './SendsToFields'
 
 /** 고른 신청을 보여 주고 확인받은 뒤 하나씩 승인한다. 안 된 것이 있어도 나머지는 계속한다 */
 export function BulkApproval({ rows, hasKinds, onClose, onCancel }: { rows: ApprovalRow[]; hasKinds: boolean; onClose: () => void; onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [done, setDone] = useState<number | null>(null) // 처리한 건수. 시작하기 전에는 null
   const [failed, setFailed] = useState<{ row: ApprovalRow; why: string }[]>([])
+  const hasInternalAI = rows[0]?.bulk?.hasInternalAI // 회사에 하나뿐인 값이라 모든 줄이 같다
+  const [sendsTo, setSendsTo] = useState(firstSendsTo(hasInternalAI ?? true))
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
@@ -19,7 +22,7 @@ export function BulkApproval({ rows, hasKinds, onClose, onCancel }: { rows: Appr
     let failures = 0
     for (const [i, row] of rows.entries()) {
       try {
-        await row.bulk!.approve()
+        await row.bulk!.approve(sendsTo)
       } catch (reason) {
         failures += 1
         setFailed((before) => [...before, { row, why: (reason as Error).message }])
@@ -65,6 +68,7 @@ export function BulkApproval({ rows, hasKinds, onClose, onCancel }: { rows: Appr
             ))}
           </ul>
         )}
+        {done === null && hasInternalAI !== undefined && <SendsToFields value={sendsTo} hasInternalAI={hasInternalAI} onChange={setSendsTo} />}
         <div className="actions">
           {isDone ? (
             <button type="button" className="primary" onClick={() => dialog.current?.close()}>
