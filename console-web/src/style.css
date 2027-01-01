@@ -1575,6 +1575,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 /* 보안통계. 막음은 빨강, 가림은 파랑으로 보안총괄과 같다 */
 .security-stats, .security-tables { display: grid; gap: 16px; }
 .security-stats .gateway-card { margin: 0; }
+@media (min-width: 1001px) { .security-stats .gateway-numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .security-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .date-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .date-range input { width: 152px; height: 36px; }

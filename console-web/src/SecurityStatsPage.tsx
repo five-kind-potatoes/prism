@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { securityRecordsLink } from './ActionPage'
-import { consoleApi, type GuardSource, type GuardSum, type HitFilter, type Judged, type SecurityStats } from './consoleApi'
+import { consoleApi, type GuardSource, type GuardSum, type HitFilter, type SecurityStats } from './consoleApi'
 import { DateRange, type Range } from './DateRange'
 import { addDays, dayLabel, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
@@ -41,7 +40,7 @@ export function SecurityStatsPage() {
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && (
         <div className="security-stats">
-          <Total stats={data} isWhole={source === ''} onOpen={open} />
+          <Total stats={data} onOpen={open} />
           <Daily days={data.days} onOpen={open} />
           <div className="security-tables">
             <Kinds kinds={data.kinds} onOpen={open} />
@@ -60,7 +59,7 @@ function change(now: number, before: number, asked: number): string {
   return `${count(before)} · ${count(Math.abs(now - before))} ${now > before ? '증가' : '감소'}`
 }
 
-function Total({ stats: { current, previous, days }, isWhole, onOpen }: { stats: SecurityStats; isWhole: boolean; onOpen: Open }) {
+function Total({ stats: { current, previous, days }, onOpen }: { stats: SecurityStats; onOpen: Open }) {
   const before = `직전 ${days.length}일`
   return (
     <section className="card gateway-card" aria-label="합계">
@@ -79,11 +78,6 @@ function Total({ stats: { current, previous, days }, isWhole, onOpen }: { stats:
           <button className="link" title="AI 사용 기록 보기" onClick={() => onOpen({})}>
             {percent(found(current), current.requests)}
           </button>
-        </Figure>
-        <Figure label="오탐 비율" note={!isWhole ? '전체에서만 집계' : current.judged ? `판단 ${count(current.judged)} 중 ${count(current.wrong)}` : '판단 없음'}>
-          <a href={securityRecordsLink} title="처리 기록 보기">
-            {percent(current.wrong, current.judged)}
-          </a>
         </Figure>
       </dl>
     </section>
@@ -166,7 +160,6 @@ function Daily({ days, onOpen }: { days: Day[]; onOpen: Open }) {
 }
 
 const number = <T,>(name: string, value: (row: T) => number): Column<T> => ({ name, value, show: (row) => value(row).toLocaleString('ko-KR') })
-const wrongRate = (k: Judged) => (k.judged ? k.wrong / k.judged : null)
 type KindRow = SecurityStats['kinds'][number]
 const KIND_COLUMNS: Column<KindRow>[] = [
   {
@@ -187,7 +180,6 @@ const KIND_COLUMNS: Column<KindRow>[] = [
     value: (k) => found(k) - k.previous,
     show: (k) => `${found(k) > k.previous ? '+' : ''}${(found(k) - k.previous).toLocaleString('ko-KR')}`,
   },
-  { name: '오탐', value: wrongRate, show: (k) => (k.judged ? `${k.wrong}/${k.judged}` : '-') },
 ]
 
 function Kinds({ kinds, onOpen }: { kinds: KindRow[]; onOpen: Open }) {

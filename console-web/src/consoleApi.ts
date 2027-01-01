@@ -602,11 +602,12 @@ export type SecurityOverview = {
   /** 최근 7일에 막거나 가린 질문과 MCP 호출의 수 */
   week: Record<Privacy | `mcp_${Privacy}`, number>
 }
-export type SecurityResult = '확인 완료' | '개인정보 맞음' | '개인정보 아님' | '계정 중지' | '꺼진 상태 유지'
+export type SecurityResult = '확인 완료' | '계정 중지' | '꺼진 상태 유지'
 /** 처리한 일 하나. task는 처리할 때 화면에 보인 내용이다 */
 export type SecurityReview = {
   id: number
-  result: SecurityResult | '다시 열기'
+  /** 개인정보 맞음·아님은 전에 남긴 기록에만 있다 */
+  result: SecurityResult | '개인정보 맞음' | '개인정보 아님' | '다시 열기'
   task: SecurityTask
   reason: string | null
   /** 계정 중지의 마지막 날. 비어 있으면 풀 때까지 */
