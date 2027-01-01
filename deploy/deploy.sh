@@ -53,7 +53,7 @@ if [[ -z "$SECURITY_MODEL_S3" ]]; then
 else
   export SECURITY_MODEL=one/v1   # S3 폴더 안의 모델 버전
   # 모델을 받지 못해도 주소는 넘긴다. 비워 두면 이름과 주소를 가리지 않고 LLM에 보내게 된다
-  export PII_URL=http://router-api:8000
+  export PII_URL=http://inference-api:8000
   get_model || { echo "실패: 보안 모델을 받지 못했다"; unset SECURITY_MODEL; }
 fi
 
@@ -76,7 +76,7 @@ check http://localhost:8002/health/redis
 check http://localhost:8001/health/db
 check http://localhost:3001/api/health/db   # 콘솔 화면. 로그인하지 않아도 답하는 주소다
 
-ask_router() { compose exec -T router-api python -c "import urllib.request as u; u.urlopen('http://localhost:8000$1', timeout=3)" >/dev/null 2>&1; }
+ask_router() { compose exec -T inference-api python -c "import urllib.request as u; u.urlopen('http://localhost:8000$1', timeout=3)" >/dev/null 2>&1; }
 # 라우터가 없어도 prism-auto는 prism-smart로 답하므로, 켜지지 않으면 배포를 멈추지 않고 알리기만 한다
 ROUTER=""
 for _ in $(seq 30); do
@@ -84,10 +84,10 @@ for _ in $(seq 30); do
   sleep 2
 done
 if [[ -n "$ROUTER" ]]; then
-  echo "정상: router-api"
+  echo "정상: inference-api"
 else
-  echo "실패: router-api가 켜지지 않아 prism-auto가 모두 prism-smart로 간다 (배포는 계속한다)"
-  compose logs --tail 30 router-api
+  echo "실패: inference-api가 켜지지 않아 prism-auto가 모두 prism-smart로 간다 (배포는 계속한다)"
+  compose logs --tail 30 inference-api
 fi
 if [[ -n "$SECURITY_MODEL_S3" ]]; then
   if ask_router /health/security; then echo "정상: 보안 모델"

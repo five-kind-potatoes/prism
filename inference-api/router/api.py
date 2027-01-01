@@ -47,7 +47,7 @@ def health(request: Request) -> dict[str, object]:
         raise HTTPException(status_code=503, detail="라우터 모델이 아직 준비되지 않았습니다")
     return {
         "status": "ok",
-        "service": "router-api",
+        "service": "inference-api",
         "fast_alias": r.fast_alias,
         "smart_alias": r.smart_alias,
         "seed_count": len(r.samples),

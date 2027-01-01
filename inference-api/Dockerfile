@@ -6,7 +6,7 @@ COPY main.py .
 COPY router ./router
 COPY pii ./pii
 
-# docker compose run --rm --build router-test 전용 (배포 이미지에는 테스트 도구를 넣지 않는다)
+# docker compose run --rm --build inference-test 전용 (배포 이미지에는 테스트 도구를 넣지 않는다)
 FROM base AS test
 ENV PYTHONDONTWRITEBYTECODE=1
 COPY requirements-dev.txt .

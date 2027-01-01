@@ -7,8 +7,8 @@ services:
   gateway-api:  {image: prism-gateway-api,  build: {cache_from: ["type=gha,scope=gateway-api"]}}
   console-api:  {image: prism-console-api,  build: {cache_from: ["type=gha,scope=console-api"]}}
   console-test: {image: prism-console-test, build: {cache_from: ["type=gha,scope=console-test"]}}
-  router-api:   {image: prism-router-api,   build: {cache_from: ["type=gha,scope=router-api"]}}
-  router-test:  {image: prism-router-test,  build: {cache_from: ["type=gha,scope=router-api"]}}   # router-api와 앞 단계가 같다
+  inference-api: {image: prism-inference-api, build: {cache_from: ["type=gha,scope=inference-api"]}}
+  inference-test: {image: prism-inference-test, build: {cache_from: ["type=gha,scope=inference-api"]}}   # inference-api와 앞 단계가 같다
   fake-llm:     {image: prism-fake-llm,     build: {cache_from: ["type=gha,scope=fake-llm"]}}
   fake-mcp:     {image: prism-fake-mcp,     build: {cache_from: ["type=gha,scope=fake-mcp"]}}
   fake-company: {image: prism-fake-company, build: {cache_from: ["type=gha,scope=fake-company"]}}

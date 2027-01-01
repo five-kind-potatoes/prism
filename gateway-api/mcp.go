@@ -21,7 +21,7 @@ type mcpGateway struct {
 	client      *mcpHTTPClient
 	listServers listMCPServersFunc
 	loadRules   loadRules
-	ask         findPeople    // 이름과 주소를 찾는 모델. 채팅과 같은 router-api다
+	ask         findPeople    // 이름과 주소를 찾는 모델. 채팅과 같은 inference-api다
 	score       scoreQuestion // 기밀 점수를 매기는 모델
 	saveLog     saveMCPLogFunc
 	saving      sync.WaitGroup // 기밀 점수를 기다리느라 아직 저장하지 못한 기록

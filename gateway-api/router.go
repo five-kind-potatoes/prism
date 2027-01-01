@@ -73,7 +73,7 @@ func (g *gateway) chooseAlias(ctx context.Context, req chatRequest) routeDecisio
 	return decision
 }
 
-// newHTTPRouterFromEnv는 환경 변수(ROUTER_URL 등)로 router-api 호출 함수를 만든다.
+// newHTTPRouterFromEnv는 환경 변수(ROUTER_URL 등)로 inference-api 호출 함수를 만든다.
 func newHTTPRouterFromEnv() routeModel {
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTER_URL")), "/")
 	smartAlias := strings.TrimSpace(os.Getenv("AUTO_SMART_ALIAS"))

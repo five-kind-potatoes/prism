@@ -11,7 +11,7 @@ import (
 )
 
 // checkFields는 도구에 보낼 값이나 도구의 결과를 채팅 질문과 같은 가드레일로 검사한다.
-// 이름과 주소는 router-api의 모델이 찾는다. 모델이 답하지 않으면 오류를 돌려줘 내용이 나가지 않게 한다.
+// 이름과 주소는 inference-api의 모델이 찾는다. 모델이 답하지 않으면 오류를 돌려줘 내용이 나가지 않게 한다.
 func (m *mcpGateway) checkFields(ctx context.Context, fields map[string]json.RawMessage, rules guards) (*mask, error) {
 	g, err := rules.withPeople(ctx, fields, m.ask)
 	if err != nil {
