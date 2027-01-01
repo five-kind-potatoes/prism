@@ -171,7 +171,7 @@ def many_logs(request_log):
 
 
 def test_모든_요청에서_결과와_날짜로_찾는다(many_logs):
-    team, search = many_logs
+    _, search = many_logs
     names, found = search()
     assert names == ["가림", "공급사 오류", "막음", "자정 뒤", "자정 앞"]
     assert found["total"] == 5
