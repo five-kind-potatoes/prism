@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.action_words import Words, failure_of
 from app.auth import CAN_LOG_IN, COMPANY_ROLES, PLACE, ROLE, ROLES, require_admin
 from app.db import connect
 from app.passwords import hash_password, new_password
@@ -163,6 +164,10 @@ class AdminAction(BaseModel):
     details: object | None
     status_code: int | None
     created_at: datetime
+    # 아래 셋은 저장된 값이 아니라 위의 기록을 읽기 쉽게 바꾼 것이다
+    target: str | None
+    facts: list[tuple[str, str]]
+    failure: str | None
 
 
 COLUMNS = SQL(
@@ -525,9 +530,17 @@ def list_actions(
     """누가 언제 무엇을 바꿨는지 최근 것부터 본다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT * FROM admin_actions ORDER BY id DESC LIMIT %s", (limit,))
-        return [
-            AdminAction(
-                **row | {"details": row["details"] and json.loads(row["details"])}
-            )
+        rows = [
+            row | {"details": row["details"] and json.loads(row["details"])}
             for row in cur
         ]
+        words = Words(conn, rows)
+    return [
+        AdminAction(
+            **row,
+            target=words.target(row),
+            facts=words.facts(row),
+            failure=failure_of(row["status_code"]),
+        )
+        for row in rows
+    ]
