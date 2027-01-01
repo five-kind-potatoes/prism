@@ -365,7 +365,7 @@ export function ItemForm({
                   id="rail-name"
                   maxLength={20}
                   value={g.name}
-                  placeholder={g.how === 'ai' ? '채용 결과' : '사번'}
+                  autoComplete="off"
                   onChange={(e) => set({ name: e.target.value })}
                 />
               </label>
