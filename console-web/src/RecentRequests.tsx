@@ -52,6 +52,8 @@ const ROUTE_REASONS: Record<string, string> = {
   low_similarity_ood: '처음 보는 유형이라 고성능 모델 사용',
   empty_query: '질문에 글이 없어 고성능 모델 사용',
   router_fallback: '라우터가 응답하지 않아 고성능 모델 사용',
+  router_timeout: '라우터의 답이 늦어 고성능 모델 사용',
+  native_required: '이 요청을 처리할 수 있는 공급사의 모델 사용',
   router_unconfigured: '라우터가 설정되지 않아 고성능 모델 사용',
   router_off: 'Auto Router가 꺼져 있어 고성능 모델 사용',
   record_only_fast: '라우터는 저비용으로 판단 (기록만, 고성능 모델 사용)',

@@ -120,3 +120,15 @@ def test_shipped_learned_model_prefers_simple_requests():
     simple = model.score("이 문장 영어로 번역해줘")
     hard = model.score("두 설계안을 비교 분석해서 표로 정리해줘. 반드시 5줄 이내로 써줘")
     assert 0 <= hard < model.threshold < simple <= 1
+
+
+def test_factors_explain_the_score_without_the_question():
+    model = LearnedRouter.load()
+    text = "두 설계안을 비교 분석해줘. 반드시 표로 써줘"
+    factors = model.factors(text)
+    assert factors["추론 단어"] < 0 and factors["제약 표현"] < 0  # 고성능 쪽
+    assert set(factors) <= set(FEATURES)
+    assert "코드" not in factors  # 글에 없는 특징은 담지 않는다
+    with TestClient(create_app(make_router(), model)) as client:
+        body = client.post("/route", json={"query": text}).json()
+    assert (body["learned_threshold"], body["learned_factors"]) == (model.threshold, factors)

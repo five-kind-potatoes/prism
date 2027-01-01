@@ -132,7 +132,34 @@ export type AdminAction = {
 /** 개인정보를 찾은 요청을 어떻게 했는지. 막음 또는 가림 */
 export type Privacy = 'blocked' | 'masked'
 /** 질문 하나를 라우터에 물어본 결과 */
-export type RouteChoice = { alias: string; reason: string }
+/** 점수를 움직인 특징과 크기. 양수는 저비용 쪽, 음수는 고성능 쪽 */
+export type RouteFactors = Record<string, number>
+export type RouteChoice = { alias: string; reason: string; score: number | null; threshold: number | null; factors: RouteFactors | null }
+export type RouteKind = 'clear' | 'unsure' | 'rule' | 'failed' | 'other'
+/** prism-auto 요청 하나의 판단. 점수는 이 기록이 생기기 전의 요청이면 null */
+export type RouteLog = {
+  /** 요청 ID */
+  id: string
+  at: string
+  service: string
+  person: string | null
+  task_name: string | null
+  /** 실제로 보낸 별칭 */
+  alias: string
+  model: string | null
+  reason: string | null
+  kind: RouteKind
+  status_code: number
+  /** 라우터가 고른 별칭 */
+  picked_alias: string | null
+  score: number | null
+  threshold: number | null
+  factors: RouteFactors | null
+  router_version: string | null
+  took_ms: number | null
+}
+export type RouteSearch = { query: string; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
+export type RoutePage = { total: number; counts: { requests: number; fast: number; scored: number; unsure: number; rule: number; failed: number; took_ms: number | null }; logs: RouteLog[] }
 
 export type RouterSettings = { is_on: boolean; level: number }
 /** 최근 30일의 prism-auto 요청. 금액은 달러 */
@@ -748,6 +775,7 @@ export const consoleApi = {
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
   routerSavings: () => call<RouterSavings>('GET', '/router/savings'),
+  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => (value === '' ? [] : [[name, String(value)]])))}`),
   testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),

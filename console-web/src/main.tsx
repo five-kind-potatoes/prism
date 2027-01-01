@@ -1,4 +1,4 @@
-import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Scale, ShieldCheck, Star, UserRound, Wallet } from 'lucide-react'
+import { Building2, ChartColumn, ChevronRight, Cpu, FileClock, House, LogOut, type LucideIcon, Menu, PanelLeftClose, PanelLeftOpen, Route, Scale, ShieldCheck, Star, UserRound, Wallet } from 'lucide-react'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -26,6 +26,7 @@ import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { MENU, pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
+import { ROUTE_LOG_PAGE, RouteLogPage } from './RouteLogPage'
 import './style.css'
 import { EXCEPTION_PAGE, SecurityExceptionPage } from './SecurityExceptionPage'
 import { SECURITY_PAGE, SecurityPage } from './SecurityPage'
@@ -67,6 +68,7 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   [MODEL_PAGE]: () => <ModelPage />,
   [ALIAS_PAGE]: () => <AliasPage />,
   [ROUTER_PAGE]: ({ me }) => <AutoRouterPage isAdmin={me.role === 'admin'} />,
+  [ROUTE_LOG_PAGE]: () => <RouteLogPage />,
   [MCP_PAGE]: () => <McpPage />,
   [KEY_PAGE]: () => <KeyPage />,
   [ACCOUNT_PAGE]: ({ me }) => <AccountPage myNo={me.employee_no} />,
@@ -91,6 +93,7 @@ const NEEDED: Record<string, Permission> = {
   [MODEL_PAGE]: 'model.view',
   [ALIAS_PAGE]: 'model.view',
   [ROUTER_PAGE]: 'model.view',
+  [ROUTE_LOG_PAGE]: 'record.view',
   [MCP_PAGE]: 'model.view',
   [KEY_PAGE]: 'key.view',
   [SECURITY_PAGE]: 'security.edit',
@@ -109,6 +112,7 @@ const ICONS: Record<string, LucideIcon> = {
   예산: Wallet,
   조직: Building2,
   'AI 모델관리': Cpu,
+  '모델 라우팅': Route,
   감사: FileClock,
   보안: ShieldCheck,
   정책: Scale,

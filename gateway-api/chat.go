@@ -154,7 +154,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 				id, decision.Alias, decision.Judged, decision.Score, decision.LearnedAlias, decision.LearnedScore)
 		}
 		req.Alias = decision.Alias
-		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, decision.Alias, decision.Reason
+		entry.Requested, entry.Alias, entry.RouteReason, entry.Route = autoAlias, decision.Alias, decision.Reason, &decision
 		canUse = entry.Caller.canUse(req.Alias)
 
 		findCtx, cancelFind := context.WithTimeout(r.Context(), 3*time.Second)

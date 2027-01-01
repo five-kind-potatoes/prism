@@ -104,6 +104,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/teams"): ANYONE,  # 여러 화면에서 팀을 고를 때 쓴다
     ("GET", "/aliases"): ANYONE,
     ("POST", "/router/test"): "model.view",
+    ("GET", "/router/logs"): "record.view",
     ("GET", "/router/settings"): "model.view",
     ("PUT", "/router/settings"): "model.edit",
     ("POST", "/teams"): "team.edit",
@@ -201,6 +202,7 @@ FILTERED = {
     "/requests",
     "/requests/search",
     "/requests/{request_id}",
+    "/router/logs",
     "/stats/usage",
     "/mcp/logs",
     "/mcp/runs",
