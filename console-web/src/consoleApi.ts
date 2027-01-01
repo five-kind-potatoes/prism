@@ -53,7 +53,7 @@ export type NewAccount = Place & { employee_no: string; name: string; email: str
 export type RosterRow = { employee_no: string; name: string; email: string; team_code: string; team: string; position: string }
 /** 파일을 올리면 한 줄이 어떻게 되는지 */
 export type ImportResult = { name: string; status: 'new' | 'changed' | 'same' | 'error' | 'missing'; message: string; /** missing(전에 받았는데 파일에서 빠짐)이거나 이름이 바뀔 때만 있는 번호 */ id?: number | null; /** 올린 뒤에 관리자가 따로 확인할 일이 있는지 */ needs_check?: boolean }
-export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null }
+export type RosterResult = ImportResult & { employee_no: string; /** 이름이 바뀔 때만 있는, 등록된 이름 */ old_name?: string | null; /** 파일에 없는 직원을 퇴사 처리하면 폐기되는 Prism 키의 수 */ keys: number }
 /** 조직별 예산 파일의 한 줄. 금액은 적힌 글 그대로 보내고 서버가 읽는다 */
 export type BudgetRow = { code: string; name: string; budget: string }
 /** parent는 위 조직의 코드다. 비어 있으면 맨 위 조직이다 */

@@ -1,6 +1,7 @@
 """직원 명단을 한 번에 올린다. 사번으로 찾아, 없으면 등록하고 있으면 바뀐 값만 고친다.
 
 전에 받았는데 이번 명단에서 빠진 직원은 알려 주고, 확인한 사람만 퇴사 처리하고 중지한다.
+퇴사 처리하면 그 직원의 Prism 키도 폐기한다. 퇴사를 취소해도 폐기한 키는 살아나지 않는다.
 지난 사용 기록이 남아야 해서 계정은 지우지 않는다. 한 줄이라도 틀리면 아무것도 바꾸지 않는다.
 이름이 다르면 개명일 수도, 다른 사람이 사번을 물려받은 것일 수도 있어 확인한 사람만 바꾼다.
 올린 직원의 이름, 이메일, 팀, 직위는 인사 시스템에서 받은 것으로 보고, 콘솔에서 바꾸지 못하게 한다.
@@ -62,6 +63,7 @@ class RowResult(BaseModel):
     message: str = ""
     id: int | None = None  # missing이거나 이름이 바뀔 때 계정 번호
     old_name: str | None = None  # 이름이 바뀔 때 등록된 이름
+    keys: int = 0  # missing일 때, 퇴사 처리하면 폐기되는 Prism 키의 수
     needs_check: bool = False  # 따로 정한 한도를 가지고 팀을 옮긴다
 
 
@@ -93,7 +95,9 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
     cur.execute(
         "SELECT id, employee_no, name, email, team_id, position_id, hr_synced_at,"
         " left_at, monthly_limit_usd,"
-        " EXISTS (SELECT 1 FROM console_roles WHERE account_id = a.id) AS has_role"
+        " EXISTS (SELECT 1 FROM console_roles WHERE account_id = a.id) AS has_role,"
+        " (SELECT count(*) FROM api_keys WHERE account_id = a.id"
+        " AND tool IS NULL AND revoked_at IS NULL) AS keys"
         " FROM login_accounts a"
     )
     accounts = {row["employee_no"]: row for row in cur}
@@ -165,6 +169,7 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
             place = (
                 names["teams"].get(account["team_id"]),
                 names["positions"].get(account["position_id"]),
+                f"Prism 키 {account['keys']}개" if account["keys"] else None,
             )
             results.append(
                 RowResult(
@@ -173,6 +178,7 @@ def plan(cur, roster: Roster, me: int | None) -> tuple[list[RowResult], list[dic
                     status="missing",
                     message=" · ".join(filter(None, place)),
                     id=account["id"],
+                    keys=account["keys"],
                 )
             )
     return results, changes
@@ -267,7 +273,17 @@ def import_roster(body: Roster, request: Request) -> list[RowResult]:
         )
         cur.execute("DELETE FROM login_sessions WHERE account_id = ANY(%s)", (gone,))
         cur.execute("DELETE FROM tool_logins WHERE account_id = ANY(%s)", (gone,))
+        # 개발 도구의 키는 위에서 로그인을 지워 이미 쓸 수 없다
+        cur.execute(
+            "UPDATE api_keys SET revoked_at = now() WHERE account_id = ANY(%s)"
+            " AND tool IS NULL AND revoked_at IS NULL RETURNING account_id",
+            (gone,),
+        )
+        revoked = Counter(row["account_id"] for row in cur)
         keep_admin(cur, admins)
         for id_, result in missing.items():
+            result.keys = revoked[id_]
             result.message = "퇴사 처리, 계정 중지" if id_ in gone else "그대로 둠"
+            if revoked[id_]:
+                result.message += f", Prism 키 {revoked[id_]}개 폐기"
         return results

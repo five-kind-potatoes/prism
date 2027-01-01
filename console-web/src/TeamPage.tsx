@@ -160,7 +160,7 @@ function OrgImportDialog({ teams, onClose }: { teams: Team[]; onClose: () => voi
       preview={consoleApi.previewOrgChart}
       upload={consoleApi.importOrgChart}
       sub={(result) => result.code}
-      gone={{ ask: (count) => `파일에 없는 ${count}개를 없어진 조직으로 표시`, note: '예산과 사용 기록은 남아요. 직원과 Prism 키도 그대로라서 옮길 것이 있는지 확인해 주세요.' }}
+      gone={{ ask: ({ length }) => `파일에 없는 ${length}개를 없어진 조직으로 표시`, note: '예산과 사용 기록은 남아요. 직원과 Prism 키도 그대로라서 옮길 것이 있는지 확인해 주세요.' }}
       note={(results) => {
         const others = before.filter((team) => !team.hr_synced_at && !results.some(({ name }) => name === team.name))
         return (
