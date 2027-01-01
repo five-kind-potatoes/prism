@@ -1395,15 +1395,17 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .score-bar em { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text); }
 .factors { display: flex; flex-wrap: wrap; column-gap: 10px; }
 .route-summary { margin-bottom: 20px; }
-.by-route { height: max(312px, calc(100dvh - 386px)); }
+.card:has(> .by-route) { --tabs: 112px; } /* 위의 요약 */
 @media (min-width: 761px) {
-  .by-route thead th:nth-child(1) { width: 144px; }
-  .by-route thead th:nth-child(3) { width: 128px; }
-  .by-route thead th:nth-child(4) { width: 34%; }
-  .by-route thead th:nth-child(5) { width: 208px; }
-  .by-route thead th:nth-child(6) { width: 104px; }
+  .by-route .c-alias { width: 104px; }
+  .by-route .c-judge { width: 26%; }
+  .by-route .c-score { width: 208px; }
+  .by-route .c-took { width: 96px; }
   .by-route .factors { max-height: 20px; overflow: hidden; }
 }
+@media (min-width: 761px) and (max-width: 1500px) { .by-route .c-took { display: none; } }
+@media (min-width: 761px) and (max-width: 1440px) { .by-route .c-score { display: none; } }
+@media (min-width: 761px) and (max-width: 960px) { .by-route .c-judge { display: none; } }
 .model-actions { white-space: nowrap; }
 .model-actions .icon { margin-left: 8px; vertical-align: middle; }
 

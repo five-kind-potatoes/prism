@@ -142,6 +142,8 @@ export type RouteLog = {
   id: string
   at: string
   service: string
+  /** 직원이 지금 속한 부서. 직원을 모르면 돈을 낸 팀 */
+  place: string
   person: string | null
   task_name: string | null
   /** 실제로 보낸 별칭 */
@@ -158,7 +160,7 @@ export type RouteLog = {
   router_version: string | null
   took_ms: number | null
 }
-export type RouteSearch = { query: string; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
+export type RouteSearch = { query: string; /** 부서 이름들. 비면 전체 */ place: string[]; alias: string; kind: string; start: string; end: string; sort: 'at' | 'service' | 'place' | 'person' | 'alias' | 'kind' | 'score' | 'took'; is_down: boolean; limit: number; offset: number }
 export type RoutePage = { total: number; counts: { requests: number; fast: number; scored: number; unsure: number; rule: number; failed: number; took_ms: number | null }; logs: RouteLog[] }
 
 export type RouterSettings = { is_on: boolean; level: number }
@@ -693,6 +695,9 @@ export type RequestPage = { total: number; requests: RequestLog[] }
 /** 한 번에 받을 수 있는 가장 많은 수 */
 export const REQUEST_LIMIT = 100
 
+/** 빈 칸은 빼고, 목록은 같은 이름으로 여러 번 적는다 */
+const paramsOf = (search: RequestSearch | RouteSearch) => new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))
+
 export const consoleApi = {
   me: () => call<Me>('GET', '/auth/me?app=console'),
   login: (loginId: string, password: string) => call<Me>('POST', '/auth/login', { login_id: loginId, password, app: 'console' }),
@@ -781,12 +786,12 @@ export const consoleApi = {
   adminActions: () => readAll<AdminAction>('/admin-actions'),
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
-  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => [value].flat().flatMap((one) => (one === '' ? [] : [[name, String(one)]]))))}`),
+  searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${paramsOf(search)}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
   routerSavings: () => call<RouterSavings>('GET', '/router/savings'),
-  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${new URLSearchParams(Object.entries(search).flatMap(([name, value]) => (value === '' ? [] : [[name, String(value)]])))}`),
+  routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${paramsOf(search)}`),
   testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),
