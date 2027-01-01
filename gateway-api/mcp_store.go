@@ -60,6 +60,7 @@ type mcpCallLog struct {
 	ErrorCode    string
 	PersonalInfo map[string]int
 	LoggedInfo   map[string]int
+	Confidential *float64 // 도구에 보낸 값과 결과의 기밀 점수(0~1) 중 높은 것. 매기지 않았으면 nil
 	LatencyMS    int64
 }
 
@@ -381,15 +382,15 @@ func saveMCPLogInDB(db *pgxpool.Pool) saveMCPLogFunc {
 			INSERT INTO mcp_call_logs (
 				id, run_id, team_id, api_key_id, account_id, user_id,
 				server_id, server_name, tool_name, status, error_code,
-				personal_info, logged_info, latency_ms
+				personal_info, logged_info, latency_ms, confidential_score
 			) VALUES (
 				$1, NULLIF($2, ''), $3, $4, NULLIF($5::bigint, 0), NULLIF($6, ''),
 				$7, $8, $9, $10, NULLIF($11, ''),
-				$12::jsonb, $13::jsonb, $14
+				$12::jsonb, $13::jsonb, $14, $15
 			)`,
 			e.ID, e.RunID, e.Caller.TeamID, e.Caller.KeyID, e.Caller.AccountID, e.UserID,
 			e.ServerID, e.ServerName, e.ToolName, e.Status, e.ErrorCode,
-			personal, logged, e.LatencyMS)
+			personal, logged, e.LatencyMS, e.Confidential)
 		return err
 	}
 }

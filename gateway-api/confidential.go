@@ -62,8 +62,7 @@ func newQuestionScorer(baseURL string) scoreQuestion {
 
 // confidential은 질문의 기밀 점수다. 가드레일에 담지 않았거나 새 질문이 없으면 nil이다.
 func (g guards) confidential(ctx context.Context, question string, score scoreQuestion) (*float64, error) {
-	isMine := func(r rule) bool { return r.BuiltIn && r.Kind == kindConfidential }
-	if score == nil || strings.TrimSpace(question) == "" || !slices.ContainsFunc(g, isMine) {
+	if score == nil || strings.TrimSpace(question) == "" || !g.hasConfidential() {
 		return nil, nil
 	}
 	found, err := score(ctx, question)
@@ -71,6 +70,11 @@ func (g guards) confidential(ctx context.Context, question string, score scoreQu
 		return nil, err
 	}
 	return &found, nil
+}
+
+// hasConfidential은 가드레일에 기밀 질문을 담았는지 알려 준다.
+func (g guards) hasConfidential() bool {
+	return slices.ContainsFunc(g, func(r rule) bool { return r.BuiltIn && r.Kind == kindConfidential })
 }
 
 // newQuestion은 직원이 방금 적은 질문이다. 지난 질문은 보낼 때 이미 검사했으므로 보지 않는다.
