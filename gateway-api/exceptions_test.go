@@ -330,4 +330,25 @@ func TestFindExceptionsInDB(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT exception_ids FROM request_logs WHERE id = $1`, id).Scan(&saved); err != nil || !slices.Equal(saved, []int64{first}) {
 		t.Errorf("기록한 예외 = %v %v", saved, err)
 	}
+
+	// 라우터의 판단 근거도 함께 남는다. 답하지 않았으면 점수가 비어 있다
+	threshold := 0.6
+	judged := routeDecision{Picked: "prism-fast", LearnedAlias: "prism-fast", LearnedScore: 0.75, Threshold: &threshold, Factors: map[string]float64{"물음표": 0.82}, Version: "v1", Took: 12 * time.Millisecond}
+	for _, d := range []routeDecision{judged, {Picked: "prism-smart"}} {
+		id := newRequestID()
+		if err := insertLog(ctx, db, requestLog{ID: id, Caller: c, Alias: d.Picked, Requested: autoAlias, Status: 200, Route: &d}); err != nil {
+			t.Fatal(err)
+		}
+		var score, mark *float64
+		var took int
+		if err := db.QueryRow(ctx, `SELECT score, (factors->>'물음표')::float8, took_ms FROM route_logs WHERE request_id = $1`, id).Scan(&score, &mark, &took); err != nil {
+			t.Fatal(err)
+		}
+		if d.LearnedAlias == "" && (score != nil || mark != nil) {
+			t.Errorf("답하지 않은 라우터의 점수 = %v %v", score, mark)
+		}
+		if d.LearnedAlias != "" && (score == nil || *score != 0.75 || mark == nil || *mark != 0.82 || took != 12) {
+			t.Errorf("기록한 판단 = %v %v %d", score, mark, took)
+		}
+	}
 }

@@ -37,6 +37,9 @@ func withSettings(next routeModel, load loadRouterSettings, fastAlias, smartAlia
 			return routeDecision{Alias: smartAlias, Difficulty: "hard", Reason: "router_off"}
 		}
 		d := next(ctx, req)
+		if s.FastThreshold != nil && d.LearnedAlias != "" {
+			d.Threshold = s.FastThreshold
+		}
 		// 학습한 라우터의 판단대로 보낼 때만 기준값을 바꾼다. 규칙과 기록만 방식은 그대로다
 		if s.FastThreshold == nil || d.Reason != "learned_router" {
 			return d

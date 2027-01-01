@@ -280,7 +280,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 			log.Printf("코딩 도구 라우터 판단: id=%s task=%s sent=%s current=%s current_score=%.4f learned=%q learned_score=%.4f",
 				id, req.Task, decision.Alias, decision.Judged, decision.Score, decision.LearnedAlias, decision.LearnedScore)
 		}
-		entry.Requested, entry.Alias, entry.RouteReason = autoAlias, resolvedAlias, decision.Reason
+		entry.Requested, entry.Alias, entry.RouteReason, entry.Route = autoAlias, resolvedAlias, decision.Reason, &decision
 	} else {
 		entry.Alias = resolvedAlias
 	}
@@ -328,7 +328,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 				if _, _, origConnFail := g.connect(r.Context(), origModel); origConnFail == nil {
 					first, err = origModel, nil
 					req.Alias = origAlias
-					entry.Alias, entry.Requested, entry.RouteReason = origAlias, "", ""
+					entry.Alias, entry.Requested, entry.RouteReason, entry.Route = origAlias, "", "", nil
 					w.Header().Del("X-Prism-Routed-Alias")
 					w.Header().Del("X-Prism-Route-Difficulty")
 					w.Header().Del("X-Prism-Route-Reason")

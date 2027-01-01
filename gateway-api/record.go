@@ -18,8 +18,9 @@ type requestLog struct {
 	Caller       caller
 	Prism        prismInfo
 	Alias        string
-	Requested    string // 라우터를 거친 요청이 처음 부른 별칭. 거치지 않았으면 비어 있다
-	RouteReason  string // 라우터가 Alias를 고른 이유
+	Requested    string         // 라우터를 거친 요청이 처음 부른 별칭. 거치지 않았으면 비어 있다
+	RouteReason  string         // 라우터가 Alias를 고른 이유
+	Route        *routeDecision // 라우터의 판단 근거. 라우터를 거치지 않았으면 nil
 	Model        model
 	Stream       bool
 	Status       int
@@ -82,6 +83,31 @@ func insertLog(ctx context.Context, db execer, e requestLog) error {
 		e.Status, e.ErrorCode, input, output, cost,
 		e.FirstTokenMS, e.LatencyMS, e.Prism.User, personal, budget, e.Attempts,
 		e.Requested, e.RouteReason, logged, e.Caller.AccountID, e.Confidential, e.Prism.RunID, e.ExceptionIDs)
+	if err != nil || e.Route == nil {
+		return err
+	}
+	return insertRoute(ctx, db, e.ID, *e.Route)
+}
+
+// insertRoute는 라우터의 판단 근거를 남긴다. 학습한 라우터가 답하지 않았으면 점수를 비워 둔다.
+func insertRoute(ctx context.Context, db execer, id string, d routeDecision) error {
+	var score *float64
+	var factors *string
+	if d.LearnedAlias != "" {
+		score = &d.LearnedScore
+		if d.Factors != nil {
+			data, err := json.Marshal(d.Factors)
+			if err != nil {
+				return err
+			}
+			text := string(data)
+			factors = &text
+		}
+	}
+	_, err := db.Exec(ctx, `
+		INSERT INTO route_logs (request_id, picked_alias, score, threshold, factors, router_version, took_ms)
+		VALUES ($1, $2, $3, $4, $5::jsonb, NULLIF($6, ''), $7)`,
+		id, d.Picked, score, d.Threshold, factors, d.Version, d.Took.Milliseconds())
 	return err
 }
 
