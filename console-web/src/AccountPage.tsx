@@ -1,7 +1,7 @@
 import { Plus, Upload } from 'lucide-react'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, Fragment, useEffect, useRef, useState } from 'react'
 import { type Account, type AdminAction, consoleApi, type Place, type Position, type Team } from './consoleApi'
-import { dayLabel, exactTime } from './format'
+import { dayLabel, exactTime, timeLabel } from './format'
 import { HrLock } from './HrLock'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -11,7 +11,9 @@ import { type Made, NewAccountsDialog, Passwords } from './NewAccountsDialog'
 import { usePeopleFilter } from './peopleFilter'
 import { hasScope, roleName } from './roles'
 import { RosterDialog } from './RosterDialog'
+import { Frame } from './SecurityDialog'
 import { SecurityRecords } from './SecurityRecords'
+import { type Column, SortTable } from './SortTable'
 import { useSuspendPeriod } from './SuspendPeriod'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
@@ -396,10 +398,25 @@ function PositionsDialog({ positions, accounts, onChange, onClose }: { positions
   )
 }
 
-function resultOf({ status_code }: AdminAction): string {
-  if (status_code === null) return '확인 불가'
-  return status_code < 400 ? '완료' : `실패 (${status_code})`
-}
+const resultOf = ({ status_code, failure }: AdminAction) => (status_code === null ? '확인 불가' : failure ? '실패' : '완료')
+const factsOf = ({ facts }: AdminAction) => facts.map(([name, value]) => `${name} ${value}`).join(' · ')
+const ACTION_COLUMNS: Column<AdminAction>[] = [
+  { name: '작업', value: (a) => a.action, show: (a) => a.action },
+  { name: '대상', value: (a) => a.target, show: (a) => a.target ?? <span className="muted">-</span> },
+  { name: '내용', value: (a) => factsOf(a) || null, show: (a) => factsOf(a) || <span className="muted">-</span> },
+  { name: '작업자', value: (a) => a.name, show: (a) => a.name },
+  {
+    name: '결과',
+    value: resultOf,
+    show: (a) => (
+      <>
+        <span className={a.failure ? 'over' : undefined}>{resultOf(a)}</span>
+        {a.failure && <span className="small muted policy-note">{a.failure}</span>}
+      </>
+    ),
+  },
+  { name: '시각', value: (a) => a.id, show: (a) => timeLabel(a.created_at) },
+]
 
 /** 고른 탭은 주소에 남아서, 보안총괄에서 바로 열거나 새로고침해도 그대로다 */
 export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
@@ -423,6 +440,7 @@ export function ActionPage({ isSecurity }: { isSecurity: boolean }) {
 /** 누가 언제 어떤 설정을 바꿨는지. 고치거나 지울 수 없다 */
 function Actions() {
   const loaded = useLoad(consoleApi.adminActions)
+  const [open, setOpen] = useState<AdminAction | null>(null)
   const { data } = loaded
   return (
     <section className="card">
@@ -430,36 +448,41 @@ function Actions() {
         작업 기록 <span className="muted">최근 100건</span>
       </h2>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data?.length === 0 && <p className="muted home-empty">기록 없음.</p>}
+      {data?.length === 0 && <p className="muted home-empty">기록 없음</p>}
       {data && data.length > 0 && (
-        <table className="usage-table action-table">
-          <thead>
-            <tr className="small muted">
-              <th>작업</th>
-              <th>작업자</th>
-              <th>결과</th>
-              <th>시각</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((action) => (
-              <tr key={action.id}>
-                <th scope="row">
-                  {action.action}
-                  <span className="small muted policy-note action-details">
-                    {action.path} {action.details !== null && JSON.stringify(action.details)}
-                  </span>
-                </th>
-                <td data-label="작업자">
-                  {action.name} <span className="small muted">{action.employee_no}</span>
-                </td>
-                <td data-label="결과">{resultOf(action)}</td>
-                <td data-label="시각">{exactTime(action.created_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="action-list">
+          <SortTable rows={data} columns={ACTION_COLUMNS} first="시각" keyOf={(a) => String(a.id)} onPick={setOpen} />
+        </div>
       )}
+      {open && <ActionDetail action={open} onClose={() => setOpen(null)} />}
     </section>
+  )
+}
+
+/** 감사할 때 확인할 수 있게 서버에 남은 주소와 보낸 내용도 그대로 보여준다 */
+function ActionDetail({ action, onClose }: { action: AdminAction; onClose: () => void }) {
+  const { method, path, status_code, details, failure } = action
+  const facts: [string, string][] = [
+    ['결과', failure ? `실패 · ${failure}` : resultOf(action)],
+    ['작업자', [action.name, action.employee_no].filter(Boolean).join(' ')],
+    ['시각', exactTime(action.created_at)],
+    ...action.facts,
+  ]
+  return (
+    <Frame title={action.action} note={action.target ?? '회사 전체'} onClose={onClose}>
+      <dl className="connect-facts action-facts">
+        {facts.map(([name, value], n) => (
+          <Fragment key={n}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <h3>원본 기록</h3>
+      <pre className="action-raw" tabIndex={0}>
+        {`${method} ${path}\n응답 번호 ${status_code ?? '없음'}`}
+        {details !== null && `\n${JSON.stringify(details, null, 2)}`}
+      </pre>
+    </Frame>
   )
 }

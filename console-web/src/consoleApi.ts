@@ -92,6 +92,12 @@ export type AdminAction = {
   details: unknown
   status_code: number | null
   created_at: string
+  /** 무엇에 한 일인지. 회사 전체 설정처럼 대상이 따로 없으면 null */
+  target: string | null
+  /** 보낸 내용을 [이름, 값]으로 읽기 쉽게 바꾼 것 */
+  facts: [string, string][]
+  /** 실패한 까닭 */
+  failure: string | null
 }
 
 /** 개인정보를 찾은 요청을 어떻게 했는지. 막음 또는 가림 */

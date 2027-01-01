@@ -856,3 +856,30 @@ def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
                 model="m",
             )
             assert browser.request(method, url).status_code == 403, (method, path)
+
+
+def test_작업_기록은_주소_대신_대상과_내용을_알려준다(make, two_teams):
+    account, _ = make()
+    team = two_teams[0]["id"]
+    path = f"/teams/{team}/employees/{account['id']}/limit"
+    root.put(path, json={"monthly_limit_usd": 20.5})
+    root.patch(f"/accounts/{account['id']}", json={"team_id": None})
+    root.put(path, json={"monthly_limit_usd": "1e999999"})
+    root.post(f"/security-exceptions/{10**17}/approve", json={"start_on": "내일"})
+    root.post(
+        f"/security-exceptions/{10**17}/approve",
+        json={"start_on": "2020-01-01", "end_on": "2020-01-07"},
+    )
+    root.put("/accounts/roles", json=[1])
+
+    gone = f"{10**17}번(지금 없음)"
+    found = root.get("/admin-actions?limit=6").json()
+    assert [(a["target"], a["facts"], a["failure"]) for a in reversed(found)] == [
+        ("시험", [["월 한도", "$20.50"]], "대상 없음"),
+        ("시험", [["팀", "없음"]], None),
+        ("시험", [["월 한도", "1e999999"]], "입력값 오류"),
+        (gone, [["시작일", "내일"]], "입력값 오류"),
+        (gone, [["기간", "2020년 1월 1일~2020년 1월 7일"]], "대상 없음"),
+        (None, [], "입력값 오류"),
+    ]
+    assert found[0]["path"] == "/accounts/roles"  # 원본도 그대로 준다
