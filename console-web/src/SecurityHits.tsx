@@ -5,6 +5,7 @@ import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { type Column, SortTable } from './SortTable'
+import { TeamButton } from './TeamPicker'
 
 /** RecentRequests.tsx가 이 파일을 쓰므로 거기서 가져오지 않고 적는다 */
 const REQUEST_PAGE = '감사/AI 사용 기록'
@@ -54,12 +55,12 @@ export function HitList({ section }: { section: string }) {
   const [rowCount, listRef] = useRowsThatFit()
   const search = JSON.stringify(filter)
   const loaded = useLoad(() => consoleApi.securityHits(filter), search)
-  const stats = useLoad(() => consoleApi.securityStats(start, end, source), `${start}|${end}|${source}`) // 고를 수 있는 종류와 부서
+  const stats = useLoad(() => consoleApi.securityStats(start, end, source), `${start}|${end}|${source}`) // 고를 수 있는 종류
   const { data } = loaded
   const word = query.trim().toLowerCase()
   const shown = data?.hits.filter((h) => [h.employee ?? '', h.user_id ?? '', h.service, h.tool ?? '', h.team, resultOf(h), kindsOf(h)].some((text) => text.toLowerCase().includes(word)))
   const change = (next: Partial<HitFilter>) => location.replace(hitsLink({ ...filter, ...next }, query))
-  const namesOf = (rows: { name: string }[] | undefined, picked: string) => [...new Set([...(rows ?? []).map(({ name }) => name), ...(picked ? [picked] : [])])]
+  const kinds = [...new Set([...(stats.data?.kinds ?? []).map(({ name }) => name), ...(kind ? [kind] : [])])]
   return (
     <section className="card">
       <h2 className="hidden-text">탐지 내역</h2>
@@ -75,7 +76,7 @@ export function HitList({ section }: { section: string }) {
         onPeriod={change}
         maxDays={MAX_DAYS}
       >
-        <Choice name="부서" value={team} options={namesOf(stats.data?.teams, team)} onPick={(next) => change({ team: next })} />
+        <TeamButton picked={team ? { name: team.split('\n')[0], names: team.split('\n') } : null} onPick={(next) => change({ team: next?.names.join('\n') ?? '' })} />
         <Choice name="구분" value={source && SOURCES[source]} options={[SOURCES.question, SOURCES.mcp]} onPick={(next) => change({ source: next === SOURCES.mcp ? 'mcp' : next ? 'question' : '' })} />
         <select aria-label="처리" value={result} onChange={(event) => change({ result: event.target.value as HitFilter['result'] })}>
           {Object.entries(RESULTS).map(([value, name]) => (
@@ -84,7 +85,7 @@ export function HitList({ section }: { section: string }) {
             </option>
           ))}
         </select>
-        <Choice name="종류" value={kind} options={namesOf(stats.data?.kinds, kind)} onPick={(next) => change({ kind: next })} />
+        <Choice name="종류" value={kind} options={kinds} onPick={(next) => change({ kind: next })} />
       </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}
       {data && data.total > data.hits.length && <p className="small muted">최근 {data.hits.length.toLocaleString('ko-KR')}건만 표시</p>}

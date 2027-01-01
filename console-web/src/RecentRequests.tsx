@@ -9,6 +9,7 @@ import { KEY_PAGE } from './KeyPage'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { firstHitsLink, HitList } from './SecurityHits'
 import { type Column, PagedTable, type Sort } from './SortTable'
+import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
 
@@ -277,14 +278,14 @@ const COLUMNS: (Column<RequestLog> & { sort: RequestSearch['sort'] })[] = [
   { name: '결과', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
   { name: '시각', sort: 'at', value: (r) => Date.parse(r.created_at), show: (r) => shortTime(r.created_at) },
 ]
-type ListState = { query: string; kind: string; place: string; period: { start: string; end: string }; sort: Sort; page: number }
+type ListState = { query: string; kind: string; place: PickedTeam | null; period: { start: string; end: string }; sort: Sort; page: number }
 const NEWEST: Sort = { name: '시각', isDown: true }
 /** 마지막으로 찾은 조건. 상세를 보고 돌아와도 그대로 보인다 */
-let lastSearch: ListState = { query: '', kind: '', place: '', period: { start: '', end: '' }, sort: NEWEST, page: 0 }
+let lastSearch: ListState = { query: '', kind: '', place: null, period: { start: '', end: '' }, sort: NEWEST, page: 0 }
 
 /** 남아 있는 모든 요청에서 찾는다. 건수가 많아서 거르고 정렬하고 쪽을 나누는 일을 서버가 한다 */
 function RequestListPage({ privacy }: { privacy?: Privacy }) {
-  const [state, setState] = useState<ListState>(privacy ? { query: '', kind: PRIVACY_KIND[privacy], place: '', period: { start: addDays(today(), -6), end: today() }, sort: NEWEST, page: 0 } : lastSearch)
+  const [state, setState] = useState<ListState>(privacy ? { query: '', kind: PRIVACY_KIND[privacy], place: null, period: { start: addDays(today(), -6), end: today() }, sort: NEWEST, page: 0 } : lastSearch)
   const [query, setQuery] = useState(state.query) // 적는 중인 글자. 잠깐 멈추면 찾는다
   const [rowCount, listRef] = useRowsThatFit()
   const { kind, place, period, sort, page } = state
@@ -297,7 +298,7 @@ function RequestListPage({ privacy }: { privacy?: Privacy }) {
     const timer = setTimeout(() => change({ query }), 300)
     return () => clearTimeout(timer)
   }, [query, state.query])
-  const search: RequestSearch = { query: state.query, kind, place, ...period, sort: COLUMNS.find(({ name }) => name === sort.name)!.sort, is_down: sort.isDown, limit: rowCount, offset: page * rowCount }
+  const search: RequestSearch = { query: state.query, kind, place: place?.names ?? [], ...period, sort: COLUMNS.find(({ name }) => name === sort.name)!.sort, is_down: sort.isDown, limit: rowCount, offset: page * rowCount }
   const loaded = useLoad(() => consoleApi.searchRequests(search), JSON.stringify(search))
   const [data, setData] = useState(loaded.data)
   // 다음 것을 읽는 동안 앞의 목록을 그대로 둬서 화면이 깜빡이지 않게 한다
@@ -311,7 +312,7 @@ function RequestListPage({ privacy }: { privacy?: Privacy }) {
     <section className="card">
       <h2 className="hidden-text">AI 사용 기록</h2>
       <RecordFilters name="AI 사용 기록" hint="직원, 서비스, 모델, 요청 ID" query={query} onQuery={setQuery} period={period} onPeriod={(next) => change({ period: next })}>
-        <Choice name="부서" value={place} options={data?.places ?? (place ? [place] : [])} onPick={(next) => change({ place: next })} />
+        <TeamButton picked={place} onPick={(next) => change({ place: next })} />
         <Choice name="결과" value={kind} options={KINDS} onPick={(next) => change({ kind: next })} />
       </RecordFilters>
       {(!data || loaded.error) && <Waiting {...loaded} />}

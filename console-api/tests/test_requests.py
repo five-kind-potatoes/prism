@@ -175,7 +175,6 @@ def test_모든_요청에서_결과와_날짜로_찾는다(many_logs):
     names, found = search()
     assert names == ["가림", "공급사 오류", "막음", "자정 뒤", "자정 앞"]
     assert found["total"] == 5
-    assert team in found["places"]
     picked = {
         "개인정보 마스킹": ["가림", "공급사 오류", "자정 뒤"],
         "개인정보 차단": ["막음"],
@@ -203,8 +202,10 @@ def test_모든_요청을_정렬해_한_쪽씩_준다(many_logs):
 
 
 def test_여러_낱말이_모두_들어_있는_요청을_찾는다(many_logs):
-    _, search = many_logs
+    team, search = many_logs
     assert search(query="챗봇 MODEL-b")[0] == ["자정 뒤"]
     assert search(query="챗봇 차단")[0] == ["막음"]
     assert search(query="100%_없음")[1]["total"] == 0
+    assert search(place=[team, "없는 부서"])[1]["total"] == 5
+    assert search(place=["없는 부서"])[1]["total"] == 0
     assert client.get("/requests/search", params={"query": "a\x00"}).status_code == 422
