@@ -34,11 +34,10 @@ def test_단어_점수():
 def test_점수를_돌려준다():
     with TestClient(create_app(Finds(), Scores())) as client:
         answer = client.post("/confidential", json={"text": "3분기 매출"})
-    assert answer.json() == {"score": 0.87}
+    assert answer.json() == {"score": 0.87, "fields": []}
 
 
-def test_기밀_모델이_없어도_이름은_찾는다(monkeypatch, tmp_path):
-    monkeypatch.setenv("CONFIDENTIAL_MODEL_DIR", str(tmp_path))
+def test_기밀_모델이_없어도_이름은_찾는다():
     with TestClient(create_app(Finds())) as client:
         assert client.post("/confidential", json={"text": "가"}).status_code == 503
         assert client.post("/find", json={"texts": ["가"]}).json() == {"found": [[]]}

@@ -1,5 +1,4 @@
 import hashlib
-import os
 import re
 from pathlib import Path
 from threading import Lock
@@ -22,15 +21,21 @@ EXACT_PLACE = re.compile(
 )
 
 
-def spans_of(offsets: list[tuple[int, int]], labels: list[int]) -> list[Span]:
-    """토큰마다 고른 답을 이어 이름과 주소의 자리로 바꾼다."""
+def spans_of(
+    offsets: list[tuple[int, int]],
+    labels: list[int],
+    names: list[str] = LABELS,
+    gap: int = 1,
+) -> list[Span]:
+    """토큰마다 고른 답을 이어 이름과 주소의 자리로 바꾼다. gap은 이어진 것으로 볼 빈칸의 수다."""
     spans: list[Span] = []
     for (start, end), label in zip(offsets, labels, strict=True):
         if start == end or label == 0:  # [CLS] 같은 특수 토큰은 길이가 0이다
             continue
-        begin, kind = LABELS[label].split("-")
-        if begin == "I" and spans and spans[-1][2] == kind and start - spans[-1][1] <= 1:
-            spans[-1] = (spans[-1][0], end, kind)
+        begin, kind = names[label].split("-")
+        last = spans[-1] if spans else None
+        if begin == "I" and last and last[2] == kind and start - last[1] <= gap:
+            spans[-1] = (last[0], end, kind)
         else:
             spans.append((start, end, kind))
     return spans
@@ -46,6 +51,15 @@ def join(spans: list[Span]) -> list[Span]:
             continue
         joined.append((start, end, kind))
     return joined
+
+
+def keep(text: str, spans: list[Span]) -> list[Span]:
+    """조각을 합치고, 지역 이름만 있는 주소를 뺀다."""
+    return [
+        s
+        for s in join(spans)
+        if s[2] == "name" or EXACT_PLACE.search(text[s[0] : s[1]])
+    ]
 
 
 class Finder:
@@ -79,20 +93,9 @@ class Finder:
                 },
             )[0]
             spans += spans_of(part.offsets, logits[0].argmax(-1).tolist())
-        found = [
-            s
-            for s in join(spans)
-            if s[2] == "name" or EXACT_PLACE.search(text[s[0] : s[1]])
-        ]
+        found = keep(text, spans)
         with self.lock:
             while len(self.cache) >= CACHED:
                 del self.cache[next(iter(self.cache))]
             self.cache[key] = found
         return found
-
-
-def load() -> Finder:
-    return Finder(
-        Path(os.environ.get("PII_MODEL_DIR", "/model")),
-        int(os.environ.get("PII_THREADS", "4")),
-    )

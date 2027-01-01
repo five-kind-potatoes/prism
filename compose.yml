@@ -136,6 +136,8 @@ services:
   # 담은 뒤에 꺼지면 검사하지 못한 질문이 나가지 않게 모든 질문을 막는다
   # 기밀 질문의 점수도 매긴다. 모델 파일(model.onnx, tokenizer.json, words.json)이 있는 폴더를 CONFIDENTIAL_MODEL_DIR에 적는다
   # 이 점수는 기록만 하므로 파일이 없거나 꺼져 있어도 질문을 막지 않는다
+  # 둘을 합친 모델은 PII_MODEL_DIR에 모두 둔다(model.onnx, tokenizer.json, words.json, labels.json, fields.json, chars.txt)
+  # fields.json이 있으면 합친 모델 하나만 메모리에 올리고 CONFIDENTIAL_MODEL_DIR은 보지 않는다
   pii-api:
     profiles: [pii]
     build: ./pii-api

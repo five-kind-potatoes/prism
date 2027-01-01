@@ -1,6 +1,5 @@
 import json
 import math
-import os
 from collections import Counter
 from pathlib import Path
 
@@ -60,11 +59,3 @@ class Scorer:
             },
         )[0]
         return (float(meaning[0]) + word_score(text, self.words)) / 2
-
-
-def load_scorer() -> Scorer | None:
-    """모델 파일을 두지 않은 서버에서는 None이다. 이름과 주소는 그대로 찾는다."""
-    folder = Path(os.environ.get("CONFIDENTIAL_MODEL_DIR", "/confidential"))
-    if not (folder / "model.onnx").exists():
-        return None
-    return Scorer(folder, int(os.environ.get("PII_THREADS", "4")))
