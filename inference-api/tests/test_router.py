@@ -2,7 +2,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from main import create_app
-from router.learned import LearnedRouter
+from router.learned import FEATURES, LearnedRouter
 from router.router import DifficultyRouter, RouteFeatures
 
 
@@ -97,21 +97,26 @@ def test_http_endpoints():
 
 
 def test_learned_judgement_is_reported_without_changing_alias():
-    # 첫 번째 축(쉬운 단어)이면 점수 1, 아니면 0
-    learned = LearnedRouter("test-v1", 0.5, 0.0, np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32))
+    # 쉬운 작업 단어가 있으면 점수가 1에 가깝고, 없으면 0에 가깝다
+    weights = np.zeros(len(FEATURES))
+    weights[FEATURES.index("쉬운 작업 단어")] = 20.0
+    learned = LearnedRouter(
+        "test-v1", 0.5, -10.0, np.zeros(len(FEATURES)), np.ones(len(FEATURES)), weights
+    )
     with TestClient(create_app(make_router(), learned)) as client:
-        easy = client.post("/route", json={"query": "회의 안내 메일 써줘"}).json()
+        easy = client.post("/route", json={"query": "회의 안내 메일 번역해줘"}).json()
         assert (easy["alias"], easy["learned_alias"], easy["learned_score"]) == ("prism-fast", "prism-fast", 1.0)
 
         # 현재 라우터는 도구가 있으면 항상 고성능이지만, 학습한 라우터의 판단은 따로 남는다
-        tools = client.post("/route", json={"query": "연차 신청해줘", "features": {"has_tools": True}}).json()
+        tools = client.post("/route", json={"query": "연차 규정 요약해줘", "features": {"has_tools": True}}).json()
         assert (tools["alias"], tools["reason"], tools["learned_alias"]) == ("prism-smart", "tool_use", "prism-fast")
 
         empty = client.post("/route", json={"query": " "}).json()
         assert (empty["alias"], empty["learned_alias"]) == ("prism-smart", None)
 
 
-def test_shipped_learned_model_matches_encoder_size():
+def test_shipped_learned_model_prefers_simple_requests():
     model = LearnedRouter.load()
-    assert model.weights.shape == (384,)
-    assert np.isfinite(model.score(np.zeros(384, dtype=np.float32)))
+    simple = model.score("이 문장 영어로 번역해줘")
+    hard = model.score("두 설계안을 비교 분석해서 표로 정리해줘. 반드시 5줄 이내로 써줘")
+    assert 0 <= hard < model.threshold < simple <= 1

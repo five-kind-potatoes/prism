@@ -3,7 +3,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from router.learned import MAX_CHARS, LearnedRouter
+from router.learned import LearnedRouter
 from router.router import DifficultyRouter, RouteFeatures
 
 
@@ -61,11 +61,9 @@ def route(body: RouteRequest, request: Request) -> RouteResponse:
         raise HTTPException(status_code=503, detail="라우터 모델이 아직 준비되지 않았습니다")
     started = time.perf_counter()
     learned_result: dict[str, object] = {}
-    vector = None
     model: LearnedRouter | None = request.app.state.learned
     if model is not None and body.query.strip():
-        vector = r.encoder.encode([body.query.strip()[:MAX_CHARS]])[0]
-        score = model.score(vector)
+        score = model.score(body.query)
         learned_result = {
             "learned_alias": r.fast_alias if score >= model.threshold else r.smart_alias,
             "learned_score": round(score, 4),
@@ -82,7 +80,6 @@ def route(body: RouteRequest, request: Request) -> RouteResponse:
             ref_chars=body.features.ref_chars,
             has_tools=body.features.has_tools,
         ),
-        vector,
     )
     return RouteResponse(
         alias=decision.alias,
