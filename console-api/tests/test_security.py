@@ -43,6 +43,7 @@ def employee():
             (no, f"info:service/{key}:%"),
         )
         conn.execute("DELETE FROM request_logs WHERE team_id = %s", (team,))
+        conn.execute("DELETE FROM mcp_call_logs WHERE team_id = %s", (team,))
         conn.execute("DELETE FROM login_failures WHERE login_id = %s", (no,))
         conn.execute("DELETE FROM login_accounts WHERE id = %s", (made["id"],))
         conn.execute("DELETE FROM api_keys WHERE id = %s", (key,))
@@ -97,6 +98,20 @@ def block(employee, count, user=..., days_ago=0):
                     days_ago,
                 ),
             )
+
+
+def block_mcp(employee, error):
+    no, _, team, key = employee
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO mcp_call_logs (id, team_id, api_key_id, user_id, server_name,
+                tool_name, status, error_code, personal_info, created_at)
+            VALUES (%s, %s, %s, %s, 'github', 'get_issue', 'blocked_guardrail', %s,
+                '{"카드번호": 1}', clock_timestamp())
+            """,
+            (uuid.uuid4(), team, key, no, error),
+        )
 
 
 def tasks(word):
@@ -306,6 +321,20 @@ def test_최근_7일에_막은_요청을_센다(employee):
     block(employee, 1, days_ago=8)
     after = root.get("/security").json()["week"]
     assert after == before | {"blocked": before["blocked"] + 2}
+
+
+def test_MCP에서_막힌_것도_처리할_일로_센다(employee):
+    before = root.get("/security").json()["week"]
+    block(employee, 2)
+    block_mcp(employee, "privacy_check_unavailable")
+    assert tasks(employee[0]) == []
+    block_mcp(employee, "output_personal_info_blocked")
+    (task,) = tasks(employee[0])
+    assert task["count"] == 3
+    assert task["hits"][0]["task_name"] == "MCP github · get_issue 결과"
+    after = root.get("/security").json()["week"]
+    assert after["blocked"] == before["blocked"] + 2
+    assert after["mcp_blocked"] == before["mcp_blocked"] + 1
 
 
 def test_보안_관리자는_전체_관리자의_계정을_중지할_수_없다(employee):

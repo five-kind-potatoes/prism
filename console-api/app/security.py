@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.accounts import KOREA, AccountChange, change_account
 from app.auth import CAN_LOG_IN, require_admin
 from app.db import connect
+from app.guard_logs import GUARD_LOGS
 from app.guardrails import BUILT_IN_NAMES, text
 from app.login import MAX_FAILURES
 
@@ -50,10 +51,10 @@ CHOICES: dict[str, set[str]] = {
 
 
 class Hit(BaseModel):
-    """막은 요청 하나. 질문 원문은 저장하지 않으므로 없다."""
+    """막은 질문이나 MCP 호출 하나. 원문은 저장하지 않으므로 없다."""
 
     at: datetime
-    task_name: str | None
+    task_name: str | None  # MCP면 부른 도구
     service: str
     kinds: dict[str, int]
 
@@ -83,8 +84,10 @@ class GuardrailState(BaseModel):
 class Week(BaseModel):
     """최근 7일(한국 시각, 오늘 포함)의 요청. 세는 방법은 stats.py와 같다."""
 
-    blocked: int  # 개인정보 때문에 막은 요청
-    masked: int  # 개인정보를 가리고 보낸 요청
+    blocked: int  # 개인정보 때문에 막은 질문
+    masked: int  # 개인정보를 가리고 보낸 질문
+    mcp_blocked: int  # 같은 까닭으로 막은 MCP 호출
+    mcp_masked: int
 
 
 class Overview(BaseModel):
@@ -153,15 +156,17 @@ def info_tasks(cur, where: dict) -> list[Task]:
     cur.execute(
         f"""
         WITH {SEEN}, blocked AS (
-            SELECT r.created_at, r.task_name, r.personal_info, k.name AS service,
+            SELECT r.created_at, r.personal_info,
+                   COALESCE('MCP ' || r.tool, r.task_name) AS task_name,
+                   k.name AS service,
                    t.name AS team, lower(NULLIF(r.user_id, '')) AS person,
                    'info:' || COALESCE(lower(NULLIF(r.user_id, '')),
                                        'service/' || r.api_key_id)
                    || ':' || (r.created_at AT TIME ZONE 'Asia/Seoul')::date AS task_id
-            FROM request_logs r
+            FROM {GUARD_LOGS} r
             JOIN teams t ON t.id = r.team_id
             JOIN api_keys k ON k.id = r.api_key_id
-            WHERE r.error_code = 'personal_info_blocked'
+            WHERE r.is_blocked
               AND r.created_at > now() - make_interval(days => %(days)s)
         ), month AS (
             SELECT person, count(*) AS month_count FROM blocked GROUP BY person
@@ -409,15 +414,18 @@ def read_overview() -> Overview:
             """
         )
         guardrails = [GuardrailState(**row) for row in cur.fetchall()]
-        # 보안 관리자는 통계를 볼 수 없어 여기서 함께 보낸다
+        # 보안총괄에는 합계만 보인다. 자세한 것은 security_stats.py에 있다
         cur.execute(
-            """
-            SELECT count(*) FILTER (WHERE error_code = 'personal_info_blocked')
+            f"""
+            SELECT count(*) FILTER (WHERE is_blocked AND source = 'question')
                        AS blocked,
-                   count(*) FILTER (WHERE personal_info IS NOT NULL
-                       AND error_code IS DISTINCT FROM 'personal_info_blocked')
-                       AS masked
-            FROM request_logs
+                   count(*) FILTER (WHERE is_masked AND source = 'question')
+                       AS masked,
+                   count(*) FILTER (WHERE is_blocked AND source = 'mcp')
+                       AS mcp_blocked,
+                   count(*) FILTER (WHERE is_masked AND source = 'mcp')
+                       AS mcp_masked
+            FROM {GUARD_LOGS} logs
             WHERE created_at >= ((now() AT TIME ZONE 'Asia/Seoul')::date - 6)::timestamp
                 AT TIME ZONE 'Asia/Seoul'
             """
