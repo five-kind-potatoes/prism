@@ -1417,3 +1417,17 @@ button.rail-group:focus-visible { outline-offset: -2px; }
   .path-box { height: 160px; }
   .path-table :is(th, td) { padding-inline: 8px; }
 }
+.date-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.date-range input { width: 152px; height: 36px; }
+.sort-table thead button { height: 28px; margin: -8px; padding: 0 8px; gap: 4px; border: 0; background: none; color: inherit; white-space: nowrap; }
+.sort-table thead :is(button:hover, [aria-sort] button) { color: var(--text); }
+.sort-table .pickable button.link .small { margin-left: 6px; font-weight: 400; }
+.sort-table .pickable { cursor: pointer; }
+.sort-table .pickable:hover { background: var(--ground); }
+.sort-table .pickable button.link { color: inherit; font-weight: inherit; text-align: left; }
+@media (max-width: 760px) {
+  .sort-table thead { display: block; }
+  .sort-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .sort-table thead th { padding: 0; }
+  .sort-table thead button { margin: 0 -8px; }
+}
