@@ -144,7 +144,9 @@ def decide(browser, request, kind="approve", **body):
 
 
 def review(browser, request, kind="approve", **body):
-    """보안 관리자가 처리한다"""
+    """보안 관리자가 처리한다. 보낼 곳을 적지 않으면 외부 AI로 승인한다"""
+    if kind == "approve":
+        body = {"sends_to": "external", **body}
     return browser.post(f"{ALL}/{request['id']}/{kind}", json=body or None)
 
 
@@ -547,3 +549,69 @@ def test_동시에_승인하거나_신청해도_한_번만_된다(world):
     request = last(mine)
     assert times(lambda: decide(boss, request)) == [200, 409, 409, 409]
     assert times(lambda: review(root, request)) == [200, 409, 409, 409]
+
+
+@pytest.fixture
+def internal_ai():
+    """사내 AI를 등록하고, 끄는 함수를 돌려준다"""
+    with connect() as conn:
+        model = conn.execute(
+            "INSERT INTO models (provider, name, input_price, cached_price,"
+            " cache_write_price, output_price) VALUES ('local', %s, 0, 0, 0, 0)"
+            " RETURNING id",
+            (f"test-{uuid.uuid4().hex}",),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO model_aliases (alias, model_id) VALUES ('prism-local', %s)",
+            (model,),
+        )
+
+    def turn_off():
+        with connect() as conn:
+            conn.execute("UPDATE models SET is_enabled = false WHERE id = %s", (model,))
+
+    yield turn_off
+    with connect() as conn:
+        conn.execute("DELETE FROM model_aliases WHERE model_id = %s", (model,))
+        conn.execute("DELETE FROM models WHERE id = %s", (model,))
+
+
+def reviewing(world):
+    """관리자 승인을 기다리는 신청 한 건"""
+    boss = hire("박결재")
+    request = ask(hire(), [boss], world["가림"]).json()
+    return decide(boss, request).json()
+
+
+def test_관리자가_보낼_곳을_고른다(world, internal_ai):
+    inside, outside = reviewing(world), reviewing(world)
+    assert inside["has_internal_ai"] and inside["sends_to"] is None
+    done = review(root, inside, sends_to="internal")
+    assert done.json()["sends_to"] == "internal", done.text
+    assert done.json()["through"] == inside["end_on"]  # 신청한 기간 그대로
+    done = review(root, outside, sends_to="external", **period(0, 1))
+    assert done.json()["sends_to"] == "external", done.text
+    assert done.json()["through"] == period(0, 1)["end_on"]
+
+
+def test_사내_AI가_없으면_외부로만_승인한다(world, internal_ai):
+    request = reviewing(world)
+    internal_ai()  # 승인 창을 연 뒤에 사내 AI를 끈 경우
+    refused = review(root, request, sends_to="internal")
+    assert refused.status_code == 409 and "사내 AI" in refused.text
+    [found] = [r for r in root.get(ALL).json() if r["id"] == request["id"]]
+    assert found["state"] == "review" and not found["has_internal_ai"]
+    assert review(root, request, sends_to="external").status_code == 200
+
+
+def test_보낼_곳을_적지_않으면_승인하지_않는다(world):
+    request = reviewing(world)
+    path = f"{ALL}/{request['id']}/approve"
+    start = period(0, 1)["start_on"]
+    assert root.post(path).status_code == 422
+    for body in (
+        {},
+        {"sends_to": "nowhere"},
+        {"sends_to": "external", "start_on": start},
+    ):
+        assert root.post(path, json=body).status_code == 422

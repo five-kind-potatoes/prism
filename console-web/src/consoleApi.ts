@@ -257,6 +257,8 @@ export type RequestLog = {
   model_alias: string
   /** 라우터를 거친 요청이 처음 부른 별칭(prism-auto). 거치지 않았으면 없다 */
   requested_alias: string | null
+  /** 이 질문을 통과시킨 보안 예외 신청의 번호 */
+  exception_ids: number[] | null
   /** 라우터가 model_alias를 고른 이유 */
   route_reason: string | null
   provider: string | null
@@ -383,28 +385,46 @@ export type BudgetRequest = MyBudgetRequest & {
 /** 본인이 낸 신청 */
 export type MyBudgetRequest = {
   id: number
+  /** 지금 한도에 더할 금액. 한도가 없던 직원이면 새 한도 */
   amount_usd: string
+  /** 제목 없이 낸 신청이면 null */
+  title: string | null
   reason: string
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
+  /** 기다리는 것은 결재 중(pending)과 결재가 끝나 예산 담당자를 기다리는 것(review)으로 나뉜다 */
+  state: 'pending' | 'review' | 'approved' | 'rejected' | 'canceled'
+  /** 결재경로 없이 낸 옛 신청이면 비어 있다 */
+  steps: ApprovalStep[]
+  /** 1인 결재. 신청한 직원이 혼자 결재까지 했다 */
+  is_solo: boolean
   approved_usd: string | null
   /** 승인해서 바뀐 한도 */
   limit_usd: string | null
   /** 반려한 이유 */
   comment: string | null
+  /** 승인하거나 반려한 예산 담당자. 결재자가 반려했으면 null */
   decided_by: string | null
   created_at: string
   closed_at: string | null
 }
+/** 내가 결재할 신청에서 내가 맡은 단계. is_final이면 승인할 때 마지막 담당자에게 넘어간다 */
+export type MyPart = { is_my_turn: boolean; is_final: boolean; my_kind: PathKind; my_at: string | null }
+/** 내가 결재할 예산 신청. 신청한 직원의 지금 한도와 사용액은 내 차례일 때만 있다. 그사이 계정이 중지됐으면 used_usd가 null이다 */
+export type ReceivedBudget = BudgetRequest & MyPart & { now_limit_usd: string | null; used_usd: string | null }
 /** 보안 예외를 신청할 때 한꺼번에 고르는 가드레일. refused는 신청할 수 없어 들어가지 않는 대상의 이름 */
 export type ExceptionRail = { id: number; name: string; item_ids: number[]; refused: string[] }
 export type PathKind = '검토' | '협조' | '결재' | '전결' | '대결' | '전대결' | '공석'
 export type Absence = '연가' | '출장' | '교육'
+/** 신청할 때 보내는 결재경로 */
+export type PathBody = { account_id: number; kind: PathKind; absence: Absence | null }[]
 /** 저장해 둔 결재경로(보고경로그룹). missing은 계정이 중지돼 빠진 사람의 이름 */
 export type ApprovalGroup = { id: number; name: string; created_at: string; steps: (Approver & { kind: PathKind; absence: Absence | null })[]; missing: string[] }
 export type ApproverTeam = { id: number; name: string; parent_id: number | null }
 export type Approver = { id: number; name: string; team: string | null; position: string | null }
 /** 결재 한 단계. waiting은 앞사람을 기다리는 것, absent는 자리에 없어 건너뛰는 사람 */
 export type ApprovalStep = Omit<Approver, 'id'> & { kind: PathKind; absence: Absence | null; status: 'waiting' | 'pending' | 'approved' | 'rejected' | 'absent'; at: string | null }
+/** 보안 예외로 통과한 질문을 보낼 곳. 사내 AI 또는 외부 AI */
+export type SendsTo = 'internal' | 'external'
 /** 다른 사람이 보는 보안 예외 신청 */
 export type SecurityException = MySecurityException & {
   employee_no: string
@@ -414,9 +434,10 @@ export type SecurityException = MySecurityException & {
   is_requestable: boolean
   /** 승인하기 전에 종료일이 지났다 */
   is_expired: boolean
+  /** 회사에 사내 AI가 등록되어 있다. 없으면 사내 AI로 보내게 승인할 수 없다 */
+  has_internal_ai: boolean
 }
-/** 내가 결재할 신청. is_final이면 승인할 때 보안 관리자에게 넘어간다 */
-export type ReceivedException = SecurityException & { is_my_turn: boolean; is_final: boolean; my_kind: PathKind; my_at: string | null }
+export type ReceivedException = SecurityException & MyPart
 /** 직원이 검사 대상을 며칠만 풀어 달라고 낸 신청 */
 export type MySecurityException = {
   id: number
@@ -434,6 +455,8 @@ export type MySecurityException = {
   /** 허용하는 첫날과 마지막 날 */
   since: string | null
   through: string | null
+  /** 보안 관리자가 승인하면서 고른 곳. 승인 전에는 null */
+  sends_to: SendsTo | null
   steps: ApprovalStep[]
   /** 1인 결재. 신청한 직원이 혼자 결재까지 했다 */
   is_solo: boolean
@@ -638,13 +661,16 @@ export const consoleApi = {
   approveTool: (challenge: string, deviceName: string) => call<{ code: string }>('POST', '/auth/tools/approve', { challenge, device_name: deviceName }),
   /** 소속 팀이 없으면 null */
   myUsage: () => call<MyUsage | null>('GET', '/auth/me/usage?app=console'),
-  myBudgetRequests: () => call<MyBudgetRequest[]>('GET', '/auth/me/budget-requests?app=console'),
-  sendBudgetRequest: (amount: string, reason: string) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', { amount_usd: amount, reason }),
+  myBudgetRequests: (limit = 5) => call<MyBudgetRequest[]>('GET', `/auth/me/budget-requests?app=console&limit=${limit}`),
+  sendBudgetRequest: (body: { amount_usd: string; path: PathBody; title: string; reason: string }) => call<MyBudgetRequest>('POST', '/auth/me/budget-requests?app=console', body),
+  receivedBudgets: () => call<ReceivedBudget[]>('GET', '/auth/me/budget-requests/received?app=console'),
+  approveReceivedBudget: (id: number) => call<ReceivedBudget>('POST', `/auth/me/budget-requests/received/${id}/approve?app=console`),
+  rejectReceivedBudget: (id: number, comment: string) => call<ReceivedBudget>('POST', `/auth/me/budget-requests/received/${id}/reject?app=console`, { comment }),
   mySecurityExceptions: () => call<{ items: { id: number; name: string }[]; guardrails: ExceptionRail[]; me: Approver; suggested: Approver | null; requests: MySecurityException[] }>('GET', '/auth/me/security-exceptions?app=console'),
-  sendSecurityException: (body: { item_ids: number[]; path: { account_id: number; kind: PathKind; absence: Absence | null }[]; start_on: string; end_on: string; title: string; reason: string }) =>
+  sendSecurityException: (body: { item_ids: number[]; path: PathBody; start_on: string; end_on: string; title: string; reason: string }) =>
     call<MySecurityException>('POST', '/auth/me/security-exceptions?app=console', body),
   approvalGroups: () => call<ApprovalGroup[]>('GET', '/auth/me/security-exceptions/groups?app=console'),
-  saveApprovalGroup: (name: string, path: { account_id: number; kind: PathKind; absence: Absence | null }[]) => call<null>('POST', '/auth/me/security-exceptions/groups?app=console', { name, path }),
+  saveApprovalGroup: (name: string, path: PathBody) => call<null>('POST', '/auth/me/security-exceptions/groups?app=console', { name, path }),
   deleteApprovalGroup: (id: number) => call<void>('DELETE', `/auth/me/security-exceptions/groups/${id}?app=console`),
   approverTeams: () => call<ApproverTeam[]>('GET', '/auth/me/security-exceptions/teams?app=console'),
   /** 조직 번호나 찾을 글자 */
@@ -703,8 +729,8 @@ export const consoleApi = {
   reopenSecurityReview: (id: number) => call<SecurityReview>('POST', `/security/reviews/${id}/reopen`),
   securityExceptions: (status: SecurityException['status']) => call<SecurityException[]>('GET', `/security-exceptions?status=${status}`),
   /** 결재가 끝난 신청을 보안 관리자가 처리한다. 기간을 보내지 않으면 신청한 기간 그대로 허용한다 */
-  approveSecurityException: (id: number, period?: { start: string; end: string }) =>
-    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, period && { start_on: period.start, end_on: period.end }),
+  approveSecurityException: (id: number, sendsTo: SendsTo, period?: { start: string; end: string }) =>
+    call<SecurityException>('POST', `/security-exceptions/${id}/approve`, { sends_to: sendsTo, ...(period && { start_on: period.start, end_on: period.end }) }),
   rejectSecurityException: (id: number, comment: string) => call<SecurityException>('POST', `/security-exceptions/${id}/reject`, { comment }),
   stopSecurityException: (id: number) => call<SecurityException>('POST', `/security-exceptions/${id}/stop`),
   adminActions: () => readAll<AdminAction>('/admin-actions'),
@@ -742,9 +768,9 @@ export const consoleApi = {
   securityStats: (start: string, end: string, source: GuardSource) => call<SecurityStats>('GET', `/stats/security?start=${start}&end=${end}${source && `&source=${source}`}`),
   /** 최근 것부터 300건까지 온다. total은 전체 건수다 */
   securityHits: (filter: HitFilter) => call<{ total: number; hits: GuardHit[] }>('GET', `/stats/security/requests?${new URLSearchParams(Object.entries(filter).flatMap(([name, value]) => (value ? value.split('\n').map((one) => [name, one]) : [])))}`),
-  budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}`),
+  budgetRequests: (status: BudgetRequest['status']) => call<BudgetRequest[]>('GET', `/budget-requests?status=${status}&limit=500`),
   /** seenLimit은 화면에서 본 지금 한도다. 그사이 바뀌었으면 서버가 거부한다 */
-  approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
+  approveBudgetRequest: ({ team_id, id }: BudgetRequest, amount: string, seenLimit: string | null) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/approve`, { approved_usd: amount, seen_limit_usd: seenLimit }),
   rejectBudgetRequest: ({ team_id, id }: BudgetRequest, comment: string) => call<BudgetRequest>('POST', `/teams/${team_id}/budget-requests/${id}/reject`, { comment }),
   budgetAlerts: () => call<BudgetAlert[]>('GET', '/budget-alerts'),
 

@@ -260,7 +260,13 @@ def test_역할이_없어도_콘솔에서_사용량을_보고_한도를_신청�
         [service] = usage["services"]
         assert (service["name"], float(service["used_usd"])) == ("Codex", 2)
         path = "/auth/me/budget-requests?app=console"
-        body = {"amount_usd": "5", "reason": "시험"}
+        path_steps = [{"account_id": id_, "kind": "결재"}]
+        body = {
+            "amount_usd": "5",
+            "title": "시험",
+            "reason": "시험",
+            "path": path_steps,
+        }
         assert browser.post(path, json=body).status_code == 201
         assert [row["status"] for row in browser.get(path).json()] == ["pending"]
     finally:

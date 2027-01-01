@@ -78,7 +78,7 @@ func main() {
 		listAliasInfos:  listAliasInfosInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
-		check:           checkWith(rules, ask, score),
+		check:           checkWith(rules, findExceptionsInDB(db), ask, score),
 		pickAlias:       withSettings(newHTTPRouterFromEnv(), loadRouterSettingsInDB(db), defaultFastAlias, defaultSmartAlias),
 		limits:          limits,
 		budget:          budget,

@@ -226,6 +226,14 @@ export function mapGatewayError(
         title: "한도 확인 서비스가 일시적으로 응답하지 않습니다",
         guidance: "Redis 장애가 길어져 임시 한도가 종료되었습니다. 잠시 후 다시 시도해 주세요.",
       };
+    case "internal_ai_unavailable":
+      return {
+        status,
+        code: safeCode,
+        message,
+        title: "지금은 사내 AI를 쓸 수 없습니다",
+        guidance: "사내 AI로만 보내도록 승인된 정보가 있어 외부 AI로 보내지 않았습니다. 잠시 후 다시 시도하거나 관리자에게 문의하세요.",
+      };
     case "provider_not_configured":
       return {
         status,

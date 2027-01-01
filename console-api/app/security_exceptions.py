@@ -4,12 +4,13 @@
 혼자 결재까지 하는 1인 결재도 된다. 결재자는 콘솔 역할이 없어도 전자결재에서 처리한다.
 결재가 모두 끝나면 보안 관리자가 승인해야 허용된다. 보안 관리자는 모든 신청을 보고,
 적용 중인 예외를 일찍 끝낼 수 있다.
-지금은 신청과 승인을 저장하기만 한다. 게이트웨이의 검사에는 아직 적용되지 않는다.
+보안 관리자는 승인하면서, 승인한 정보가 든 질문을 사내 AI와 외부 AI 중 어디로 보낼지 고른다.
+게이트웨이(gateway-api/exceptions.go)가 질문마다 승인된 예외를 읽어 적용한다.
 마지막 날이 지나면 예외는 저절로 끝난다.
 """
 
 from datetime import date, datetime, timedelta
-from typing import Annotated, Literal, Self, get_args
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from psycopg import Connection, errors
@@ -24,18 +25,25 @@ from pydantic import (
 )
 
 from app import gateway
+from app.approval_path import (
+    Absence,
+    ApprovalPath,
+    Kind,
+    MyPart,
+    RowId,
+    Step,
+    StepTable,
+    Title,
+    check_path,
+    check_turn,
+    is_solo,
+    my_part,
+)
 from app.auth import CAN_LOG_IN, require_admin
 from app.budget_requests import MyAccount, Status, Text
 from app.db import connect
 from app.guardrails import NEED_PII
 from app.security import SERIOUS_CHECKS
-
-Title = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"
-    ),
-]
 
 # 직원이 쓰는 주소. 로그인한 본인의 것만 다룬다
 my_router = APIRouter(prefix="/auth/me/security-exceptions", tags=["보안 예외 신청"])
@@ -51,18 +59,8 @@ NEVER_CATEGORY = ["고유식별정보", "인증정보"]
 
 MAX_DAYS = 30
 
-# 결재경로의 구분. 맨 앞의 기안은 신청한 직원이라 저장하지 않는다
-PassKind = Literal["검토", "협조"]  # 확인하고 다음 사람에게 넘긴다
-FinalKind = Literal[
-    "결재", "전결", "대결", "전대결"
-]  # 결재를 끝내고 보안 관리자에게 넘긴다
-ABSENT = "공석"  # 자리에 없는 사람. 차례를 건너뛴다
-Absence = Literal["연가", "출장", "교육"]
-Kind = PassKind | FinalKind | Literal["공석"]
-FINAL = get_args(FinalKind)
-
 ExceptionId = Annotated[int, Path(ge=1, lt=2**63)]
-RowId = Annotated[int, Field(ge=1, lt=2**63)]
+STEPS = StepTable("security_exception_steps", "exception_id", "e")
 
 
 class Period(BaseModel):
@@ -78,22 +76,23 @@ class Period(BaseModel):
         return self
 
 
-class PathStep(BaseModel):
+SendsTo = Literal["internal", "external"]  # 사내 AI, 외부 AI
+
+
+class Approval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    account_id: RowId
-    kind: Kind
-    absence: Absence | None = None  # 공석인 까닭
+    sends_to: SendsTo
+    start_on: date | None = None  # 비우면 신청한 기간 그대로
+    end_on: date | None = None
 
     @model_validator(mode="after")
-    def check_absence(self) -> Self:
-        if (self.kind == ABSENT) != (self.absence is not None):
-            raise ValueError("공석이면 연가, 출장, 교육 중에서 고릅니다")
+    def check_period(self) -> Self:
+        if (self.start_on is None) != (self.end_on is None):
+            raise ValueError("시작일과 종료일을 함께 보내야 합니다")
+        if self.start_on and self.end_on < self.start_on:
+            raise ValueError("종료일이 시작일보다 빠릅니다")
         return self
-
-
-# 결재 순서대로
-ApprovalPath = Annotated[list[PathStep], Field(min_length=1, max_length=20)]
 
 
 class NewException(Period):
@@ -154,20 +153,6 @@ class Team(BaseModel):
     parent_id: int | None  # 위 조직
 
 
-class Step(BaseModel):
-    """결재 한 단계. 신청한 사람과 처리하는 사람이 같은 내용을 본다."""
-
-    name: str
-    kind: Kind
-    absence: Absence | None
-    team: str | None  # 지금의 소속과 직위
-    position: str | None
-    # pending은 지금 차례, waiting은 앞사람을 기다리거나 앞에서 끝나 처리하지 않은 것
-    # absent는 자리에 없어 건너뛰는 사람
-    status: Literal["waiting", "pending", "approved", "rejected", "absent"]
-    at: datetime | None
-
-
 class MyException(BaseModel):
     id: int
     items: list[Item]
@@ -182,6 +167,7 @@ class MyException(BaseModel):
     ]
     since: date | None  # 허용하는 첫날과 마지막 날
     through: date | None
+    sends_to: SendsTo | None  # 승인하면서 고른 보낼 곳. 승인 전이면 비어 있다
     steps: list[Step]
     is_solo: bool  # 1인 결재. 신청한 직원이 혼자 결재까지 했다
     comment: str | None  # 반려한 이유
@@ -202,13 +188,11 @@ class SecurityException(MyException):
     team: str | None
     is_requestable: bool  # 그사이 대상을 지웠거나 위험한 대상으로 바꿨으면 거짓이다
     is_expired: bool  # 승인하기 전에 종료일이 지났다
+    has_internal_ai: bool  # 사내 AI가 등록되어 있어 보낼 곳으로 고를 수 있다
 
 
-class Received(SecurityException):
-    is_my_turn: bool
-    is_final: bool  # 마지막 결재자. 승인하면 보안 관리자에게 넘어간다
-    my_kind: Kind  # 결재경로에서 내 구분
-    my_at: datetime | None  # 내가 처리한 때
+class Received(SecurityException, MyPart):
+    """내가 결재하는 신청"""
 
 
 class Rail(BaseModel):
@@ -237,39 +221,35 @@ LIVE = SQL(
                  WHERE exception_id = e.id AND item_id IS NOT NULL))
     """
 ).format(TODAY)
+# 게이트웨이가 사내 AI를 찾는 별칭(gateway-api/exceptions.go의 internalAlias)과 같아야 한다
+HAS_INTERNAL_AI = SQL(
+    """
+    EXISTS (SELECT 1 FROM model_aliases alias JOIN models m ON m.id = alias.model_id
+            WHERE alias.alias = 'prism-local' AND m.provider = 'local' AND m.is_enabled)
+    """
+)
 COLUMNS = SQL(
     """
-    e.id, e.start_on, e.end_on, e.title, e.reason, e.status, e.since, e.through, e.comment,
+    e.id, e.start_on, e.end_on, e.title, e.reason, e.status, e.since, e.through, e.sends_to, e.comment,
     e.decided_by, e.created_at, e.closed_at, e.stopped_at, e.stopped_by,
-    e.end_on < {today} AS is_expired,
-    CASE WHEN e.status = 'pending' AND NOT EXISTS (
-             SELECT 1 FROM security_exception_steps
-             WHERE exception_id = e.id AND status IS NULL AND kind <> {absent})
-         THEN 'review'
+    e.end_on < {today} AS is_expired, {has_internal_ai} AS has_internal_ai,
+    CASE WHEN {is_reviewing} THEN 'review'
          WHEN e.status <> 'approved' THEN e.status
          WHEN NOT {live} THEN 'ended'
          WHEN e.since > {today} THEN 'scheduled' ELSE 'active' END AS state,
     (SELECT json_agg(json_build_object('id', item_id, 'name', item) ORDER BY item)
      FROM security_exception_items WHERE exception_id = e.id) AS items,
-    (SELECT json_agg(json_build_object(
-                'account_id', s.account_id, 'name', s.name, 'kind', s.kind,
-                'absence', s.absence, 'at', s.decided_at,
-                'team', t.name, 'position', p.name,
-                'status', CASE WHEN s.kind = {absent} THEN 'absent'
-                    WHEN s.status IS NOT NULL THEN s.status
-                    WHEN e.status = 'pending' AND s.position = (
-                        SELECT min(position) FROM security_exception_steps
-                        WHERE exception_id = e.id AND status IS NULL
-                          AND kind <> {absent})
-                    THEN 'pending' ELSE 'waiting' END) ORDER BY s.position)
-     FROM security_exception_steps s
-     LEFT JOIN login_accounts b ON b.id = s.account_id
-     LEFT JOIN teams t ON t.id = b.team_id LEFT JOIN positions p ON p.id = b.position_id
-     WHERE s.exception_id = e.id) AS steps,
+    {steps} AS steps,
     a.id AS account_id, a.employee_no, a.name,
     (SELECT name FROM teams WHERE id = a.team_id) AS team
     """
-).format(today=TODAY, live=LIVE, absent=ABSENT)
+).format(
+    today=TODAY,
+    live=LIVE,
+    has_internal_ai=HAS_INTERNAL_AI,
+    is_reviewing=STEPS.is_reviewing,
+    steps=STEPS.as_json,
+)
 APPROVER = SQL(
     """
     SELECT m.id, m.name, t.name AS team, p.name AS position
@@ -320,11 +300,6 @@ def rails_of(conn: Connection, allowed: dict[int, str]) -> list[Rail]:
     return list(rails.values())
 
 
-def is_solo(steps: list[dict], account_id: int) -> bool:
-    working = [step["account_id"] for step in steps if step["kind"] != ABSENT]
-    return working == [account_id]
-
-
 def read(conn: Connection, rest: SQL, values: dict) -> list[dict]:
     """rest는 WHERE부터 적는다."""
     allowed = requestable(conn)
@@ -339,8 +314,7 @@ def read(conn: Connection, rest: SQL, values: dict) -> list[dict]:
         return [
             {
                 **row,
-                "steps": row["steps"] or [],
-                "is_solo": is_solo(row["steps"] or [], row["account_id"]),
+                "is_solo": is_solo(row["steps"], row["account_id"]),
                 "is_requestable": all(i["id"] in allowed for i in row["items"]),
             }
             for row in cur
@@ -427,20 +401,6 @@ def list_mine(account_id: MyAccount) -> MyExceptions:
         )
 
 
-def check_path(path: list[PathStep], account_id: int) -> None:
-    people = [step.account_id for step in path]
-    if any(step.account_id == account_id and step.kind not in FINAL for step in path):
-        raise HTTPException(422, "본인은 최종 결재하는 사람으로만 넣을 수 있습니다")
-    if len(set(people)) < len(people):
-        raise HTTPException(422, "같은 사람을 두 번 넣을 수 없습니다")
-    working = [step.kind for step in path if step.kind != ABSENT]
-    if sum(kind in FINAL for kind in working) != 1:
-        names = ", ".join(FINAL)
-        raise HTTPException(422, f"최종 결재할 사람({names})을 한 명 넣어 주세요")
-    if working[-1] not in FINAL:
-        raise HTTPException(422, "최종 결재할 사람 뒤에는 검토나 협조를 둘 수 없습니다")
-
-
 @my_router.post("", status_code=201, summary="보안 예외 신청")
 def create(body: NewException, account_id: MyAccount) -> MyException:
     """기다리는 신청이나 끝나지 않은 예외에 같은 대상이 있으면 받지 않는다.
@@ -474,18 +434,6 @@ def create(body: NewException, account_id: MyAccount) -> MyException:
         if used:
             names = ", ".join(sorted(chosen[item] for (item,) in used))
             raise HTTPException(409, f"이미 신청했거나 허용된 검사 대상입니다: {names}")
-        path = [step.account_id for step in body.path]
-        check_path(body.path, account_id)
-        people = dict(
-            conn.execute(
-                SQL(
-                    "SELECT id, name FROM login_accounts WHERE id = ANY(%s) AND {}"
-                ).format(CAN_LOG_IN),
-                (path,),
-            ).fetchall()
-        )
-        if len(people) < len(path):
-            raise HTTPException(409, "결재할 수 없는 직원이 있습니다")
         number = conn.execute(
             "INSERT INTO security_exceptions (account_id, start_on, end_on, title, reason)"
             " VALUES (%s, %s, %s, %s, %s) RETURNING id",
@@ -496,26 +444,8 @@ def create(body: NewException, account_id: MyAccount) -> MyException:
                 "INSERT INTO security_exception_items VALUES (%s, %s, %s)",
                 [(number, item, name) for item, name in chosen.items()],
             )
-            cur.executemany(
-                "INSERT INTO security_exception_steps"
-                " (exception_id, position, account_id, name, kind, absence)"
-                " VALUES (%s, %s, %s, %s, %s, %s)",
-                [
-                    (
-                        number,
-                        n,
-                        step.account_id,
-                        people[step.account_id],
-                        step.kind,
-                        step.absence,
-                    )
-                    for n, step in enumerate(body.path, 1)
-                ],
-            )
+        STEPS.save(conn, number, body.path, account_id)
         [row] = read(conn, SQL("WHERE e.id = %(id)s"), {"id": number})
-        if row["is_solo"]:
-            finish_step(conn, number, account_id, "approved")
-            [row] = read(conn, SQL("WHERE e.id = %(id)s"), {"id": number})
         return MyException(**row)
 
 
@@ -596,37 +526,14 @@ def delete_group(
 
 
 def received(row: dict, account_id: int) -> Received:
-    mine = next(s for s in row["steps"] if s["account_id"] == account_id)
-    return Received(
-        **row,
-        is_my_turn=mine["status"] == "pending",
-        is_final=mine["kind"] in FINAL,
-        my_kind=mine["kind"],
-        my_at=mine["at"],
-    )
+    return Received(**row, **my_part(row["steps"], account_id))
 
 
 @my_router.get("/received", summary="받은 보안 예외 결재")
 def list_received(account_id: MyAccount) -> list[Received]:
     """내가 처리할 것과 처리한 것. 앞사람을 기다리는 것은 차례가 와야 보인다."""
     with connect() as conn:
-        rows = read(
-            conn,
-            SQL(
-                """
-                JOIN security_exception_steps mine
-                    ON mine.exception_id = e.id AND mine.account_id = %(id)s
-                WHERE mine.status IS NOT NULL OR (
-                    e.status = 'pending' AND mine.kind <> %(absent)s
-                    AND NOT EXISTS (
-                        SELECT 1 FROM security_exception_steps
-                        WHERE exception_id = e.id AND status IS NULL
-                          AND kind <> %(absent)s AND position < mine.position))
-                ORDER BY mine.status IS NULL DESC, mine.decided_at DESC, e.id LIMIT 500
-                """
-            ),
-            {"id": account_id, "absent": ABSENT},
-        )
+        rows = read(conn, STEPS.received, {"id": account_id})
         return [received(row, account_id) for row in rows]
 
 
@@ -643,24 +550,8 @@ def lock_turn(conn: Connection, exception_id: int, account_id: int) -> Received:
         "SELECT 1 FROM security_exceptions WHERE id = %s FOR UPDATE", (exception_id,)
     )
     rows = read(conn, SQL("WHERE e.id = %(id)s"), {"id": exception_id})
-    if not rows or account_id not in {s["account_id"] for s in rows[0]["steps"]}:
-        raise HTTPException(404, "받은 결재를 찾을 수 없습니다")
-    found = received(rows[0], account_id)
-    if found.status != "pending":
-        raise HTTPException(409, "이미 끝난 신청입니다")
-    if not found.is_my_turn:
-        raise HTTPException(409, "지금은 처리할 차례가 아닙니다")
-    return found
-
-
-def finish_step(
-    conn: Connection, exception_id: int, account_id: int, status: str
-) -> None:
-    conn.execute(
-        "UPDATE security_exception_steps SET status = %s, decided_at = now()"
-        " WHERE exception_id = %s AND account_id = %s",
-        (status, exception_id, account_id),
-    )
+    check_turn(rows[0] if rows else None, account_id)
+    return received(rows[0], account_id)
 
 
 def read_received(conn: Connection, exception_id: int, account_id: int) -> Received:
@@ -674,7 +565,7 @@ def approve(exception_id: ExceptionId, account_id: MyAccount) -> Received:
     with connect() as conn:
         found = lock_turn(conn, exception_id, account_id)
         check_allowable(found)
-        finish_step(conn, exception_id, account_id, "approved")
+        STEPS.finish(conn, exception_id, account_id, "approved")
         return read_received(conn, exception_id, account_id)
 
 
@@ -685,7 +576,7 @@ def reject(
     """남은 결재자에게 넘기지 않고 끝낸다. 이유는 신청한 직원에게 보인다."""
     with connect() as conn:
         lock_turn(conn, exception_id, account_id)
-        finish_step(conn, exception_id, account_id, "rejected")
+        STEPS.finish(conn, exception_id, account_id, "rejected")
         conn.execute(
             "UPDATE security_exceptions SET status = 'rejected', closed_at = now(),"
             " comment = %s WHERE id = %s",
@@ -733,16 +624,19 @@ def lock_review(conn: Connection, exception_id: int) -> SecurityException:
 
 @router.post("/{exception_id}/approve", summary="보안 예외 관리자 승인")
 def approve_review(
-    exception_id: ExceptionId, request: Request, body: Period | None = None
+    exception_id: ExceptionId, request: Request, body: Approval
 ) -> SecurityException:
     """결재가 끝난 신청을 허용한다.
 
     기간은 신청한 기간 안에서 줄일 수 있다. 시작일이 지났으면 오늘부터 허용한다.
+    승인한 정보가 든 질문을 보낼 곳도 여기서 정한다.
     """
     with connect() as conn:
         found = lock_review(conn, exception_id)
         check_allowable(found)
-        allowed = body or found
+        if body.sends_to == "internal" and not found.has_internal_ai:
+            raise HTTPException(409, "사내 AI가 등록되어 있지 않습니다")
+        allowed = body if body.start_on else found
         if allowed.start_on < found.start_on or allowed.end_on > found.end_on:
             raise HTTPException(422, "신청한 기간 안에서만 승인할 수 있습니다")
         today = conn.execute(SQL("SELECT {}").format(TODAY)).fetchone()[0]
@@ -750,10 +644,11 @@ def approve_review(
             raise HTTPException(422, "종료일은 오늘부터 고를 수 있습니다")
         conn.execute(
             "UPDATE security_exceptions SET status = 'approved', closed_at = now(),"
-            " since = %s, through = %s, decided_by = %s WHERE id = %s",
+            " since = %s, through = %s, sends_to = %s, decided_by = %s WHERE id = %s",
             (
                 max(allowed.start_on, today),
                 allowed.end_on,
+                body.sends_to,
                 request.state.actor.name,
                 exception_id,
             ),
