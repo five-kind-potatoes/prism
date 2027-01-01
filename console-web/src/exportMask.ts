@@ -1,4 +1,4 @@
-// 직원 이름과 사번을 가린다. 이름만 적힌 칸뿐 아니라, 내용이나 사유에 섞여 있는 같은 이름도 가린다.
+// 직원 이름과 사번, 이메일, 전화번호를 가린다. 이름만 적힌 칸뿐 아니라, 내용이나 사유에 섞여 있는 같은 이름도 가린다.
 import type { Cell, Report } from './exportFile'
 
 /** 사람이 아니라 계정이나 프로그램의 이름 */
@@ -15,6 +15,18 @@ const peopleIn = (text: string) =>
     .split(', ')
     .map((name) => name.trim())
     .filter((name) => name !== '' && !NOT_PEOPLE.includes(name))
+
+/** 이메일의 @ 앞부분. 주소에 %40으로 적힌 것도 찾는다 */
+const EMAIL = /[^\s@,;:<>()[\]{}"'/=?&]{1,64}(?=(?:@|%40)[\w가-힣-]+(?:\.[\w가-힣-]+)*\.[a-z가-힣]{2,})/gi
+/** 010-1234-5678, 01012345678, (02) 123-4567, +82 10-1234-5678. 날짜, 금액, 요청 ID는 건드리지 않는다 */
+const PHONE = /(?<![\w.+-])(?:\+\d{1,3}(?:[-.\s()]*\d){7,12}|\(?0\d{1,3}\)?[-.\s]{0,2}\d{3,4}[-.\s]?\d{4})(?!\w|-\w)/g
+/** 예: kim@prism.co.kr → ****@prism.co.kr, 010-1234-5678 → 010-****-**** */
+function maskContacts(text: string): string {
+  return text.replace(EMAIL, '****').replace(PHONE, (phone) => {
+    let seen = 0
+    return phone.replace(/\d/g, (digit) => (++seen > 3 ? '*' : digit))
+  })
+}
 
 /** facts의 출력자는 누가 뽑았는지 남겨야 해서 가리지 않는다 */
 export const WRITER = '출력자'
@@ -33,7 +45,10 @@ export function maskReport(report: Report): Report {
     return /^[가-힣]{3,}$/.test(name) ? text : /^[가-힣]{2}$/.test(name) ? `(?<![가-힣])${text}` : `(?<!\\w)${text}(?!\\w)`
   })
   const pattern = names.length > 0 ? new RegExp(names.join('|'), 'g') : null
-  const mask = (text: string) => (pattern ? text.replace(pattern, maskOne) : text)
+  const mask = (text: string) => {
+    const masked = maskContacts(text)
+    return pattern ? masked.replace(pattern, maskOne) : masked
+  }
   const maskCell = (cell: Cell) => (typeof cell === 'string' ? mask(cell) : cell)
   return {
     ...report,

@@ -96,7 +96,7 @@ function ExportDialog({ page, facts, total, hasPeople, make, onClose }: Props & 
         {hasPeople && (
           <label className="export-mask">
             <input type="checkbox" checked={isMasked} onChange={(event) => setIsMasked(event.target.checked)} />
-            이름·사번 가리기
+            이름·사번·연락처 가리기
           </label>
         )}
         {/* 형식을 바꿔도 창의 높이가 그대로다 */}

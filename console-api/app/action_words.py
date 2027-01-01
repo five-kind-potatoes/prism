@@ -159,7 +159,7 @@ SWITCHES = {
     "is_password_on": ("비밀번호 로그인", "켜기", "끄기"),
     "is_company_on": ("회사 로그인", "켜기", "끄기"),
     "is_personal_allowed": ("개인 Gmail", "허용", "차단"),
-    "is_masked": ("이름·사번", "가림", "가리지 않음"),
+    "is_masked": ("이름·사번·연락처", "가림", "가리지 않음"),
 }
 NUMBERS = {
     "requests_per_minute": ("분당 요청", "회"),
