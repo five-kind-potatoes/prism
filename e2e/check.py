@@ -582,6 +582,45 @@ check(
 put(f"/teams/{team_id}/parent", {"parent_id": None})
 check("위 조직에서 빼면 다시 답변", ask(issued["key"], "안녕하세요")[0] == 200)
 
+# 비용 줄이기: 저장한 답변을 다시 쓴다
+team_id, issued = new_team()
+service = next(s for s in json.loads(call(f"{CONSOLE}/services", ADMIN_TOKEN)[2]) if s["team_id"] == team_id)
+saving = f"/services/{service['id']}"
+
+
+def reused(question, **extra):
+    """(저장한 답변을 썼는지, 답변, 요청 기록)"""
+    status, request_id, body, _ = ask(issued["key"], question, **extra)
+    assert status == 200, body
+    log = find_log(request_id)
+    return log["answer_reuse"], body, log
+
+
+how = f"연차 신청 방법 알려줘 {time.time_ns()}"
+reused(how)
+check("설정하지 않은 서비스는 매번 새로 답변", reused(how)[0] is None)
+put(f"{saving}/saving", {"answer_reuse": "similar", "answer_reuse_minutes": 10})
+_, first, made = reused(how)
+kind, again, log = reused(how)
+check(
+    "같은 질문은 저장한 답변으로 비용 없이 답변",
+    kind == "same"
+    and json.loads(again)["choices"][0]["message"]["content"] == json.loads(first)["choices"][0]["message"]["content"]
+    and (float(log["cost_usd"]), log["attempts"]) == (0, 0)
+    and float(log["saved_usd"]) == float(made["cost_usd"]) > 0,
+    log,
+)
+kind, body, _ = reused(how, stream=True)
+check("스트리밍으로 물어도 같은 답변", (kind, join_stream(body)[0]) == ("same", json.loads(first)["choices"][0]["message"]["content"]), body)
+check("다시 생성하면 새로 답변", reused(how, prism={"task": "전체 점검", "prompt_version": "v1", "fresh": True})[0] is None)
+ask(issued["key"], "출장 정산은 어떻게 해요?")
+check("말투만 다른 질문도 같은 답변", reused("출장 정산 방법 좀 알려 주세요")[0] == "similar")
+check("뜻이 다른 질문은 새로 답변", reused("출장 취소 방법 좀 알려 주세요")[0] is None)
+reused("010-1234-5678로 전화해도 돼?")
+check("개인정보가 있던 질문은 저장하지 않음", reused("010-1234-5678로 전화해도 돼?")[0] is None)
+status, _, text, _ = call(f"{CONSOLE}{saving}/saved-answers/clear", ADMIN_TOKEN, {}, "POST")
+check("저장한 답변을 비우면 새로 답변", status == 200 and reused(how)[0] is None, text)
+
 # 두 서버가 상태를 읽는 때가 1초쯤 다르므로, 한 번 읽은 값으로 판단한다
 while (state := model_state("fake/fake-broken-model")) == "중단" and time.monotonic() - fixed_at < 50:
     time.sleep(1)

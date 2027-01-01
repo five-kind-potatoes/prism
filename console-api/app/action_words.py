@@ -77,7 +77,10 @@ CATEGORIES = [
         (r"/login-settings/|/teams/\d+/tool-login$", "로그인"),
         (r"/(guardrails|security|security-exceptions)(/|$)", "보안"),
         (r"/mcp/", "MCP"),
-        (r"/budgets/|.*/budget-requests/|/services/\d+/billing$", "예산"),
+        (
+            r"/budgets/|.*/budget-requests/|/services/\d+/(billing|saving|saved-answers)",
+            "예산",
+        ),
         (r"/teams/.*/(limits?|employee-limit|org-budget)$", "예산"),
         (r"/(models|aliases|providers|router)(/|$)", "AI 모델"),
         (r"/teams/\d+/keys(/|$)", "Prism 키"),
@@ -160,6 +163,7 @@ NUMBERS = {
     "tokens_per_minute": ("분당 토큰", "토큰"),
     "expires_in_days": ("사용 기간", "일"),
     "overlap_hours": ("이전 키 유지", "시간"),
+    "answer_reuse_minutes": ("답변 저장", "분"),
     "level": ("단계", ""),
     "days": ("기간", "일"),
 }
@@ -180,6 +184,10 @@ CHOICES = {
     "on_limit": (
         "초과 시",
         {"block": "막기", "downgrade": "모델 전환", "notify": "알림만"},
+    ),
+    "answer_reuse": (
+        "답변 재사용",
+        {"off": "끄기", "same": "같은 질문", "similar": "말투만 다른 질문까지"},
     ),
     "billed_to": (
         "비용 부담",
@@ -237,6 +245,7 @@ LABELS = {
     "키 한도 바꾸기": "키 한도 변경",
     "서비스 한도 정하기": "서비스 한도 변경",
     "서비스의 비용을 낼 팀 정하기": "비용 부담 변경",
+    "서비스의 비용 줄이기 정하기": "비용 줄이기 변경",
     "직원 한도 정하기": "직원 한도 변경",
     "팀원의 기본 한도 정하기": "기본 한도 변경",
     "모델 지우기": "모델 삭제",

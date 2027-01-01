@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/cipher"
 	"errors"
 	"io"
 	"log"
@@ -31,7 +32,8 @@ type gateway struct {
 	findEmployee   findEmployee
 	health         *health
 	save           saveLog
-	store          *shared // 지시문을 조금 전에도 보냈는지 적어 두는 Redis
+	store          *shared     // 저장한 답변을 두는 Redis. 없으면 답변을 다시 쓰지 않는다
+	box            cipher.AEAD // 저장한 답변을 암호화한다. 없으면 답변을 다시 쓰지 않는다
 
 	timeout         time.Duration // 요청 하나에 허용하는 최대 시간
 	firstTokenLimit time.Duration
@@ -190,10 +192,17 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Prism-Masked", found)
 	}
 
-	req.repeats = promptSeen(r.Context(), g.store, m, req.fields)
+	// 4-1. 같은 질문에 저장해 둔 답변이 있으면 LLM을 부르지 않고 그 답변을 보낸다. 돈이 들지 않으므로 예산을 다 쓴 팀에도 보낸다
+	c := &conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}
+	c.reuse = g.reuseFor(c, m)
+	if g.answerAgain(c, m) {
+		record()
+		return
+	}
+	c.req.repeats = promptSeen(r.Context(), g.store, m, req.fields)
 
 	// 5. 예산에서 최대 비용을 빼고 LLM을 호출한다. 실패하면 재시도하거나 대체 API로 보내고, 끝나면 정산하고 기록한다
-	g.answer(&conversation{w: w, r: r, req: req, masked: masked, entry: &entry, start: start}, m)
+	g.answer(c, m)
 }
 
 // reject는 서비스가 고쳐야 하는 요청을 거부한다.

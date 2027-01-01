@@ -528,6 +528,11 @@ def test_팀별_목록에는_맡은_팀만_나온다(make, two_teams):
         path = f"/services/{services[mine]}/billing"
         body = {"billed_to": "user_team"}
         assert browser.put(path, json=body).status_code == 403
+        # 답변을 저장하는 설정도 마찬가지다
+        path = f"/services/{services[mine]}"
+        body = {"answer_reuse": "same"}
+        assert browser.put(f"{path}/saving", json=body).status_code == 403
+        assert browser.post(f"{path}/saved-answers/clear").status_code == 403
         assert browser.get("/employee-limits").json() == []
         today = datetime.now(ZoneInfo("Asia/Seoul")).date()
         stats = browser.get(f"/stats/usage?start={today}&end={today}").json()

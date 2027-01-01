@@ -307,6 +307,9 @@ export type RequestLog = {
   confidential_score: number | null
   first_token_ms: number | null
   latency_ms: number
+  /** 저장한 답변을 다시 썼는지. AI를 불렀으면 비어 있다 */
+  answer_reuse: 'same' | 'similar' | null
+  saved_usd: string | null
   created_at: string
 }
 
@@ -377,8 +380,16 @@ export type Service = {
   /** 한도가 없거나 0이면 비어 있다 */
   used_percent: number | null
   requests: number
+  /** same은 같은 질문, similar는 말투만 다른 질문까지 저장한 답변을 다시 쓴다 */
+  answer_reuse: 'off' | 'same' | 'similar'
+  /** 답변을 저장해 두는 시간(분) */
+  answer_reuse_minutes: number
+  /** 이번 달에 저장한 답변을 다시 쓴 요청과 아낀 금액 */
+  reused: number
+  saved_usd: string
   created_at: string
 }
+export type Saving = Pick<Service, 'answer_reuse' | 'answer_reuse_minutes'>
 /** 직원용 키를 받을 수 있는 직원 */
 export type KeyOwner = { id: number; employee_no: string; name: string; team_id: number }
 /** 직원의 한도와 이번 달 사용량. 질문한 직원의 팀이 비용을 내는 서비스와 직원용 키만 센다 */
@@ -783,6 +794,8 @@ export const consoleApi = {
   setServiceLimit: (service: Service, limit: string | null) => call<Service>('PUT', `/teams/${service.team_id}/services/${service.id}/limit`, { monthly_limit_usd: limit }),
   /** 전체 관리자만 할 수 있다 */
   setBilling: (service: Service, billedTo: Service['billed_to']) => call<Service>('PUT', `/services/${service.id}/billing`, { billed_to: billedTo }),
+  setSaving: (service: Service, saving: Saving) => call<Service>('PUT', `/services/${service.id}/saving`, saving),
+  clearAnswers: (service: Service) => call<Service>('POST', `/services/${service.id}/saved-answers/clear`),
   /** 직원용 키를 받을 수 있는 직원 */
   keyOwners: () => call<KeyOwner[]>('GET', '/key-owners'),
   employeeLimits: () => call<EmployeeUsage[]>('GET', '/employee-limits'),

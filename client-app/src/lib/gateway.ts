@@ -19,6 +19,8 @@ export interface ChatStreamParams {
   references: PrismReference[];
   /** 범용 채팅은 "general", 부서 챗봇은 챗봇 id. 서버가 이 값으로 Prism 키를 고른다 */
   service: string;
+  /** "다시 생성"을 눌렀는지. 게이트웨이가 저장한 답변을 다시 보내지 않고 새로 답한다 */
+  fresh?: boolean;
 }
 
 export interface ChatStreamCallbacks {
@@ -360,6 +362,7 @@ function buildChatBody(params: ChatStreamParams): string {
   const prism: Record<string, unknown> = {
     restart: true,
   };
+  if (params.fresh) prism.fresh = true;
   if (params.employeeId?.trim()) prism.user = params.employeeId.trim();
   if (params.references.length > 0) {
     prism.references = params.references.map((r) => ({

@@ -41,7 +41,8 @@ class Sum(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: Decimal = Decimal(0)  # 공급사가 알려준 실제 비용
-    average_latency_ms: int | None = None  # 답변을 마친 요청만. 없으면 비어 있다
+    saved_usd: Decimal = Decimal(0)  # 저장한 답변을 다시 써서 아낀 금액
+    average_latency_ms: int | None = None  # AI가 답변을 마친 요청만. 없으면 비어 있다
     blocked: int = 0  # 개인정보 때문에 막은 요청
     masked: int = 0  # 개인정보를 가리고 보낸 요청
 
@@ -85,7 +86,7 @@ QUERY = """
                t.name AS team, o.name AS owner,
                COALESCE(s.name, k.name) AS service, r.provider_model AS model, r.user_id,
                r.error_code, r.input_tokens, r.output_tokens, r.cost_usd,
-               r.latency_ms, r.personal_info
+               r.latency_ms, r.personal_info, r.answer_reuse, r.saved_usd
         FROM request_logs r
         JOIN teams t ON t.id = r.team_id
         JOIN api_keys k ON k.id = r.api_key_id
@@ -103,7 +104,9 @@ QUERY = """
            COALESCE(sum(input_tokens), 0) AS input_tokens,
            COALESCE(sum(output_tokens), 0) AS output_tokens,
            COALESCE(sum(cost_usd), 0) AS cost_usd,
-           round(avg(latency_ms) FILTER (WHERE error_code IS NULL))::int
+           COALESCE(sum(saved_usd), 0) AS saved_usd,
+           round(avg(latency_ms)
+               FILTER (WHERE error_code IS NULL AND answer_reuse IS NULL))::int
                AS average_latency_ms,
            count(*) FILTER (WHERE error_code = 'personal_info_blocked') AS blocked,
            count(*) FILTER (WHERE personal_info IS NOT NULL
