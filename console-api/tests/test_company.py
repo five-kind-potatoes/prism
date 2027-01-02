@@ -6,6 +6,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from app import company
 from app.db import connect
 from app.main import app
 
@@ -124,25 +125,27 @@ def test_save_items_and_models():
     assert "전사 정책 수정" in str(log) and "시험" in str(log)
 
 
-def test_keep_item_used_by_policy():
+def test_remove_item_used_by_policy():
     item = read()["items"][0]
     rail = next(
         r for r in client.get("/guardrails").json() if r["name"] in item["guardrails"]
     )
+    name = uuid.uuid4().hex[:8]
     policy = client.post(
         "/policies",
         json={
-            "name": uuid.uuid4().hex[:8],
+            "name": name,
             "guard_mode": "chosen",
             "guardrail_ids": [rail["id"]],
         },
     ).json()
     try:
-        assert read()["items"][0]["is_used"]
-        assert "사용 중" in save(409, items={item["id"]: "out"})["detail"]
+        assert name in read()["items"][0]["used_by"]
+        after = save(items={item["id"]: "out"})["items"][0]
+        assert after["mode"] == "out" and name in after["used_by"]
     finally:
         client.delete(f"/policies/{policy['id']}", params={"reason": "시험"})
-    save(items={item["id"]: "out"})
+    assert name not in read()["items"][0]["used_by"]
 
 
 def test_choose_tools_of_server():
@@ -258,3 +261,21 @@ def test_refuse_restore_into_loop(orgs):
     assert client.post(f"/teams/{a}/restore", json=undo).status_code == 409
     save(can_edit_org=False)  # 한꺼번에 되돌리면 된다
     assert team(a)["parent_id"] == b and team(b)["parent_id"] == top
+
+
+def test_count_only_open_exceptions():
+    """기간이 지난 신청은 결재를 기다리고 있어도 세지 않는다."""
+    item = read()["items"][0]["id"]
+    with connect() as conn:
+        now = company.read(conn).items[0].used_by
+        for start, end in (("-9", "-2"), ("0", "5")):
+            conn.execute(
+                "WITH e AS (INSERT INTO security_exceptions"
+                " (account_id, start_on, end_on, title, reason)"
+                " SELECT min(id), current_date + %s::int, current_date + %s::int,"
+                " '시험', '시험' FROM login_accounts RETURNING id)"
+                " INSERT INTO security_exception_items SELECT id, %s, '시험' FROM e",
+                (start, end, item),
+            )
+        assert company.read(conn).items[0].used_by == [*now, "보안 예외 1건"]
+        conn.rollback()

@@ -4,7 +4,7 @@ import { type CompanyBody, type CompanyPolicy, consoleApi, type SavedPolicy, typ
 import { ListHead, PickForm, REQUESTS, type RequestKey, RowButtons, Rules } from './CompanyRules'
 import { shortTime } from './format'
 import type { Trial } from './GuardDialogs'
-import { itemBody, sampleOf } from './guardExample'
+import { itemBody } from './guardExample'
 import { useSend } from './KeyPage'
 import { can, isAdmin } from './login'
 import { ApplyDialog } from './PolicyDialogs'
@@ -42,7 +42,7 @@ function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBo
   const users = policies.filter((p) => p.is_on && p.alias_mode === 'chosen' && p.aliases.some((a) => off.includes(a)))
   const locks = (kind: SyncedEdit['kind']) => before[`can_edit_${kind}`] && !draft[`can_edit_${kind}`] && company.edits.some((e) => e.kind === kind)
   return [
-    ...company.items.filter((i) => draft.items[i.id] !== before.items[i.id]).map((i) => `${i.name}: ${MODES[draft.items[i.id]]}`),
+    ...company.items.filter((i) => draft.items[i.id] !== before.items[i.id]).map((i) => `${i.name}: ${MODES[draft.items[i.id]]}${draft.items[i.id] === 'out' && i.used_by.length ? ` (사용 중: ${i.used_by.join(', ')})` : ''}`),
     ...company.aliases.filter((a) => draft.blocked_aliases.includes(a.alias) !== before.blocked_aliases.includes(a.alias)).map((a) => `${a.alias}: ${draft.blocked_aliases.includes(a.alias) ? '막기' : '허용'}`),
     ...(users.length ? [`막은 모델을 쓰는 정책: ${users.map((p) => p.name).join(', ')}`] : []),
     ...company.servers.flatMap((s) => {
@@ -104,10 +104,9 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
 /** 회사 기준으로 시험하는 칸. 적용하지 않은 변경도 넣어서 본다 */
 function CompanyTrial({ data: { guards, items, company }, modes }: { data: PolicyData; modes: CompanyBody['items'] }) {
   const members = membersOf(guards, () => false, items, { ...company, items: company.items.map((i) => ({ ...i, mode: modes[i.id] })) })
-  const [sentence, setSentence] = useState<string | null>(null)
+  const [text, setText] = useState('')
   const [trial, setTrial] = useState<{ key: string; trial: Trial } | null>(null)
   const { isSending, error, setError, send } = useSend()
-  const text = sentence ?? sampleOf(members.slice(0, 1))
   const body = members.map((m) => ({ ...itemBody(m), action: m.act }))
   // 문장이나 검사 항목을 바꾸면 앞의 결과는 맞지 않아 지운다
   const key = JSON.stringify([text, body])
@@ -121,7 +120,7 @@ function CompanyTrial({ data: { guards, items, company }, modes }: { data: Polic
       trial={trial?.key === key ? trial.trial : undefined}
       onText={(next) => {
         setError('')
-        setSentence(next)
+        setText(next)
       }}
       onTest={() => void send(async () => setTrial({ key, trial: { items: members, result: await consoleApi.tryGuardrail(text, body) } }))}
     />

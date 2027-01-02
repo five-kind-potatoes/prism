@@ -18,7 +18,7 @@ from app.budget_requests import MyAccount
 from app.db import connect
 from app.guardrails import text
 from app.policies import MOVED, lock, record
-from app.security_exceptions import LIVE
+from app.security_exceptions import LIVE, TODAY
 from app.synced import Edit, lock_teams, read_edits, restore, restore_all
 from app.teams import TeamId
 
@@ -58,7 +58,7 @@ class Item(BaseModel):
     action: Literal["block", "mask", "log"]  # 여러 가드레일에 있으면 가장 강한 처리
     guardrails: list[str]  # 담긴 가드레일의 이름
     mode: ItemMode
-    is_used: bool  # 팀 정책이나 보안 예외가 쓰고 있어 뺄 수 없는지
+    used_by: list[str]  # 쓰고 있는 정책의 이름과 보안 예외의 수. 빼기 전에 알린다
 
 
 class Alias(BaseModel):
@@ -130,22 +130,28 @@ def read(conn: Connection) -> Company:
                         min(array_position(ARRAY['block', 'mask', 'log'], m.action))
                     ] AS action,
                     array_agg(g.name ORDER BY g.id) AS guardrails,
-                    EXISTS (
-                        SELECT 1 FROM policy_guardrails p
+                    ARRAY(
+                        SELECT DISTINCT p.name
+                        FROM policy_guardrails g
+                        JOIN policies p ON p.id = g.policy_id
                         JOIN guardrail_members used USING (guardrail_id)
-                        WHERE used.item_id = i.id
-                    ) OR EXISTS (
-                        SELECT 1 FROM security_exceptions e
+                        WHERE used.item_id = i.id ORDER BY 1
+                    ) || ARRAY(
+                        SELECT '보안 예외 ' || count(*) || '건'
+                        FROM security_exceptions e
                         JOIN security_exception_items x ON x.exception_id = e.id
-                        WHERE x.item_id = i.id AND (e.status = 'pending' OR {})
-                    ) AS is_used
+                        WHERE x.item_id = i.id AND (
+                            (e.status = 'pending' AND e.end_on >= {}) OR {}
+                        )
+                        HAVING count(*) > 0
+                    ) AS used_by
                 FROM guardrail_items i
                 JOIN guardrail_members m ON m.item_id = i.id
                 JOIN guardrails g ON g.id = m.guardrail_id
                 LEFT JOIN company_policy_items c ON c.item_id = i.id
                 GROUP BY i.id, c.mode ORDER BY min(g.id), min(m.position), i.id
                 """
-            ).format(LIVE)
+            ).format(TODAY, LIVE)
         )
         items = cur.fetchall()
         cur.execute(
@@ -284,15 +290,6 @@ def save_company(body: CompanyChange, request: Request) -> Company:
             # 보내지 않은 것은 그대로 둔다. 화면을 연 뒤에 등록된 항목이 조용히 바뀌지 않게 한다
             body.items = {i.id: i.mode for i in before.items} | body.items
             body.servers = {s.id: s.allowed for s in before.servers} | body.servers
-            used = [
-                i.name
-                for i in before.items
-                if i.is_used and i.mode != "out" and body.items[i.id] == "out"
-            ]
-            if used:
-                raise HTTPException(
-                    409, f"팀 정책이나 보안 예외에서 사용 중: {', '.join(used)}"
-                )
             if {a.alias for a in before.aliases} <= set(body.blocked_aliases) and (
                 before.aliases
             ):

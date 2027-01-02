@@ -56,8 +56,6 @@ const saving = (save: () => void) => (event: FormEvent) => {
   save()
 }
 
-/** 쓰고 있는 검사 항목은 뺄 수 없다 */
-const USED = '팀 정책이나 보안 예외에서 사용 중'
 type Modes = Record<number, ItemMode>
 const ModeSelect = ({ name, mode, disabled, onPick }: { name: string; mode: ItemMode; disabled?: boolean; onPick: (mode: ItemMode) => void }) => (
   <select aria-label={`${name} 적용`} disabled={disabled} value={mode === 'out' ? 'always' : mode} onChange={(event) => onPick(event.target.value as ItemMode)}>
@@ -87,7 +85,7 @@ function ItemPick({ items, modes, onClose, onSave }: { items: CompanyItem[]; mod
       .map((name) => ({ name, items: items.filter((i) => i.guardrails.includes(name)) }))
       .sort((a, b) => Number(a.items.every((i) => isIn(i.id))) - Number(b.items.every((i) => isIn(i.id)))),
   )
-  const toggleAll = (mine: CompanyItem[], isAll: boolean) => setNow({ ...now, ...Object.fromEntries(mine.filter((i) => (isAll ? !i.is_used : !isIn(i.id))).map((i) => [i.id, isAll ? 'out' : 'always'] as const)) })
+  const toggleAll = (mine: CompanyItem[], isAll: boolean) => setNow({ ...now, ...Object.fromEntries(mine.filter((i) => isAll || !isIn(i.id)).map((i) => [i.id, isAll ? 'out' : 'always'] as const)) })
   return (
     <Dialog title="검사 항목 추가" onClose={onClose}>
       <form className="rail-form" onSubmit={saving(() => onSave(now))}>
@@ -104,14 +102,12 @@ function ItemPick({ items, modes, onClose, onSave }: { items: CompanyItem[]; mod
             ? bundles.map(({ name, items: mine }) => {
                 const count = mine.filter((i) => isIn(i.id)).length
                 const isAll = count === mine.length
-                const isLocked = isAll && mine.every((i) => i.is_used)
                 return (
                   <li key={name}>
-                    <label title={isLocked ? USED : undefined}>
+                    <label>
                       <input
                         type="checkbox"
                         aria-label={name}
-                        disabled={isLocked}
                         checked={isAll}
                         ref={(box) => {
                           if (box) box.indeterminate = count > 0 && !isAll
@@ -130,11 +126,10 @@ function ItemPick({ items, modes, onClose, onSave }: { items: CompanyItem[]; mod
                 )
               })
             : lines.map((item) => {
-                const isLocked = item.is_used && isIn(item.id)
                 return (
                   <li key={item.id}>
-                    <label title={isLocked ? USED : undefined}>
-                      <input type="checkbox" aria-label={item.name} disabled={isLocked} checked={isIn(item.id)} onChange={(event) => setNow({ ...now, [item.id]: event.target.checked ? 'always' : 'out' })} />
+                    <label>
+                      <input type="checkbox" aria-label={item.name} checked={isIn(item.id)} onChange={(event) => setNow({ ...now, [item.id]: event.target.checked ? 'always' : 'out' })} />
                       <Name item={item} />
                     </label>
                     <ModeSelect name={item.name} disabled={!isIn(item.id)} mode={now[item.id]} onPick={(mode) => setNow({ ...now, [item.id]: mode })} />
@@ -321,7 +316,7 @@ export function Rules({ show, company, draft, canEdit, change }: { show: 'items'
             <li key={i.id}>
               <Name item={i} />
               <b className={draft.items[i.id] === 'always' ? 'co-on' : 'muted'}>{MODE[draft.items[i.id] as keyof typeof MODE]}</b>
-              {canEdit && <RowButtons name={i.name} locked={i.is_used && USED} onEdit={() => setItem(i)} onRemove={() => setMode(i.id, 'out')} />}
+              {canEdit && <RowButtons name={i.name} onEdit={() => setItem(i)} onRemove={() => setMode(i.id, 'out')} />}
             </li>
           ))}
         </ul>

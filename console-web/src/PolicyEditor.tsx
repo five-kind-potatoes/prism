@@ -7,7 +7,7 @@ import { BUDGET_PAGE } from './BudgetPage'
 import { consoleApi, type PolicyBody, type PolicyBudget, type RouteChoice, type SavedPolicy, type Team } from './consoleApi'
 import { dollars } from './format'
 import type { Trial } from './GuardDialogs'
-import { ACTS, itemBody, sampleOf } from './guardExample'
+import { ACTS, itemBody } from './guardExample'
 import { ListHead, PickForm, RowButtons } from './CompanyRules'
 import { useSend } from './KeyPage'
 import { useLoad } from './load'
@@ -111,8 +111,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
 
   // 시험 결과는 문장이나 설정을 바꾸면 맞지 않아 지운다
   const keyOf = (text: string) => JSON.stringify([text, members.map((m) => [itemBody(m), m.act]), usedAliases])
-  const [sentence, setSentence] = useState<string | null>(null)
-  const text = sentence ?? sampleOf(members.slice(0, 1))
+  const [text, setText] = useState('')
   const now = trial?.key === keyOf(text) ? trial : null
   const isStopped = now?.guard.result.result === 'block'
   const test = () =>
@@ -376,7 +375,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
         onApply={(reason) => consoleApi.savePolicy(policy, { ...draft, name: draft.name.trim() }, hasBudget ? budget : undefined, reason)}
         onDone={onDone}
         trial={
-          seesGuards && <AskTrial samples={samples} text={text} onText={setSentence} isSending={isSending} disabled={!members.length} trial={now?.guard} onTest={test} />
+          seesGuards && <AskTrial samples={samples} text={text} onText={setText} isSending={isSending} disabled={!members.length} trial={now?.guard} onTest={test} />
         }
       />
       {isAdding && (

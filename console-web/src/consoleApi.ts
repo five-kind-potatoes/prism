@@ -663,7 +663,7 @@ export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[
 /** always=모든 팀이 검사, team=정책에서 고른 팀만, out=회사 기준에서 뺌 */
 export type ItemMode = 'always' | 'team' | 'out'
 export type CompanyRules = { approves_budget: boolean; approves_exception: boolean; can_edit_budget: boolean; can_edit_org: boolean }
-export type CompanyItem = GuardAction & { id: number; name: string; /** 담긴 가드레일의 이름 */ guardrails: string[]; mode: ItemMode; /** 팀 정책이나 보안 예외가 쓰고 있어 뺄 수 없는지 */ is_used: boolean }
+export type CompanyItem = GuardAction & { id: number; name: string; /** 담긴 가드레일의 이름 */ guardrails: string[]; mode: ItemMode; /** 쓰고 있는 정책의 이름과 보안 예외의 수. 빼기 전에 알린다 */ used_by: string[] }
 /** allowed가 비어 있으면 뺀 서버, null이면 제한하지 않는다 */
 export type CompanyServer = { id: number; name: string; tools: { name: string; description: string }[]; allowed: string[] | null }
 /** 재무·인사 시스템에서 받은 값과 다른 것 하나 */
