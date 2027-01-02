@@ -1,12 +1,10 @@
-import { History, Lock, Pencil, Search, Server, ShieldCheck, Wrench } from 'lucide-react'
+import { History, Lock, Search, Server, ShieldCheck, Wrench } from 'lucide-react'
 import { useState } from 'react'
-import { ServerForm } from './CompanyRules'
+import { ListHead, NoServer, RowButtons, ServerForm } from './CompanyRules'
 import { type CompanyServer, consoleApi, type McpPermission, type PolicyBody, type PolicyMode, type SavedPolicy, type Team, type TrialResult } from './consoleApi'
 import { ACTS, itemBody, type Member, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { can } from './login'
-import { MCP_PAGE } from './McpPage'
-import { pageLink } from './menu'
 import { bodyOf, type Diff, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
 import type { PolicyData } from './PolicyManage'
 import { canAdd, COMPANY, FOLLOW, openTools, type Tools, toolText } from './policyText'
@@ -15,17 +13,6 @@ const RESULTS: Record<TrialResult['result'], Result> = { block: { text: '막음'
 const SKIPPED: Result = { text: '건너뜀', tone: 'plain' }
 const PASSED: Result = { text: '허용', tone: 'good' }
 const STOPPED: Result = { text: '막음', tone: 'bad' }
-
-export const NoServer = () => (
-  <div className="co-none">
-    <span>등록된 MCP 서버 없음</span>
-    {can('model.view') && (
-      <span className="pol-more">
-        <a href={pageLink(MCP_PAGE)}>{can('model.edit') ? 'MCP 서버 등록' : 'MCP 게이트웨이'}</a>
-      </span>
-    )}
-  </div>
-)
 
 /** MCP 게이트웨이의 접근 권한에서 이 대상이 쓸 수 있게 열어 둔 것이 하나도 없는지 */
 function isShut(server: CompanyServer, teamId: number | null, permissions: McpPermission[], teams: Team[]): boolean {
@@ -66,6 +53,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
   const [draft, setDraft] = useState(before)
   const [picked, setPicked] = useState(1)
   const [editing, setEditing] = useState<CompanyServer | null>(null)
+  const [isAdding, setIsAdding] = useState(false)
   const { isSending, error, setError, send } = useSend()
   const canEdit = can('policy.edit')
   const seesGuards = can('guardrail.edit')
@@ -81,6 +69,9 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
   const open = (server: CompanyServer, tools = now) => openTools(tools, server)
   const isOut = (s: CompanyServer) => s.allowed?.length === 0
   const opened = servers.filter((s) => open(s))
+  // 회사에서 막은 도구는 고를 수 없다
+  const allowedOnly = (s: CompanyServer) => ({ ...s, tools: s.tools.filter((t) => s.allowed === null || s.allowed.includes(t.name)) })
+  const rest = servers.filter((s) => !isOut(s) && !open(s)).map(allowedOnly).filter((s) => s.tools.length)
   const choose = (server: CompanyServer, names: string[]) => change({ tool_mode: 'chosen', tools: Object.fromEntries(servers.flatMap((s) => {
     const picked = s.id === server.id ? names : (open(s) ?? [])
     return picked.length ? [[s.id, picked]] : []
@@ -88,7 +79,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
   const setTools = (tool_mode: PolicyMode) => change({ tool_mode, tools: tool_mode === 'chosen' ? Object.fromEntries(servers.flatMap((s) => (open(s)?.length ? [[s.id, open(s)!]] : []))) : {} })
   const isFollowing = policy.is_base || draft.tool_mode === 'follow'
   const word = (isOn: boolean) => (isOn ? '허용' : '막기')
-  const count = (s: CompanyServer, tools = now) => `${open(s, tools)?.length ?? 0}/${s.tools.length}개`
+  const count = (s: CompanyServer, tools = now) => `${open(s, tools)?.length ?? 0}/${s.tools.length}`
 
   // 검사. 회사 기준은 언제나 검사하고 정책은 더하기만 한다
   const choices = guards.filter(({ name }) => canAdd(company, name))
@@ -161,6 +152,42 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
     })
   const shownResult = (one: TrialResult | null | undefined) => (tried ? (one ? RESULTS[one.result] : SKIPPED) : undefined)
 
+  const closeForm = () => {
+    setEditing(null)
+    setIsAdding(false)
+  }
+  /** 고른 서버. 서버 블록과 도구 블록이 같은 목록을 보여 주고, 아래의 작은 글만 다르다 */
+  const rows = (noteOf: (server: CompanyServer) => string) =>
+    servers.length ? (
+      <>
+        <ListHead name="MCP 서버" full={!rest.length && '허용된 서버 모두 추가됨'} onAdd={canEdit ? () => setIsAdding(true) : undefined} />
+        <ul className="pol-rows">
+          {!servers.some((s) => isOut(s) || open(s)) && <li className="muted">고른 서버 없음</li>}
+          {servers
+            .filter((s) => isOut(s) || open(s))
+            .map((s) => (
+              <li key={s.id}>
+                <span>
+                  {s.name}
+                  <span className="muted co-tools">{noteOf(s)}</span>
+                </span>
+                {isOut(s) ? (
+                  <b className="co-fixed">
+                    <Lock size={14} aria-hidden /> 회사에서 막음
+                  </b>
+                ) : (
+                  <>
+                    <b className="co-on">{s.tools.length ? count(s) : '전체'}</b>
+                    {canEdit && <RowButtons name={s.name} onEdit={s.tools.length ? () => setEditing(s) : undefined} onRemove={() => choose(s, [])} />}
+                  </>
+                )}
+              </li>
+            ))}
+        </ul>
+      </>
+    ) : (
+      <NoServer />
+    )
   const steps: Step[] = [
     {
       name: '서버',
@@ -168,27 +195,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
       about: servers.length ? `${opened.length}/${servers.length}개 허용` : '등록된 서버 없음',
       diffs: isFollowing ? [] : servers.filter((s) => !open(s) !== !open(s, base)).map((s): Diff => [s.name, word(!!open(s)), word(!!open(s, base))]),
       result: tried && target ? (hasServer ? PASSED : STOPPED) : undefined,
-      show: () =>
-        servers.length ? (
-          <ul className="pol-rows">
-            {servers.map((s) => (
-              <Row key={s.id} name={s.name} note={[s.tools.length ? `도구 ${count(s)}` : '받은 도구 목록 없음', !isOut(s) && can('model.view') && isShut(s, draft.team_id, permissions, teams) && 'MCP 게이트웨이 접근 권한 없음'].filter(Boolean).join(' · ')}>
-                {isOut(s) ? (
-                  <b className="co-fixed">
-                    <Lock size={14} aria-hidden /> 회사에서 막음
-                  </b>
-                ) : (
-                  <select aria-label={`${s.name} 허용`} disabled={!canEdit || !s.tools.length} value={word(!!open(s))} onChange={(event) => choose(s, event.target.value === '허용' ? (openTools({ tool_mode: 'all', tools: {} }, s) ?? []) : [])}>
-                    <option>허용</option>
-                    <option>막기</option>
-                  </select>
-                )}
-              </Row>
-            ))}
-          </ul>
-        ) : (
-          <NoServer />
-        ),
+      show: () => rows((s) => [!s.tools.length && '받은 도구 목록 없음', !isOut(s) && can('model.view') && isShut(s, draft.team_id, permissions, teams) && 'MCP 게이트웨이 접근 권한 없음'].filter(Boolean).join(' · ')),
     },
     {
       name: '도구',
@@ -198,39 +205,22 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
       result: tried && target ? (!hasServer ? SKIPPED : hasTool ? PASSED : STOPPED) : undefined,
       show: () =>
         servers.length ? (
-          <ul className="pol-rows">
-            <Row name="쓸 수 있는 도구">
-              <select aria-label="쓸 수 있는 도구" disabled={!canEdit} value={draft.tool_mode} onChange={(event) => setTools(event.target.value as PolicyMode)}>
-                {!policy.is_base && (
-                  <option value="follow">
-                    {FOLLOW} ({nextTool.name})
-                  </option>
-                )}
-                <option value="all">허용된 도구 전체</option>
-                <option value="chosen">직접 선택</option>
-              </select>
-            </Row>
-            {servers.map((s) => (
-              <li key={s.id}>
-                <span>
-                  {s.name}
-                  <span className="muted co-tools">{open(s)?.join(', ')}</span>
-                </span>
-                {isOut(s) ? (
-                  <b className="co-fixed">
-                    <Lock size={14} aria-hidden /> 회사에서 막음
-                  </b>
-                ) : (
-                  <b className={open(s) ? 'co-on' : 'co-no'}>{!open(s) ? '막기' : s.tools.length ? count(s) : '전체'}</b>
-                )}
-                {canEdit && !isOut(s) && s.tools.length > 0 && (
-                  <button className="icon" aria-label={`${s.name} 도구 수정`} title="도구 수정" onClick={() => setEditing(s)}>
-                    <Pencil size={16} aria-hidden />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="pol-rows">
+              <Row name="쓸 수 있는 도구">
+                <select aria-label="쓸 수 있는 도구" disabled={!canEdit} value={draft.tool_mode} onChange={(event) => setTools(event.target.value as PolicyMode)}>
+                  {!policy.is_base && (
+                    <option value="follow">
+                      {FOLLOW} ({nextTool.name})
+                    </option>
+                  )}
+                  <option value="all">허용된 도구 전체</option>
+                  <option value="chosen">직접 선택</option>
+                </select>
+              </Row>
+            </ul>
+            {rows((s) => open(s)?.join(', ') ?? '')}
+          </>
         ) : (
           <NoServer />
         ),
@@ -322,16 +312,15 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
           )
         }
       />
-      {editing && (
+      {(editing || isAdding) && (
         <ServerForm
-          servers={servers}
-          // 회사에서 막은 도구는 고를 수 없다
-          server={{ ...editing, tools: editing.tools.filter((t) => editing.allowed === null || editing.allowed.includes(t.name)) }}
-          allowed={open(editing) ?? []}
-          onClose={() => setEditing(null)}
+          servers={rest}
+          server={editing ? allowedOnly(editing) : undefined}
+          allowed={editing && (open(editing) ?? [])}
+          onClose={closeForm}
           onSave={(server, names) => {
             choose(server, names ?? [])
-            setEditing(null)
+            closeForm()
           }}
         />
       )}

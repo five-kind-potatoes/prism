@@ -8,11 +8,12 @@ import { consoleApi, type PolicyBody, type PolicyBudget, type RouteChoice, type 
 import { dollars } from './format'
 import { type Trial, TrialView } from './GuardDialogs'
 import { ACTS, itemBody, sampleOf } from './guardExample'
+import { ListHead, PickForm, RowButtons } from './CompanyRules'
 import { useSend } from './KeyPage'
 import { useLoad } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
-import { bodyOf, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step, toggle } from './PolicyFrame'
+import { bodyOf, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
 import type { PolicyData } from './PolicyManage'
 import { canAdd, COMPANY, FAST, FOLLOW, modelText, SMART } from './policyText'
 import { tierOf } from './RouteLogPage'
@@ -41,6 +42,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   const [draft, setDraft] = useState(before)
   const [limit, setMoney] = useState<{ amount?: string; on_limit?: Team['on_limit']; low_cost_alias?: string }>({})
   const [picked, setPicked] = useState(2)
+  const [isAdding, setIsAdding] = useState(false)
   const [trial, setTrial] = useState<{ key: string; guard: Trial; route: RouteChoice | null } | null>(null)
   const { isSending, error, setError, send } = useSend()
   const backups = useLoad(() => ifCan('model.view', () => Promise.all(aliases.map(async ({ alias }) => [alias, (await consoleApi.fallbacks(alias)).find((f) => f.task_name === '')?.models ?? []] as const)), []))
@@ -132,6 +134,8 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
 
   const allowed = (isOn: boolean) => (isOn ? '허용' : '막기')
   const modelsOf = (alias: string) => backups.data?.find(([name]) => name === alias)?.[1] ?? []
+  const noteOf = (alias: string, model: string) => [tierOf(alias) === alias ? '' : tierOf(alias), model].filter(Boolean).join(' · ')
+  const open = aliases.filter(({ alias }) => !isBlocked(alias))
   const used = usedAliases.filter((alias) => modelsOf(alias).length).length
 
   const steps: Step[] = [
@@ -234,50 +238,57 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
       diffs: draft.alias_mode === 'follow' ? [] : aliases.filter(({ alias }) => allows(alias) !== aliasOf(base)(alias)).map(({ alias }) => [alias, allowed(allows(alias)), allowed(aliasOf(base)(alias))]),
       result: now ? (isStopped ? SKIPPED : { text: `${secret}, ${routed}`, tone: score !== null && score <= SECRET_LINE && routed !== UNKNOWN ? 'good' : 'plain' }) : undefined,
       show: () => (
-        <ul className="pol-rows">
-          {seesGuards && (
-            <Row name="기밀 질문" note={confidential ? undefined : '가드레일에 기밀 질문 없음'}>
-              <b>{confidential ? ACTS[confidential.act] : '판단 안 함'}</b>
-            </Row>
-          )}
-          <Row name="답변에 쓸 모델" note={`자동 선택: ${auto}`}>
-            <select
-              aria-label="답변에 쓸 모델"
-              disabled={!canEdit}
-              value={answer}
-              onChange={({ target: { value } }) => (value === 'follow' || value === 'all' ? change({ alias_mode: value, aliases: [] }) : setAliases(value === 'chosen' ? usedAliases : [value]))}
-            >
-              {!policy.is_base && (
-                <option value="follow">
-                  {FOLLOW} ({modelText(nextAlias)})
-                </option>
-              )}
-              <option value="all">전체</option>
-              {[FAST, SMART]
-                .filter((alias) => !isBlocked(alias) && aliases.some((a) => a.alias === alias))
-                .map((alias) => (
-                  <option key={alias} value={alias}>
-                    {tierOf(alias)}만
+        <>
+          <ul className="pol-rows">
+            {seesGuards && (
+              <Row name="기밀 질문" note={confidential ? undefined : '가드레일에 기밀 질문 없음'}>
+                <b>{confidential ? ACTS[confidential.act] : '판단 안 함'}</b>
+              </Row>
+            )}
+            <Row name="답변에 쓸 모델" note={`자동 선택: ${auto}`}>
+              <select
+                aria-label="답변에 쓸 모델"
+                disabled={!canEdit}
+                value={answer}
+                onChange={({ target: { value } }) => (value === 'follow' || value === 'all' ? change({ alias_mode: value, aliases: [] }) : setAliases(value === 'chosen' ? usedAliases : [value]))}
+              >
+                {!policy.is_base && (
+                  <option value="follow">
+                    {FOLLOW} ({modelText(nextAlias)})
                   </option>
-                ))}
-              <option value="chosen">직접 선택</option>
-            </select>
-          </Row>
-          {aliases.map(({ alias, model }) => (
-            <Row key={alias} name={alias} note={[tierOf(alias) === alias ? '' : tierOf(alias), model].filter(Boolean).join(' · ')}>
-              {isBlocked(alias) ? (
-                <b className="co-fixed">
-                  <Lock size={14} aria-hidden /> 회사에서 막음
-                </b>
-              ) : (
-                <select aria-label={`${alias} 허용`} disabled={!canEdit} value={allowed(allows(alias))} onChange={(event) => setAliases(toggle(usedAliases.filter((name) => name !== alias), alias, event.target.value === '허용'))}>
-                  <option>허용</option>
-                  <option>막기</option>
-                </select>
-              )}
+                )}
+                <option value="all">전체</option>
+                {[FAST, SMART]
+                  .filter((alias) => !isBlocked(alias) && aliases.some((a) => a.alias === alias))
+                  .map((alias) => (
+                    <option key={alias} value={alias}>
+                      {tierOf(alias)}만
+                    </option>
+                  ))}
+                <option value="chosen">직접 선택</option>
+              </select>
             </Row>
-          ))}
-        </ul>
+          </ul>
+          <ListHead name="AI 모델" full={usedAliases.length === open.length && '허용된 모델 모두 추가됨'} onAdd={canEdit ? () => setIsAdding(true) : undefined} />
+          <ul className="pol-rows">
+            {aliases
+              .filter(({ alias }) => isBlocked(alias) || allows(alias))
+              .map(({ alias, model }) => (
+                <Row key={alias} name={alias} note={noteOf(alias, model)}>
+                  {isBlocked(alias) ? (
+                    <b className="co-fixed">
+                      <Lock size={14} aria-hidden /> 회사에서 막음
+                    </b>
+                  ) : (
+                    <>
+                      <b className="co-on">허용</b>
+                      {canEdit && <RowButtons name={alias} locked={usedAliases.length === 1 && '모델 1개 이상 허용 필요'} onRemove={() => setAliases(usedAliases.filter((name) => name !== alias))} />}
+                    </>
+                  )}
+                </Row>
+              ))}
+          </ul>
+        </>
       ),
     },
     {
@@ -339,63 +350,78 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   ]
   const samples: [string, string][] = [...members.map((m): [string, string] => [m.name, sampleOf([m])]).filter(([, value]) => value), ['일반 질문', '연차 신청은 어떻게 해?'], ['어려운 일', '지난 분기 매출이 줄어든 원인을 비용, 가격, 고객 이탈로 나눠 분석하고 대응 방안을 비교해 줘']]
   return (
-    <PolicyFrame
-      policy={policy}
-      policies={policies}
-      teams={teams}
-      draft={draft}
-      saved={before}
-      changes={changes}
-      warnings={[...(hasBudget ? [`예산은 예산 배분에도 바로 반영${policy.is_on ? '' : ' (꺼진 정책도 같음)'}`] : []), ...(clash ? [`충돌: 전환할 모델(${clash})을 막음`] : [])]}
-      error={error}
-      setError={setError}
-      steps={steps}
-      picked={picked}
-      onPick={setPicked}
-      onChange={(more) => {
-        if ('team_id' in more) setMoney({})
-        change(more)
-      }}
-      onReset={() => {
-        setDraft(before)
-        setMoney({})
-      }}
-      check={check}
-      onApply={(reason) => consoleApi.savePolicy(policy, { ...draft, name: draft.name.trim() }, hasBudget ? budget : undefined, reason)}
-      onDone={onDone}
-      trial={
-        seesGuards && (
-          <section className="card pol-panel" aria-label="시험 질문">
-            <h2>시험 질문</h2>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                test()
-              }}
-            >
-              <div className="pol-samples">
-                {samples.map(([name, value]) => (
-                  <button key={name} type="button" onClick={() => setSentence(value)}>
-                    {name}
-                  </button>
-                ))}
+    <>
+      <PolicyFrame
+        policy={policy}
+        policies={policies}
+        teams={teams}
+        draft={draft}
+        saved={before}
+        changes={changes}
+        warnings={[...(hasBudget ? [`예산은 예산 배분에도 바로 반영${policy.is_on ? '' : ' (꺼진 정책도 같음)'}`] : []), ...(clash ? [`충돌: 전환할 모델(${clash})을 막음`] : [])]}
+        error={error}
+        setError={setError}
+        steps={steps}
+        picked={picked}
+        onPick={setPicked}
+        onChange={(more) => {
+          if ('team_id' in more) setMoney({})
+          change(more)
+        }}
+        onReset={() => {
+          setDraft(before)
+          setMoney({})
+        }}
+        check={check}
+        onApply={(reason) => consoleApi.savePolicy(policy, { ...draft, name: draft.name.trim() }, hasBudget ? budget : undefined, reason)}
+        onDone={onDone}
+        trial={
+          seesGuards && (
+            <section className="card pol-panel" aria-label="시험 질문">
+              <h2>시험 질문</h2>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  test()
+                }}
+              >
+                <div className="pol-samples">
+                  {samples.map(([name, value]) => (
+                    <button key={name} type="button" onClick={() => setSentence(value)}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <label htmlFor="policy-try">질문</label>
+                <textarea id="policy-try" rows={3} maxLength={2000} value={text} onChange={(event) => setSentence(event.target.value)} />
+                <button className="primary" disabled={isSending || !text.trim() || !members.length}>
+                  {isSending ? '시험 중' : '시험하기'}
+                </button>
+              </form>
+              <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
+                {now && (
+                  <section className="rail-result">
+                    <TrialView {...now.guard} />
+                  </section>
+                )}
               </div>
-              <label htmlFor="policy-try">질문</label>
-              <textarea id="policy-try" rows={3} maxLength={2000} value={text} onChange={(event) => setSentence(event.target.value)} />
-              <button className="primary" disabled={isSending || !text.trim() || !members.length}>
-                {isSending ? '시험 중' : '시험하기'}
-              </button>
-            </form>
-            <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
-              {now && (
-                <section className="rail-result">
-                  <TrialView {...now.guard} />
-                </section>
-              )}
-            </div>
-          </section>
-        )
-      }
-    />
+            </section>
+          )
+        }
+      />
+      {isAdding && (
+        <PickForm
+          title="AI 모델 추가"
+          rows={open.map(({ alias, model }) => ({ id: alias, name: alias, note: noteOf(alias, model) }))}
+          picked={usedAliases}
+          needed="모델 1개 이상 허용 필요"
+          onClose={() => setIsAdding(false)}
+          onSave={(names) => {
+            setAliases(names)
+            setIsAdding(false)
+          }}
+        />
+      )}
+    </>
   )
 }

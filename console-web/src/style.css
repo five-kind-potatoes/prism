@@ -1299,9 +1299,14 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .pol .card:not(.pol-head) > h2 { margin-bottom: 16px; font-size: 18px; }
 .co-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
 .co-rules .pol-rows { height: 330px; margin-top: 12px; overflow-y: auto; overflow-anchor: none; }
-:is(.co-rules, .co-request, .co-synced) h3 { margin: 0; font-size: var(--size-l); }
-:is(.co-rules, .co-request, .co-synced) .row { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
-:is(.co-rules, .co-request) .row button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
+:is(.co-head, .co-synced) h3 { margin: 0; font-size: var(--size-l); }
+:is(.co-head, .co-synced .row) { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+.co-head button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
+.co-head { margin-top: 12px; }
+.co-rules .co-head { margin-top: 0; }
+.co-head + .pol-rows { margin-top: 12px; }
+.co-buttons { display: flex; flex: none !important; margin-left: -8px; }
+.co-buttons button { width: 36px; padding: 0; justify-content: center; }
 .co-rules li > span { flex: 1; min-width: 0; }
 .co-rules li > b { flex: none; }
 .pol-rows .co-tools { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -1329,6 +1334,7 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .co-pick label:has(:disabled) { cursor: default; }
 .co-pick input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
 .co-pick b { white-space: nowrap; }
+.co-servers b { white-space: normal; }
 .co-servers { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-height: 132px; overflow-y: auto; }
 /* 팝업에서 고르는 목록 */
 .co-items { max-height: 320px; overflow-y: auto; }
@@ -1337,7 +1343,6 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .co-items li > label .muted { display: block; }
 .co-items input[type='checkbox'] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
 .co-items li select { flex: none; width: 128px; }
-.co-delete { margin-right: auto; }
 .rail-form .co-tabs { margin: 0; }
 @media (max-width: 1240px) { .co-pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
@@ -1352,10 +1357,10 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .co-pick:not(.co-servers) label { gap: 6px; padding: 12px 8px; font-size: 14px; }
 }
 
-.co-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+.co-none { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 @media (min-width: 1101px) { .co-steps-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-.pol-panel li:has(.co-tools) > span { flex: 1; min-width: 0; }
-.pol-panel li:has(.co-tools) > b { flex: none; }
+.pol-panel li:has(.co-tools, .co-buttons) > span { flex: 1; min-width: 0; }
+.pol-panel li:has(.co-tools, .co-buttons) > b { flex: none; }
 .pol-panel .co-try { gap: 10px; }
 .pol-panel .co-try label { display: grid; gap: 4px; }
 .pol-panel .co-try textarea { height: 62px; }

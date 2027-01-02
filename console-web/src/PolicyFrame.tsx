@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { type AppliedPolicy, type CompanyPolicy, consoleApi, type PolicyBody, type PolicyMode, type SavedGuardrail, type SavedPolicy, type Team } from './consoleApi'
 import { DeleteDialog } from './GuardDialogs'
 import { ACTS, type Item, type Member } from './guardExample'
+import { ListHead, PickForm, RowButtons } from './CompanyRules'
 import { useSend } from './KeyPage'
 import { can } from './login'
 import { pageLink } from './menu'
@@ -47,51 +48,73 @@ export const Row = ({ name, note, children }: { name: string; note?: string; chi
 export function GuardRows({ data: { guards, company }, label, isBase, upper, mode, checks, onPick }: { data: PolicyData; label: string; isBase: boolean; upper: string; mode: PolicyMode; checks: (id: number) => boolean; onPick: (mode: PolicyMode, ids: number[]) => void }) {
   const canEdit = can('policy.edit')
   const seesGuards = can('guardrail.edit')
+  const [isAdding, setIsAdding] = useState(false)
   const choices = guards.filter(({ name }) => canAdd(company, name))
   const used = choices.map(({ id }) => id).filter(checks)
   const set = (ids: number[]) => onPick(isBase && !ids.length ? 'all' : 'chosen', ids)
   const counts = (g: SavedGuardrail) => (seesGuards ? STRENGTH.flatMap((act) => (g.items.some((i) => i.action === act) ? [`${ACTS[act]} ${g.items.filter((i) => i.action === act).length}`] : [])).join(' · ') || '검사 대상 없음' : undefined)
+  const noteOf = (g: SavedGuardrail) => company.items.filter((i) => i.mode === 'team' && i.guardrails.includes(g.name)).map((i) => i.name).join(', ')
   return (
-    <ul className="pol-rows">
-      <Row name={label}>
-        <select aria-label={label} disabled={!canEdit} value={mode} onChange={(event) => onPick(event.target.value as PolicyMode, event.target.value === 'chosen' ? used : [])}>
-          {!isBase && (
-            <option value="follow">
-              {FOLLOW} ({upper})
+    <>
+      <ul className="pol-rows">
+        <Row name={label}>
+          <select aria-label={label} disabled={!canEdit} value={mode} onChange={(event) => onPick(event.target.value as PolicyMode, event.target.value === 'chosen' ? used : [])}>
+            {!isBase && (
+              <option value="follow">
+                {FOLLOW} ({upper})
+              </option>
+            )}
+            <option value="all">{isBase ? '없음' : '전체'}</option>
+            <option value="chosen" disabled={!choices.length}>
+              직접 선택
             </option>
-          )}
-          <option value="all">{isBase ? '없음' : '전체'}</option>
-          <option value="chosen" disabled={!choices.length}>
-            직접 선택
-          </option>
-        </select>
-      </Row>
-      {guards.map((g) => (
-        <Row key={g.id} name={g.name} note={choices.includes(g) ? company.items.filter((i) => i.mode === 'team' && i.guardrails.includes(g.name)).map((i) => i.name).join(', ') : counts(g)}>
-          {choices.includes(g) ? (
-            <select aria-label={`${g.name} 더하기`} disabled={!canEdit} value={onOff(checks(g.id))} onChange={(event) => set(toggle(used.filter((id) => id !== g.id), g.id, event.target.value === onOff(true)))}>
-              <option>{onOff(true)}</option>
-              <option>{onOff(false)}</option>
-            </select>
-          ) : (
-            <b className={isCompanyGuard(company, g.name) ? 'co-fixed' : 'muted'}>
-              {isCompanyGuard(company, g.name) ? (
-                <>
-                  <Lock size={14} aria-hidden /> {COMPANY}
-                </>
-              ) : (
-                '회사 기준에서 뺌'
-              )}
-            </b>
-          )}
+          </select>
         </Row>
-      ))}
-      {seesGuards && (
-        <li className="pol-more">
-          <a href={pageLink(GUARDRAIL_PAGE)}>+ 가드레일·금지어 추가</a>
-        </li>
+      </ul>
+      <ListHead name="가드레일" full={used.length === choices.length && (choices.length ? '고를 수 있는 가드레일 모두 추가됨' : '팀에서 선택할 검사 항목 없음')} onAdd={canEdit ? () => setIsAdding(true) : undefined} />
+      <ul className="pol-rows">
+        {guards
+          .filter((g) => !choices.includes(g))
+          .map((g) => (
+            <Row key={g.id} name={g.name} note={counts(g)}>
+              <b className={isCompanyGuard(company, g.name) ? 'co-fixed' : 'muted'}>
+                {isCompanyGuard(company, g.name) ? (
+                  <>
+                    <Lock size={14} aria-hidden /> {COMPANY}
+                  </>
+                ) : (
+                  '회사 기준에서 뺌'
+                )}
+              </b>
+            </Row>
+          ))}
+        {choices
+          .filter(({ id }) => checks(id))
+          .map((g) => (
+            <Row key={g.id} name={g.name} note={noteOf(g)}>
+              <b className="co-on">더함</b>
+              {canEdit && <RowButtons name={g.name} onRemove={() => set(used.filter((id) => id !== g.id))} />}
+            </Row>
+          ))}
+        {seesGuards && (
+          <li className="pol-more">
+            <a href={pageLink(GUARDRAIL_PAGE)}>가드레일 관리</a>
+          </li>
+        )}
+      </ul>
+      {isAdding && (
+        <PickForm
+          title="가드레일 추가"
+          rows={choices.map((g) => ({ id: g.id, name: g.name, note: noteOf(g) }))}
+          picked={used}
+          onClose={() => setIsAdding(false)}
+          onSave={(ids) => {
+            set(ids)
+            setIsAdding(false)
+          }}
+        />
       )}
-    </ul>
+    </>
   )
 }
 

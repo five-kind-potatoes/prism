@@ -1,7 +1,7 @@
-import { Plus, Trash2, Undo2 } from 'lucide-react'
+import { Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { type CompanyBody, type CompanyPolicy, consoleApi, type SavedPolicy, type SyncedEdit } from './consoleApi'
-import { REQUESTS, type RequestKey, RequestForm, Rules } from './CompanyRules'
+import { ListHead, PickForm, REQUESTS, type RequestKey, RowButtons, Rules } from './CompanyRules'
 import { shortTime } from './format'
 import { can, isAdmin } from './login'
 import { ApplyDialog } from './PolicyDialogs'
@@ -158,23 +158,12 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
         <Pick name="전자결재" isOn={routed.length > 0} labels={['사용', '사용 안 함']} disabled={!isAdmin()} onPick={(isOn) => (isOn ? setIsAdding(true) : route([]))} />
         {routed.length > 0 && (
           <div className="co-request">
-            <div className="row">
-              <h3>결재할 신청</h3>
-              {isAdmin() && (
-                <button onClick={() => setIsAdding(true)}>
-                  <Plus size={16} aria-hidden /> 추가
-                </button>
-              )}
-            </div>
+            <ListHead name="결재할 신청" full={routed.length === REQUESTS.length && '신청 모두 추가됨'} onAdd={isAdmin() ? () => setIsAdding(true) : undefined} />
             <ul className="pol-rows">
               {REQUESTS.filter(([key]) => draft[key]).map(([key, name]) => (
                 <li key={key}>
                   <span>{name}</span>
-                  {isAdmin() && (
-                    <button className="icon" aria-label={`${name} 빼기`} title="빼기" onClick={() => route(routed.filter((k) => k !== key))}>
-                      <Trash2 size={16} aria-hidden />
-                    </button>
-                  )}
+                  {isAdmin() && <RowButtons name={name} onRemove={() => route(routed.filter((k) => k !== key))} />}
                 </li>
               ))}
             </ul>
@@ -186,8 +175,11 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
         <Synced kind="org" {...synced} />
       </div>
       {isAdding && (
-        <RequestForm
+        <PickForm
+          title="전자결재 신청 추가"
+          rows={REQUESTS.map(([id, name]) => ({ id, name }))}
           picked={routed}
+          needed="신청 선택 필요"
           onClose={() => setIsAdding(false)}
           onSave={(keys) => {
             route(keys)
