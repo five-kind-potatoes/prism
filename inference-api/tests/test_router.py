@@ -1,8 +1,12 @@
+import math
+
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from main import create_app
 from router.learned import FEATURES, LearnedRouter
+from router.llm_judge import MAX_FAILURES, LLMJudge, probability_of_yes
 from router.router import DifficultyRouter, RouteFeatures
 
 
@@ -132,3 +136,53 @@ def test_factors_explain_the_score_without_the_question():
     with TestClient(create_app(make_router(), model)) as client:
         body = client.post("/route", json={"query": text}).json()
     assert (body["learned_threshold"], body["learned_factors"]) == (model.threshold, factors)
+
+
+class FakeJudge:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def ask(self, text):
+        self.asked.append(text)
+        return self.answer
+
+
+def test_small_llm_answer_moves_the_score_and_is_named_in_factors():
+    model = LearnedRouter.load()
+    text = "두 설계안을 비교 분석해줘"
+    assert model.score(text, 0.99) > model.score(text, 0.01)
+    assert model.factors(text, 0.99)["작은 LLM 판단"] > 0 > model.factors(text, 0.01)["작은 LLM 판단"]
+
+    judge = FakeJudge(0.99)
+    with TestClient(create_app(make_router(), model, judge)) as client:
+        body = client.post("/route", json={"query": text}).json()
+        assert (body["learned_version"], body["learned_score"]) == (model.llm.version, round(model.score(text, 0.99), 4))
+        # 고정 규칙에 걸리면 묻지 않는다
+        client.post("/route", json={"query": text, "features": {"has_tools": True}})
+    assert judge.asked == [text]
+
+
+def test_uses_features_only_when_small_llm_does_not_answer():
+    model = LearnedRouter.load()
+    with TestClient(create_app(make_router(), model, FakeJudge(None))) as client:
+        body = client.post("/route", json={"query": "이 문장 번역해줘"}).json()
+    assert (body["learned_version"], body["learned_score"]) == (model.version, round(model.score("이 문장 번역해줘"), 4))
+
+
+def test_probability_of_yes_reads_the_first_token():
+    top = [{"token": "예", "logprob": math.log(0.6)}, {"token": "아", "logprob": math.log(0.2)}]
+    assert probability_of_yes(top) == pytest.approx(0.75)
+    assert probability_of_yes([{"token": "**", "logprob": 0.0}]) is None
+
+
+def test_stops_asking_for_a_while_after_repeated_failures(monkeypatch):
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(1)
+        raise TimeoutError
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+    judge = LLMJudge("http://gpu:8001")
+    assert [judge.ask("안녕") for _ in range(MAX_FAILURES + 2)] == [None] * (MAX_FAILURES + 2)
+    assert len(calls) == MAX_FAILURES

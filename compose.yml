@@ -127,6 +127,7 @@ services:
       ROUTER_FAST_ALIAS: prism-fast
       ROUTER_SMART_ALIAS: prism-smart
       ROUTER_THREADS: 4
+      ROUTER_LLM_URL: ${ROUTER_LLM_URL:-}   # 작은 LLM(router-llm)의 주소. 비우면 글 특징만으로 판단한다
     volumes: ["${PII_MODEL_DIR:-./inference-api/pii/files}:/security-model:ro"]
     ports: ["127.0.0.1:8004:8000"]
 

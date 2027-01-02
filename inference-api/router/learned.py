@@ -3,6 +3,7 @@
 글에서 보이는 특징 10개에 학습한 가중치를 곱해 저비용 모델로 충분할 가능성을 점수로 낸다.
 특징은 사람이 정했고, 가중치는 저비용 모델의 답을 채점한 결과로 배웠다.
 특징 계산을 바꾸면 learned.json도 다시 학습해야 한다.
+작은 LLM(router-llm)의 답이 있으면 특징에 그 답을 더한 가중치(learned.json의 llm)로 판단한다.
 """
 
 import json
@@ -64,6 +65,28 @@ def features(text: str) -> np.ndarray:
     )
 
 
+LLM_FACTOR = "작은 LLM 판단"
+
+
+@dataclass(frozen=True)
+class CombinedWeights:
+    """특징 10개와 작은 LLM의 답을 함께 보는 가중치."""
+
+    version: str
+    intercept: float
+    mean: np.ndarray
+    scale: np.ndarray
+    weights: np.ndarray
+    # 점수를 특징만 쓸 때의 눈금으로 옮기는 표. 그래야 기준값(콘솔의 단계)을 그대로 쓸 수 있다
+    map_from: np.ndarray
+    map_to: np.ndarray
+
+    @staticmethod
+    def inputs(text: str, p_yes: float) -> np.ndarray:
+        p = min(max(p_yes, 1e-4), 1 - 1e-4)
+        return np.append(features(text), np.log(p / (1 - p)))
+
+
 @dataclass(frozen=True)
 class LearnedRouter:
     version: str
@@ -72,6 +95,7 @@ class LearnedRouter:
     mean: np.ndarray
     scale: np.ndarray
     weights: np.ndarray
+    llm: CombinedWeights | None = None
 
     @classmethod
     def load(cls, path: Path = Path(__file__).with_name("learned.json")) -> "LearnedRouter":
@@ -85,20 +109,48 @@ class LearnedRouter:
             mean=np.array(data["mean"]),
             scale=np.array(data["scale"]),
             weights=np.array(data["weights"]),
+            llm=_combined(data["llm"]) if "llm" in data else None,
         )
 
-    def score(self, text: str) -> float:
-        """0~1. 높을수록 저비용 모델로 충분할 가능성이 크다."""
-        x = (features(text.strip()[:MAX_CHARS]) - self.mean) / self.scale
-        return float(1 / (1 + np.exp(-(self.weights @ x + self.intercept))))
+    def score(self, text: str, p_yes: float | None = None) -> float:
+        """0~1. 높을수록 저비용 모델로 충분할 가능성이 크다. p_yes는 작은 LLM이 '예'라고 할 확률."""
+        text = text.strip()[:MAX_CHARS]
+        if p_yes is None or self.llm is None:
+            x = (features(text) - self.mean) / self.scale
+            return _sigmoid(self.weights @ x + self.intercept)
+        m = self.llm
+        x = (m.inputs(text, p_yes) - m.mean) / m.scale
+        return float(np.interp(_sigmoid(m.weights @ x + m.intercept), m.map_from, m.map_to))
 
-    def factors(self, text: str) -> dict[str, float]:
+    def factors(self, text: str, p_yes: float | None = None) -> dict[str, float]:
         """점수를 움직인 특징과 그 크기. 양수는 저비용 쪽, 음수는 고성능 쪽이다.
 
         글에 있는 특징만 담는다. 길이는 모든 글에 있으므로 보통 길이보다 길거나 짧은 만큼만 센다.
         특징의 이름과 크기뿐이라 질문 내용은 들어 있지 않다.
         """
-        base = np.zeros(len(FEATURES))
-        base[FEATURES.index("글 길이")] = self.mean[FEATURES.index("글 길이")]
-        moved = self.weights * (features(text.strip()[:MAX_CHARS]) - base) / self.scale
-        return {name: round(float(v), 2) for name, v in zip(FEATURES, moved, strict=True) if abs(v) >= 0.01}
+        text = text.strip()[:MAX_CHARS]
+        if p_yes is None or self.llm is None:
+            names, values = FEATURES, features(text)
+            mean, scale, weights = self.mean, self.scale, self.weights
+        else:
+            m = self.llm
+            names, values = (*FEATURES, LLM_FACTOR), m.inputs(text, p_yes)
+            mean, scale, weights = m.mean, m.scale, m.weights
+        base = np.zeros(len(names))
+        base[names.index("글 길이")] = mean[names.index("글 길이")]
+        if LLM_FACTOR in names:
+            base[names.index(LLM_FACTOR)] = mean[names.index(LLM_FACTOR)]
+        moved = weights * (values - base) / scale
+        return {name: round(float(v), 2) for name, v in zip(names, moved, strict=True) if abs(v) >= 0.01}
+
+
+def _sigmoid(value: float) -> float:
+    return float(1 / (1 + np.exp(-value)))
+
+
+def _combined(data: dict) -> CombinedWeights:
+    return CombinedWeights(
+        version=data["version"],
+        intercept=data["intercept"],
+        **{key: np.array(data[key]) for key in ("mean", "scale", "weights", "map_from", "map_to")},
+    )
