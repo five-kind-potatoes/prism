@@ -142,12 +142,23 @@ def given(org: Org, children: dict[int | None, list[Org]]) -> Decimal:
     )
 
 
+def moved(org: Org, children: dict[int | None, list[Org]]) -> Decimal:
+    """이 조직 전체에서 이동한 금액. 조직 전체 예산이 없으면 직속과 아래 조직을 더한다."""
+    if org.total is not None:
+        return org.total_moved
+    below = (moved(child, children) for child in children.get(org.id, []))
+    return org.own_moved + sum(below, Decimal(0))
+
+
 def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
     """줄마다 어떻게 되는지와, 새 값으로 저장할 조직"""
     before = read_orgs(cur)
     after = {name: replace(org) for name, org in before.items()}
     counts = Counter(row.name for row in body.rows)
     errors: dict[str, str] = {}
+    teams: dict[int | None, list[Org]] = {}
+    for org in before.values():
+        teams.setdefault(org.parent_id, []).append(org)
     for row in body.rows:
         org = after.get(row.name)
         if not row.name:
@@ -164,6 +175,8 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
             org.is_synced = True
             if org.is_org:
                 org.total = amount
+                # 팀이 새로 생긴 과는 월 예산에서 이동한 만큼을 전체 예산에도 옮긴다
+                org.total_moved = moved(before[row.name], teams)
             else:
                 org.own = amount
 

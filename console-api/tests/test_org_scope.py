@@ -150,6 +150,23 @@ def test_예산을_다시_올려도_이동한_만큼은_지킨다(orgs, set_rule
     assert send(20).status_code == 409
 
 
+def test_이동한_조직에_팀이_생겨도_합계가_맞는다(orgs, set_rules):
+    set_rules(budget_move="division")
+    move(orgs, "가팀", "나팀")
+    names = {name: rows(orgs)[id_]["name"] for name, id_ in orgs.items()}
+    new = f"{names['가팀']}1"
+    chart = [{"code": new, "name": new, "parent": names["가팀"]}]
+    assert client.post("/teams/import", json={"rows": chart}).status_code == 200
+    with connect() as conn:
+        find = "SELECT id FROM teams WHERE name = %s"
+        orgs["새 팀"] = conn.execute(find, (new,)).fetchone()[0]
+    file = [{"name": names["가팀"], "budget": "100"}, {"name": new, "budget": "60"}]
+    done = client.post("/budgets/import", json={"rows": file})
+    assert done.status_code == 200, done.text
+    assert budget(orgs, "새 팀") == (60, None) and budget(orgs, "가팀") == (10, 70)
+    assert budget(orgs, "플랫폼실") == (50, 250)
+
+
 def test_연동_전_조직과는_옮기지_않는다(orgs, set_rules):
     set_rules(budget_move="company")
     with connect() as conn:

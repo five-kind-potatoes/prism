@@ -37,7 +37,7 @@ export function TeamPage() {
   const [isOpen, setIsOpen] = useState(false)
   const [isImportOpen, setIsImportOpen] = useState(false)
   const [editing, setEditing] = useState<Team | null>(null)
-  const { tree, shown, closed, toggle, toggleAll } = useOrgTree(data ?? [])
+  const { tree, shown, closed, toggle, toggleAll } = useOrgTree(data ?? [], (data?.length ?? 0) > 50)
   return (
     <section className="card">
       <div className="card-head">
