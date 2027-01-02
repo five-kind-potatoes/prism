@@ -413,8 +413,8 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
                 </button>
               ))}
             </div>
-            <label htmlFor="try">질문</label>
-            <textarea id="try" rows={3} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
+            <label htmlFor="llm-try">질문</label>
+            <textarea id="llm-try" rows={3} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
             <button className="primary" disabled={!text.trim()}>
               시험하기
             </button>
@@ -578,8 +578,8 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
                 </optgroup>
               ))}
             </select>
-            <label htmlFor="try">보낼 값</label>
-            <textarea id="try" rows={3} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
+            <label htmlFor="mcp-try">보낼 값</label>
+            <textarea id="mcp-try" rows={3} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
             <button className="primary" disabled={!text.trim()}>
               시험하기
             </button>

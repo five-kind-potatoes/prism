@@ -93,8 +93,8 @@ export function CompanyPage({ state, update, toast }: Page) {
       <section className="card pol-head" aria-label="전사 정책">
         <div className="pol-fields">
           <div className="co-title">
-            <h2>전사 정책</h2>
-            <span className="muted">적용 대상: 회사 전체</span>
+            <span className="muted">적용 대상</span>
+            <b>회사 전체</b>
           </div>
           <div className="pol-apply">
             <span className="muted">{changes.length ? `적용하지 않은 변경 ${changes.length}개` : '모두 적용됨'}</span>

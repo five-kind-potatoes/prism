@@ -15,8 +15,11 @@ import { ALL_TOOLS, decides, type Edit, gapsOf, guardNames, LEAVES, lineOf, type
 import { LlmEditor, McpEditor } from './editor'
 
 export type Page = { state: State; update: (change: (s: State) => State, log: { what: string; text: string; why: string }) => void; toast: (message: string) => void }
-const PAGES: Record<string, string> = { home: '정책총괄', company: '전사 정책', llm: 'LLM 정책', mcp: 'MCP 정책' }
-const TITLES: Record<string, string> = { ...PAGES, consent: '전사 정책' }
+const MENUS = [
+  { name: '정책총괄', to: 'home' },
+  { name: '정책관리', to: 'company' },
+]
+const TABS: Record<string, string> = { company: '전사 정책', llm: 'LLM 정책', mcp: 'MCP 정책' }
 const ICONS = [House, User, Wallet, Building2, Cpu, Route, FileClock, ShieldCheck, Scale, ChartColumn]
 const toolText = (tools: string[]) => (tools.length === ALL_TOOLS.length ? '전체' : tools.length === READ_TOOLS.length && tools.every((k) => READ_TOOLS.includes(k)) ? '읽기만' : `${tools.length}개`)
 
@@ -220,15 +223,20 @@ function App({ first }: { first: State }) {
     return () => removeEventListener('hashchange', move)
   }, [])
   hot?.snapshot(() => state)
-  const [kind, id] = hash.split(/-(.*)/)
-  const name = TITLES[kind] ? kind : 'home'
+  const kind = hash.split('-')[0]
+  const name = TABS[kind] || kind === 'consent' ? kind : 'home'
+  const tab = name === 'consent' ? 'company' : name
+  // 탭을 옮겨도 고치던 내용이 남도록, 탭마다 마지막으로 연 화면을 숨겨 둔다
+  const [opened, setOpened] = useState<Record<string, string>>({ company: 'company', llm: 'llm', mcp: 'mcp' })
+  if (opened[tab] && opened[tab] !== hash) setOpened({ ...opened, [tab]: hash })
+  const idOf = (key: string) => opened[key].slice(key.length + 1)
   const page: Page = {
     state,
     toast,
     update: (change, log) => setState((s) => ({ ...change(s), changes: [{ id: s.changes.length + 1, by: '관리자', at: '방금', ...log }, ...s.changes] })),
   }
-  const llm = name === 'llm' ? state.llm.find((p) => p.id === id) : undefined
-  const mcp = name === 'mcp' ? state.mcp.find((p) => p.id === id) : undefined
+  const llm = state.llm.find((p) => p.id === idOf('llm'))
+  const mcp = state.mcp.find((p) => p.id === idOf('mcp'))
   if (kind === 'employee') return <Employee state={state} setConsent={(consent) => setState((s) => ({ ...s, consent }))} />
   return (
     <div className="layout">
@@ -249,9 +257,9 @@ function App({ first }: { first: State }) {
                   <Icon size={17} aria-hidden />
                   <span>{menu.name}</span>
                 </summary>
-                {Object.entries(PAGES).map(([key, label]) => (
-                  <div key={key} className="nav-row">
-                    <a href={`#${key}`} aria-current={name === key || (name === 'consent' && key === 'company') ? 'page' : undefined}>
+                {MENUS.map(({ name: label, to }) => (
+                  <div key={to} className="nav-row">
+                    <a href={`#${to}`} aria-current={(name === 'home') === (to === 'home') ? 'page' : undefined}>
                       <span>{label}</span>
                     </a>
                   </div>
@@ -278,15 +286,25 @@ function App({ first }: { first: State }) {
           <Scale size={18} aria-hidden />
           <span className="muted co-path">정책</span>
           <ChevronRight className="co-path" size={14} aria-hidden />
-          <h1>{TITLES[name]}</h1>
+          <h1>{name === 'home' ? '정책총괄' : '정책관리'}</h1>
         </header>
         <div className="content">
           {name === 'home' && <Home {...page} />}
+          {name !== 'home' && (
+            <div className="tabs co-tabs" role="group" aria-label="정책 종류">
+                {Object.entries(TABS).map(([key, label]) => (
+                  <button key={key} aria-pressed={tab === key} onClick={() => (location.hash = tab === key ? key : opened[key])}>
+                    {label}
+                  </button>
+                ))}
+            </div>
+          )}
           {name === 'consent' && <ConsentPage {...page} />}
-          {name === 'company' && <CompanyPage key={JSON.stringify(state.company)} {...page} />}
-          {llm && <LlmEditor key={JSON.stringify([llm, state.budgets, state.company])} {...page} policy={llm} />}
-          {mcp && <McpEditor key={JSON.stringify(mcp)} {...page} policy={mcp} />}
-          {(name === 'llm' || name === 'mcp') && !llm && !mcp && <List key={name} kind={name} {...page} />}
+          <div hidden={name !== 'company'}>
+            <CompanyPage key={JSON.stringify(state.company)} {...page} />
+          </div>
+          <div hidden={name !== 'llm'}>{llm ? <LlmEditor key={JSON.stringify([llm, state.budgets])} {...page} policy={llm} /> : <List kind="llm" {...page} />}</div>
+          <div hidden={name !== 'mcp'}>{mcp ? <McpEditor key={JSON.stringify(mcp)} {...page} policy={mcp} /> : <List kind="mcp" {...page} />}</div>
         </div>
       </main>
       {toastArea}

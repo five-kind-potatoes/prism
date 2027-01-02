@@ -111,3 +111,7 @@ dialog .cs-draft { margin: 8px 0 12px; }
 .co-facts dt { flex: none; }
 .co-top > .card { min-height: 560px; }
 @media (max-width: 760px) { .co-top > .card { min-height: 0; } }
+.co-tabs { margin-bottom: 16px; }
+.co-tabs button { height: 40px; padding: 0 16px; font-size: var(--size-l); }
+.content > div[hidden] { display: none; }
+@media (max-width: 760px) { .co-tabs button { flex: 1; justify-content: center; padding: 0 8px; font-size: var(--size-m); } }
