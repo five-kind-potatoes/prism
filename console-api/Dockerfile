@@ -10,7 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1
 COPY requirements-dev.txt .
 RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY tests ./tests
-CMD ["sh", "-c", "ruff check . && ruff format --check . && python -m pytest -q -p no:cacheprovider"]
+# 테스트를 네 개씩 동시에 실행한다. 프로세스마다 쓰는 DB는 tests/conftest.py가 만든다
+CMD ["sh", "-c", "ruff check . && ruff format --check . && python -m pytest -q -n 4 -p no:cacheprovider"]
 
 FROM base
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
