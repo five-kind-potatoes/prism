@@ -19,7 +19,7 @@ export const REQUESTS = [
 export const routed = (c: Company) => (c.approval === 'on' ? c.routed : [])
 export type Company = { approval: 'on' | 'off'; routed: string[]; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean
   /** 회사 기준. 가드레일은 모든 팀이 항상 검사하고, 모델과 도구는 여기서 허용한 것만 팀이 고른다 */
-  guards: string[]; models: string[]; tools: string[] }
+  /** 등록된 가드레일 모두 */ rails: Guard[]; /** 그중 모든 팀이 항상 검사하는 것 */ guards: string[]; models: string[]; tools: string[] }
 /** 직원 한 명의 답. of는 동의할 때의 저장 방식 */
 export type Consent = { of: string; safety: boolean; training: boolean; at: string }
 /** 이 값이 바뀌면 동의를 다시 받는다 */
@@ -28,7 +28,9 @@ export const PEOPLE: Record<number, number> = { 3: 12, 4: 8, 5: 10, 7: 18, 8: 24
 
 export type Act = 'block' | 'mask' | 'log'
 export const ACT: Record<Act, string> = { block: '막기', mask: '가리기', log: '기록만' }
-export const GUARDS: { id: string; name: string; items: { name: string; act: Act; find: RegExp; sample: string }[] }[] = [
+type Item = { name: string; act: Act; find: RegExp; sample: string }
+export type Guard = { id: string; name: string; items: Item[] }
+const FIRST: Guard[] = [
   {
     id: 'person',
     name: '개인정보',
@@ -60,6 +62,18 @@ export const GUARDS: { id: string; name: string; items: { name: string; act: Act
     items: [{ name: '프로젝트 이름', act: 'mask', find: /오로라/g, sample: '오로라 출시 일정으로 고객 안내문을 써줘' }],
   },
 ]
+/** 가드레일에 담을 수 있는 검사 대상 */
+export const ITEMS: Item[] = [
+  ...FIRST.flatMap((g) => g.items),
+  { name: '계좌번호', act: 'mask', find: /\d{6}-\d{2}-\d{6}/g, sample: '계좌 110234-56-789012 로 환불 안내문을 써줘' },
+  { name: '여권번호', act: 'block', find: /[MS]\d{8}/g, sample: '여권번호 M12345678 로 출장 신청서를 써줘' },
+  { name: '사번', act: 'mask', find: /PR-\d{5}/g, sample: '사번 PR-10234 직원의 근무표를 만들어줘' },
+]
+/** 지금 적용된 가드레일. 전사 정책을 적용할 때 setGuards로 바꾼다 */
+export let GUARDS = FIRST
+export const setGuards = (rails: Guard[]) => {
+  GUARDS = rails
+}
 export const MODELS = [
   { alias: 'prism-fast', model: 'claude-haiku-5-5', backup: 'gpt-6-luna' },
   { alias: 'prism-smart', model: 'claude-opus-5-6', backup: 'gpt-6-sol' },
@@ -112,7 +126,7 @@ export type Exception = { team: number; guard: string; until: string; edit: Edit
 export type State = { exceptions: Exception[]; company: Company; consent?: Consent; budgets: Record<number, Budget>; orgs: OrgDiff[]; llm: Llm[]; mcp: Mcp[]; changes: (Edit & { id: number; what: string; text: string })[] }
 const budget = (synced: number, used: number, more: Partial<Budget> = {}): Budget => ({ synced, now: synced, used, onLimit: 'block', low: '', ...more })
 export const START: State = {
-  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, guards: ['person', 'key', 'secret'], models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
+  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, rails: FIRST, guards: ['person', 'key', 'secret'], models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
   budgets: {
     1: budget(5000, 1240),
     2: budget(900, 388),

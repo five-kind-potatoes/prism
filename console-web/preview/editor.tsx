@@ -222,7 +222,7 @@ const PROMPT = { none: '저장 안 함', rewritten: '바꿔 쓴 문장만', raw:
 export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm }) {
   const [draft, setDraft] = useState(policy)
   const [money, setMoney] = useState<{ now?: string; onLimit?: 'block' | 'downgrade' | 'notify'; low?: string }>({})
-  const [text, setText] = useState(GUARDS[0].items[2].sample)
+  const [text, setText] = useState('010-1234-5678 고객에게 보낼 안내문을 써줘')
   const [tried, setTried] = useState<string | null>(null)
   const change = (more: Partial<Llm>) => setDraft({ ...draft, ...more })
   const base = state.llm.find((p) => p.isBase)!
