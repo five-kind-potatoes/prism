@@ -30,6 +30,7 @@ const REASONS: Record<string, string> = {
   router_unconfigured: '라우터 설정 없음',
   router_off: '자동 라우팅 꺼짐',
   native_required: '공급사 지정 요청',
+  policy: '정책에서 허용한 모델',
   record_only_fast: '기록만 (저비용 판단)',
   record_only_smart: '기록만 (고성능 판단)',
 }

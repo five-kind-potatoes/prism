@@ -226,9 +226,7 @@ def summarize(before: Policy, after: Policy) -> str:
 
 def choice_of(policy: Policy, mode: str, chosen: str) -> str:
     picked = [getattr(one, "name", one) for one in getattr(policy, chosen)]
-    words = {"follow": "전 직원 정책과 같음", "all": "전체"}
-    if policy.team_id is None:
-        words["follow"] = "정하지 않음"
+    words = {"follow": "상위 정책 따름", "all": "전체"}
     return words.get(getattr(policy, mode)) or ", ".join(picked)
 
 
@@ -259,6 +257,14 @@ def list_applied() -> list[Applied]:
             """
         )
         return [Applied(**row) for row in cur]
+
+
+@router.get("/guardrails", summary="정책에 담을 수 있는 가드레일의 이름")
+def list_guardrails() -> list[Rail]:
+    """정책을 보기만 하는 사람은 가드레일 화면을 볼 수 없어서 이름만 따로 준다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT id, name FROM guardrails ORDER BY id")
+        return [Rail(**row) for row in cur]
 
 
 @router.get("/changes", summary="정책 변경 기록")

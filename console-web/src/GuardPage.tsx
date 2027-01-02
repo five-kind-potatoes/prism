@@ -1,12 +1,13 @@
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { useState } from 'react'
-import { type BuiltIn, consoleApi, type GuardrailMember, type SavedGuardrail } from './consoleApi'
+import { type BuiltIn, consoleApi, type GuardrailMember, type SavedGuardrail, type SavedPolicy } from './consoleApi'
 import { actsFor, AddItems, DeleteDialog, Dialog, FileForm, ItemForm, NewGuard, OFF, type Picked, PickItems, TryCard } from './GuardDialogs'
-import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, POLICIES, sampleOf } from './guardExample'
+import { type Act, ACTS, HOWS, type Item, itemBody, itemOf, type Member, sampleOf } from './guardExample'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
-import { isAdmin } from './login'
+import { can } from './login'
 import { pageLink } from './menu'
+import { hasGuard, POLICY_PAGE } from './policyText'
 import { useToast } from './SecurityDialog'
 
 /** 이름을 붙인 묶음. 항목은 번호와 처리만 갖고, 찾는 값은 검사 항목에 있다 */
@@ -21,12 +22,11 @@ const membersOf = (picked: Picked[], items: Item[]): Member[] =>
   })
 const nameAll = (list: Item[]) => (list.length === 1 ? list[0].name : `검사 대상 ${list.length}종`)
 const toggle = (ids: number[], id: number, isOn: boolean) => (isOn ? [...ids, id] : ids.filter((other) => other !== id))
-// 정책 화면이 생기기 전에는 모든 팀에 적용한다
-const TEAMS = POLICIES.reduce((sum, { teams }) => sum + teams.length, 0)
 
 /** 가드레일 하나에 항목을 담고 처리를 정한다. 저장하기 전에는 바뀌지 않고, 저장할 때 사유를 받는다 */
 function Detail({
   guard,
+  policies,
   names,
   items,
   sentence,
@@ -36,6 +36,8 @@ function Detail({
   onDelete,
 }: {
   guard: Guard
+  /** 이 가드레일을 쓰는 켜진 정책 */
+  policies: SavedPolicy[]
   /** 다른 가드레일의 이름 */
   names: string[]
   items: Item[]
@@ -112,7 +114,7 @@ function Detail({
         </div>
         {isAsking && (
           <DeleteDialog name={guard.name} onClose={() => setIsAsking(false)} onDelete={onDelete}>
-            <p>모든 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</p>
+            <p>적용 중인 팀의 검사에서 바로 빠짐. 되돌릴 수 없음</p>
             <p>담은 검사 대상은 그대로 남음</p>
           </DeleteDialog>
         )}
@@ -214,21 +216,19 @@ function Detail({
         )}
         <div className="row rail-second">
           <h3>
-            적용 중인 정책 <span className="muted">{POLICIES.length}</span>
+            적용 중인 정책 <span className="muted">{policies.length}</span>
           </h3>
-          {/* 정책을 저장하는 곳이 생기면 여기서 바로 고르게 한다 */}
-          {isAdmin() && (
-            <button onClick={() => location.assign(pageLink('정책/정책관리'))}>
+          {can('policy.edit') && (
+            <button onClick={() => location.assign(pageLink(POLICY_PAGE))}>
               <Plus size={16} aria-hidden /> 정책 추가
             </button>
           )}
         </div>
         <ul className="rows rail-policies" tabIndex={0} aria-label="적용 중인 정책 목록">
-          {POLICIES.map((p) => (
+          {policies.map((p) => (
             <li key={p.id}>
-              {/* 정책 화면이 생기면 그 정책의 편집 화면으로 바로 보낸다 */}
-              {isAdmin() ? (
-                <a href={pageLink('정책/정책관리')} title={`${p.name} 편집`}>
+              {can('policy.view') ? (
+                <a href={pageLink(POLICY_PAGE, p.id)} title={`${p.name} 편집`}>
                   <b>{p.name}</b>
                   <ChevronRight size={16} aria-hidden />
                 </a>
@@ -246,7 +246,7 @@ function Detail({
             onDelete={(reason) => onSave({ ...draft, name: draft.name.trim(), items: rest }, reason)}
           >
             <p>{dropped.map((i) => i.name).join(', ')}</p>
-            <p>모든 팀의 {guard.name} 검사에서 바로 빠짐</p>
+            <p>적용 중인 팀의 {guard.name} 검사에서 바로 빠짐</p>
             {changes.length > 0 && <p>함께 저장: {changes.join(', ')}</p>}
           </DeleteDialog>
         )}
@@ -455,13 +455,13 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
 }
 
 const load = async () => {
-  const [guards, items] = await Promise.all([consoleApi.guardrails(), consoleApi.guardrailItems()])
-  return { guards: guards.map(guardOf), items: items.map(itemOf) }
+  const [guards, items, policies, applied] = await Promise.all([consoleApi.guardrails(), consoleApi.guardrailItems(), consoleApi.policies(), consoleApi.appliedPolicies()])
+  return { policies, applied, guards: guards.map(guardOf), items: items.map(itemOf) }
 }
-/** 가드레일 탭에서는 항목을 묶고, 검사 항목 탭에서는 항목을 만들고 고친다. 어느 정책에 쓸지는 정책 화면에서 정하고, 여기서는 보여주기만 한다 */
+/** 가드레일 탭에서는 항목을 묶고, 검사 항목 탭에서는 항목을 만들고 고친다. 어느 정책에 쓸지는 정책관리에서 정하고, 여기서는 보여주기만 한다 */
 export function GuardPage() {
   const loaded = useLoad(load)
-  const { guards, items } = loaded.data ?? { guards: [], items: [] }
+  const { guards, items, policies, applied } = loaded.data ?? { guards: [], items: [], policies: [], applied: [] }
   const [isItems, setIsItems] = useState(false)
   const [editing, setEditing] = useState<Item | null>(null) // 가드레일 탭에서 누른 검사 대상
   const [picked, setPicked] = useState(0)
@@ -480,7 +480,7 @@ export function GuardPage() {
   }
   return (
     <>
-      <p className="notice info">저장하면 모든 팀의 질문 검사에 바로 적용. AI 판단은 아직 미실행, 적용 중인 정책은 예시.</p>
+      <p className="notice info">저장하면 적용 중인 팀의 질문 검사에 바로 적용. AI 판단은 아직 미실행.</p>
       <div className="tabs action-tabs" role="group" aria-label="화면 고르기">
         <button aria-pressed={!isItems} onClick={() => setIsItems(false)}>
           가드레일
@@ -509,7 +509,7 @@ export function GuardPage() {
                         <b>{g.name}</b> <span className="muted">검사 대상 {g.items.length}종</span>
                       </span>
                       <span>
-                        {TEAMS}/{TEAMS}팀 적용 중
+                        {applied.filter((a) => policies.some((p) => p.id === a.guard_policy_id && hasGuard(p, g.id))).length}/{applied.length}팀 적용 중
                       </span>
                     </button>
                   </li>
@@ -524,6 +524,7 @@ export function GuardPage() {
             <Detail
               key={`${guard.id}-${guard.version}`}
               guard={guard}
+              policies={policies.filter((p) => p.is_on && hasGuard(p, guard.id))}
               names={guards.filter((g) => g.id !== guard.id).map((g) => g.name)}
               items={items}
               sentence={sentence}

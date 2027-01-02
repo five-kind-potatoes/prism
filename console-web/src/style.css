@@ -1152,6 +1152,66 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .policy-test form > .primary { justify-self: stretch; }
 }
 
+/* 정책총괄. 오른쪽 두 카드는 높이를 나눠 갖고 길면 안에서 스크롤한다 */
+.policy-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.policy-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.policy-side > .card { display: flex; flex-direction: column; min-height: 0; }
+.policy-lines { min-height: 0; max-height: 320px; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
+.policy-lines li { display: grid; gap: 2px; padding-block: 12px; overflow-wrap: anywhere; }
+.policy-lines li:has(> a) { padding: 0; }
+.policy-lines a { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; margin-inline: -12px; padding: 12px; color: inherit; text-decoration: none; }
+.policy-lines a:hover { background: var(--ground); }
+.policy-lines a:focus-visible { outline-offset: -2px; }
+.policy-lines a > span { display: grid; gap: 2px; }
+.policy-lines a svg { margin-top: 2px; color: var(--amber); }
+/* 정책 하나의 설정. 무엇을 골라도 칸의 크기가 바뀌지 않게 목록의 높이를 정해 둔다 */
+.policy-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.policy-top .back-link { margin-bottom: 0; }
+.policy-top > div { display: flex; align-items: center; gap: 4px; }
+.policy-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.policy-blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.policy-target { display: grid; gap: 16px; }
+.policy-target label, .policy-save label { display: grid; gap: 4px; }
+.policy-target .policy-first, .policy-modes label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.policy-first input, .policy-modes input, .policy-picks input { margin: 0; }
+.policy-budget-facts { margin-top: 0; }
+.policy-budget-facts dd { margin: 0; font-weight: var(--strong); }
+.policy-modes { display: grid; gap: 12px; margin-bottom: 12px; }
+.policy-picks { height: 200px; margin-inline: -12px; margin-bottom: 0; padding-inline: 12px; border-top: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; }
+.policy-picks label { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: center; gap: 12px; padding-block: 2px; cursor: pointer; }
+.policy-picks span { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.policy-auto { display: flex; justify-content: space-between; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.card.policy-save { position: sticky; bottom: 16px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; padding-block: 16px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.08); }
+.policy-save > p { flex: 1; margin: 0; }
+.policy-save label { grid-template-columns: auto minmax(0, 280px); align-items: center; gap: 8px; }
+.by-policy .tag { margin-left: 8px; }
+.policy-edit .rail-try { min-height: 480px; }
+@media (max-width: 760px) {
+  .action-filters:has(~ .by-policy) .action-search { order: 1; flex-basis: 100%; }
+  /* 좁은 화면에서 떠 있으면 설정을 가려서 맨 아래에 둔다 */
+  .card.policy-save { position: static; }
+  .policy-save > p { flex-basis: 100%; }
+  .policy-save label { flex: 1 0 100%; grid-template-columns: auto minmax(0, 1fr); }
+}
+@media (min-width: 761px) {
+  .by-policy .c-policy { width: 20%; }
+  .by-policy .c-team { width: 136px; }
+  .by-policy .c-time { width: 128px; }
+  .by-policy .c-switch { width: 120px; }
+  .action-list .c-budget { width: 112px; }
+  .by-policy .policy-switch { padding: 0; }
+  .by-policy-team.action-list { height: max(312px, calc(100dvh - 444px)); }
+  .policy-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 761px) and (max-width: 1100px) { .by-policy :is(.c-time, .c-budget) { display: none; } }
+@media (min-width: 1101px) {
+  .policy-home { grid-template-columns: minmax(0, 1fr) 360px; }
+  /* 왼쪽 카드의 높이에 맞추고, 내용이 늘어도 커지지 않는다 */
+  .policy-side { grid-template-rows: repeat(2, minmax(0, 1fr)); contain: size; }
+  .policy-side .policy-lines { flex: 1; max-height: none; }
+  .policy-edit:has(> .rail-try) { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+
 /* 목록의 칸 나누기. 칸마다 내용의 폭에 같은 여백을 더해서, 어떤 칸도 붙어 보이지 않게 한다. 모든 줄이 같은 칸을 쓴다 */
 @media (min-width: 1001px) {
   .request-table, .policy-table, .guard-table, .alias-table, .key-table { display: grid; column-gap: 16px; }
@@ -1334,7 +1394,7 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 @media (min-width: 1200px) {
   .rail-split { grid-template: minmax(0, 1fr) / 300px minmax(0, 1.4fr) minmax(300px, 1fr); height: max(600px, calc(100dvh - 241px)); } /* 위의 머리와 탭, 아래 16px */
   .rail-split > .rail-detail { grid-area: 1 / 2; }
-  .rail-try { grid-area: 1 / 3; }
+  .rail-split > .rail-try { grid-area: 1 / 3; }
   .rail-try .rail-hits li { grid-template-columns: 80px minmax(0, 1fr) auto; }
   .rail-list { display: flex; flex-direction: column; align-self: stretch; contain: size; }
   .rail-rows { max-height: none; min-height: 0; }

@@ -1,6 +1,6 @@
-import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, ShieldCheck, Wallet } from 'lucide-react'
+import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, Scale, ShieldCheck, Wallet } from 'lucide-react'
 import { Fragment, useState } from 'react'
-import { type AdminAction, consoleApi, type GuardrailRecord, type SecurityReview } from './consoleApi'
+import { type AdminAction, consoleApi, type GuardrailRecord, type PolicyRecord, type SecurityReview } from './consoleApi'
 import { dayLabel, dayOf, exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -25,6 +25,7 @@ const KINDS: [string, LucideIcon][] = [
   ['Prism 키', KeyRound],
   ['MCP', Plug],
   ['보안', ShieldCheck],
+  ['정책', Scale],
   ['기타', FileClock],
 ]
 const ICONS = Object.fromEntries(KINDS)
@@ -101,6 +102,13 @@ function reviewRow(review: SecurityReview): Row {
 /** 예: 주소, 이메일 외 2 */
 const short = (names: string[]) => names.slice(0, 2).join(', ') + (names.length > 2 ? ` 외 ${names.length - 2}` : '')
 
+function policyRow({ id, policy, summary, reason, name, employee_no, team, created_at }: PolicyRecord): Row {
+  const verb = summary.startsWith('끄기') ? '끄기' : { '새로 만듦': '추가', 켜기: '켜기', 삭제: '삭제' }[summary]
+  // 다른 정책을 켜서 꺼졌으면 "끄기(새 정책 켜짐)"으로 남는다
+  const change = verb ? (summary.match(/^끄기\((.*)\)$/s)?.[1] ?? null) : summary
+  return { ...DONE, kind: '정책', key: `policy-${id}`, label: `정책 ${verb ?? '수정'}`, target: policy, targetKind: '정책', summary: line(change, reason), by: name, no: employee_no, team: team ?? NO_TEAM, at: created_at, facts: factsOf([['변경', change], ['사유', reason]]) }
+}
+
 /** 서버는 바꾼 내용을 한 줄로 남긴다. 예: 주소 추가, 이메일 추가 / 주소 변경: 분류, 찾을 값 / 새로 만듦 */
 function guardRow({ id, guardrail_id, guardrail, summary, reason, name, employee_no, team, created_at }: GuardrailRecord): Row {
   const row = { ...DONE, key: `guard-${id}`, by: name, no: employee_no, team: team ?? NO_TEAM, at: created_at }
@@ -118,7 +126,7 @@ function guardRow({ id, guardrail_id, guardrail, summary, reason, name, employee
 }
 
 /** 보안 처리와 가드레일 변경은 따로 더 자세히 남는다 */
-const isTwice = ({ path, failure, status_code }: AdminAction) => status_code !== null && !failure && /^\/(security\/reviews|guardrails)(\/|$)/.test(path) && path !== '/guardrails/suggest'
+const isTwice = ({ path, failure, status_code }: AdminAction) => status_code !== null && !failure && /^\/(security\/reviews|guardrails|policies)(\/|$)/.test(path) && path !== '/guardrails/suggest'
 
 /** 같은 일이 두 곳에 남으면 자세한 쪽만 보이고, 원본은 그 상세 창에 붙인다. 짝이 없는 기록은 그대로 둔다 */
 function joinTwice(actions: AdminAction[], details: Row[]): Row[] {
@@ -127,17 +135,17 @@ function joinTwice(actions: AdminAction[], details: Row[]): Row[] {
   const rows = details.map((row) => {
     const at = Date.parse(row.at)
     // 요청을 먼저 적고 나서 처리한다. 최근 것부터라 처음 찾은 것이 바로 앞의 요청이다
-    const action = twice.find((a) => a.employee_no === row.no && a.path.startsWith(row.review ? '/security/' : '/guardrails') && Date.parse(a.created_at) <= at && at - Date.parse(a.created_at) < 10_000)
+    const action = twice.find((a) => a.employee_no === row.no && a.path.startsWith(row.review ? '/security/' : row.kind === '정책' ? '/policies' : '/guardrails') && Date.parse(a.created_at) <= at && at - Date.parse(a.created_at) < 10_000)
     if (action) joined.add(action)
     return { ...row, action }
   })
   return [...actions.filter((a) => !joined.has(a)).map(actionRow), ...rows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
 
-/** 보안 관리자는 보안 처리와 가드레일 변경만 본다 */
+/** 보안 관리자는 보안 처리, 가드레일과 정책 변경만 본다 */
 async function loadRows(): Promise<Row[]> {
-  const [actions, reviews, changes] = await Promise.all([can('action.view') ? consoleApi.adminActions() : [], consoleApi.securityReviews(), consoleApi.guardrailChanges()])
-  return joinTwice(actions, [...reviews.map(reviewRow), ...changes.map(guardRow)])
+  const [actions, reviews, changes, policies] = await Promise.all([can('action.view') ? consoleApi.adminActions() : [], consoleApi.securityReviews(), consoleApi.guardrailChanges(), consoleApi.policyChanges()])
+  return joinTwice(actions, [...reviews.map(reviewRow), ...changes.map(guardRow), ...policies.map(policyRow)])
 }
 
 function KindTag({ kind }: { kind: string }) {
