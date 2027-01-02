@@ -253,10 +253,18 @@ def test_단계마다_보이는_묶음과_예가_규칙과_같다():
     for before, choice in pairwise(choices):
         example = choice.example
         one, other = int(example.one), int(example.other)
-        assert tree.allows(one, other, choice.scope)
-        assert not tree.allows(one, other, before.scope)
-        base = tree.rows[one]["parent_id"]
-        assert tree.allows_parent(base, int(example.parent), choice.scope)
+        assert tree.rows[one]["parent_id"] == tree.rows[other]["parent_id"]
+        mine, yours = tree.inside(one), tree.inside(other)
+        assert example.has_below == (len(mine) + len(yours) > 2)
+        pairs = [(a, b) for a in mine for b in yours]
+        assert all(tree.allows(a, b, choice.scope) for a, b in pairs)
+        assert not all(tree.allows(a, b, before.scope) for a, b in pairs)
+        for a, b in pairs:
+            base = tree.rows[a]["parent_id"]
+            assert tree.allows_parent(base, b, choice.scope)
+    # 맨 아래 조직끼리, 한 층씩 위의 조직끼리, 본부끼리
+    shown = [(c.example.one, c.example.other) for c in choices[1:]]
+    assert shown == [("9", "10"), ("5", "6"), ("3", "4"), ("2", "13")]
 
 
 def test_단계를_정한다(orgs, set_rules):

@@ -6,14 +6,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-# 0은 이동 안 함, 1부터는 위로 몇 단계 올라간 조직 안인지, COMPANY는 회사 전체.
+# 0은 이동 안 함, 1부터는 위로 몇 단계 올라간 조직 안인지, COMPANY는 모든 부서.
 # 단계로는 회사까지 올라가지 않는다
 NONE, COMPANY = 0, 99
 Scope = Annotated[int, Field(ge=NONE, le=COMPANY)]
 
 
 def name_scope(scope: Scope) -> str:
-    return {NONE: "이동 안 함", COMPANY: "회사 전체"}.get(scope, f"{scope}단계")
+    return {NONE: "이동 안 함", COMPANY: "모든 부서"}.get(scope, f"{scope}단계")
 
 
 def describe_limit(scope: Scope) -> str:
@@ -32,12 +32,11 @@ class Group(BaseModel):
 
 
 class Example(BaseModel):
-    """이 단계가 되어야 옮길 수 있는 두 조직"""
+    """같은 위 조직 바로 아래의 두 조직. 이 단계면 두 조직과 그 아래끼리 모두 옮길 수 있다"""
 
     one: str
     other: str
-    parent: str  # one의 위 조직으로 새로 고를 수 있는 곳
-    inside: str  # 두 조직이 처음 만나는 위 조직. 없으면 빈 글
+    has_below: bool
 
 
 class ScopeChoice(BaseModel):
@@ -123,7 +122,7 @@ class Tree:
         }
         steps = max((len(found) - 1 for found in levels.values()), default=0)
         found = [ScopeChoice(scope=NONE, groups=[])]
-        example = self.example(divisions, levels)
+        examples = self.examples(divisions, levels)
         for step in range(1, min(steps, COMPANY - 1) + 1):
             heads = [
                 id_
@@ -136,7 +135,7 @@ class Tree:
                 for head in heads
             ]
             found.append(
-                ScopeChoice(scope=step, groups=groups, example=example.get(step))
+                ScopeChoice(scope=step, groups=groups, example=examples.get(step))
             )
         if len(self.rows) > 1:
             tops = self.below[None]
@@ -144,13 +143,15 @@ class Tree:
                 self.group(tops[0], self.inside(tops[0])[1:])
                 if len(tops) == 1
                 else Group(
-                    name="회사 전체",
+                    name="모든 부서",
                     total=sum(map(self.total, tops), Decimal(0)),
                     members=[row["name"] for row in self.rows.values()],
                 )
             )
             found.append(
-                ScopeChoice(scope=COMPANY, groups=[whole], example=example.get(COMPANY))
+                ScopeChoice(
+                    scope=COMPANY, groups=[whole], example=examples.get(COMPANY)
+                )
             )
         return found
 
@@ -161,66 +162,47 @@ class Tree:
             members=[self.rows[x]["name"] for x in members],
         )
 
-    def example(
+    def examples(
         self, divisions: list[int], levels: dict[int, list[list[int]]]
     ) -> dict[Scope, Example]:
-        """한 조직을 골라, 단계를 넓힐 때마다 새로 옮길 수 있는 조직을 하나씩 든다"""
+        """1단계는 맨 아래 조직끼리, 한 단계 넓힐 때마다 한 층 위 조직끼리. 모든 부서는 본부끼리"""
         deepest = max((len(levels[top]) for top in divisions), default=0)
-        best: dict[Scope, Example] = {}
-        # 모든 단계의 예가 나오는 조직을 찾는다. 조직이 많아도 앞의 몇 곳만 본다
+        best: dict[Scope, tuple[int, int]] = {}
+        # 가장 깊은 조직에서 올라가야 두 조직의 아래가 모두 그 단계 안에 든다
         starts = [
             id_
             for top in divisions
             if len(levels[top]) == deepest
             for id_ in levels[top][-1]
         ]
-        for start in starts[:50]:
+        for start in starts:
             line = [x for x in self.line(start) if x != self.company]
             made = {}
-            for step, head in enumerate([*line[1:], self.company], 1):
-                if step < len(line):
-                    below = levels[head][1 : step + 1]
-                else:  # 다른 본부의 조직
-                    step, below = COMPANY, self.across(divisions, levels)
-                other = self.pick_other(below, line)
+            for step, one in enumerate(line, 1):
+                other = self.pick_sibling(one, levels)
                 if other is not None:
-                    made[step] = self.make_example(start, other, head)
+                    made[COMPANY if one == line[-1] else step] = (one, other)
             if len(made) > len(best):
                 best = made
             if len(best) == deepest:
                 break
-        return best
+        return {
+            step: Example(
+                one=self.rows[one]["name"],
+                other=self.rows[other]["name"],
+                has_below=one in self.below or other in self.below,
+            )
+            for step, (one, other) in best.items()
+        }
 
-    def across(self, divisions: list[int], levels: dict) -> list[list[int]]:
-        deepest = max(len(levels[top]) for top in divisions)
-        return [
-            [
-                x
-                for top in divisions
-                for x in (levels[top][depth : depth + 1] or [[]])[0]
-            ]
-            for depth in range(deepest)
+    def pick_sibling(self, one: int, levels: dict) -> int | None:
+        """위 조직이 같은 다른 조직. 아래로 같은 층까지 있는 조직을 먼저 고른다"""
+        found = [
+            x
+            for x in self.below[self.rows[one]["parent_id"]]
+            if x != one and not self.rows[x].get("closed_at")
         ]
-
-    def pick_other(self, below: list[list[int]], line: list[int]) -> int | None:
-        """깊은 조직부터, 바로 아래의 다른 가지에 있는 조직을 찾는다"""
-        for level in reversed(below):
-            for id_ in level:
-                mine = self.line(id_)
-                # 같은 가지면 더 아래에서 먼저 만나므로 이 단계의 예가 아니다
-                branch = mine[below.index(level)]
-                if branch not in line and not self.rows[id_].get("closed_at"):
-                    return id_
-        return None
-
-    def make_example(self, one: int, other: int, head: int | None) -> Example:
-        above = self.rows[other]["parent_id"]
-        return Example(
-            one=self.rows[one]["name"],
-            other=self.rows[other]["name"],
-            parent=self.rows[other if above in (None, head) else above]["name"],
-            inside="" if head is None else self.rows[head]["name"],
-        )
+        return max(found, key=lambda x: len(levels[x]), default=None)
 
 
 def read_tree(cur) -> Tree:

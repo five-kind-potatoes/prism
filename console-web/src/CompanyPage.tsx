@@ -39,11 +39,11 @@ const MODES = { always: '모든 팀에서 검사', team: '고른 팀만 검사',
 const same = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((v) => b.includes(v)))
 
 const COMPANY = 99
-const scopeName = (scope: MoveScope) => (scope === 0 ? '이동 안 함' : scope === COMPANY ? '회사 전체' : `${scope}단계`)
+const scopeName = (scope: MoveScope) => (scope === 0 ? '이동 안 함' : scope === COMPANY ? '모든 부서' : `${scope}단계`)
 /** 조직도가 바뀌어 지금은 없는 단계면, 뜻이 같은 가장 높은 단계를 보인다 */
 const scopeOf = (scope: MoveScope, choices: ScopeChoice[]): MoveScope => choices.findLast((c) => c.scope <= scope)?.scope ?? 0
-/** 예: 정책조정팀 ↔ 예산총괄팀 (정책기획국 안) */
-const exampleText = ({ one, other, parent, inside }: NonNullable<ScopeChoice['example']>, kind: SyncedEdit['kind']) => `예: ${kind === 'budget' ? `${one} ↔ ${other}` : `${one} → ${parent} 아래`}${inside && ` (${inside} 안)`}`
+/** 예: 기획담당관 ↔ 예산담당관 (하위 부서 포함) */
+const exampleText = ({ one, other, has_below }: NonNullable<ScopeChoice['example']>) => `예: ${one} ↔ ${other}${has_below ? ' (하위 부서 포함)' : ''}`
 /** 예산이나 조직을 얼마나 넓게 바꿀 수 있는지 */
 const reach = (c: CompanyBody, kind: SyncedEdit['kind']) => (c[`can_edit_${kind}`] ? COMPANY + 1 : c[`${kind}_move`])
 const ruleText = (c: CompanyBody, kind: SyncedEdit['kind'], choices: ScopeChoice[]) => {
@@ -126,7 +126,7 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
               </label>
             ))}
           </div>
-          <p className="co-example">{choice?.example && exampleText(choice.example, kind)}</p>
+          <p className="co-example">{choice?.example && exampleText(choice.example)}</p>
         </>
       )}
       <div className={`co-lists${groups.length ? ' is-two' : ''}`}>

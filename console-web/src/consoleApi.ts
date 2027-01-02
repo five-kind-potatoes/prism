@@ -664,9 +664,9 @@ export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: strin
 export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number | null; tool_policy_id: number | null; result_policy_id: number | null }
 /** always=모든 팀이 검사, team=정책에서 고른 팀만, out=회사 기준에서 뺌 */
 export type ItemMode = 'always' | 'team' | 'out'
-/** 연동 값으로 고정했을 때 옮길 수 있는 범위. 0은 이동 안 함, 1부터는 위로 몇 단계 올라간 조직 안인지, 99는 회사 전체 */
+/** 연동 값으로 고정했을 때 옮길 수 있는 범위. 0은 이동 안 함, 1부터는 위로 몇 단계 올라간 조직 안인지, 99는 모든 부서 */
 export type MoveScope = number
-export type ScopeChoice = { scope: MoveScope; groups: { name: string; total: string; members: string[] }[]; /** 이 단계가 되어야 옮길 수 있는 두 조직. parent는 one의 위 조직으로 새로 고를 수 있는 곳 */ example: { one: string; other: string; parent: string; inside: string } | null }
+export type ScopeChoice = { scope: MoveScope; groups: { name: string; total: string; members: string[] }[]; /** 위 조직이 같은 두 조직. 이 단계면 두 조직과 그 아래끼리 모두 옮길 수 있음 */ example: { one: string; other: string; has_below: boolean } | null }
 /** 예산을 주고받을 수 있는 조직. 없어진 조직은 보내기만 한다 */
 export type MoveTarget = { id: number; name: string; parent_id: number | null; can_receive: boolean; monthly_budget_usd: string }
 export type CompanyRules = { approves_budget: boolean; approves_exception: boolean; can_edit_budget: boolean; budget_move: MoveScope; can_edit_org: boolean; org_move: MoveScope }
