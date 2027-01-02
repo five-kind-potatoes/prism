@@ -1,22 +1,23 @@
 import { Menu, Plus, Search } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from 'react'
-import { type Alias, type AppliedPolicy, consoleApi, type SavedGuardrail, type SavedPolicy, type Team, type TeamUsage } from './consoleApi'
+import { type Alias, type AppliedPolicy, type CompanyPolicy, consoleApi, type SavedGuardrail, type SavedPolicy, type Team, type TeamUsage } from './consoleApi'
 import { type Item, itemOf } from './guardExample'
 import { useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { AddDialog, SwitchDialog } from './PolicyDialogs'
+import { CompanyPage } from './CompanyPage'
 import { PolicyEditor } from './PolicyEditor'
-import { budgetText, EVERYONE, modelText, POLICY_PAGE, settingsOf, targetOf } from './policyText'
+import { budgetText, EVERYONE, guardText, modelText, POLICY_PAGE, settingsOf, shown, targetOf } from './policyText'
 import { Choice } from './RecordFilters'
 import { useToast } from './SecurityDialog'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export { POLICY_PAGE }
 
-export type PolicyData = { policies: SavedPolicy[]; applied: AppliedPolicy[]; teams: Team[]; aliases: Alias[]; guards: SavedGuardrail[]; items: Item[]; usage: TeamUsage[] }
+export type PolicyData = { policies: SavedPolicy[]; applied: AppliedPolicy[]; teams: Team[]; aliases: Alias[]; guards: SavedGuardrail[]; items: Item[]; usage: TeamUsage[]; company: CompanyPolicy }
 const load = async (): Promise<PolicyData> => {
-  const [policies, applied, teams, aliases, guards, items, usage] = await Promise.all([
+  const [policies, applied, teams, aliases, guards, items, usage, company] = await Promise.all([
     consoleApi.policies(),
     consoleApi.appliedPolicies(),
     consoleApi.teams(),
@@ -25,8 +26,9 @@ const load = async (): Promise<PolicyData> => {
     can('guardrail.edit') ? consoleApi.guardrails() : consoleApi.policyGuardrails().then((all) => all.map((g) => ({ ...g, version: 0, items: [] }))),
     ifCan('guardrail.edit', consoleApi.guardrailItems, []),
     ifCan('budget.view', consoleApi.usage, []),
+    consoleApi.companyPolicy(),
   ])
-  return { policies, applied, teams, aliases, guards, items: items.map(itemOf), usage }
+  return { policies, applied, teams, aliases, guards, items: items.map(itemOf), usage, company }
 }
 
 /** 정책 목록. 줄을 누르면 그 정책의 설정이 열린다 */
@@ -34,6 +36,12 @@ export function PolicyManage({ id }: { id?: number }) {
   const loaded = useLoad(load, id ?? 0)
   const [toast, setToast] = useToast()
   const { data } = loaded
+  const [tab, setTab] = useState(id === undefined ? shown.tab : 'llm')
+  if (id !== undefined) shown.tab = 'llm'
+  const pick = (next: typeof shown.tab) => {
+    shown.tab = next
+    setTab(next)
+  }
   const done = (message: string) => {
     loaded.retry()
     setToast(message)
@@ -42,7 +50,25 @@ export function PolicyManage({ id }: { id?: number }) {
   return (
     <>
       {(!data || loaded.error) && <Waiting {...loaded} />}
-      {data && id === undefined && <List data={data} onDone={done} />}
+      {data && id === undefined && (
+        <>
+          <div className="tabs co-tabs" role="group" aria-label="정책 종류">
+            <button aria-pressed={tab === 'company'} onClick={() => pick('company')}>
+              전사 정책
+            </button>
+            <button aria-pressed={tab === 'llm'} onClick={() => pick('llm')}>
+              LLM 정책
+            </button>
+          </div>
+          {/* 다른 탭을 보는 동안에도 적용하지 않은 변경이 남게 숨기기만 한다 */}
+          <div hidden={tab !== 'company'}>
+            <CompanyPage key={loaded.data!.company.version} company={data.company} policies={data.policies} onDone={done} />
+          </div>
+          <div hidden={tab !== 'llm'}>
+            <List data={data} onDone={done} />
+          </div>
+        </>
+      )}
       {data && id !== undefined && (policy ? <PolicyEditor key={`${id}-${policy.version}`} policy={policy} data={data} onDone={done} /> : <p className="notice">삭제된 정책</p>)}
       {toast}
     </>
@@ -197,7 +223,7 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
                     </span>
                     <span>
                       <span className="muted">{p.is_base ? '주요 설정' : '따로 정한 설정'}</span>
-                      <span className="pol-about">{p.is_base ? `가드레일 ${p.guard_mode === 'all' ? '전체' : `${p.guardrails.length}개`}, 모델 ${modelText(p)}` : about(p)}</span>
+                      <span className="pol-about">{p.is_base ? `${guardText(p)}, 모델 ${modelText(p)}` : about(p)}</span>
                     </span>
                   </a>
                   {canEdit && !p.is_base ? (

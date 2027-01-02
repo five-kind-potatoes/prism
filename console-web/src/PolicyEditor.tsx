@@ -4,7 +4,7 @@ import { ALIAS_PAGE } from './AliasPage'
 import { ON_LIMIT } from './BudgetDialogs'
 import { handedOut, toOrg } from './budgetMath'
 import { BUDGET_PAGE } from './BudgetPage'
-import { consoleApi, type PolicyBody, type PolicyBudget, type PolicyMode, type RouteChoice, type SavedGuardrail, type SavedPolicy, type Team } from './consoleApi'
+import { type CompanyPolicy, consoleApi, type PolicyBody, type PolicyBudget, type PolicyMode, type RouteChoice, type SavedGuardrail, type SavedPolicy, type Team } from './consoleApi'
 import { dollars } from './format'
 import { DeleteDialog, type Trial, TrialView } from './GuardDialogs'
 import { ACTS, type Item, itemBody, type Member, sampleOf } from './guardExample'
@@ -15,7 +15,7 @@ import { pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
 import { ApplyDialog, Failure, SwitchDialog, TargetButton } from './PolicyDialogs'
 import type { PolicyData } from './PolicyManage'
-import { FAST, FOLLOW, modelText, POLICY_PAGE, SMART } from './policyText'
+import { canAdd, COMPANY, FAST, FOLLOW, isCompanyGuard, modelText, POLICY_PAGE, SMART } from './policyText'
 import { tierOf } from './RouteLogPage'
 
 const bodyOf = (p: SavedPolicy): PolicyBody => ({ name: p.name, team_id: p.team_id, is_first: p.is_first, guard_mode: p.guard_mode, guardrail_ids: p.guardrails.map(({ id }) => id), alias_mode: p.alias_mode, aliases: p.aliases })
@@ -23,9 +23,10 @@ const toggle = <T,>(list: T[], value: T, isOn: boolean) => (isOn ? [...list, val
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((value) => b.includes(value))
 const STRENGTH = ['block', 'mask', 'log'] as const
 
-/** 고른 가드레일에 담긴 검사 대상. 게이트웨이처럼 여러 곳에 있으면 가장 강한 처리를 쓴다 */
-function membersOf(guards: SavedGuardrail[], items: Item[]): Member[] {
-  const picked = guards.flatMap((g) => g.items)
+/** 회사 기준의 검사 대상에, 고른 가드레일에서 팀이 더할 수 있는 것을 더한다. 게이트웨이처럼 여러 곳에 있으면 가장 강한 처리를 쓴다 */
+function membersOf(guards: SavedGuardrail[], added: (id: number) => boolean, items: Item[], company: CompanyPolicy): Member[] {
+  const modeOf = (id: number) => company.items.find((i) => i.id === id)?.mode
+  const picked = guards.flatMap((g) => g.items.filter(({ id }) => modeOf(id) === 'always' || (modeOf(id) === 'team' && added(g.id))))
   return items.flatMap((item) => {
     const [first] = picked.filter(({ id }) => id === item.id).sort((a, b) => STRENGTH.indexOf(a.action) - STRENGTH.indexOf(b.action))
     return first ? [{ ...item, act: first.action }] : []
@@ -65,7 +66,7 @@ const Row = ({ name, note, children }: { name: string; note?: string; children: 
 )
 
 export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; data: PolicyData; onDone: (message: string) => void }) {
-  const { policies, applied, teams, aliases, guards, items } = data
+  const { policies, applied, teams, aliases, guards, items, company } = data
   const before = bodyOf(policy)
   const [draft, setDraft] = useState(before)
   const [limit, setMoney] = useState<{ amount?: string; on_limit?: Team['on_limit']; low_cost_alias?: string }>({})
@@ -90,15 +91,19 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   const [nextGuard, nextAlias] = [next('guard_mode'), next('alias_mode')]
 
   // 가드레일과 모델
-  const guardOf = (body: PolicyBody) => (id: number) => body.guard_mode === 'all' || body.guardrail_ids.includes(id)
-  const aliasOf = (body: PolicyBody) => (alias: string) => body.alias_mode === 'all' || body.aliases.includes(alias)
-  const checks = guardOf(draft.guard_mode === 'follow' ? bodyOf(nextGuard) : draft)
+  // 기본 정책의 all은 회사 기준에 더한 것이 없다는 뜻이다
+  const guardOf = (body: PolicyBody, isBase: boolean) => (id: number) => (body.guard_mode === 'all' ? !isBase : body.guardrail_ids.includes(id))
+  const isBlocked = (alias: string) => company.aliases.some((a) => a.alias === alias && !a.is_allowed)
+  const aliasOf = (body: PolicyBody) => (alias: string) => !isBlocked(alias) && (body.alias_mode === 'all' || body.aliases.includes(alias))
+  const checks = draft.guard_mode === 'follow' ? guardOf(bodyOf(nextGuard), nextGuard.is_base) : guardOf(draft, policy.is_base)
+  const baseChecks = guardOf(base, true)
+  const choices = guards.filter(({ name }) => canAdd(company, name))
   const allows = aliasOf(draft.alias_mode === 'follow' ? bodyOf(nextAlias) : draft)
-  const usedGuards = guards.filter(({ id }) => checks(id))
+  const usedGuards = choices.filter(({ id }) => checks(id))
   const usedAliases = aliases.map(({ alias }) => alias).filter(allows)
-  const members = membersOf(usedGuards, items)
+  const members = membersOf(guards, checks, items, company)
   const confidential = members.find(({ built }) => built === 'confidential')
-  const setGuards = (guardrail_ids: number[]) => change({ guard_mode: 'chosen', guardrail_ids })
+  const setGuards = (guardrail_ids: number[]) => change(policy.is_base && !guardrail_ids.length ? { guard_mode: 'all', guardrail_ids } : { guard_mode: 'chosen', guardrail_ids })
   const setAliases = (names: string[]) => change({ alias_mode: 'chosen', aliases: names })
   const answer = draft.alias_mode !== 'chosen' ? draft.alias_mode : draft.aliases.length === 1 && [FAST, SMART].includes(draft.aliases[0]) ? draft.aliases[0] : 'chosen'
   const auto = allows(FAST) && allows(SMART) ? '난이도별 선택' : allows(FAST) ? `${tierOf(FAST)}만` : allows(SMART) ? `${tierOf(SMART)}만` : '사용 불가'
@@ -106,7 +111,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   // 예산. 정책에 저장하지 않고 예산 화면과 같은 값을 고친다
   const { org, isWhole, sum } = useBudget(draft.team_id, data)
   const isOwn = org !== undefined && can('budget.total', org.id) && canEdit
-  const isSynced = org?.team.budget_synced_at != null
+  const isLocked = org?.team.is_budget_locked ?? false
   const savedAmount = org ? money(isWhole ? org.usage.org_budget_usd : org.usage.monthly_budget_usd) : ''
   const amount = limit.amount ?? savedAmount
   const onLimit = limit.on_limit ?? org?.team.on_limit ?? 'block'
@@ -137,8 +142,8 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
     if (!draft.name.trim()) return setError('정책 이름 입력 필요')
     if (amount !== savedAmount && !(/^\d{1,7}(\.\d{1,6})?$/.test(amount) && Number(amount) <= 1_000_000)) return fail(1, '월 한도는 0~1,000,000 달러로 입력 필요')
     if (onLimit === 'downgrade' && !lowCost && !isWhole) return fail(1, '전환할 저비용 모델 선택 필요')
-    if (draft.guard_mode === 'chosen' && !draft.guardrail_ids.length) return fail(2, '가드레일 1개 이상 검사 필요')
-    if (draft.alias_mode === 'chosen' && !draft.aliases.length) return fail(3, '모델 1개 이상 허용 필요')
+    if (draft.guard_mode === 'chosen' && !draft.guardrail_ids.length) return fail(2, '더할 가드레일 선택 필요')
+    if (draft.alias_mode === 'chosen' && !usedAliases.length) return fail(3, '모델 1개 이상 허용 필요')
     setDialog('apply')
   }
   function copy() {
@@ -157,7 +162,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   const [sentence, setSentence] = useState<string | null>(null)
   const text = sentence ?? sampleOf(members.slice(0, 1))
   const now = trial?.key === keyOf(text) ? trial : null
-  const isBlocked = now?.guard.result.result === 'block'
+  const isStopped = now?.guard.result.result === 'block'
   const test = () =>
     void send(async () => {
       const key = keyOf(text)
@@ -175,7 +180,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   const secret = !confidential ? '기밀 안 봄' : score === null ? '기밀 모름' : score > SECRET_LINE ? `기밀 ${Math.round(score * 100)}점` : '기밀 아님'
   const routed = now?.route ? tierOf(now.route.alias) : allows(FAST) && allows(SMART) ? UNKNOWN : auto
 
-  const onOff = (isOn: boolean) => (isOn ? '검사' : '끄기')
+  const onOff = (isOn: boolean) => (isOn ? '더함' : '더하지 않음')
   const allowed = (isOn: boolean) => (isOn ? '허용' : '막기')
   const counts = (g: SavedGuardrail) => (seesGuards ? STRENGTH.flatMap((act) => (g.items.some((i) => i.action === act) ? [`${ACTS[act]} ${g.items.filter((i) => i.action === act).length}`] : [])).join(' · ') || '검사 대상 없음' : undefined)
   const modelsOf = (alias: string) => backups.data?.find(([name]) => name === alias)?.[1] ?? []
@@ -214,10 +219,10 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
           <ul className="pol-rows">
             <Row name={`${org.name} 월 한도`} note={`이번 달 ${dollars(org.used)} 사용${isWhole ? ' · 아래 조직 포함' : ''}`}>
               <label className="pol-money">
-                <input aria-label="월 한도" inputMode="decimal" disabled={!isOwn || isSynced} value={amount} placeholder={isWhole ? `합계 ${Number(sum)}` : ''} onChange={(event) => (setError(''), setMoney({ ...limit, amount: event.target.value.trim() }))} /> 달러
+                <input aria-label="월 한도" inputMode="decimal" disabled={!isOwn || isLocked} value={amount} placeholder={isWhole ? `합계 ${Number(sum)}` : ''} onChange={(event) => (setError(''), setMoney({ ...limit, amount: event.target.value.trim() }))} /> 달러
               </label>
             </Row>
-            {isSynced && (
+            {isLocked && (
               <Row name="한도 변경">
                 <b>재무 시스템에서만 가능</b>
               </Row>
@@ -259,28 +264,42 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
     {
       name: '금지어 검사',
       Icon: ShieldCheck,
-      about: `가드레일 ${usedGuards.length}개`,
-      diffs: draft.guard_mode === 'follow' ? [] : guards.filter(({ id }) => checks(id) !== guardOf(base)(id)).map(({ id, name }) => [name, onOff(checks(id)), onOff(guardOf(base)(id))]),
+      about: usedGuards.length ? `${COMPANY} + ${usedGuards.length}개` : COMPANY,
+      diffs: draft.guard_mode === 'follow' ? [] : choices.filter(({ id }) => checks(id) !== baseChecks(id)).map(({ id, name }) => [name, onOff(checks(id)), onOff(baseChecks(id))]),
       result: now ? { block: { text: '막음', tone: 'bad' } as const, mask: { text: '가림', tone: 'plain' } as const, pass: { text: '통과', tone: 'good' } as const }[now.guard.result.result] : undefined,
       show: () => (
         <ul className="pol-rows">
-          <Row name="검사할 가드레일">
-            <select aria-label="검사할 가드레일" disabled={!canEdit} value={draft.guard_mode} onChange={(event) => change({ guard_mode: event.target.value as PolicyMode, guardrail_ids: event.target.value === 'chosen' ? usedGuards.map(({ id }) => id) : [] })}>
+          <Row name="회사 기준에 더할 가드레일">
+            <select aria-label="회사 기준에 더할 가드레일" disabled={!canEdit} value={draft.guard_mode} onChange={(event) => change({ guard_mode: event.target.value as PolicyMode, guardrail_ids: event.target.value === 'chosen' ? usedGuards.map(({ id }) => id) : [] })}>
               {!policy.is_base && (
                 <option value="follow">
                   {FOLLOW} ({nextGuard.name})
                 </option>
               )}
-              <option value="all">전체</option>
-              <option value="chosen">직접 선택</option>
+              <option value="all">{policy.is_base ? '없음' : '전체'}</option>
+              <option value="chosen" disabled={!choices.length}>
+                직접 선택
+              </option>
             </select>
           </Row>
           {guards.map((g) => (
-            <Row key={g.id} name={g.name} note={counts(g)}>
-              <select aria-label={`${g.name} 검사`} disabled={!canEdit} value={onOff(checks(g.id))} onChange={(event) => setGuards(toggle(usedGuards.map(({ id }) => id).filter((id) => id !== g.id), g.id, event.target.value === '검사'))}>
-                <option>검사</option>
-                <option>끄기</option>
-              </select>
+            <Row key={g.id} name={g.name} note={choices.includes(g) ? company.items.filter((i) => i.mode === 'team' && i.guardrails.includes(g.name)).map((i) => i.name).join(', ') : counts(g)}>
+              {choices.includes(g) ? (
+                <select aria-label={`${g.name} 더하기`} disabled={!canEdit} value={onOff(checks(g.id))} onChange={(event) => setGuards(toggle(usedGuards.map(({ id }) => id).filter((id) => id !== g.id), g.id, event.target.value === onOff(true)))}>
+                  <option>{onOff(true)}</option>
+                  <option>{onOff(false)}</option>
+                </select>
+              ) : (
+                <b className={isCompanyGuard(company, g.name) ? 'co-fixed' : 'muted'}>
+                  {isCompanyGuard(company, g.name) ? (
+                    <>
+                      <Lock size={14} aria-hidden /> {COMPANY}
+                    </>
+                  ) : (
+                    '회사 기준에서 뺌'
+                  )}
+                </b>
+              )}
             </Row>
           ))}
           {seesGuards && (
@@ -296,7 +315,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
       Icon: FileText,
       about: [seesGuards && (confidential ? '기밀 기록' : '기밀 안 봄'), allows(FAST) || allows(SMART) ? auto : `모델 ${usedAliases.length}개`].filter(Boolean).join(', '),
       diffs: draft.alias_mode === 'follow' ? [] : aliases.filter(({ alias }) => allows(alias) !== aliasOf(base)(alias)).map(({ alias }) => [alias, allowed(allows(alias)), allowed(aliasOf(base)(alias))]),
-      result: now ? (isBlocked ? SKIPPED : { text: `${secret}, ${routed}`, tone: score !== null && score <= SECRET_LINE && routed !== UNKNOWN ? 'good' : 'plain' }) : undefined,
+      result: now ? (isStopped ? SKIPPED : { text: `${secret}, ${routed}`, tone: score !== null && score <= SECRET_LINE && routed !== UNKNOWN ? 'good' : 'plain' }) : undefined,
       show: () => (
         <ul className="pol-rows">
           {seesGuards && (
@@ -318,7 +337,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
               )}
               <option value="all">전체</option>
               {[FAST, SMART]
-                .filter((alias) => aliases.some((a) => a.alias === alias))
+                .filter((alias) => !isBlocked(alias) && aliases.some((a) => a.alias === alias))
                 .map((alias) => (
                   <option key={alias} value={alias}>
                     {tierOf(alias)}만
@@ -329,10 +348,16 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
           </Row>
           {aliases.map(({ alias, model }) => (
             <Row key={alias} name={alias} note={[tierOf(alias) === alias ? '' : tierOf(alias), model].filter(Boolean).join(' · ')}>
-              <select aria-label={`${alias} 허용`} disabled={!canEdit} value={allowed(allows(alias))} onChange={(event) => setAliases(toggle(usedAliases.filter((name) => name !== alias), alias, event.target.value === '허용'))}>
-                <option>허용</option>
-                <option>막기</option>
-              </select>
+              {isBlocked(alias) ? (
+                <b className="co-fixed">
+                  <Lock size={14} aria-hidden /> 회사에서 막음
+                </b>
+              ) : (
+                <select aria-label={`${alias} 허용`} disabled={!canEdit} value={allowed(allows(alias))} onChange={(event) => setAliases(toggle(usedAliases.filter((name) => name !== alias), alias, event.target.value === '허용'))}>
+                  <option>허용</option>
+                  <option>막기</option>
+                </select>
+              )}
             </Row>
           ))}
         </ul>
@@ -344,13 +369,13 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
       about: !can('model.view') ? `모델 ${usedAliases.length}개` : backups.data ? (used ? `예비 모델 있음 ${used}/${usedAliases.length}` : '예비 모델 없음') : '',
       diffs: [],
       clashes: clash ? 1 : 0,
-      result: now ? (isBlocked ? SKIPPED : { text: '시험에서 안 부름', tone: 'plain' }) : undefined,
+      result: now ? (isStopped ? SKIPPED : { text: '시험에서 안 부름', tone: 'plain' }) : undefined,
       show: () => (
         <>
           {clash && (
             <div className="pol-clash">
-              <span>한도 80%부터 전환할 모델({clash})을 이 정책이 막음</span>
-              {canEdit && (
+              <span>한도 80%부터 전환할 모델({clash})을 {isBlocked(clash) ? '회사' : '이 정책'}에서 막음</span>
+              {canEdit && !isBlocked(clash) && (
                 <button type="button" onClick={() => setAliases([...usedAliases, clash])}>
                   {clash} 허용
                 </button>

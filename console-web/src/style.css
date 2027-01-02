@@ -1292,6 +1292,62 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .pol-diffs > div > b { grid-column: 1 / -1; }
 }
 
+/* 전사 정책. 카드와 목록의 높이를 정해 두고 길면 안에서 스크롤한다 */
+.co-tabs { margin-bottom: 16px; }
+.co-tabs button { height: 40px; padding: 0 16px; font-size: var(--size-l); }
+.pol .pol-fields > h2 { margin: 0; font-size: 20px; line-height: 40px; }
+.pol .card:not(.pol-head) > h2 { margin-bottom: 16px; font-size: 18px; }
+.co-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+.co-rules .pol-rows { height: 330px; margin-top: 12px; overflow-y: auto; overflow-anchor: none; }
+:is(.co-rules, .co-request, .co-synced) h3 { margin: 0; font-size: var(--size-l); }
+:is(.co-rules, .co-request, .co-synced) .row { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+:is(.co-rules, .co-request) .row button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
+.co-rules li > span { flex: 1; min-width: 0; }
+.co-rules li > b { flex: none; }
+.pol-rows .co-tools { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.co-on { color: var(--navy); }
+.co-no { color: var(--red); }
+.co-turn { color: var(--amber); }
+.co-fixed { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); }
+.co-approval { min-height: 356px; }
+.co-request, .co-synced { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.co-request .pol-rows { margin-top: 12px; }
+.co-scroll { height: 176px; margin-top: 8px; overflow-y: auto; }
+.co-scroll .usage-table { width: 100%; margin-top: 0; table-layout: fixed; }
+.co-scroll .usage-table :is(th, td) { height: 52px; padding-block: 4px; text-align: left; font-weight: inherit; }
+.co-scroll .c-who { width: 200px; }
+.co-scroll .c-undo { width: 104px; }
+/* 한 줄에 나란히 놓는 선택지 */
+.co-pick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.co-pick label { display: flex; align-items: center; gap: 10px; padding: 14px; border: 2px solid var(--line); border-radius: 12px; cursor: pointer; }
+.co-pick label:hover { border-color: var(--edge); }
+.co-pick label:has(:checked) { border-color: var(--navy); background: var(--navy-soft); }
+.co-pick label:has(:disabled) { cursor: default; }
+.co-pick input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
+.co-pick b { white-space: nowrap; }
+.co-servers { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-height: 132px; overflow-y: auto; }
+/* 팝업에서 고르는 목록 */
+.co-items { max-height: 320px; overflow-y: auto; }
+.co-pool { height: 320px; }
+.co-items li > label { display: flex; flex-direction: row; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.co-items li > label .muted { display: block; }
+.co-items input[type='checkbox'] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
+.co-items li select { flex: none; width: 128px; }
+.co-delete { margin-right: auto; }
+.rail-form .co-tabs { margin: 0; }
+@media (max-width: 1100px) {
+  .co-rules { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .co-rules .pol-rows { height: 260px; }
+  .co-scroll .c-why { display: none; }
+}
+@media (max-width: 760px) {
+  .co-tabs button { flex: 1; justify-content: center; padding: 0 8px; font-size: var(--size-m); }
+  .co-scroll { height: 300px; }
+  .co-scroll .c-who { display: none; }
+  .co-pick:not(.co-servers) { gap: 6px; }
+  .co-pick:not(.co-servers) label { gap: 6px; padding: 12px 8px; font-size: 14px; }
+}
+
 /* 목록의 칸 나누기. 칸마다 내용의 폭에 같은 여백을 더해서, 어떤 칸도 붙어 보이지 않게 한다. 모든 줄이 같은 칸을 쓴다 */
 @media (min-width: 1001px) {
   .request-table, .policy-table, .guard-table, .alias-table, .key-table { display: grid; column-gap: 16px; }

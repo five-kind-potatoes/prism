@@ -105,11 +105,11 @@ export function SwitchDialog({ policy, policies, onClose, onDone }: { policy: Sa
 }
 
 /** 무엇을 바꾸는지 보여 주고 사유를 받은 뒤 적용한다 */
-export function ApplyDialog({ policy, changes, warnings, onClose, onApply }: { policy: string; changes: string[]; warnings: string[]; onClose: () => void; onApply: (reason: string) => Promise<void> }) {
+export function ApplyDialog({ policy, verb = '적용', changes, warnings, onClose, onApply }: { policy: string; verb?: string; changes: string[]; warnings: string[]; onClose: () => void; onApply: (reason: string) => Promise<void> }) {
   const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   return (
-    <Dialog title={`${policy} 적용`} onClose={onClose}>
+    <Dialog title={`${policy} ${verb}`} onClose={onClose}>
       <form
         className="rail-form"
         onSubmit={(event) => {
@@ -142,7 +142,7 @@ export function ApplyDialog({ policy, changes, warnings, onClose, onApply }: { p
             취소
           </button>
           <button className="primary" disabled={isSending}>
-            적용
+            {verb}
           </button>
         </div>
       </form>

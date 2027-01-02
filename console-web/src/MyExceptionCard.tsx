@@ -44,7 +44,7 @@ export function MyExceptionCard({ request: r, myName, onChange }: { request: MyS
 }
 
 /** 막히거나 가려지는 정보를 며칠만 쓰게 해 달라고, 직접 정한 결재자에게 신청하는 창 */
-export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClose: () => void }) {
+export function ExceptionDialog({ data, hasPath, onClose }: { data: ExceptionData; /** 전사 정책에서 결재경로를 거치게 했는지 */ hasPath: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [period, setPeriod] = useState({ start: today(), end: addDays(today(), 6) })
@@ -65,11 +65,11 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
   }
   function save(event: FormEvent) {
     event.preventDefault()
-    if (isSolo(path, data.me) && !isConfirming) return setIsConfirming(true)
+    if (hasPath && isSolo(path, data.me) && !isConfirming) return setIsConfirming(true)
     void send(async () => {
       await consoleApi.sendSecurityException({
         item_ids: picked,
-        path: pathBody(path),
+        path: hasPath ? pathBody(path) : [],
         start_on: period.start,
         end_on: period.end,
         title: title.trim(),
@@ -116,14 +116,16 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
             사유
             <textarea required maxLength={500} rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
-          <fieldset>
-            <legend>결재경로</legend>
-            <PathSummary me={data.me} path={path} />
-            {pathProblem(path) && <p className="small over">{pathProblem(path)}</p>}
-            <button type="button" className="path-open" onClick={() => setIsRouting(true)}>
-              <Plus size={16} aria-hidden /> 결재경로 지정
-            </button>
-          </fieldset>
+          {hasPath && (
+            <fieldset>
+              <legend>결재경로</legend>
+              <PathSummary me={data.me} path={path} />
+              {pathProblem(path) && <p className="small over">{pathProblem(path)}</p>}
+              <button type="button" className="path-open" onClick={() => setIsRouting(true)}>
+                <Plus size={16} aria-hidden /> 결재경로 지정
+              </button>
+            </fieldset>
+          )}
           {error && (
             <p role="alert" className="notice danger">
               {error}
@@ -138,7 +140,7 @@ export function ExceptionDialog({ data, onClose }: { data: ExceptionData; onClos
             <button type="button" onClick={() => (isConfirming ? setIsConfirming(false) : dialog.current?.close())}>
               {isConfirming ? '아니요' : '취소'}
             </button>
-            <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !title.trim() || !reason.trim() || pathProblem(path) !== ''}>
+            <button type="submit" className="primary" disabled={isSending || picked.length === 0 || !title.trim() || !reason.trim() || (hasPath && pathProblem(path) !== '')}>
               {isConfirming ? '1인 결재로 신청' : '신청'}
             </button>
           </div>

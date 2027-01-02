@@ -99,7 +99,7 @@ export function TeamPage() {
                         <button aria-label={`${team.name} 지우기`} onClick={() => setEditing(team)}>
                           지우기
                         </button>
-                      ) : team.hr_synced_at ? (
+                      ) : team.hr_synced_at && team.is_parent_locked ? (
                         <HrLock at={team.hr_synced_at} />
                       ) : (
                         <button aria-label={`${team.name} 변경`} onClick={() => setEditing(team)}>
@@ -189,6 +189,9 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
   const [name, setName] = useState(team.name)
   const [parent, setParent] = useState(team.parent_id ?? 0)
   const [isDeleting, setIsDeleting] = useState(team.closed_at !== null) // 없어진 조직은 지울 수만 있다
+  // 인사 시스템에서 받은 조직은 위 조직만 바꾸고 사유를 남긴다
+  const isSynced = team.hr_synced_at !== null
+  const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
@@ -201,11 +204,12 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
   function save(event: FormEvent) {
     event.preventDefault()
     if (!isDeleting && !name.trim()) return setError('이름을 입력해 주세요')
+    if (!isDeleting && isSynced && !why.trim()) return setError('사유를 입력해 주세요')
     void send(async () => {
       if (isDeleting) await consoleApi.deleteTeam(team.id)
       else {
         if (name.trim() !== team.name) await consoleApi.renameTeam(team.id, name.trim())
-        if (parent !== (team.parent_id ?? 0)) await consoleApi.setParent(team.id, parent || null)
+        if (parent !== (team.parent_id ?? 0)) await consoleApi.setParent(team.id, parent || null, isSynced ? why.trim() : undefined)
       }
       dialog.current?.close()
     })
@@ -218,10 +222,12 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
           <p className="muted">지우면 되돌릴 수 없어요. 아래 조직, 직원, Prism 키, 사용 기록이 하나라도 있으면 지워지지 않아요.</p>
         ) : (
           <>
-            <label>
-              이름
-              <input autoFocus value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
-            </label>
+            {!isSynced && (
+              <label>
+                이름
+                <input autoFocus value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
+              </label>
+            )}
             <label>
               위 조직
               <select value={parent} onChange={(event) => setParent(Number(event.target.value))}>
@@ -235,9 +241,17 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
               </select>
               <span className="small muted">이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨져요. 팀에 정한 예산은 그대로예요.</span>
             </label>
-            <button type="button" className="link over org-delete" onClick={() => (setIsDeleting(true), setError(''))}>
-              조직 지우기
-            </button>
+            {isSynced ? (
+              <label>
+                사유
+                <input required maxLength={100} value={why} onChange={(event) => setWhy(event.target.value)} />
+                <span className="small muted">인사 시스템에서 받은 조직이라 사유를 남겨요.</span>
+              </label>
+            ) : (
+              <button type="button" className="link over org-delete" onClick={() => (setIsDeleting(true), setError(''))}>
+                조직 지우기
+              </button>
+            )}
           </>
         )}
         {error && (

@@ -38,8 +38,8 @@ const TABS: [Tab, string][] = [
   ['done', '처리한 결재'],
 ]
 const loadMine = async () => {
-  const [exception, budgets, usage] = await Promise.all([consoleApi.mySecurityExceptions(), consoleApi.myBudgetRequests(200), consoleApi.myUsage()])
-  return { exception, budgets, usage }
+  const [exception, budgets, usage, rules] = await Promise.all([consoleApi.mySecurityExceptions(), consoleApi.myBudgetRequests(200), consoleApi.myUsage(), consoleApi.approvalRules()])
+  return { exception, budgets, usage, rules }
 }
 type Mine = Awaited<ReturnType<typeof loadMine>>
 
@@ -103,9 +103,9 @@ export function ApprovalPage({ myName, inbox, first }: { myName: string; inbox: 
       {tab === 'mine' && <MyList mine={mine} myName={myName} />}
       {tab === 'done' && <DoneList inbox={inbox} />}
       {asking === 'kind' && mine.data && <KindDialog mine={mine.data} onPick={setAsking} />}
-      {asking === 'exception' && mine.data && <ExceptionDialog data={mine.data.exception} onClose={closeForm} />}
+      {asking === 'exception' && mine.data && <ExceptionDialog data={mine.data.exception} hasPath={mine.data.rules.exception} onClose={closeForm} />}
       {asking === 'budget' && mine.data?.usage && budgetProblem(mine.data) === '' && (
-        <BudgetDialog usage={mine.data.usage} me={mine.data.exception.me} suggested={mine.data.exception.suggested} onClose={closeForm} />
+        <BudgetDialog usage={mine.data.usage} me={mine.data.exception.me} suggested={mine.data.exception.suggested} hasPath={mine.data.rules.budget} onClose={closeForm} />
       )}
     </>
   )

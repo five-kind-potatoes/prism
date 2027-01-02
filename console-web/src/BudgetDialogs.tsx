@@ -59,9 +59,10 @@ export function ServiceLimitDialog({ service, above, onClose }: { service: Servi
 }
 
 /** 월 한도 하나를 정하는 창. 비워 두면 null을 보낸다 */
-export function LimitForm({ title, what = '월 한도', first, empty, hint, note, suggest, above, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; suggest?: { usd: number; why: string }; above: Left; onSave: (limit: string | null) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
+export function LimitForm({ title, what = '월 한도', first, empty, hint, note, suggest, above, needsReason = false, onSave, onClose, children }: { title: string; what?: string; first: string | null; empty: string; hint: string; note: string; suggest?: { usd: number; why: string }; above: Left; /** 연동으로 받은 값이라 고치는 사유를 받는다 */ needsReason?: boolean; onSave: (limit: string | null, reason?: string) => Promise<unknown>; onClose: () => void; children?: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [limit, setLimit] = useState(first === null ? '' : String(Number(first)))
+  const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
@@ -69,8 +70,9 @@ export function LimitForm({ title, what = '월 한도', first, empty, hint, note
   function save(event: FormEvent) {
     event.preventDefault()
     if (limit && (!BUDGET_PATTERN.test(limit) || Number(limit) > 1_000_000)) return setError('0부터 1,000,000 사이의 달러로 입력해 주세요')
+    if (needsReason && !why.trim()) return setError('사유를 입력해 주세요')
     void send(async () => {
-      await onSave(limit || null)
+      await onSave(limit || null, needsReason ? why.trim() : undefined)
       dialog.current?.close()
     })
   }
@@ -95,6 +97,13 @@ export function LimitForm({ title, what = '월 한도', first, empty, hint, note
           </div>
         )}
         {children}
+        {needsReason && (
+          <label>
+            사유
+            <input required maxLength={100} value={why} onChange={(event) => setWhy(event.target.value)} />
+            <span className="small muted">재무 시스템에서 받은 예산을 고치는 거라 사유를 남겨요.</span>
+          </label>
+        )}
         <AboveNote above={above} />
         <p className="small muted">{note}</p>
         {error && (
@@ -122,7 +131,9 @@ export function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team;
   const [alias, setAlias] = useState(team.low_cost_alias ?? '')
   const [requests, setRequests] = useState(String(team.requests_per_minute))
   const [tokens, setTokens] = useState(String(team.tokens_per_minute))
-  const isLocked = team.budget_synced_at !== null
+  const isLocked = team.is_budget_locked
+  const [why, setWhy] = useState('')
+  const needsReason = !isLocked && team.budget_synced_at !== null && Number(budget) !== Number(team.monthly_budget_usd)
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
@@ -132,9 +143,11 @@ export function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team;
     if (!isLocked && (!BUDGET_PATTERN.test(budget) || Number(budget) > 1_000_000)) return setError('월 예산은 0부터 1,000,000 사이의 달러로 입력해 주세요')
     if (onLimit === 'downgrade' && !alias) return setError('전환할 저비용 모델 별칭을 골라 주세요')
     if (![requests, tokens].every((n) => /^[1-9]\d{0,9}$/.test(n) && Number(n) < 2 ** 31)) return setError('분당 한도는 1 이상의 정수로 입력해 주세요')
+    if (needsReason && !why.trim()) return setError('사유를 입력해 주세요')
     void send(async () => {
       await consoleApi.setTeamLimits(team.id, {
         ...(!isLocked && { monthly_budget_usd: budget }),
+        ...(needsReason && { reason: why.trim() }),
         on_limit: onLimit,
         ...(onLimit === 'downgrade' && { low_cost_alias: alias }),
         requests_per_minute: Number(requests),
@@ -151,6 +164,13 @@ export function TeamLimitDialog({ team, aliases, above, onClose }: { team: Team;
           <label>
             월 예산 (달러)
             <input autoFocus inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value.trim())} />
+          </label>
+        )}
+        {needsReason && (
+          <label>
+            사유
+            <input required maxLength={100} value={why} onChange={(event) => setWhy(event.target.value)} />
+            <span className="small muted">재무 시스템에서 받은 예산을 고치는 거라 사유를 남겨요.</span>
           </label>
         )}
         <label>

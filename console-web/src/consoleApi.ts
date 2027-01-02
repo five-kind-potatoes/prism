@@ -338,9 +338,12 @@ export type Team = {
   low_cost_alias: string | null
   requests_per_minute: number
   tokens_per_minute: number
-  /** 재무 시스템에서 정한 예산을 파일로 받은 시각. 있으면 금액을 바꿀 수 없다 */
+  /** 재무 시스템에서 정한 예산을 파일로 받은 시각 */
   budget_synced_at: string | null
-  /** 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다 */
+  /** 받은 값이고 전사 정책에서 고치는 것을 허용하지 않았는지 */
+  is_budget_locked: boolean
+  is_parent_locked: boolean
+  /** 조직도 파일로 받은 시각. 있으면 이름을 바꾸거나 지울 수 없다 */
   hr_synced_at: string | null
   /** 인사 시스템의 조직 코드. 콘솔에서 등록한 조직이면 null */
   code: string | null
@@ -349,7 +352,7 @@ export type Team = {
   created_at: string
 }
 
-export type TeamLimits = Pick<Team, 'on_limit' | 'requests_per_minute' | 'tokens_per_minute'> & { monthly_budget_usd?: string; low_cost_alias?: string }
+export type TeamLimits = Pick<Team, 'on_limit' | 'requests_per_minute' | 'tokens_per_minute'> & { monthly_budget_usd?: string; low_cost_alias?: string; /** 연동으로 받은 예산을 고칠 때 꼭 적는다 */ reason?: string }
 /** 이번 달 사용량. 금액은 달러이고 글자로 온다 */
 export type TeamUsage = {
   team_id: number
@@ -655,6 +658,17 @@ export type PolicyBody = Pick<SavedPolicy, 'name' | 'team_id' | 'is_first' | 'gu
 /** 정책 화면에서 바꾼 예산. 예산 화면과 같은 값이고 바꾼 것만 보낸다 */
 export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: string; on_limit?: Team['on_limit']; low_cost_alias?: string }
 export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number }
+/** always=모든 팀이 검사, team=정책에서 고른 팀만, out=회사 기준에서 뺌 */
+export type ItemMode = 'always' | 'team' | 'out'
+export type CompanyRules = { approves_budget: boolean; approves_exception: boolean; can_edit_budget: boolean; can_edit_org: boolean }
+export type CompanyItem = GuardAction & { id: number; name: string; /** 담긴 가드레일의 이름 */ guardrails: string[]; mode: ItemMode; /** 팀 정책이나 보안 예외가 쓰고 있어 뺄 수 없는지 */ is_used: boolean }
+/** allowed가 비어 있으면 뺀 서버, null이면 제한하지 않는다 */
+export type CompanyServer = { id: number; name: string; tools: { name: string; description: string }[]; allowed: string[] | null }
+/** 재무·인사 시스템에서 받은 값과 다른 것 하나 */
+export type SyncedEdit = { team_id: number; team: string; kind: 'budget' | 'org'; item: '월 예산' | '조직 전체 예산' | '위 조직'; synced: string | null; now: string | null; name: string; reason: string; created_at: string }
+/** 모든 팀에 적용하는 전사 정책 */
+export type CompanyPolicy = CompanyRules & { items: CompanyItem[]; aliases: { alias: string; is_allowed: boolean }[]; servers: CompanyServer[]; version: number; updated_at: string; edits: SyncedEdit[]; budget_synced_at: string | null; org_synced_at: string | null }
+export type CompanyBody = CompanyRules & { items: Record<number, ItemMode>; blocked_aliases: string[]; servers: Record<number, string[] | null> }
 export type PolicyRecord = { id: number; policy_id: number; policy: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
 
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
@@ -810,6 +824,12 @@ export const consoleApi = {
   guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
   policies: () => call<SavedPolicy[]>('GET', '/policies'),
   appliedPolicies: () => call<AppliedPolicy[]>('GET', '/policies/applied'),
+  companyPolicy: () => call<CompanyPolicy>('GET', '/company-policy'),
+  saveCompanyPolicy: (body: CompanyBody, version: number, reason: string) => call<CompanyPolicy>('PUT', '/company-policy', { ...body, version, reason }),
+  /** 관리자가 고친 예산이나 위 조직을 받은 값으로 되돌린다 */
+  restoreSynced: (teamId: number, kind: SyncedEdit['kind'], reason: string) => call<void>('POST', `/teams/${teamId}/restore`, { kind, reason }),
+  /** 신청할 때 결재경로가 필요한지 */
+  approvalRules: () => call<{ budget: boolean; exception: boolean }>('GET', '/auth/me/approval-rules?app=console'),
   policyGuardrails: () => call<{ id: number; name: string }[]>('GET', '/policies/guardrails'),
   recentPolicyChanges: () => call<PolicyRecord[]>('GET', '/policies/changes?limit=30'),
   policyChanges: () => readAll<PolicyRecord>('/policies/changes'),
@@ -845,8 +865,8 @@ export const consoleApi = {
   teams: () => call<Team[]>('GET', '/teams'),
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   /** 전체 관리자만 할 수 있다 */
-  setParent: (teamId: number, parentId: number | null) => call<Team>('PUT', `/teams/${teamId}/parent`, { parent_id: parentId }),
-  setOrgBudget: (teamId: number, budget: string | null) => call<Team>('PUT', `/teams/${teamId}/org-budget`, { org_budget_usd: budget }),
+  setParent: (teamId: number, parentId: number | null, reason?: string) => call<Team>('PUT', `/teams/${teamId}/parent`, { parent_id: parentId, reason }),
+  setOrgBudget: (teamId: number, budget: string | null, reason?: string) => call<Team>('PUT', `/teams/${teamId}/org-budget`, { org_budget_usd: budget, reason }),
   setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
   usage: () => call<TeamUsage[]>('GET', '/usage'),
   services: () => call<Service[]>('GET', '/services'),

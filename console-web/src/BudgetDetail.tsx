@@ -19,6 +19,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
   const [canTotal, canEdit] = [can('budget.total', org.id), can('budget.edit', org.id)]
   const given = handedOut(org, orgs)
   const synced = team.budget_synced_at
+  const isLocked = team.is_budget_locked
   const direct = org.hasOwn ? Number(u.monthly_budget_usd) : 0
   const over = u.org_budget_usd === null ? 0 : given - Number(u.org_budget_usd)
   const blocked = people.filter((e) => (tighter(limitLeft(e), ownLeft)?.usd ?? 1) <= 0).length
@@ -33,7 +34,8 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
         hint={`비워 두면 팀마다 정한 예산만 확인해요. 아래 조직까지 이번 달에 이미 ${dollars(u.org_used_usd)}를 썼어요.`}
         note="저장하면 다음 요청부터 바로 적용돼요. 예산을 다 쓰면 다음 달까지 이 조직과 아래 팀의 요청을 모두 거절해요."
         above={u.org_left_by_id === org.id ? null : above}
-        onSave={(amount) => consoleApi.setOrgBudget(org.id, amount)}
+        needsReason={synced !== null}
+        onSave={(amount, reason) => consoleApi.setOrgBudget(org.id, amount, reason)}
         onClose={close}
       />,
     )
@@ -77,7 +79,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
       )}
       {org.isOrg && (
         <section>
-          <Head title="조직 전체 예산" label={`${org.name} 조직 전체 예산 변경`} onEdit={canTotal && !synced ? editOrg : undefined} />
+          <Head title="조직 전체 예산" label={`${org.name} 조직 전체 예산 변경`} onEdit={canTotal && !isLocked ? editOrg : undefined} />
           <Amount label={`${org.name} 조직 전체 예산 사용률`} used={u.org_used_usd} budget={u.org_budget_usd} percent={u.org_budget_usd === null ? null : (u.org_used_percent ?? 100)} left={above} isOwnLeft={u.org_left_by_id === org.id} />
           {u.below > 0 && (
             <dl className="budget-shares small">
@@ -95,7 +97,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
       )}
       {org.hasOwn && (
         <section>
-          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} ${synced ? '설정' : '예산'} 변경`} action={synced ? '설정 변경' : '변경'} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
+          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} ${isLocked ? '설정' : '예산'} 변경`} action={isLocked ? '설정 변경' : '변경'} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
           {u.below > 0 && <p className="small muted budget-about">아래 팀이 아니라 {org.name}에 바로 속한 직원과 서비스가 써요.{synced && ' 조직 전체 예산에서 아래 조직의 예산을 뺀 나머지예요.'}</p>}
           <Amount label={`${org.name} 예산 사용률`} used={u.used_usd} budget={u.monthly_budget_usd} percent={percentOf(u)} left={ownLeft} isOwnLeft={ownLeft !== above} />
           <p className="row small budget-given">
@@ -107,7 +109,7 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
           </p>
         </section>
       )}
-      {!canTotal && !synced && <p className="small muted">이 조직의 예산은 위 조직을 맡은 사람이나 전체 관리자가 정해요.</p>}
+      {!canTotal && !isLocked && <p className="small muted">이 조직의 예산은 위 조직을 맡은 사람이나 전체 관리자가 정해요.</p>}
       {services.length > 0 && (
         <section>
           <h3>

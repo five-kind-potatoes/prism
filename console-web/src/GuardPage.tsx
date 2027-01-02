@@ -7,7 +7,7 @@ import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
 import { pageLink } from './menu'
-import { hasGuard, POLICY_PAGE } from './policyText'
+import { canAdd, hasGuard, isCompanyGuard, POLICY_PAGE } from './policyText'
 import { useToast } from './SecurityDialog'
 
 /** 이름을 붙인 묶음. 항목은 번호와 처리만 갖고, 찾는 값은 검사 항목에 있다 */
@@ -455,8 +455,10 @@ function Items({ items, guards, onDone }: { items: Item[]; guards: Guard[]; onDo
 }
 
 const load = async () => {
-  const [guards, items, policies, applied] = await Promise.all([consoleApi.guardrails(), consoleApi.guardrailItems(), consoleApi.policies(), consoleApi.appliedPolicies()])
-  return { policies, applied, guards: guards.map(guardOf), items: items.map(itemOf) }
+  const [guards, items, policies, applied, company] = await Promise.all([consoleApi.guardrails(), consoleApi.guardrailItems(), consoleApi.policies(), consoleApi.appliedPolicies(), consoleApi.companyPolicy()])
+  // 회사 기준에 항상 검사하는 항목이 있으면 모든 팀이 쓴다
+  const uses = (policy: SavedPolicy | undefined, { id, name }: { id: number; name: string }) => isCompanyGuard(company, name) || (policy !== undefined && canAdd(company, name) && hasGuard(policy, id))
+  return { uses, policies, applied, guards: guards.map(guardOf), items: items.map(itemOf) }
 }
 /** 가드레일 탭에서는 항목을 묶고, 검사 항목 탭에서는 항목을 만들고 고친다. 어느 정책에 쓸지는 정책관리에서 정하고, 여기서는 보여주기만 한다 */
 export function GuardPage() {
@@ -509,7 +511,7 @@ export function GuardPage() {
                         <b>{g.name}</b> <span className="muted">검사 대상 {g.items.length}종</span>
                       </span>
                       <span>
-                        {applied.filter((a) => policies.some((p) => p.id === a.guard_policy_id && hasGuard(p, g.id))).length}/{applied.length}팀 적용 중
+                        {applied.filter((a) => loaded.data!.uses(policies.find((p) => p.id === a.guard_policy_id), g)).length}/{applied.length}팀 적용 중
                       </span>
                     </button>
                   </li>
@@ -524,7 +526,7 @@ export function GuardPage() {
             <Detail
               key={`${guard.id}-${guard.version}`}
               guard={guard}
-              policies={policies.filter((p) => p.is_on && hasGuard(p, guard.id))}
+              policies={policies.filter((p) => p.is_on && loaded.data!.uses(p, guard))}
               names={guards.filter((g) => g.id !== guard.id).map((g) => g.name)}
               items={items}
               sentence={sentence}

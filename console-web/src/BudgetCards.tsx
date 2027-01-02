@@ -137,7 +137,7 @@ export function BudgetReviewCard({ request: r, person, org, onDone }: { request:
 }
 
 /** 본인의 월 한도를 올려 달라고, 직접 정한 결재자에게 신청하는 창 */
-export function BudgetDialog({ usage, me, suggested, onClose }: { usage: MyUsage; me: Approver; suggested: Approver | null; onClose: () => void }) {
+export function BudgetDialog({ usage, me, suggested, hasPath, onClose }: { usage: MyUsage; me: Approver; suggested: Approver | null; /** 전사 정책에서 결재경로를 거치게 했는지 */ hasPath: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [title, setTitle] = useState('')
   const [amount, setAmount] = useState('')
@@ -154,9 +154,9 @@ export function BudgetDialog({ usage, me, suggested, onClose }: { usage: MyUsage
   const now = limit === null ? '없음' : dollars(limit)
   function save(event: FormEvent) {
     event.preventDefault()
-    if (isSolo(path, me) && !isConfirming) return setIsConfirming(true)
+    if (hasPath && isSolo(path, me) && !isConfirming) return setIsConfirming(true)
     void send(async () => {
-      await consoleApi.sendBudgetRequest({ amount_usd: amount, path: pathBody(path), title: title.trim(), reason: reason.trim() })
+      await consoleApi.sendBudgetRequest({ amount_usd: amount, path: hasPath ? pathBody(path) : [], title: title.trim(), reason: reason.trim() })
       dialog.current?.close()
     })
   }
@@ -187,14 +187,16 @@ export function BudgetDialog({ usage, me, suggested, onClose }: { usage: MyUsage
             사유
             <textarea required maxLength={500} rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
-          <fieldset>
-            <legend>결재경로</legend>
-            <PathSummary me={me} path={path} />
-            {pathProblem(path) && <p className="small over">{pathProblem(path)}</p>}
-            <button type="button" className="path-open" onClick={() => setIsRouting(true)}>
-              <Plus size={16} aria-hidden /> 결재경로 지정
-            </button>
-          </fieldset>
+          {hasPath && (
+            <fieldset>
+              <legend>결재경로</legend>
+              <PathSummary me={me} path={path} />
+              {pathProblem(path) && <p className="small over">{pathProblem(path)}</p>}
+              <button type="button" className="path-open" onClick={() => setIsRouting(true)}>
+                <Plus size={16} aria-hidden /> 결재경로 지정
+              </button>
+            </fieldset>
+          )}
           {error && (
             <p role="alert" className="notice danger">
               {error}
@@ -209,7 +211,7 @@ export function BudgetDialog({ usage, me, suggested, onClose }: { usage: MyUsage
             <button type="button" onClick={() => (isConfirming ? setIsConfirming(false) : dialog.current?.close())}>
               {isConfirming ? '아니요' : '취소'}
             </button>
-            <button type="submit" className="primary" disabled={isSending || !isValid || !title.trim() || !reason.trim() || pathProblem(path) !== ''}>
+            <button type="submit" className="primary" disabled={isSending || !isValid || !title.trim() || !reason.trim() || (hasPath && pathProblem(path) !== '')}>
               {isConfirming ? '1인 결재로 신청' : '신청'}
             </button>
           </div>
