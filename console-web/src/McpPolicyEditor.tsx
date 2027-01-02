@@ -207,7 +207,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
       name: '도구',
       Icon: Wrench,
       about: servers.length ? toolText(now, usable) : '등록된 서버 없음',
-      diffs: isFollowing ? [] : servers.filter((s) => !same(open(s) ?? [], open(s, base) ?? [])).map((s): Diff => [s.name, count(s), count(s, base)]),
+      diffs: isFollowing ? [] : servers.filter((s) => !same(usableIn(s), usableIn(s, base))).map((s): Diff => [s.name, count(s), count(s, base)]),
       result: tried && target ? (!hasServer ? SKIPPED : hasTool ? PASSED : STOPPED) : undefined,
       show: () =>
         servers.length ? (
