@@ -45,6 +45,11 @@ function useBudget(teamId: number | null, { teams, usage }: PolicyData) {
 }
 const money = (usd: string | null) => (usd === null ? '' : String(Number(usd)))
 
+/** 기밀 점수가 이것을 넘으면 기밀로 센다. 게이트웨이의 confidentialLine과 같다 */
+const SECRET_LINE = 0.7
+/** 라우터가 꺼져 있을 때 */
+const UNKNOWN = '난이도 모름'
+
 type Diff = [name: string, mine: string, theirs: string]
 type Result = { text: string; tone: 'bad' | 'good' | 'plain' }
 type Step = { name: string; Icon: LucideIcon; about: string; diffs: Diff[]; clashes?: number; isLocked?: boolean; result?: Result; show: () => ReactNode }
@@ -166,7 +171,9 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
       setTrial({ key, guard: { items: members, result }, route })
     })
   const SKIPPED: Result = { text: '건너뜀', tone: 'plain' }
-  const routed = now?.route ? tierOf(now.route.alias) : allows(FAST) && allows(SMART) ? '판단 결과 없음' : auto
+  const score = now?.guard.result.confidential ?? null
+  const secret = !confidential ? '기밀 안 봄' : score === null ? '기밀 모름' : score > SECRET_LINE ? `기밀 ${Math.round(score * 100)}점` : '기밀 아님'
+  const routed = now?.route ? tierOf(now.route.alias) : allows(FAST) && allows(SMART) ? UNKNOWN : auto
 
   const onOff = (isOn: boolean) => (isOn ? '검사' : '끄기')
   const allowed = (isOn: boolean) => (isOn ? '허용' : '막기')
@@ -287,9 +294,9 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
     {
       name: '기밀 판단',
       Icon: FileText,
-      about: allows(FAST) || allows(SMART) ? auto : `모델 ${usedAliases.length}개`,
+      about: [seesGuards && (confidential ? '기밀 기록' : '기밀 안 봄'), allows(FAST) || allows(SMART) ? auto : `모델 ${usedAliases.length}개`].filter(Boolean).join(', '),
       diffs: draft.alias_mode === 'follow' ? [] : aliases.filter(({ alias }) => allows(alias) !== aliasOf(base)(alias)).map(({ alias }) => [alias, allowed(allows(alias)), allowed(aliasOf(base)(alias))]),
-      result: now ? (isBlocked ? SKIPPED : { text: routed, tone: now.route || !(allows(FAST) && allows(SMART)) ? 'good' : 'plain' }) : undefined,
+      result: now ? (isBlocked ? SKIPPED : { text: `${secret}, ${routed}`, tone: score !== null && score <= SECRET_LINE && routed !== UNKNOWN ? 'good' : 'plain' }) : undefined,
       show: () => (
         <ul className="pol-rows">
           {seesGuards && (
