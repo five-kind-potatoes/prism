@@ -1315,8 +1315,12 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .co-scroll { height: 176px; margin-top: 8px; overflow-y: auto; }
 .co-scroll .usage-table { width: 100%; margin-top: 0; table-layout: fixed; }
 .co-scroll .usage-table :is(th, td) { height: 52px; padding-block: 4px; text-align: left; font-weight: inherit; }
-.co-scroll .c-who { width: 200px; }
-.co-scroll .c-undo { width: 104px; }
+/* 예산 수정과 조직 수정을 한 줄에 둔다. 표가 좁아서 부서와 변경은 두 줄로 적는다 */
+.co-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.co-scroll .usage-table :is(th, .c-who) > :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-scroll .c-who { width: 36%; }
+.co-scroll .c-undo { width: 56px; }
+.co-scroll thead .c-undo button { width: 100%; overflow: hidden; visibility: hidden; }
 /* 한 줄에 나란히 놓는 선택지 */
 .co-pick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 .co-pick label { display: flex; align-items: center; gap: 10px; padding: 14px; border: 2px solid var(--line); border-radius: 12px; cursor: pointer; }
@@ -1335,10 +1339,10 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .co-items li select { flex: none; width: 128px; }
 .co-delete { margin-right: auto; }
 .rail-form .co-tabs { margin: 0; }
+@media (max-width: 1240px) { .co-pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
   .co-rules { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .co-rules .pol-rows { height: 260px; }
-  .co-scroll .c-why { display: none; }
 }
 @media (max-width: 760px) {
   .co-tabs button { flex: 1; justify-content: center; padding: 0 8px; font-size: var(--size-m); }

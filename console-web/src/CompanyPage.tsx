@@ -53,12 +53,31 @@ function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBo
 
 const keyOf = (e: SyncedEdit) => `${e.team_id}-${e.item}`
 const COLUMNS: Column<SyncedEdit>[] = [
-  { name: '부서', value: (e) => e.team, show: (e) => <b>{e.team}</b> },
-  { name: '항목', value: (e) => e.item, show: (e) => e.item },
+  {
+    name: '부서',
+    value: (e) => e.team,
+    show: (e) => (
+      <>
+        <b>{e.team}</b>
+        {e.kind === 'budget' && <span className="muted">{e.item}</span>}
+      </>
+    ),
+  },
   { name: '연동', value: (e) => (e.kind === 'org' ? syncedText(e, 'synced') : Number(e.synced)), show: (e) => <span className="muted">{syncedText(e, 'synced')}</span> },
   { name: '지금', value: (e) => (e.kind === 'org' ? syncedText(e, 'now') : Number(e.now)), show: (e) => <b className="co-on">{syncedText(e, 'now')}</b> },
-  { name: '변경', size: 'c-who', value: (e) => e.created_at, show: (e) => `${e.name}, ${shortTime(e.created_at)}` },
-  { name: '사유', size: 'c-why', value: (e) => e.reason, show: (e) => <span className="two-lines">{e.reason}</span> },
+  {
+    name: '변경',
+    size: 'c-who',
+    value: (e) => e.created_at,
+    show: (e) => (
+      <>
+        <span>{`${e.name}, ${shortTime(e.created_at)}`}</span>
+        <span className="muted" title={e.reason}>
+          {e.reason}
+        </span>
+      </>
+    ),
+  },
 ]
 
 /** 받은 값을 고칠 수 있는지 정하고, 지금 다른 것을 보고 되돌린다 */
@@ -77,7 +96,7 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
     ),
   }
   return (
-    <section className="card co-wide" aria-label={name}>
+    <section className="card" aria-label={name}>
       <h2>{name}</h2>
       <Pick name={name} isOn={!draft[field]} labels={['연동 값으로 고정', '관리자 수정 허용']} disabled={!isAdmin()} onPick={(isLocked) => change({ [field]: !isLocked })} />
       <div className="co-synced">
@@ -162,8 +181,10 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
           </div>
         )}
       </section>
-      <Synced kind="budget" {...synced} />
-      <Synced kind="org" {...synced} />
+      <div className="co-pair">
+        <Synced kind="budget" {...synced} />
+        <Synced kind="org" {...synced} />
+      </div>
       {isAdding && (
         <RequestForm
           picked={routed}
