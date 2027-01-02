@@ -9,9 +9,9 @@ import { pageLink } from './menu'
 import { Failure } from './PolicyDialogs'
 
 /** 정책 화면의 목록은 모두 이 모양이다. 제목 옆에 추가, 줄마다 연필과 쓰레기통을 둔다 */
-export const ListHead = ({ name, label = name, full, onAdd }: { name: string; /** 같은 이름의 단추가 여럿일 때 읽어 줄 이름 */ label?: string; /** 더 추가할 수 없는 까닭 */ full?: string | false; /** 없으면 보기만 한다 */ onAdd?: () => void }) => (
+export const ListHead = ({ name, label = name, isSmall, full, onAdd }: { name: string; /** 칸 안에서 다시 나눈 목록의 제목 */ isSmall?: boolean; /** 같은 이름의 단추가 여럿일 때 읽어 줄 이름 */ label?: string; /** 더 추가할 수 없는 까닭 */ full?: string | false; /** 없으면 보기만 한다 */ onAdd?: () => void }) => (
   <div className="co-head">
-    <h3>{name}</h3>
+    {isSmall ? <h4>{name}</h4> : <h3>{name}</h3>}
     {onAdd && (
       <button type="button" aria-label={`${label} 추가`} disabled={!!full} title={full || undefined} onClick={onAdd}>
         <Plus size={16} aria-hidden /> 추가
