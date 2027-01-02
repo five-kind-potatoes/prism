@@ -23,7 +23,7 @@ const TABS: Record<string, string> = { company: '전사 정책', llm: 'LLM 정�
 const ICONS = [House, User, Wallet, Building2, Cpu, Route, FileClock, ShieldCheck, Scale, ChartColumn]
 const toolText = (tools: string[]) => (tools.length === ALL_TOOLS.length ? '전체' : tools.length === READ_TOOLS.length && tools.every((k) => READ_TOOLS.includes(k)) ? '읽기만' : `${tools.length}개`)
 
-const llmText = (p: Llm) => [p.guards?.length && `가드레일 ${guardNames(p.guards)} 더함`, p.route && `라우팅 ${routeText(p.route)}`, p.models && (p.models.length === MODELS.length ? '허용된 모델 전체' : `모델 ${p.models.join(', ')}`)].filter(Boolean).join(', ') || '없음'
+const llmText = (p: Llm) => [p.guards?.length && `검사 항목 ${guardNames(p.guards)} 더함`, p.route && `라우팅 ${routeText(p.route)}`, p.models && (p.models.length === MODELS.length ? '허용된 모델 전체' : `모델 ${p.models.join(', ')}`)].filter(Boolean).join(', ') || '없음'
 const mcpText = (p: Mcp) => [p.tools && `도구 ${toolText(p.tools)}`, p.input?.length && `입력 검사 ${guardNames(p.input)} 더함`, p.output?.length && `결과 검사 ${guardNames(p.output)} 더함`].filter(Boolean).join(', ') || '없음'
 
 function List({ kind, state, update, toast }: Page & { kind: 'llm' | 'mcp' }) {
@@ -53,7 +53,7 @@ function List({ kind, state, update, toast }: Page & { kind: 'llm' | 'mcp' }) {
         <Choice name="상태" value={on} options={['켜짐', '꺼짐']} onPick={setOn} />
         <div className="action-search">
           <Search size={16} aria-hidden />
-          <input type="search" aria-label="정책 검색" placeholder={kind === 'llm' ? '정책, 대상, 가드레일, 모델' : '정책, 대상, 도구, 검사'} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" aria-label="정책 검색" placeholder={kind === 'llm' ? '정책, 대상, 검사 항목, 모델' : '정책, 대상, 도구, 검사'} value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         <button className="primary" onClick={add}>
           <Plus size={16} aria-hidden /> 새 정책
@@ -126,7 +126,7 @@ type TeamRow = { id: number; team: string; llm: string; guard: string; route: st
 const TEAM_COLUMNS: Column<TeamRow>[] = [
   { name: '부서', value: (r) => r.team, show: (r) => <b>{r.team}</b> },
   { name: 'LLM 정책', value: (r) => r.llm, show: (r) => <span className="two-lines">{r.llm}</span> },
-  { name: '가드레일', value: (r) => r.guard, show: (r) => <span className="two-lines">{r.guard}</span> },
+  { name: '검사 항목', value: (r) => r.guard, show: (r) => <span className="two-lines">{r.guard}</span> },
   { name: '라우팅', size: 'c-why', value: (r) => r.route, show: (r) => <span className="two-lines">{r.route}</span> },
   { name: '월 예산', size: 'c-money', value: (r) => r.money, show: (r) => usd(r.money) },
   { name: 'MCP 정책', value: (r) => r.mcp, show: (r) => <span className="two-lines">{r.mcp}</span> },

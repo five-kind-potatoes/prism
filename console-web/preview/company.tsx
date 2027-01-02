@@ -1,12 +1,12 @@
-import { ArrowRight, Undo2 } from 'lucide-react'
+import { ArrowRight, Plus, Trash2, Undo2 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ApplyDialog } from '../src/PolicyDialogs'
 import { type Column, SortTable } from '../src/SortTable'
 import { Dialog } from '../src/GuardDialogs'
 import { answerOf, ConsentForm } from './consent'
-import { type Company, type Gap, gapsOf, type Guard, PEOPLE, REQUESTS, routed, setGuards, type State, storeKey } from './data'
+import { type Company, type Gap, gapsOf, PEOPLE, REQUESTS, routed, setGuards, type State, storeKey } from './data'
 import type { Page } from './main'
-import { Rules } from './rules'
+import { RequestForm, Rules } from './rules'
 
 type Option = { value: string; name: string }
 const Pick = ({ name, value, options, onPick }: { name: string; value: string; options: Option[]; onPick: (value: string) => void }) => (
@@ -38,16 +38,14 @@ const blockedFor = (state: State, before: Company, draft: Company) => {
   return [...(models.length ? [`막은 모델을 쓰는 정책: ${models.join(', ')}`] : []), ...(tools.length ? [`막은 도구를 쓰는 정책: ${tools.join(', ')}`] : [])]
 }
 const differ = (a: string[], b: string[]) => a.length !== b.length || a.some((v) => !b.includes(v))
-const shapeOf = (g: Guard) => JSON.stringify([g.name, g.items.map((i) => [i.name, i.act])])
-/** 가드레일에서 바뀐 것을 하나씩 */
+/** 검사 항목에서 바뀐 것을 하나씩 */
 const railChanges = (before: Company, draft: Company) => [
-  ...before.rails.filter((g) => !draft.rails.some((d) => d.id === g.id)).map((g) => `${g.name}: 삭제`),
+  ...before.rails.filter((g) => !draft.rails.some((d) => d.id === g.id)).map((g) => `${g.name}: 빼기`),
   ...draft.rails.flatMap((g) => {
     const old = before.rails.find((b) => b.id === g.id)
     const isOn = draft.guards.includes(g.id)
     return [
-      ...(!old ? [`${g.name}: 추가`] : shapeOf(old) !== shapeOf(g) ? [`${g.name}: 검사 내용 수정`] : []),
-      ...(isOn !== before.guards.includes(g.id) ? [`${g.name}: ${isOn ? '모든 팀에서 검사' : '직접 더한 팀만 검사'}`] : []),
+      ...(!old || isOn !== before.guards.includes(g.id) ? [`${g.name}: ${isOn ? '모든 팀에서 검사' : '더한 팀만 검사'}`] : []),
     ]
   }),
 ]
@@ -67,6 +65,7 @@ export function CompanyPage({ state, update, toast }: Page) {
   const [draft, setDraft] = useState(state.company)
   const [isApplying, setIsApplying] = useState(false)
   const [undoing, setUndoing] = useState<Gap | null>(null)
+  const [isAdding, setIsAdding] = useState(false)
   const [isReading, setIsReading] = useState(false)
   const change = (more: Partial<Company>) => setDraft({ ...draft, ...more })
   const before = state.company
@@ -76,7 +75,7 @@ export function CompanyPage({ state, update, toast }: Page) {
     (draft.prompt !== before.prompt || (draft.prompt === 'rewritten' && draft.rewrittenDays !== before.rewrittenDays) || (draft.prompt === 'raw' && draft.rawDays !== before.rawDays) || (draft.prompt !== 'none' && draft.training !== before.training)) && '프롬프트 저장',
     draft.budget !== before.budget && '예산 수정',
     draft.org !== before.org && '조직 수정',
-    railChanges(before, draft).length > 0 && '가드레일 기준',
+    railChanges(before, draft).length > 0 && '검사 항목',
     differ(draft.models, before.models) && '허용 모델',
     differ(draft.tools, before.tools) && '허용 도구',
   ].filter((text) => text !== false)
@@ -134,36 +133,46 @@ export function CompanyPage({ state, update, toast }: Page) {
           <Pick
             name="전자결재"
             value={draft.approval}
-            onPick={(approval) => change({ approval: approval as Company['approval'] })}
+            onPick={(approval) => (approval === 'on' ? setIsAdding(true) : change({ approval: 'off' }))}
             options={[
               { value: 'on', name: '사용' },
               { value: 'off', name: '사용 안 함' },
             ]}
           />
-          {REQUESTS.map((r) => {
-            const isRouted = routed(draft).includes(r.id)
-            return (
-              <div key={r.id} className="co-request">
-                <div className="row">
-                  <h3>{r.name} 신청</h3>
-                  <select
-                    aria-label={`${r.name} 신청 승인 방식`}
-                    disabled={draft.approval === 'off'}
-                    value={isRouted ? 'on' : 'off'}
-                    onChange={(event) => {
-                      const ids = event.target.value === 'on' ? [...draft.routed, r.id] : draft.routed.filter((id) => id !== r.id)
-                      // 결재경로를 거치는 신청이 없으면 전자결재를 안 쓰는 것과 같다
-                      change(ids.length ? { routed: ids } : { approval: 'off' })
-                    }}
-                  >
-                    <option value="on">결재경로 거침</option>
-                    <option value="off">바로 관리자 승인</option>
-                  </select>
-                </div>
-                <Flow steps={isRouted ? ['신청', '결재경로', '관리자 승인', '적용'] : ['신청', '관리자 승인', '적용']} />
+          {draft.approval === 'on' ? (
+            <div className="co-request">
+              <div className="row">
+                <h3>결재할 신청</h3>
+                <button onClick={() => setIsAdding(true)}>
+                  <Plus size={16} aria-hidden /> 추가
+                </button>
               </div>
-            )
-          })}
+              <ul className="pol-rows">
+                {REQUESTS.filter((r) => draft.routed.includes(r.id)).map((r) => (
+                  <li key={r.id}>
+                    <span>{r.name} 신청</span>
+                    <button
+                      className="icon"
+                      aria-label={`${r.name} 신청 빼기`}
+                      title="빼기"
+                      onClick={() => {
+                        const ids = draft.routed.filter((id) => id !== r.id)
+                        // 결재할 신청이 없으면 전자결재를 안 쓰는 것과 같다
+                        change(ids.length ? { routed: ids } : { approval: 'off' })
+                      }}
+                    >
+                      <Trash2 size={16} aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <Flow steps={['신청', '결재경로', '관리자 승인', '적용']} />
+            </div>
+          ) : (
+            <div className="co-request">
+              <Flow steps={['신청', '관리자 승인', '적용']} />
+            </div>
+          )}
         </section>
         <section className="card" aria-label="프롬프트 저장">
           <h2>프롬프트 저장</h2>
@@ -173,7 +182,7 @@ export function CompanyPage({ state, update, toast }: Page) {
             onPick={(prompt) => change({ prompt: prompt as Company['prompt'] })}
             options={[
               { value: 'none', name: '저장 안 함' },
-              { value: 'rewritten', name: '바꿔 쓴 문장만 (추천)' },
+              { value: 'rewritten', name: '바꿔 쓴 문장만' },
               { value: 'raw', name: '원문' },
             ]}
           />
@@ -273,6 +282,16 @@ export function CompanyPage({ state, update, toast }: Page) {
           onApply={async (why) => {
             setUndoing(null)
             restore(undoing, why)
+          }}
+        />
+      )}
+      {isAdding && (
+        <RequestForm
+          picked={draft.routed}
+          onClose={() => setIsAdding(false)}
+          onSave={(ids) => {
+            change({ approval: 'on', routed: ids })
+            setIsAdding(false)
           }}
         />
       )}

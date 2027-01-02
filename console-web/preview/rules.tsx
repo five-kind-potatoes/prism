@@ -2,7 +2,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Dialog } from '../src/GuardDialogs'
 import { Failure } from '../src/PolicyDialogs'
-import { ACT, type Act, type Company, type Guard, ITEMS, MODELS, SERVERS, type State, toolKey } from './data'
+import { ACT, ALL_GUARDS, BUNDLES, type Company, type Guard, MODELS, REQUESTS, SERVERS, type State, toolKey } from './data'
 
 const MODE = { on: '항상 검사', off: '팀에서 선택' }
 const Actions = ({ name, onClose, children }: { name: string; onClose: () => void; children?: ReactNode }) => (
@@ -15,74 +15,129 @@ const Actions = ({ name, onClose, children }: { name: string; onClose: () => voi
   </div>
 )
 
-/** 가드레일 추가와 수정. 수정할 때는 guard가 있다 */
-function GuardForm({ guard, mode, others, isUsed, onClose, onDelete, onSave }: { guard?: Guard; mode: keyof typeof MODE; others: string[]; isUsed: boolean; onClose: () => void; onDelete: () => void; onSave: (guard: Guard, mode: keyof typeof MODE) => void }) {
-  const [name, setName] = useState(guard?.name ?? '')
-  const [now, setNow] = useState(mode)
-  const [acts, setActs] = useState<Record<string, Act>>(Object.fromEntries(guard?.items.map((i) => [i.name, i.act]) ?? []))
-  const [error, setError] = useState('')
-  // 이미 담은 것을 위에 둔다. 고르는 동안에는 줄이 움직이지 않는다
-  const [lines] = useState(() => [...ITEMS].sort((a, b) => Number(b.name in acts) - Number(a.name in acts)))
+/** 쓰고 있는 검사 항목은 뺄 수 없다 */
+const USED = '팀 정책이나 보안 예외에서 사용 중'
+type Mode = keyof typeof MODE
+const ModeSelect = ({ name, mode, disabled, onPick }: { name: string; mode: Mode; disabled?: boolean; onPick: (mode: Mode) => void }) => (
+  <select aria-label={`${name} 적용`} disabled={disabled} value={mode} onChange={(event) => onPick(event.target.value as Mode)}>
+    <option value="on">{MODE.on}</option>
+    <option value="off">{MODE.off}</option>
+  </select>
+)
+const Name = ({ guard }: { guard: Guard }) => (
+  <span>
+    {guard.name}
+    <span className="muted">{ACT[guard.act]}</span>
+  </span>
+)
+
+/** 회사 기준에 넣을 것을 고른다. 가드레일을 고르면 그 안의 검사 항목이 모두 담기고, 두 탭은 같은 값을 본다 */
+function GuardPick({ modes, isUsed, onClose, onSave }: { modes: Record<string, Mode>; isUsed: (id: string) => boolean; onClose: () => void; onSave: (modes: Record<string, Mode>) => void }) {
+  const [now, setNow] = useState(modes)
+  const [tab, setTab] = useState<'bundle' | 'item'>('bundle')
+  const [bundles] = useState(() => [...BUNDLES].sort((a, b) => Number(a.items.every((id) => id in modes)) - Number(b.items.every((id) => id in modes))))
+  const toggleAll = (ids: string[], isAll: boolean) =>
+    setNow(isAll ? Object.fromEntries(Object.entries(now).filter(([id]) => !ids.includes(id) || isUsed(id))) : { ...Object.fromEntries(ids.map((id) => [id, 'on' as Mode])), ...now })
+  // 아직 안 넣은 것을 위에 둔다. 고르는 동안에는 줄이 움직이지 않는다
+  const [lines] = useState(() => [...ALL_GUARDS].sort((a, b) => Number(a.id in modes) - Number(b.id in modes)))
   return (
-    <Dialog title={guard ? '가드레일 수정' : '가드레일 추가'} onClose={onClose}>
+    <Dialog title="검사 항목 추가" onClose={onClose}>
       <form
         className="rail-form"
-        onChange={() => setError('')}
         onSubmit={(event) => {
           event.preventDefault()
-          const items = ITEMS.filter((i) => acts[i.name]).map((i) => ({ ...i, act: acts[i.name] }))
-          if (!name.trim()) return setError('이름 입력 필요')
-          if (others.includes(name.trim())) return setError('같은 이름의 가드레일 있음')
-          if (!items.length) return setError('검사 대상 선택 필요')
-          onSave({ id: guard?.id ?? `new${Date.now()}`, name: name.trim(), items }, now)
+          onSave(now)
         }}
       >
-        <label>
-          이름
-          <input autoFocus={!guard} maxLength={20} value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label>
-          적용
-          <select value={now} onChange={(event) => setNow(event.target.value as keyof typeof MODE)}>
-            <option value="on">{MODE.on}</option>
-            <option value="off">{MODE.off}</option>
-          </select>
-        </label>
-        <fieldset>
-          <legend>검사 대상</legend>
-          <ul className="pol-rows co-items" tabIndex={0}>
-            {lines.map((i) => (
-              <li key={i.name}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={!!acts[i.name]}
-                    onChange={() => {
-                      const { [i.name]: old, ...rest } = acts
-                      setActs(old ? rest : { ...acts, [i.name]: i.act })
-                    }}
-                  />
-                  {i.name}
-                </label>
-                <select aria-label={`${i.name} 처리`} disabled={!acts[i.name]} value={acts[i.name] ?? i.act} onChange={(event) => setActs({ ...acts, [i.name]: event.target.value as Act })}>
-                  {/* 기밀 질문은 틀릴 때가 있어 기록만 한다 */}
-                  {(i.act === 'log' ? (['log'] as const) : (['block', 'mask', 'log'] as const)).map((act) => (
-                    <option key={act} value={act}>
-                      {ACT[act]}
-                    </option>
-                  ))}
-                </select>
-              </li>
-            ))}
+        <div className="tabs co-tabs" role="group" aria-label="고르는 단위">
+          <button type="button" aria-pressed={tab === 'bundle'} onClick={() => setTab('bundle')}>
+            가드레일
+          </button>
+          <button type="button" aria-pressed={tab === 'item'} onClick={() => setTab('item')}>
+            검사 항목
+          </button>
+        </div>
+        {tab === 'bundle' ? (
+          <ul className="pol-rows co-items co-pool" tabIndex={0}>
+            {bundles.map((b) => {
+              const count = b.items.filter((id) => id in now).length
+              const isAll = count === b.items.length
+              const isLocked = isAll && b.items.every(isUsed)
+              return (
+                <li key={b.id}>
+                  <label title={isLocked ? USED : undefined}>
+                    <input
+                      type="checkbox"
+                      aria-label={b.name}
+                      disabled={isLocked}
+                      checked={isAll}
+                      ref={(box) => {
+                        if (box) box.indeterminate = count > 0 && !isAll
+                      }}
+                      onChange={() => toggleAll(b.items, isAll)}
+                    />
+                    <span>
+                      {b.name}
+                      <span className="muted">{ALL_GUARDS.filter((g) => b.items.includes(g.id)).map((g) => g.name).join(', ')}</span>
+                    </span>
+                  </label>
+                  <b className={count ? 'co-on' : 'muted'}>
+                    {count}/{b.items.length}
+                  </b>
+                </li>
+              )
+            })}
           </ul>
-        </fieldset>
-        <Failure error={error} />
-        <Actions name={guard ? '수정' : '추가'} onClose={onClose}>
-          {guard && (
-            <button type="button" className="co-delete" disabled={isUsed} title={isUsed ? '팀 정책에서 사용 중' : undefined} onClick={onDelete}>
-              삭제
-            </button>
-          )}
+        ) : (
+          <ul className="pol-rows co-items co-pool" tabIndex={0}>
+          {lines.map((g) => (
+            <li key={g.id}>
+              <label title={isUsed(g.id) ? USED : undefined}>
+                <input
+                  type="checkbox"
+                  aria-label={g.name}
+                  disabled={isUsed(g.id)}
+                  checked={g.id in now}
+                  onChange={() => {
+                    const { [g.id]: old, ...rest } = now
+                    setNow(old ? rest : { ...now, [g.id]: 'on' })
+                  }}
+                />
+                <Name guard={g} />
+              </label>
+              <ModeSelect name={g.name} disabled={!(g.id in now)} mode={now[g.id] ?? 'on'} onPick={(mode) => setNow({ ...now, [g.id]: mode })} />
+            </li>
+          ))}
+        </ul>
+        )}
+        <Actions name="확인" onClose={onClose} />
+      </form>
+    </Dialog>
+  )
+}
+
+/** 고른 검사 항목 하나의 적용 방식을 바꾸거나 뺀다 */
+function GuardEdit({ guard, mode, isUsed, onClose, onRemove, onSave }: { guard: Guard; mode: Mode; isUsed: boolean; onClose: () => void; onRemove: () => void; onSave: (mode: Mode) => void }) {
+  const [now, setNow] = useState(mode)
+  return (
+    <Dialog title="검사 항목 수정" onClose={onClose}>
+      <form
+        className="rail-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          onSave(now)
+        }}
+      >
+        <ul className="pol-rows co-items">
+          <li>
+            <Name guard={guard} />
+            <ModeSelect name={guard.name} mode={now} onPick={setNow} />
+          </li>
+        </ul>
+        <Actions name="수정" onClose={onClose}>
+          <button type="button" className="co-delete" disabled={isUsed} title={isUsed ? USED : undefined} onClick={onRemove}>
+            빼기
+          </button>
         </Actions>
       </form>
     </Dialog>
@@ -106,7 +161,7 @@ function AllowForm({ title, list, picked, onClose, onSave }: { title: string; li
             <li key={id}>
               <span>
                 {name}
-                <span className="muted">{note}</span>
+                {note && <span className="muted">{note}</span>}
               </span>
               <select aria-label={`${name} 허용`} value={ids.includes(id) ? 'on' : 'off'} onChange={(event) => setIds(event.target.value === 'on' ? [...ids, id] : ids.filter((v) => v !== id))}>
                 <option value="on">허용</option>
@@ -121,38 +176,73 @@ function AllowForm({ title, list, picked, onClose, onSave }: { title: string; li
   )
 }
 
-const MODEL_LINES = MODELS.map((m): Line => [m.alias, m.alias, m.model])
+/** 전자결재를 거칠 신청 고르기 */
+export function RequestForm({ picked, onClose, onSave }: { picked: string[]; onClose: () => void; onSave: (ids: string[]) => void }) {
+  const [ids, setIds] = useState(picked)
+  const [error, setError] = useState('')
+  return (
+    <Dialog title="전자결재 신청 추가" onClose={onClose}>
+      <form
+        className="rail-form"
+        onChange={() => setError('')}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!ids.length) return setError('신청 선택 필요')
+          onSave(ids)
+        }}
+      >
+        <ul className="pol-rows co-items">
+          {REQUESTS.map((r) => (
+            <li key={r.id}>
+              <label>
+                <input type="checkbox" checked={ids.includes(r.id)} onChange={() => setIds(ids.includes(r.id) ? ids.filter((id) => id !== r.id) : [...ids, r.id])} />
+                {r.name} 신청
+              </label>
+            </li>
+          ))}
+        </ul>
+        <Failure error={error} />
+        <Actions name="확인" onClose={onClose} />
+      </form>
+    </Dialog>
+  )
+}
+
+const MODEL_LINES = MODELS.map((m): Line => [m.alias, m.alias, ''])
 const TOOL_LINES = SERVERS.flatMap((s) => s.tools.map((t): Line => [toolKey(s.id, t.name), `${s.name} ${t.about}`, t.isWrite ? '쓰기' : '읽기']))
 
 /** 회사 기준. 고친 것은 위의 적용하기를 눌러야 적용된다 */
 export function Rules({ state, draft, change }: { state: State; draft: Company; change: (more: Partial<Company>) => void }) {
-  /** 연 창: 새 가드레일, 고칠 가드레일, 모델, 도구 */
+  /** 연 창: 검사 항목 고르기, 고칠 검사 항목, 모델, 도구 */
   const [opened, setOpened] = useState<'new' | 'models' | 'tools' | Guard | null>(null)
   const close = () => setOpened(null)
   const guard = typeof opened === 'object' ? opened : null
-  const isUsed = !!guard && (state.exceptions.some((e) => e.guard === guard.id) || [...state.llm.map((p) => p.guards), ...state.mcp.flatMap((p) => [p.input, p.output])].some((ids) => ids?.includes(guard.id)))
+  const isUsed = (id: string) => state.exceptions.some((e) => e.guard === id) || [...state.llm.map((p) => p.guards), ...state.mcp.flatMap((p) => [p.input, p.output])].some((ids) => ids?.includes(id))
+  const modes: Record<string, Mode> = Object.fromEntries(draft.rails.map((g) => [g.id, draft.guards.includes(g.id) ? 'on' : 'off']))
+  const save = (next: Record<string, Mode>) => {
+    // 새로 넣은 것이 맨 위에 보인다
+    const rails = [...ALL_GUARDS.filter((g) => g.id in next && !(g.id in modes)), ...draft.rails.filter((g) => g.id in next)]
+    change({ rails, guards: rails.filter((g) => next[g.id] === 'on').map((g) => g.id) })
+    setOpened(null)
+  }
   const allow = opened === 'models' || opened === 'tools' ? opened : null
   return (
     <section className="card" aria-label="회사 기준">
       <h2>회사 기준</h2>
       <div className="co-rules">
-        <div role="group" aria-label="가드레일">
+        <div role="group" aria-label="검사 항목">
           <div className="row">
-            <h3>가드레일</h3>
+            <h3>검사 항목</h3>
             <button onClick={() => setOpened('new')}>
               <Plus size={16} aria-hidden /> 추가
             </button>
           </div>
           <ul className="pol-rows" tabIndex={0}>
             {draft.rails.map((g) => {
-              const items = g.items.map((i) => i.name).join(', ')
               const isOn = draft.guards.includes(g.id)
               return (
                 <li key={g.id}>
-                  <span>
-                    {g.name}
-                    {items !== g.name && <span className="muted">{items}</span>}
-                  </span>
+                  <Name guard={g} />
                   <b className={isOn ? 'co-on' : 'muted'}>{MODE[isOn ? 'on' : 'off']}</b>
                   <button className="icon" aria-label={`${g.name} 수정`} title="수정" onClick={() => setOpened(g)}>
                     <Pencil size={16} aria-hidden />
@@ -180,7 +270,7 @@ export function Rules({ state, draft, change }: { state: State; draft: Company; 
                 <li key={id}>
                   <span>
                     {name}
-                    <span className="muted">{note}</span>
+                    {note && <span className="muted">{note}</span>}
                   </span>
                   <b className={draft[key].includes(id) ? 'co-on' : 'co-no'}>{draft[key].includes(id) ? '허용' : '막기'}</b>
                 </li>
@@ -189,22 +279,15 @@ export function Rules({ state, draft, change }: { state: State; draft: Company; 
           </div>
         ))}
       </div>
-      {(opened === 'new' || guard) && (
-        <GuardForm
-          guard={guard ?? undefined}
-          mode={!guard || draft.guards.includes(guard.id) ? 'on' : 'off'}
-          others={draft.rails.filter((g) => g.id !== guard?.id).map((g) => g.name)}
-          isUsed={isUsed}
+      {opened === 'new' && <GuardPick modes={modes} isUsed={isUsed} onClose={close} onSave={save} />}
+      {guard && (
+        <GuardEdit
+          guard={guard}
+          mode={modes[guard.id]}
+          isUsed={isUsed(guard.id)}
           onClose={close}
-          onDelete={() => {
-            change({ rails: draft.rails.filter((g) => g.id !== guard?.id), guards: draft.guards.filter((id) => id !== guard?.id) })
-            close()
-          }}
-          onSave={(saved, mode) => {
-            const rest = draft.guards.filter((id) => id !== saved.id)
-            change({ rails: guard ? draft.rails.map((g) => (g.id === saved.id ? saved : g)) : [saved, ...draft.rails], guards: mode === 'on' ? [...rest, saved.id] : rest })
-            close()
-          }}
+          onRemove={() => save(Object.fromEntries(Object.entries(modes).filter(([id]) => id !== guard.id)))}
+          onSave={(mode) => save({ ...modes, [guard.id]: mode })}
         />
       )}
       {allow && (

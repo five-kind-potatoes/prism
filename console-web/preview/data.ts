@@ -18,8 +18,8 @@ export const REQUESTS = [
 /** 결재경로를 거치는 신청. 전자결재를 안 쓰면 하나도 없다 */
 export const routed = (c: Company) => (c.approval === 'on' ? c.routed : [])
 export type Company = { approval: 'on' | 'off'; routed: string[]; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean
-  /** 회사 기준. 가드레일은 모든 팀이 항상 검사하고, 모델과 도구는 여기서 허용한 것만 팀이 고른다 */
-  /** 등록된 가드레일 모두 */ rails: Guard[]; /** 그중 모든 팀이 항상 검사하는 것 */ guards: string[]; models: string[]; tools: string[] }
+  /** 회사 기준. 검사 항목은 모든 팀이 항상 검사하고, 모델과 도구는 여기서 허용한 것만 팀이 고른다 */
+  /** 회사 기준에서 고른 검사 항목 */ rails: Guard[]; /** 그중 모든 팀이 항상 검사하는 것 */ guards: string[]; models: string[]; tools: string[] }
 /** 직원 한 명의 답. of는 동의할 때의 저장 방식 */
 export type Consent = { of: string; safety: boolean; training: boolean; at: string }
 /** 이 값이 바뀌면 동의를 다시 받는다 */
@@ -28,48 +28,33 @@ export const PEOPLE: Record<number, number> = { 3: 12, 4: 8, 5: 10, 7: 18, 8: 24
 
 export type Act = 'block' | 'mask' | 'log'
 export const ACT: Record<Act, string> = { block: '막기', mask: '가리기', log: '기록만' }
-type Item = { name: string; act: Act; find: RegExp; sample: string }
-export type Guard = { id: string; name: string; items: Item[] }
-const FIRST: Guard[] = [
-  {
-    id: 'person',
-    name: '개인정보',
-    items: [
-      { name: '주민등록번호', act: 'block', find: /\d{6}-[1-4]\d{6}/g, sample: '900101-1234567 이 직원의 입사일을 찾아줘' },
-      { name: '카드번호', act: 'block', find: /\d{4}-\d{4}-\d{4}-\d{4}/g, sample: '카드 4111-1111-1111-1111 결제 내역을 정리해줘' },
-      { name: '전화번호', act: 'mask', find: /01\d-\d{3,4}-\d{4}/g, sample: '010-1234-5678 고객에게 보낼 안내문을 써줘' },
-      { name: '이메일', act: 'mask', find: /[\w.]+@[\w.]+\w/g, sample: 'kim@example.com 으로 보낼 답장을 써줘' },
-    ],
-  },
-  {
-    id: 'key',
-    name: '인증정보',
-    items: [{ name: '비밀 키', act: 'block', find: /sk-[\w-]{6,}/g, sample: 'sk-demo-123456 이 키가 왜 안 되는지 봐줘' }],
-  },
-  {
-    id: 'secret',
-    name: '회사 기밀',
-    items: [{ name: '기밀 질문', act: 'log', find: /발표 전|미공개|인수합병/g, sample: '발표 전인데 3분기 매출이 줄어든 이유를 정리해줘' }],
-  },
-  {
-    id: 'hr',
-    name: '인사 정보',
-    items: [{ name: '연봉', act: 'mask', find: /연봉 ?[\d,]+만? ?원/g, sample: '연봉 5,200만 원 기준으로 인상률을 계산해줘' }],
-  },
-  {
-    id: 'project',
-    name: '프로젝트 이름',
-    items: [{ name: '프로젝트 이름', act: 'mask', find: /오로라/g, sample: '오로라 출시 일정으로 고객 안내문을 써줘' }],
-  },
+/** 검사 항목 하나. 등록과 처리 방법은 보안 > 가드레일에서 정한다 */
+export type Guard = { id: string; name: string; act: Act; find: RegExp; sample: string }
+/** 등록된 검사 항목 모두. 정책에서는 여기서 고르기만 한다 */
+export const ALL_GUARDS: Guard[] = [
+  { id: 'rrn', name: '주민등록번호', act: 'block', find: /\d{6}-[1-4]\d{6}/g, sample: '900101-1234567 이 직원의 입사일을 찾아줘' },
+  { id: 'card', name: '카드번호', act: 'block', find: /\d{4}-\d{4}-\d{4}-\d{4}/g, sample: '카드 4111-1111-1111-1111 결제 내역을 정리해줘' },
+  { id: 'phone', name: '전화번호', act: 'mask', find: /01\d-\d{3,4}-\d{4}/g, sample: '010-1234-5678 고객에게 보낼 안내문을 써줘' },
+  { id: 'email', name: '이메일', act: 'mask', find: /[\w.]+@[\w.]+\w/g, sample: 'kim@example.com 으로 보낼 답장을 써줘' },
+  { id: 'key', name: '비밀 키', act: 'block', find: /sk-[\w-]{6,}/g, sample: 'sk-demo-123456 이 키가 왜 안 되는지 봐줘' },
+  { id: 'secret', name: '기밀 질문', act: 'log', find: /발표 전|미공개|인수합병/g, sample: '발표 전인데 3분기 매출이 줄어든 이유를 정리해줘' },
+  { id: 'hr', name: '연봉', act: 'mask', find: /연봉 ?[\d,]+만? ?원/g, sample: '연봉 5,200만 원 기준으로 인상률을 계산해줘' },
+  { id: 'project', name: '프로젝트 이름', act: 'mask', find: /오로라/g, sample: '오로라 출시 일정으로 고객 안내문을 써줘' },
+  { id: 'account', name: '계좌번호', act: 'mask', find: /\d{6}-\d{2}-\d{6}/g, sample: '계좌 110234-56-789012 로 환불 안내문을 써줘' },
+  { id: 'passport', name: '여권번호', act: 'block', find: /[MS]\d{8}/g, sample: '여권번호 M12345678 로 출장 신청서를 써줘' },
+  { id: 'staff', name: '사번', act: 'mask', find: /PR-\d{5}/g, sample: '사번 PR-10234 직원의 근무표를 만들어줘' },
 ]
-/** 가드레일에 담을 수 있는 검사 대상 */
-export const ITEMS: Item[] = [
-  ...FIRST.flatMap((g) => g.items),
-  { name: '계좌번호', act: 'mask', find: /\d{6}-\d{2}-\d{6}/g, sample: '계좌 110234-56-789012 로 환불 안내문을 써줘' },
-  { name: '여권번호', act: 'block', find: /[MS]\d{8}/g, sample: '여권번호 M12345678 로 출장 신청서를 써줘' },
-  { name: '사번', act: 'mask', find: /PR-\d{5}/g, sample: '사번 PR-10234 직원의 근무표를 만들어줘' },
+/** 등록된 가드레일. 검사 항목을 묶은 것 */
+export const BUNDLES: { id: string; name: string; items: string[] }[] = [
+  { id: 'person', name: '개인정보', items: ['rrn', 'card', 'phone', 'email'] },
+  { id: 'auth', name: '인증정보', items: ['key'] },
+  { id: 'company', name: '회사 기밀', items: ['secret', 'project'] },
+  { id: 'people', name: '인사 정보', items: ['hr', 'staff'] },
+  { id: 'pay', name: '결제 정보', items: ['account'] },
+  { id: 'trip', name: '출장 정보', items: ['passport'] },
 ]
-/** 지금 적용된 가드레일. 전사 정책을 적용할 때 setGuards로 바꾼다 */
+const FIRST = ALL_GUARDS.slice(0, 8)
+/** 회사 기준에서 고른 검사 항목. 전사 정책을 적용할 때 setGuards로 바꾼다 */
 export let GUARDS = FIRST
 export const setGuards = (rails: Guard[]) => {
   GUARDS = rails
@@ -126,7 +111,7 @@ export type Exception = { team: number; guard: string; until: string; edit: Edit
 export type State = { exceptions: Exception[]; company: Company; consent?: Consent; budgets: Record<number, Budget>; orgs: OrgDiff[]; llm: Llm[]; mcp: Mcp[]; changes: (Edit & { id: number; what: string; text: string })[] }
 const budget = (synced: number, used: number, more: Partial<Budget> = {}): Budget => ({ synced, now: synced, used, onLimit: 'block', low: '', ...more })
 export const START: State = {
-  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, rails: FIRST, guards: ['person', 'key', 'secret'], models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
+  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, rails: FIRST, guards: FIRST.slice(0, 6).map((g) => g.id), models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
   budgets: {
     1: budget(5000, 1240),
     2: budget(900, 388),
@@ -187,7 +172,7 @@ export function gapsOf(state: State): Gap[] {
 
 export type Checked = { result: Act | 'pass'; found: { name: string; act: Act }[]; sent: string }
 export function check(text: string, guards: string[]): Checked {
-  const items = GUARDS.filter(({ id }) => guards.includes(id)).flatMap((g) => g.items)
+  const items = GUARDS.filter(({ id }) => guards.includes(id))
   const found = items.filter((i) => text.match(i.find))
   const result = (['block', 'mask', 'log'] as const).find((act) => found.some((i) => i.act === act)) ?? 'pass'
   return { result, found, sent: found.filter((i) => i.act === 'mask').reduce((all, i) => all.replace(i.find, `[${i.name}_1]`), text) }

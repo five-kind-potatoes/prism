@@ -37,7 +37,7 @@ const Fixed = ({ children }: { children: ReactNode }) => (
     <Lock size={16} aria-hidden /> {children}
   </b>
 )
-/** 회사 기준은 잠긴 채로 보여 주고, 팀은 나머지 가드레일을 더하기만 한다. null이면 상위 정책을 따른다 */
+/** 회사 기준은 잠긴 채로 보여 주고, 팀은 나머지 검사 항목을 더하기만 한다. null이면 상위 정책을 따른다 */
 function GuardRows({ company, excepted = [], isBase, value, upper, onPick }: { company: string[]; excepted?: Exception[]; isBase?: boolean; value: string[] | null; upper: { name: string; ids: string[] }; onPick: (ids: string[] | null) => void }) {
   const ids = value ?? upper.ids
   return (
@@ -45,16 +45,16 @@ function GuardRows({ company, excepted = [], isBase, value, upper, onPick }: { c
       {GUARDS.filter((g) => company.includes(g.id)).map((g) => {
         const e = excepted.find((x) => x.guard === g.id)
         return (
-          <Row key={g.id} name={g.name} note={g.items.map((i) => `${i.name} ${ACT[i.act]}`).join(', ')}>
+          <Row key={g.id} name={g.name} note={ACT[g.act]}>
             {e ? <b className="co-now">예외, {e.until}까지</b> : <Fixed>회사 기준</Fixed>}
           </Row>
         )
       })}
-      <Row name="더할 가드레일">
-        <Select label="더할 가드레일" value={value === null ? 'follow' : 'chosen'} options={[...follow(isBase, upper.name), ['chosen', '직접 선택']]} onPick={(mode) => onPick(mode === 'follow' ? null : ids)} />
+      <Row name="더할 검사 항목">
+        <Select label="더할 검사 항목" value={value === null ? 'follow' : 'chosen'} options={[...follow(isBase, upper.name), ['chosen', '직접 선택']]} onPick={(mode) => onPick(mode === 'follow' ? null : ids)} />
       </Row>
       {GUARDS.filter((g) => !company.includes(g.id)).map((g) => (
-        <Row key={g.id} name={g.name} note={g.items.map((i) => `${i.name} ${ACT[i.act]}`).join(', ')}>
+        <Row key={g.id} name={g.name} note={ACT[g.act]}>
           <Select label={`${g.name} 검사`} value={ids.includes(g.id) ? 'on' : 'off'} options={[['on', '더하기'], ['off', '안 함']]} onPick={(v) => onPick(toggle(ids, g.id, v === 'on'))} />
         </Row>
       ))}
@@ -244,7 +244,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
   const low = money.low ?? saved.low
   const amount = Number(now) || 0
   const hasMoney = amount !== saved.now || onLimit !== saved.onLimit || low !== saved.low
-  const changes = [draft.name !== policy.name && '이름', draft.team !== policy.team && '적용 대상', !!draft.isFirst !== !!policy.isFirst && '우선권', hasMoney && '예산', !same(draft.guards, policy.guards) && '가드레일', JSON.stringify(draft.route) !== JSON.stringify(policy.route) && '라우팅', !same(draft.models, policy.models) && '사용 모델'].filter((t) => t !== false)
+  const changes = [draft.name !== policy.name && '이름', draft.team !== policy.team && '적용 대상', !!draft.isFirst !== !!policy.isFirst && '우선권', hasMoney && '예산', !same(draft.guards, policy.guards) && '검사 항목', JSON.stringify(draft.route) !== JSON.stringify(policy.route) && '라우팅', !same(draft.models, policy.models) && '사용 모델'].filter((t) => t !== false)
   const needs = route.mode === 'auto' ? ['prism-fast', 'prism-smart'] : [route.mode]
   const blocked = needs.find((m) => !models.includes(m)) ?? (onLimit === 'downgrade' && low && !models.includes(low) ? low : undefined)
   const key = JSON.stringify([text, guards, route, models])
@@ -257,7 +257,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
   const after = (r: Result) => (result ? (stopped ? SKIPPED : r) : undefined)
   const setRoute = (more: Partial<Route>) => change({ route: { ...route, ...more } })
   const aliasText = (names: string[]) => (names.length === allowed.length ? '허용된 모델 전체' : `${names.length}개 허용`)
-  const samples: [string, string][] = [...GUARDS.filter((g) => guards.includes(g.id)).flatMap((g) => g.items.map((i): [string, string] => [i.name, i.sample])), ['일반 질문', '연차 신청은 어떻게 해?'], ['어려운 일', '지난 분기 고객 이탈 원인을 분석해줘']]
+  const samples: [string, string][] = [...GUARDS.filter((g) => guards.includes(g.id)).map((g): [string, string] => [g.name, g.sample]), ['일반 질문', '연차 신청은 어떻게 해?'], ['어려운 일', '지난 분기 고객 이탈 원인을 분석해줘']]
   const steps: Step[] = [
     {
       name: '예산',
@@ -290,7 +290,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
       ),
     },
     {
-      name: '가드레일',
+      name: '검사 항목',
       Icon: ShieldCheck,
       about: `${GUARDS.length}개 중 ${guards.length}개 검사`,
       ...guardStep(rule, excepted, added),

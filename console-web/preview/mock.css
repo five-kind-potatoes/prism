@@ -18,7 +18,10 @@
 .co-flow svg { color: var(--muted); }
 .co-request { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .co-request h3 { margin: 0; }
-.co-request select { width: 176px; height: 40px; }
+.co-request .row { display: flex; align-items: center; justify-content: space-between; }
+.co-request .row button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
+.co-request .pol-rows { margin-top: 12px; }
+.co-pick label > b { white-space: nowrap; }
 .co-request .co-flow { margin-top: 12px; }
 .pol .pol-fields > h2 { margin: 0; line-height: 40px; }
 .co-facts { margin-top: 20px; }
@@ -114,7 +117,7 @@
 dialog .cs-draft { margin: 8px 0 12px; }
 @media (max-width: 760px) { .pol-samples { max-height: none; height: auto; overflow: visible; } }
 .co-facts dt { flex: none; }
-.co-top > .card { min-height: 560px; }
+.co-top > .card { min-height: 500px; }
 @media (max-width: 760px) { .co-top > .card { min-height: 0; } }
 .co-tabs { margin-bottom: 16px; }
 .co-tabs button { height: 40px; padding: 0 16px; font-size: var(--size-l); }
@@ -122,7 +125,7 @@ dialog .cs-draft { margin: 8px 0 12px; }
 @media (max-width: 760px) { .co-tabs button { flex: 1; justify-content: center; padding: 0 8px; font-size: var(--size-m); } }
 .co-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
 .co-rules h3 { font-size: var(--size-l); }
-.co-rules .pol-rows { height: 330px; margin-top: 12px; overflow-y: auto; }
+.co-rules .pol-rows { height: 330px; margin-top: 12px; overflow-y: auto; overflow-anchor: none; }
 .co-rules .row { display: flex; align-items: center; justify-content: space-between; }
 .co-rules .row h3 { margin: 0; }
 .co-rules .row button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
@@ -137,3 +140,6 @@ dialog .cs-draft { margin: 8px 0 12px; }
 .co-delete { margin-right: auto; }
 .co-fixed { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); }
 @media (max-width: 1100px) { .co-rules { grid-template-columns: minmax(0, 1fr); gap: 24px; } .co-rules .pol-rows { height: 260px; } }
+.co-items li > label .muted { display: block; }
+.co-pool { height: 320px; }
+.rail-form .co-tabs { display: flex; gap: 4px; margin: 0; }
