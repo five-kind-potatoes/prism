@@ -44,6 +44,8 @@ Permission = Literal[
     "security.edit",  # 보안총괄을 보고 처리하기
     "security_record.view",  # 보안 처리와 가드레일 변경 기록
     "guardrail.edit",
+    "policy.view",
+    "policy.edit",
     "action.view",  # 콘솔에서 설정을 바꾼 기록
 ]
 PERMISSIONS: tuple[str, ...] = get_args(Permission)
@@ -83,6 +85,8 @@ ROLES: dict[str, tuple[Permission, ...]] = {
         "security.edit",
         "security_record.view",
         "guardrail.edit",
+        "policy.view",
+        "policy.edit",
         "record.view",
         "key.view",  # 보안총괄에서 확인할 키를 눌러 본다. 교체와 폐기는 하지 못한다
     ),
@@ -90,6 +94,7 @@ ROLES: dict[str, tuple[Permission, ...]] = {
     "auditor": (
         "action.view",
         "security_record.view",
+        "policy.view",
         "record.view",
         "budget.view",
         "stats.view",
@@ -155,6 +160,13 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/guardrails/items"): "guardrail.edit",
     ("DELETE", "/guardrails/items"): "guardrail.edit",
     ("PUT", "/guardrails/items/{item_id}"): "guardrail.edit",
+    ("GET", "/policies"): "policy.view",
+    ("GET", "/policies/applied"): "policy.view",
+    ("GET", "/policies/changes"): "policy.view",
+    ("POST", "/policies"): "policy.edit",
+    ("PUT", "/policies/{policy_id}"): "policy.edit",
+    ("PUT", "/policies/{policy_id}/switch"): "policy.edit",
+    ("DELETE", "/policies/{policy_id}"): "policy.edit",
     ("GET", "/admin-actions"): "action.view",
     ("GET", "/keys"): "key.view",
     ("GET", "/teams/{team_id}/keys"): "key.view",

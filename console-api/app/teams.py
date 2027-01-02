@@ -255,7 +255,8 @@ def delete_team(team_id: TeamId) -> None:
                        OR EXISTS (SELECT 1 FROM budget_alerts WHERE team_id = %(id)s)
                        AS "사용 기록",
                    EXISTS (SELECT 1 FROM budget_requests WHERE team_id = %(id)s)
-                       AS "예산 신청"
+                       AS "예산 신청",
+                   EXISTS (SELECT 1 FROM policies WHERE team_id = %(id)s) AS "정책"
             """,
             {"id": team_id},
         )
