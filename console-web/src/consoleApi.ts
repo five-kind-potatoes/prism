@@ -812,7 +812,7 @@ export const consoleApi = {
 
   requests: () => call<RequestLog[]>('GET', `/requests?limit=${REQUEST_LIMIT}`),
   /** 내보내기 전에 작업 기록에 남긴다. 통계는 count를, 직원이 없는 통계는 is_masked를 비운다 */
-  recordExport: (sent: { page: string; file: string; count: number | null; is_masked: boolean | null; conditions: string }) => call<void>('POST', '/exports', sent),
+  recordExport: (sent: { page: string; reason: string; file: string; count: number | null; is_masked: boolean | null; conditions: string }) => call<void>('POST', '/exports', sent),
   searchRequests: (search: RequestSearch) => call<RequestPage>('GET', `/requests/search?${paramsOf(search)}`),
   request: (id: string) => call<RequestLog>('GET', `/requests/${id}`),
   routerSettings: () => call<RouterSettings>('GET', '/router/settings'),

@@ -56,20 +56,28 @@ def actions_of(number):
         (
             {
                 "page": "AI 사용 기록",
+                "reason": " 분기 점검 자료 ",
                 "file": "hwpx",
                 "count": 1234,
                 "is_masked": True,
                 "conditions": "조회 기간: 2027.01.01 ~ 2027.01.02",
             },
-            ["한글", "1,234건", "가림", "조회 기간: 2027.01.01 ~ 2027.01.02"],
+            [
+                "분기 점검 자료",
+                "한글",
+                "1,234건",
+                "가림",
+                "조회 기간: 2027.01.01 ~ 2027.01.02",
+            ],
         ),
         (
-            {"page": "작업 기록", "file": "csv", "count": 3, "is_masked": False},
-            ["CSV", "3건", "가리지 않음"],
+            {"page": "작업 기록", "reason": "감사", "file": "csv", "count": 3}
+            | {"is_masked": False},
+            ["감사", "CSV", "3건", "가리지 않음"],
         ),
         (
-            {"page": "보안통계", "file": "print", "count": None, "is_masked": None},
-            ["인쇄"],
+            {"page": "보안통계", "reason": "보고", "file": "print", "count": None},
+            ["보고", "인쇄"],
         ),
     ],
 )
@@ -92,7 +100,8 @@ def test_누가_무엇을_내보냈는지_작업_기록에_남는다(log_in, sen
 def test_볼_수_있는_화면만_내보낸다(log_in, role):
     browser, _ = log_in(role)
     for page, needed in PAGES.items():
-        response = browser.post("/exports", json={"page": page, "file": "pdf"})
+        sent = {"page": page, "reason": "시험", "file": "pdf"}
+        response = browser.post("/exports", json=sent)
         assert response.status_code == (204 if needed in ROLES[role] else 403), page
 
 
@@ -102,10 +111,18 @@ def test_화면마다_필요한_권한이_있다():
 
 @pytest.mark.parametrize(
     "wrong",
-    [{"page": "없는 화면"}, {"file": "exe"}, {"count": MAX_ROWS + 1}, {"count": -1}],
+    [
+        {"page": "없는 화면"},
+        {"file": "exe"},
+        {"count": MAX_ROWS + 1},
+        {"count": -1},
+        {"reason": None},
+        {"reason": "  "},
+        {"reason": "가" * 501},
+    ],
 )
-def test_모르는_화면과_형식은_거절한다(wrong):
-    sent = {"page": "작업 기록", "file": "pdf", "count": 1} | wrong
+def test_잘못된_값이나_사유가_없으면_거절한다(wrong):
+    sent = {"page": "작업 기록", "reason": "시험", "file": "pdf", "count": 1} | wrong
     assert admin.post("/exports", json=sent).status_code == 422
 
 

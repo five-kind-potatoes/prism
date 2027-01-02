@@ -1,4 +1,4 @@
-"""기록과 통계를 파일로 받거나 인쇄한 사실을 작업 기록에 남긴다.
+"""기록과 통계를 파일로 받거나 인쇄한 사실과 그 사유를 작업 기록에 남긴다.
 
 파일은 브라우저가 화면에 받은 값으로 만든다. 화면은 만들기 전에 이 주소를 부르고,
 기록하지 못하면 파일도 주지 않는다.
@@ -7,7 +7,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.auth import require_admin
 
@@ -47,6 +47,9 @@ PAGES: dict[Page, str] = {
 
 class Export(BaseModel):
     page: Page
+    reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
     file: Literal["hwpx", "xlsx", "pdf", "docx", "csv", "print"]
     count: Annotated[int | None, Field(ge=0, le=MAX_ROWS)] = None  # 통계면 비운다
     is_masked: bool | None = None  # 이름과 사번을 가렸는지. 둘 다 없는 통계면 비운다

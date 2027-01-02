@@ -49,6 +49,7 @@ const rows = (count: number) => `${count.toLocaleString('ko-KR')}건`
 function ExportDialog({ page, facts, total, hasPeople, make, onClose }: Props & { onClose: () => void }) {
   const [format, setFormat] = useState(lastFormat)
   const [isMasked, setIsMasked] = useState(true)
+  const [reason, setReason] = useState('')
   const { isSending, error, send } = useSend()
   const limit = rowLimit(format)
   const isCut = total !== undefined && total > limit
@@ -57,12 +58,13 @@ function ExportDialog({ page, facts, total, hasPeople, make, onClose }: Props & 
   function submit(event: FormEvent) {
     event.preventDefault()
     void send(async () => {
+      if (!reason.trim()) throw new Error('사유 입력 필요')
       lastFormat = format
       const { parts, people } = await make(limit)
       const isList = total !== undefined
       const count = isList ? parts.reduce((sum, part) => sum + (part.type === 'table' ? part.rows.length : 0), 0) : null
       // 누가 가져갔는지 먼저 남긴다. 남기지 못하면 파일도 만들지 않는다
-      await consoleApi.recordExport({ page, file: format, count, is_masked: hasPeople ? isMasked : null, conditions: conditions.map((fact) => fact.join(': ')).join(', ').slice(0, 1000) })
+      await consoleApi.recordExport({ page, reason: reason.trim(), file: format, count, is_masked: hasPeople ? isMasked : null, conditions: conditions.map((fact) => fact.join(': ')).join(', ').slice(0, 1000) })
       const me = whoAmI()
       const report = {
         title: page,
@@ -99,6 +101,10 @@ function ExportDialog({ page, facts, total, hasPeople, make, onClose }: Props & 
             이름·사번·연락처 가리기
           </label>
         )}
+        <label>
+          사유
+          <textarea autoFocus required maxLength={500} rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
         {/* 형식을 바꿔도 창의 높이가 그대로다 */}
         {total !== undefined && <p className="small muted export-count">{isCut ? `${rows(total)} 중 앞의 ${rows(limit)}${limit < rowLimit('xlsx') ? `. 엑셀·CSV는 ${rows(rowLimit('xlsx'))}까지` : ''}` : rows(total)}</p>}
         {error && (
