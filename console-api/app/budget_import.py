@@ -109,8 +109,11 @@ def read_orgs(cur) -> dict[str, Org]:
 
 
 def is_total_fixed(cur) -> bool:
-    cur.execute("SELECT NOT can_edit_budget AS is_fixed FROM company_policy")
-    return cur.fetchone()["is_fixed"]
+    """이동만 할 수 있어 합계가 받은 값 그대로인지"""
+    cur.execute(
+        "SELECT NOT can_edit_budget OR budget_move < 100 AS x FROM company_policy"
+    )
+    return cur.fetchone()["x"]
 
 
 def find_names(cur, body: Budgets) -> Budgets:

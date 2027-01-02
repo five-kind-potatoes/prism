@@ -122,11 +122,10 @@ TEAM_COLUMNS = SQL(
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
     requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at,
     allows_tool_login, code, closed_at, created_at,
-    NOT (SELECT can_edit_budget FROM company_policy) AS is_budget_locked,
-    (SELECT NOT can_edit_budget AND budget_move <> 0 FROM company_policy)
-        AS is_budget_movable,
-    (SELECT NOT can_edit_org AND org_move = 0 FROM company_policy)
-        AS is_parent_locked
+    (SELECT NOT can_edit_budget OR budget_move < 100 FROM company_policy)
+        AS is_budget_locked,
+    (SELECT can_edit_budget FROM company_policy) AS is_budget_movable,
+    NOT (SELECT can_edit_org FROM company_policy) AS is_parent_locked
     """
 )
 
@@ -288,21 +287,17 @@ def delete_team(team_id: TeamId) -> None:
 
 def find_parents(cur, team_id: int) -> set[int | None]:
     """전사 정책의 범위 안에서 위 조직으로 고를 수 있는 조직. None은 맨 위다"""
-    cur.execute("SELECT can_edit_org FROM company_policy")
-    is_free = cur.fetchone()["can_edit_org"]
     scope, tree = read_scope(cur, "org"), read_tree(cur)
     if team_id not in tree.rows:
         raise HTTPException(404, "팀을 찾을 수 없습니다")
     others = set(tree.rows) - set(tree.inside(team_id))
-    if is_free:
-        return {None, *others}
     cur.execute(
         "SELECT CASE WHEN hr_synced_at IS NULL THEN parent_id ELSE synced_parent_id END"
         " AS base FROM teams WHERE id = %s",
         (team_id,),
     )
     base = cur.fetchone()["base"]
-    return {x for x in others if tree.allows_parent(base, x, scope)}
+    return {x for x in {None, *others} if tree.allows_parent(base, x, scope)}
 
 
 def refuse_parent(cur, team_id: int, parent_id: int | None) -> str:

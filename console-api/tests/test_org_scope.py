@@ -192,6 +192,7 @@ def test_위_조직은_범위_안에서만_바꾼다(orgs, set_rules):
     assert parents(orgs, "가팀") == inside
     set_rules(org_move=99)
     assert put_under(orgs, "가팀", "영업본부") == 200
+    assert None in client.get(f"/teams/{orgs['가팀']}/parents").json()
 
 
 def test_새_조직도에서_범위를_벗어나면_파일을_따른다(orgs, set_rules):
@@ -228,12 +229,12 @@ def test_조직도에_있는_단계만_고른다():
         ]
         return [choice.scope for choice in Tree(made).choices()]
 
-    assert scopes((1, None)) == [0]
-    assert scopes((1, None), (2, None)) == [0, 99]
-    assert scopes((1, None), (2, 1), (3, 1)) == [0, 99]
+    assert scopes((1, None)) == [99]
+    assert scopes((1, None), (2, None)) == [99]
+    assert scopes((1, None), (2, 1), (3, 1)) == [99]
     two = ((1, None), (2, 1), (3, 2), (4, 2))
-    assert scopes(*two) == [0, 1, 99]
-    assert scopes(*two, (5, 3)) == [0, 1, 2, 99]
+    assert scopes(*two) == [1, 99]
+    assert scopes(*two, (5, 3)) == [1, 2, 99]
 
 
 def test_단계마다_보이는_묶음과_예가_규칙과_같다():
@@ -243,14 +244,14 @@ def test_단계마다_보이는_묶음과_예가_규칙과_같다():
     row = {"monthly_budget_usd": 1, "org_budget_usd": None}
     tree = Tree([row | {"id": i, "parent_id": p, "name": str(i)} for i, p in pairs])
     choices = tree.choices()
-    assert [c.scope for c in choices] == [0, 1, 2, 3, 99]
+    assert [c.scope for c in choices] == [1, 2, 3, 99]
     for choice in choices:
         sets = [{int(x) for x in (g.name, *g.members)} for g in choice.groups]
         for a, _ in pairs:
             for b, _ in pairs:
                 shown = a != b and any({a, b} <= one for one in sets)
                 assert shown == tree.allows(a, b, choice.scope), (choice.scope, a, b)
-    for before, choice in pairwise(choices):
+    for before, choice in pairwise([None, *choices]):
         example = choice.example
         one, other = int(example.one), int(example.other)
         assert tree.rows[one]["parent_id"] == tree.rows[other]["parent_id"]
@@ -258,12 +259,13 @@ def test_단계마다_보이는_묶음과_예가_규칙과_같다():
         assert example.has_below == (len(mine) + len(yours) > 2)
         pairs = [(a, b) for a in mine for b in yours]
         assert all(tree.allows(a, b, choice.scope) for a, b in pairs)
-        assert not all(tree.allows(a, b, before.scope) for a, b in pairs)
+        narrower = before.scope if before else 0
+        assert not all(tree.allows(a, b, narrower) for a, b in pairs)
         for a, b in pairs:
             base = tree.rows[a]["parent_id"]
             assert tree.allows_parent(base, b, choice.scope)
     # 맨 아래 조직끼리, 한 층씩 위의 조직끼리, 본부끼리
-    shown = [(c.example.one, c.example.other) for c in choices[1:]]
+    shown = [(c.example.one, c.example.other) for c in choices]
     assert shown == [("9", "10"), ("5", "6"), ("3", "4"), ("2", "13")]
 
 
@@ -273,7 +275,7 @@ def test_단계를_정한다(orgs, set_rules):
     keep = ("approves_budget", "approves_exception", "can_edit_budget", "can_edit_org")
     body = {k: now[k] for k in keep} | {"version": now["version"], "reason": "시험"}
     body |= {"org_move": 1, "items": {}, "blocked_aliases": [], "servers": {}}
-    for wrong in (-1, 100, "division"):
+    for wrong in (0, 101, "division"):
         sent = client.put("/company-policy", json=body | {"budget_move": wrong})
         assert sent.status_code == 422
     move(orgs, "가팀", "다팀")
@@ -282,3 +284,26 @@ def test_단계를_정한다(orgs, set_rules):
     # 좁히면 그 전에 옮긴 것이 돌아간다
     assert budget(orgs, "가팀") == (100, None)
     move(orgs, "가팀", "다팀", code=409)
+    change = client.get("/policies/changes").json()[0]["summary"]
+    assert change == "예산 수정(1단계 이동)"
+
+
+def test_고정이면_금액도_이동도_위_조직도_못_바꾼다(orgs, set_rules):
+    def refused():
+        limits = f"/teams/{orgs['가팀']}/limits"
+        body = {"monthly_budget_usd": 1, "reason": "시험"}
+        return client.patch(limits, json=body).status_code == 409
+
+    set_rules()
+    move(orgs, "가팀", "나팀", code=409)
+    team = rows(orgs)[orgs["가팀"]]
+    assert team["is_budget_locked"] and not team["is_budget_movable"]
+    assert refused() and team["is_parent_locked"]
+    assert put_under(orgs, "가팀", "나팀") == 409
+    # 모든 부서까지도 합계는 그대로이고, 전체 수정이면 금액도 고친다
+    set_rules(budget_move=99)
+    move(orgs, "가팀", "라팀")
+    assert refused()
+    set_rules(budget_move=100)
+    move(orgs, "가팀", "라팀")
+    assert not refused()

@@ -17,7 +17,15 @@ from app.auth import require_admin
 from app.budget_requests import MyAccount
 from app.db import connect
 from app.guardrails import text
-from app.org_scope import COMPANY, Scope, ScopeChoice, name_scope, read_tree
+from app.org_scope import (
+    COMPANY,
+    NONE,
+    TOTAL,
+    BudgetScope,
+    Scope,
+    ScopeChoice,
+    read_tree,
+)
 from app.policies import MOVED, lock, record
 from app.security_exceptions import LIVE, TODAY
 from app.synced import Edit, lock_teams, read_edits, restore, restore_all
@@ -35,12 +43,10 @@ ItemMode = Literal["always", "team", "out"]
 MODES = {"always": "항상 검사", "team": "팀에서 선택", "out": "빼기"}
 Id = Annotated[int, Field(ge=1, lt=2**63)]
 Tools = Annotated[list[text(200, 1)], Field(max_length=500)]
-# 전체 관리자만 바꾸는 항목과 변경 기록에 적는 말
+# 결재경로를 거칠지 정하는 항목과 변경 기록에 적는 말
 SWITCHES = {
     "approves_budget": ("예산 신청", "전자결재", "바로 관리자 승인"),
     "approves_exception": ("보안 예외 신청", "전자결재", "바로 관리자 승인"),
-    "can_edit_budget": ("예산", "관리자 수정 허용", "연동 값으로 고정"),
-    "can_edit_org": ("조직", "관리자 수정 허용", "연동 값으로 고정"),
 }
 
 KINDS = {"budget": "예산", "org": "조직"}
@@ -51,9 +57,9 @@ class Rules(BaseModel):
 
     approves_budget: bool  # 예산 신청이 결재경로를 거치는지
     approves_exception: bool  # 보안 예외 신청이 결재경로를 거치는지
-    can_edit_budget: bool  # 예산 금액을 고칠 수 있는지
-    budget_move: Scope  # 고칠 수 없을 때 어디까지 옮길 수 있는지
-    can_edit_org: bool  # 위 조직을 고칠 수 있는지
+    can_edit_budget: bool  # 아니면 연동 값으로 고정
+    budget_move: BudgetScope  # 고칠 수 있을 때 어디까지인지
+    can_edit_org: bool
     org_move: Scope
 
 
@@ -230,16 +236,25 @@ def summarize(before: Company, after: Company) -> str:
         if getattr(before, field) != getattr(after, field):
             changes.append(f"{name}({on if getattr(after, field) else off})")
     for kind, name in KINDS.items():
-        if (scope := getattr(after, f"{kind}_move")) != getattr(before, f"{kind}_move"):
-            changes.append(f"{name} 이동({name_scope(scope)})")
+        if (now := reach(after, kind)) != reach(before, kind):
+            changes.append(f"{name} 수정({name_reach(now, after.scopes)})")
     return ", ".join(changes)
+
+
+def name_reach(scope: int, choices: list[ScopeChoice]) -> str:
+    """화면과 같은 말. 모든 부서는 그 조직도의 마지막 단계다"""
+    if scope == NONE:
+        return "연동 값으로 고정"
+    if scope == TOTAL:
+        return "전체 수정"
+    return f"{len(choices) if scope == COMPANY else scope}단계 이동"
 
 
 def reach(rules: Rules, kind: str) -> int:
     """예산이나 조직을 얼마나 넓게 바꿀 수 있는지"""
-    if getattr(rules, f"can_edit_{kind}"):
-        return COMPANY + 1
-    return getattr(rules, f"{kind}_move")
+    return (
+        getattr(rules, f"{kind}_move") if getattr(rules, f"can_edit_{kind}") else NONE
+    )
 
 
 def write(conn: Connection, body: CompanyChange) -> None:
@@ -302,9 +317,7 @@ def save_company(body: CompanyChange, request: Request) -> Company:
             if before.version != body.version:
                 raise HTTPException(409, MOVED)
             changed = [
-                f
-                for f in (*SWITCHES, "budget_move", "org_move")
-                if getattr(before, f) != getattr(body, f)
+                f for f in Rules.model_fields if getattr(before, f) != getattr(body, f)
             ]
             if changed and request.state.actor.role != "admin":
                 raise HTTPException(
@@ -342,7 +355,7 @@ def restore_team(team_id: TeamId, body: Restore, request: Request) -> None:
     with connect() as conn:
         lock_teams(conn)
         name = restore(conn, team_id, body.kind)
-        if body.kind == "budget" and not read_rules(conn).can_edit_budget:
+        if body.kind == "budget" and reach(read_rules(conn), "budget") < TOTAL:
             # 한쪽만 되돌리면 합계가 달라져 옮긴 것을 모두 되돌린다
             restore_all(conn, "budget")
             name = "이동한 조직 모두"

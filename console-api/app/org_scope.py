@@ -1,4 +1,4 @@
-"""전사 정책에서 연동 값으로 고정한 예산과 조직을 조직도의 어느 범위 안에서 옮길 수 있는지."""
+"""전사 정책에서 허용한 예산과 조직의 수정을 조직도의 어느 범위 안에서 할 수 있는지."""
 
 from decimal import Decimal
 from itertools import chain
@@ -6,14 +6,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-# 0은 이동 안 함, 1부터는 위로 몇 단계 올라간 조직 안인지, COMPANY는 모든 부서.
-# 단계로는 회사까지 올라가지 않는다
-NONE, COMPANY = 0, 99
-Scope = Annotated[int, Field(ge=NONE, le=COMPANY)]
-
-
-def name_scope(scope: Scope) -> str:
-    return {NONE: "이동 안 함", COMPANY: "모든 부서"}.get(scope, f"{scope}단계")
+# 0은 연동 값으로 고정, 1부터는 위로 몇 단계 올라간 조직 안인지, COMPANY는 모든 부서.
+# 단계로는 회사까지 올라가지 않는다. TOTAL은 예산에만 있고 금액과 합계까지 고친다
+NONE, COMPANY, TOTAL = 0, 99, 100
+Scope = Annotated[int, Field(ge=1, le=COMPANY)]
+BudgetScope = Annotated[int, Field(ge=1, le=TOTAL)]
 
 
 def describe_limit(scope: Scope) -> str:
@@ -74,10 +71,10 @@ class Tree:
 
     def allows_parent(self, base: int | None, parent: int | None, scope: Scope) -> bool:
         """위 조직을 parent로 바꿔도 되는지. base는 연동 값이고, 범위는 거기서부터 잰다"""
-        if scope == NONE or parent is None:
-            return False
         if scope == COMPANY:
             return True
+        if scope == NONE or parent is None:
+            return False
         if base is None or base == self.company:
             return False
         line = [x for x in self.line(base) if x != self.company]
@@ -121,7 +118,7 @@ class Tree:
             id_: self.levels(id_) for top in divisions for id_ in self.inside(top)
         }
         steps = max((len(found) - 1 for found in levels.values()), default=0)
-        found = [ScopeChoice(scope=NONE, groups=[])]
+        found = []
         examples = self.examples(divisions, levels)
         for step in range(1, min(steps, COMPANY - 1) + 1):
             heads = [
@@ -137,23 +134,18 @@ class Tree:
             found.append(
                 ScopeChoice(scope=step, groups=groups, example=examples.get(step))
             )
-        if len(self.rows) > 1:
-            tops = self.below[None]
-            whole = (
-                self.group(tops[0], self.inside(tops[0])[1:])
-                if len(tops) == 1
-                else Group(
-                    name="모든 부서",
-                    total=sum(map(self.total, tops), Decimal(0)),
-                    members=[row["name"] for row in self.rows.values()],
-                )
+        tops = self.below.get(None, [])
+        whole = (
+            self.group(tops[0], self.inside(tops[0])[1:])
+            if len(tops) == 1
+            else Group(
+                name="모든 부서",
+                total=sum(map(self.total, tops), Decimal(0)),
+                members=[row["name"] for row in self.rows.values()],
             )
-            found.append(
-                ScopeChoice(
-                    scope=COMPANY, groups=[whole], example=examples.get(COMPANY)
-                )
-            )
-        return found
+        )
+        example = examples.get(COMPANY)
+        return [*found, ScopeChoice(scope=COMPANY, groups=[whole], example=example)]
 
     def group(self, head: int, members: list[int]) -> Group:
         return Group(
@@ -213,7 +205,8 @@ def read_tree(cur) -> Tree:
     return Tree(cur.fetchall())
 
 
-def read_scope(cur, kind: Literal["budget", "org"]) -> Scope:
+def read_scope(cur, kind: Literal["budget", "org"]) -> int:
+    """옮길 수 있는 범위. 고정이면 NONE이다"""
     cur.execute("SELECT * FROM company_policy FOR SHARE")
     row = cur.fetchone()
-    return NONE if row[f"can_edit_{kind}"] else row[f"{kind}_move"]
+    return min(row[f"{kind}_move"], COMPANY) if row[f"can_edit_{kind}"] else NONE

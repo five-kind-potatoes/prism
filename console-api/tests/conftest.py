@@ -34,7 +34,7 @@ if worker := os.environ.get("PYTEST_XDIST_WORKER"):
 
 @pytest.fixture
 def set_rules():
-    """전사 정책의 예산·조직 수정을 바꾸고, 끝나면 처음 값인 고정으로 돌린다."""
+    """예산·조직을 고칠 수 있는 범위를 바꾸고, 끝나면 처음 값인 고정으로 돌린다."""
     from app.db import connect
 
     def change(**rules):
@@ -43,10 +43,10 @@ def set_rules():
                 "UPDATE company_policy SET can_edit_budget = %s, can_edit_org = %s,"
                 " budget_move = %s, org_move = %s",
                 [
-                    rules.get("can_edit_budget", False),
-                    rules.get("can_edit_org", False),
-                    rules.get("budget_move", 0),
-                    rules.get("org_move", 0),
+                    "budget_move" in rules,
+                    "org_move" in rules,
+                    rules.get("budget_move", 1),
+                    rules.get("org_move", 1),
                 ],
             )
 
@@ -57,4 +57,4 @@ def set_rules():
 @pytest.fixture
 def free_edits(set_rules):
     """예산과 위 조직을 손으로 정하는 시험"""
-    set_rules(can_edit_budget=True, can_edit_org=True)
+    set_rules(budget_move=100, org_move=99)

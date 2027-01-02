@@ -1,6 +1,6 @@
 """재무·인사 시스템에서 받은 예산과 위 조직.
 
-전사 정책에서 허용하면 관리자가 고칠 수 있다. 고정이면 받은 적이 없는 조직도
+전사 정책에서 허용하면 정한 범위 안에서 관리자가 고칠 수 있다. 고정이면 받은 적이 없는 조직도
 파일로만 바꾼다. 고친 값은 파일을 다시 올려도 그대로 두고,
 받은 값은 따로 저장해 무엇이 다른지 보여주고 되돌린다.
 """
@@ -41,7 +41,7 @@ RESTORE = {
 
 
 class Edit(BaseModel):
-    """받은 값과 다른 것 하나"""
+    """예산이나 위 조직이 받은 값과 다른 조직. 월 예산이 달라져 전체 예산도 달라졌으면 전체 예산만 적는다"""
 
     team_id: int
     team: str
@@ -74,7 +74,9 @@ def read_edits(conn: Connection) -> list[Edit]:
                  (SELECT name FROM teams WHERE id = t.parent_id), false)
             ) v(kind, item, synced, now, is_money)
             WHERE v.kind = e.kind AND v.synced IS DISTINCT FROM v.now
-            ORDER BY e.created_at DESC, t.id, v.item
+              AND NOT (v.item = '월 예산'
+                       AND t.synced_org_usd IS DISTINCT FROM t.org_budget_usd)
+            ORDER BY e.created_at DESC, t.id
             """
         )
         found = []
@@ -89,11 +91,11 @@ def read_edits(conn: Connection) -> list[Edit]:
 def check_edit(cur, team_id: int, kind: Kind, reason: str | None) -> bool:
     """고쳐도 되는지 보고, 받은 값이면 True를 돌려준다. 올리는 도중이면 기다린다."""
     cur.execute(
-        "SELECT can_edit_budget AS budget, can_edit_org OR org_move <> 0 AS org"
+        "SELECT can_edit_budget, can_edit_org, budget_move = 100 AS is_total_free"
         " FROM company_policy FOR SHARE"
     )
     # 조직의 이동 범위는 위 조직을 바꾸는 곳에서 본다
-    allowed = cur.fetchone()[kind]
+    rules = cur.fetchone()
     cur.execute(
         "SELECT budget_synced_at AS budget, hr_synced_at AS org FROM teams"
         " WHERE id = %s FOR UPDATE",
@@ -103,12 +105,18 @@ def check_edit(cur, team_id: int, kind: Kind, reason: str | None) -> bool:
     if row is None:
         return False
     # 받은 적이 없는 조직도 전사 정책을 따른다
-    if not allowed:
-        name = "예산" if kind == "budget" else "조직"
+    name = "예산" if kind == "budget" else "조직"
+    if not rules[f"can_edit_{kind}"]:
         raise HTTPException(
             409,
             f"전사 정책에서 {name}을 연동 값으로 고정함."
             f" 전사 정책의 {name} 수정에서 변경 가능",
+        )
+    if kind == "budget" and not rules["is_total_free"]:
+        raise HTTPException(
+            409,
+            "전사 정책에서 예산 이동만 허용함."
+            " 금액 수정은 전사 정책의 예산 수정에서 '전체 수정'일 때 가능",
         )
     if row[kind] is None:
         return False

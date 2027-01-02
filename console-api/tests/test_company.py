@@ -181,7 +181,7 @@ def test_edit_synced_budget_and_restore(orgs):
     path, body = f"/teams/{a}/limits", {"monthly_budget_usd": 150}
     assert team(a)["is_budget_locked"]
     assert client.patch(path, json=body | {"reason": "행사"}).status_code == 409
-    save(can_edit_budget=True)
+    save(can_edit_budget=True, budget_move=100)
     assert not team(a)["is_budget_locked"]
     assert client.patch(path, json=body).status_code == 422
     assert client.patch(path, json=body | {"reason": "행사"}).status_code == 200
@@ -210,7 +210,7 @@ def test_edit_synced_budget_and_restore(orgs):
 
 def test_lock_brings_back_synced_values(orgs):
     top, a, b = orgs
-    save(can_edit_budget=True, can_edit_org=True)
+    save(can_edit_budget=True, budget_move=100, can_edit_org=True, org_move=99)
     budget = {"org_budget_usd": 500, "reason": "증액"}
     assert client.put(f"/teams/{top}/org-budget", json=budget).status_code == 200
     move = {"parent_id": b, "reason": "먼저 이동"}
@@ -227,7 +227,7 @@ def test_lock_brings_back_synced_values(orgs):
 
 def test_org_import_keeps_edited_parent(orgs):
     top, a, b = orgs
-    save(can_edit_org=True)
+    save(can_edit_org=True, org_move=99)
     client.put(f"/teams/{a}/parent", json={"parent_id": b, "reason": "이동"})
     names = {id_: team(id_)["name"] for id_ in orgs}
 
@@ -253,7 +253,7 @@ def test_org_import_keeps_edited_parent(orgs):
 
 def test_refuse_restore_into_loop(orgs):
     top, a, b = orgs
-    save(can_edit_org=True)
+    save(can_edit_org=True, org_move=99)
     with connect() as conn:  # 받은 값은 본부 > 나팀 > 가팀
         conn.execute("UPDATE teams SET synced_parent_id = %s WHERE id = %s", (b, a))
     for id_, parent in ((a, top), (b, a)):

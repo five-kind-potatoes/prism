@@ -39,24 +39,26 @@ const MODES = { always: '모든 팀에서 검사', team: '고른 팀만 검사',
 const same = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((v) => b.includes(v)))
 
 const COMPANY = 99
-const scopeName = (scope: MoveScope) => (scope === 0 ? '이동 안 함' : scope === COMPANY ? '모든 부서' : `${scope}단계`)
+const TOTAL = 100
+type Kind = SyncedEdit['kind']
+/** 모든 부서는 그 조직도의 마지막 단계다. 저장은 따로 해서 조직도가 깊어져도 모든 부서로 남는다 */
+const scopeName = (scope: MoveScope, choices: ScopeChoice[]) => (scope === TOTAL ? '전체 수정' : `${scope === COMPANY ? choices.length : scope}단계`)
 /** 조직도가 바뀌어 지금은 없는 단계면, 뜻이 같은 가장 높은 단계를 보인다 */
-const scopeOf = (scope: MoveScope, choices: ScopeChoice[]): MoveScope => choices.findLast((c) => c.scope <= scope)?.scope ?? 0
+const scopeOf = (scope: MoveScope, choices: ScopeChoice[]): MoveScope | undefined => (scope === TOTAL ? TOTAL : choices.findLast((c) => c.scope <= scope)?.scope)
 /** 예: 기획담당관 ↔ 예산담당관 (하위 부서 포함) */
 const exampleText = ({ one, other, has_below }: NonNullable<ScopeChoice['example']>) => `예: ${one} ↔ ${other}${has_below ? ' (하위 부서 포함)' : ''}`
-/** 예산이나 조직을 얼마나 넓게 바꿀 수 있는지 */
-const reach = (c: CompanyBody, kind: SyncedEdit['kind']) => (c[`can_edit_${kind}`] ? COMPANY + 1 : c[`${kind}_move`])
-const ruleText = (c: CompanyBody, kind: SyncedEdit['kind'], choices: ScopeChoice[]) => {
-  if (c[`can_edit_${kind}`]) return '관리자 수정 허용'
-  const scope = scopeOf(c[`${kind}_move`], choices)
-  return scope === 0 ? '연동 값으로 고정' : `고정, ${scopeName(scope)} 이동`
+/** 예산이나 조직을 얼마나 넓게 바꿀 수 있는지. 0은 연동 값으로 고정 */
+const reach = (c: CompanyBody, kind: Kind) => (c[`can_edit_${kind}`] ? c[`${kind}_move`] : 0)
+const ruleText = (c: CompanyBody, kind: Kind, choices: ScopeChoice[]) => {
+  const scope = reach(c, kind)
+  return scope === 0 ? '연동 값으로 고정' : `${scopeName(scopeOf(scope, choices) ?? scope, choices)}${scope === TOTAL ? '' : ' 이동'}`
 }
 
 /** 적용하기 전에 보일, 바뀐 것 하나씩 */
 function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBody, policies: SavedPolicy[]): string[] {
   const off = draft.blocked_aliases.filter((a) => !before.blocked_aliases.includes(a))
   const users = policies.filter((p) => p.is_on && p.alias_mode === 'chosen' && p.aliases.some((a) => off.includes(a)))
-  const locks = (kind: SyncedEdit['kind']) => reach(draft, kind) < reach(before, kind) && company.edits.some((e) => e.kind === kind)
+  const backs = (kind: Kind) => (reach(draft, kind) < reach(before, kind) ? company.edits.filter((e) => e.kind === kind).length : 0)
   return [
     ...company.items.filter((i) => draft.items[i.id] !== before.items[i.id]).map((i) => `${i.name}: ${MODES[draft.items[i.id]]}${draft.items[i.id] === 'out' && i.used_by.length ? ` (사용 중: ${i.used_by.join(', ')})` : ''}`),
     ...company.aliases.filter((a) => draft.blocked_aliases.includes(a.alias) !== before.blocked_aliases.includes(a.alias)).map((a) => `${a.alias}: ${draft.blocked_aliases.includes(a.alias) ? '막기' : '허용'}`),
@@ -70,8 +72,8 @@ function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBo
     ...(['budget', 'org'] as const)
       .filter((kind) => reach(draft, kind) !== reach(before, kind))
       .map((kind) => `${kind === 'budget' ? '예산' : '조직'}: ${ruleText(draft, kind, company.scopes)}`),
-    ...(locks('budget') ? ['관리자가 고친 예산이 연동 값으로 돌아감'] : []),
-    ...(locks('org') ? ['관리자가 고친 조직이 연동 값으로 돌아감'] : []),
+    ...(backs('budget') ? [`관리자가 바꾼 조직 ${backs('budget')}곳의 예산이 연동 값으로 돌아감`] : []),
+    ...(backs('org') ? [`관리자가 바꾼 조직 ${backs('org')}곳의 위 조직이 연동 값으로 돌아감`] : []),
   ]
 }
 
@@ -86,15 +88,18 @@ const COLUMNS: Column<SyncedEdit>[] = [
 ]
 
 /** 받은 값을 고칠 수 있는지 정하고, 지금 다른 것을 보고 되돌린다 */
-function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['kind']; company: CompanyPolicy; draft: CompanyBody; change: (more: Partial<CompanyBody>) => void; onUndo: (edit: SyncedEdit) => void }) {
+function Synced({ kind, company, draft, change, onUndo }: { kind: Kind; company: CompanyPolicy; draft: CompanyBody; change: (more: Partial<CompanyBody>) => void; onUndo: (edit: SyncedEdit) => void }) {
   const [name, system, at] = kind === 'budget' ? ['예산 수정', '재무 시스템', company.budget_synced_at] : ['조직 수정', '인사 시스템', company.org_synced_at]
   const field = `can_edit_${kind}` as const
   const scope = scopeOf(draft[`${kind}_move`], company.scopes)
   const choice = company.scopes.find((c) => c.scope === scope)
-  const groups = (!draft[field] && choice?.groups) || []
+  const groups = choice?.groups ?? []
+  const steps = [...company.scopes.map((c) => c.scope), ...(kind === 'budget' ? [TOTAL] : [])]
+  const example = choice?.example ? exampleText(choice.example) : scope === TOTAL && `예: ${company.scopes.at(-1)!.groups[0].name} 예산 금액 수정`
   /** 저장된 단계를 다시 고르면 저장된 값 그대로 둔다. 낮은 값으로 바뀌면 고친 것이 연동 값으로 돌아간다 */
   const saved = company[`${kind}_move`]
   const pickScope = (next: MoveScope) => change({ [`${kind}_move`]: next === scopeOf(saved, company.scopes) ? saved : next })
+  const pickLock = (isLocked: boolean) => change({ [field]: !isLocked, [`${kind}_move`]: isLocked ? saved : (scope === undefined ? steps[0] : draft[`${kind}_move`]) })
   const mine = company.edits.filter((e) => e.kind === kind)
   const undo: Column<SyncedEdit> = {
     name: '되돌리기',
@@ -112,53 +117,53 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
         <h2>{name} 설정</h2>
         <span className="muted">{at ? `${system}, ${shortTime(at)} 연동` : `${system} 연동 전`}</span>
       </div>
-      <Pick name={name} isOn={!draft[field]} labels={['연동 값으로 고정', '관리자 수정 허용']} disabled={!isAdmin()} onPick={(isLocked) => change({ [field]: !isLocked })} />
-      {!draft[field] && (
+      <Pick name={name} isOn={!draft[field]} labels={['연동 값으로 고정', '관리자 수정 허용']} disabled={!isAdmin()} onPick={pickLock} />
+      {draft[field] && (
         <>
           <div className="co-head">
             <h3>이동 범위</h3>
           </div>
           <div className="co-steps" role="radiogroup" aria-label="이동 범위">
-            {company.scopes.map((c) => (
-              <label key={c.scope} className={c.scope <= scope ? 'is-in' : undefined}>
-                <input type="radio" name={`${kind}-scope`} disabled={!isAdmin()} checked={c.scope === scope} onChange={() => pickScope(c.scope)} />
-                <b>{scopeName(c.scope)}</b>
+            {steps.map((step) => (
+              <label key={step} className={scope !== undefined && step <= scope ? 'is-in' : undefined}>
+                <input type="radio" name={`${kind}-scope`} disabled={!isAdmin()} checked={step === scope} onChange={() => pickScope(step)} />
+                <b>{scopeName(step, company.scopes)}</b>
               </label>
             ))}
           </div>
-          <p className="co-example">{choice?.example && exampleText(choice.example)}</p>
+          <p className="co-example">{example}</p>
+          <div className={`co-lists${groups.length ? ' is-two' : ''}`}>
+            {groups.length > 0 && (
+              <div>
+                <div className="co-head">
+                  <h3>
+                    이동 단위 <span className="muted">{groups.length}곳</span>
+                  </h3>
+                </div>
+                <ul className="pol-rows co-groups" tabIndex={0} aria-label="이동할 수 있는 조직">
+                  {groups.map(({ name, total, members }) => (
+                    <li key={name} title={members.join(', ')}>
+                      <b className="one-line">{name}</b>
+                      <span className="muted">{kind === 'budget' ? dollars(total) : `${members.length}개 조직`}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div>
+              <div className="co-head">
+                <h3>
+                  연동 값과 다름 <span className={mine.length ? 'co-on' : 'muted'}>{mine.length}건</span>
+                </h3>
+                {reach(draft, kind) < reach(bodyOf(company), kind) && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
+              </div>
+              <div className="co-scroll" tabIndex={0} role="region" aria-label={`${name} 연동 값과 다름`}>
+                {mine.length === 0 ? <p className="muted home-empty">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</p> : <SortTable rows={mine} keyOf={keyOf} columns={isAdmin() ? [...COLUMNS, undo] : COLUMNS} />}
+              </div>
+            </div>
+          </div>
         </>
       )}
-      <div className={`co-lists${groups.length ? ' is-two' : ''}`}>
-        {groups.length > 0 && (
-          <div>
-            <div className="co-head">
-              <h3>
-                이동 단위 <span className="muted">{groups.length}곳</span>
-              </h3>
-            </div>
-            <ul className="pol-rows co-groups" tabIndex={0} aria-label="이동할 수 있는 조직">
-              {groups.map(({ name, total, members }) => (
-                <li key={name} title={members.join(', ')}>
-                  <b className="one-line">{name}</b>
-                  <span className="muted">{kind === 'budget' ? dollars(total) : `${members.length}개 조직`}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <div>
-          <div className="co-head">
-            <h3>
-              연동 값과 다름 <span className={mine.length ? 'co-on' : 'muted'}>{mine.length}건</span>
-            </h3>
-            {reach(draft, kind) < reach(bodyOf(company), kind) && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
-          </div>
-          <div className="co-scroll" tabIndex={0} role="region" aria-label={`${name} 연동 값과 다름`}>
-            {mine.length === 0 ? <p className="muted home-empty">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</p> : <SortTable rows={mine} keyOf={keyOf} columns={isAdmin() ? [...COLUMNS, undo] : COLUMNS} />}
-          </div>
-        </div>
-      </div>
     </>
   )
 }
@@ -211,15 +216,15 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
   const modes = Object.values(draft.items)
   const count = (mode: string) => modes.filter((one) => one === mode).length
   const inUse = company.servers.filter((s) => draft.servers[s.id]?.length !== 0).length
-  const edits = (kind: SyncedEdit['kind']) => company.edits.filter((e) => e.kind === kind).length
-  const lock = (kind: SyncedEdit['kind']) => ruleText(draft, kind, company.scopes)
+  const edits = (kind: Kind) => company.edits.filter((e) => e.kind === kind).length
+  const lock = (kind: Kind) => ruleText(draft, kind, company.scopes)
   const changes = [
     company.items.some((i) => draft.items[i.id] !== before.items[i.id]) && '검사 항목',
     !same(draft.blocked_aliases, before.blocked_aliases) && 'AI 모델',
     company.servers.some((s) => !same(draft.servers[s.id], before.servers[s.id])) && 'MCP 서버',
     REQUESTS.some(([key]) => draft[key] !== before[key]) && '전자결재',
-    (draft.can_edit_budget !== before.can_edit_budget || draft.budget_move !== before.budget_move) && '예산 수정',
-    (draft.can_edit_org !== before.can_edit_org || draft.org_move !== before.org_move) && '조직 수정',
+    reach(draft, 'budget') !== reach(before, 'budget') && '예산 수정',
+    reach(draft, 'org') !== reach(before, 'org') && '조직 수정',
   ].filter((text) => text !== false)
   const cards = [
     { name: '검사 항목', Icon: ShieldCheck, about: [count('always') && `항상 검사 ${count('always')}개`, count('team') && `팀에서 선택 ${count('team')}개`].filter(Boolean).join(', ') || '없음' },
@@ -237,8 +242,8 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
       </>
     ),
   }))
-  // 예산은 한쪽만 되돌리면 합계가 달라져, 고정이면 옮긴 것을 모두 되돌린다
-  const isAllUndone = undoing?.kind === 'budget' && !company.can_edit_budget
+  // 예산은 한쪽만 되돌리면 합계가 달라져, 이동만 할 수 있으면 옮긴 것을 모두 되돌린다
+  const isAllUndone = undoing?.kind === 'budget' && company.budget_move < TOTAL
   const synced = { company, draft, change, onUndo: setUndoing }
   return (
     <div className="pol">
@@ -302,7 +307,6 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
         <ApplyDialog
           policy={`${isAllUndone ? '이동한' : undoing.team} ${undoing.kind === 'budget' ? '예산' : '위 조직'}`}
           verb="되돌리기"
-          // 예산은 팀 예산과 조직 전체 예산을 함께 되돌린다
           changes={company.edits.filter((e) => (isAllUndone || e.team_id === undoing.team_id) && e.kind === undoing.kind).map((e) => `${isAllUndone ? `${e.team} ` : ''}${e.item} ${syncedText(e, 'now')} → ${syncedText(e, 'synced')}`)}
           warnings={[]}
           onClose={() => setUndoing(null)}

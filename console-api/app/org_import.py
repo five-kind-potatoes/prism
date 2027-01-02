@@ -111,19 +111,15 @@ def plan(cur, chart: OrgChart) -> Plan:
     parents = [in_file.get(row.parent, by_code.get(row.parent)) for row in chart.rows]
     after |= dict(zip(keys, parents, strict=True))
     edited = edited_teams(cur, "org")
-    cur.execute("SELECT can_edit_org FROM company_policy")
-    if not cur.fetchone()["can_edit_org"]:
-        # 새 조직도에서 이동 범위를 벗어난 것은 파일대로 돌린다
-        scope = read_scope(cur, "org")
-        tree = Tree([{"id": key, "parent_id": above} for key, above in after.items()])
-        dropped = {
-            id_
-            for id_ in edited
-            if not tree.allows_parent(after[id_], orgs[id_]["now_parent_id"], scope)
-        }
-        edited -= dropped
-    else:
-        dropped = set()
+    # 새 조직도에서 이동 범위를 벗어난 것은 파일대로 돌린다
+    scope = read_scope(cur, "org")
+    tree = Tree([{"id": key, "parent_id": above} for key, above in after.items()])
+    dropped = {
+        id_
+        for id_ in edited
+        if not tree.allows_parent(after[id_], orgs[id_]["now_parent_id"], scope)
+    }
+    edited -= dropped
     kept = after | {id_: orgs[id_]["now_parent_id"] for id_ in edited}
     conflicts = find_loop(kept)
 

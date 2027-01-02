@@ -184,7 +184,7 @@ def test_파일로_받은_조직은_파일로만_바꾼다(mark, set_rules):
     url = f"/teams/{other['id']}"
     body = {"parent_id": made["id"]}
     assert root.put(f"{url}/parent", json=body).status_code == 409
-    set_rules(can_edit_budget=True, can_edit_org=True)
+    set_rules(budget_move=100, org_move=99)
     assert root.put(f"{url}/parent", json={"parent_id": made["id"]}).is_success
     assert root.patch(url, json={"name": f"{mark}새 이름"}).is_success
     assert root.delete(url).status_code == 204

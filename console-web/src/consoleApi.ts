@@ -664,7 +664,7 @@ export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: strin
 export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number | null; tool_policy_id: number | null; result_policy_id: number | null }
 /** always=모든 팀이 검사, team=정책에서 고른 팀만, out=회사 기준에서 뺌 */
 export type ItemMode = 'always' | 'team' | 'out'
-/** 연동 값으로 고정했을 때 옮길 수 있는 범위. 0은 이동 안 함, 1부터는 위로 몇 단계 올라간 조직 안인지, 99는 모든 부서 */
+/** 관리자 수정을 허용했을 때의 범위. 1부터는 위로 몇 단계 올라간 조직 안인지, 99는 모든 부서, 100은 예산의 금액과 합계까지 */
 export type MoveScope = number
 export type ScopeChoice = { scope: MoveScope; groups: { name: string; total: string; members: string[] }[]; /** 위 조직이 같은 두 조직. 이 단계면 두 조직과 그 아래끼리 모두 옮길 수 있음 */ example: { one: string; other: string; has_below: boolean } | null }
 /** 예산을 주고받을 수 있는 조직. 없어진 조직은 보내기만 한다 */
@@ -673,7 +673,7 @@ export type CompanyRules = { approves_budget: boolean; approves_exception: boole
 export type CompanyItem = GuardAction & { id: number; name: string; /** 담긴 가드레일의 이름 */ guardrails: string[]; mode: ItemMode; /** 쓰고 있는 정책의 이름과 보안 예외의 수. 빼기 전에 알린다 */ used_by: string[] }
 /** allowed가 비어 있으면 뺀 서버, null이면 제한하지 않는다 */
 export type CompanyServer = { id: number; name: string; tools: { name: string; description: string }[]; allowed: string[] | null }
-/** 재무·인사 시스템에서 받은 값과 다른 것 하나 */
+/** 재무·인사 시스템에서 받은 값과 다른 조직 */
 export type SyncedEdit = { team_id: number; team: string; kind: 'budget' | 'org'; item: '월 예산' | '조직 전체 예산' | '위 조직'; synced: string | null; now: string | null; name: string; reason: string; created_at: string }
 /** 모든 팀에 적용하는 전사 정책 */
 export type CompanyPolicy = CompanyRules & { items: CompanyItem[]; aliases: { alias: string; is_allowed: boolean }[]; servers: CompanyServer[]; version: number; updated_at: string; edits: SyncedEdit[]; budget_synced_at: string | null; org_synced_at: string | null; /** 지금 조직도에서 고를 수 있는 이동 범위 */ scopes: ScopeChoice[] }

@@ -1954,7 +1954,7 @@ nav button.star[aria-pressed='true'] svg { color: var(--amber-fill); fill: var(-
 .export-mask { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
 .export-mask input { margin: 0; }
 @media (max-width: 560px) { .export-formats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* 연동 값으로 고정했을 때의 이동 범위 */
+/* 관리자 수정을 허용했을 때의 이동 범위 */
 /* 합계를 고정하는 조직과 연동 값과 다른 것을 나란히 두고, 저마다 안에서 스크롤한다 */
 .co-panel:has(.co-lists) { height: 648px; }
 .co-lists { display: grid; flex: 1; gap: 0 32px; min-height: 0; grid-template-rows: minmax(0, 1fr); }

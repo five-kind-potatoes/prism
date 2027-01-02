@@ -101,7 +101,7 @@ def test_없는_조직과_두_번_적은_조직은_거부한다(org):
 
 def test_받은_예산은_전체_관리자도_손으로_바꿀_수_없다(org, set_rules):
     mark, ids = org
-    set_rules(can_edit_budget=True)
+    set_rules(budget_move=100)
     limits, total = f"/teams/{ids['팀']}/limits", f"/teams/{ids['본부']}/org-budget"
     assert root.patch(limits, json={"monthly_budget_usd": "60"}).is_success
     assert root.put(total, json={"org_budget_usd": 400}).is_success
