@@ -50,7 +50,7 @@ func TestPeople(t *testing.T) {
 		t.Run(tt.title, func(t *testing.T) {
 			var asked []string
 			rules := makeGuards(t, tt.items...)
-			check := checkWith(func(context.Context) ([]rule, error) { return rules, nil }, nil, fakePeople(&asked), nil)
+			check := checkWith(func(context.Context, asker) ([]rule, error) { return rules, nil }, nil, fakePeople(&asked), nil)
 			body, _ := json.Marshal(object{"model": "a", "messages": []object{{"role": "user", "content": tt.in}}})
 			req, err := parseChat(body)
 			if err != nil {
@@ -111,7 +111,7 @@ func TestPeopleFinder(t *testing.T) {
 		guardrailItem{Name: "이름", BuiltIn: "name", Method: "shape", Action: actBlock},
 		guardrailItem{Name: "기밀 질문", BuiltIn: "confidential", Method: "shape", Action: actLog},
 		guardrailItem{Name: "전화번호", BuiltIn: "phone", Method: "shape", Action: actMask})
-	check := checkWith(func(context.Context) ([]rule, error) { return rules, nil }, nil, newPeopleFinder(""), newQuestionScorer(""))
+	check := checkWith(func(context.Context, asker) ([]rule, error) { return rules, nil }, nil, newPeopleFinder(""), newQuestionScorer(""))
 	fields["input"] = json.RawMessage(`"박지훈 010-1234-5678"`)
 	m, err := check(t.Context(), &chatRequest{fields: fields})
 	if err != nil || m.Confidential != nil || m.Counts[kindPhone] != 1 {

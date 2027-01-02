@@ -17,7 +17,8 @@ type chatRequest struct {
 	MaxTokens int  // 답변 하나의 출력 토큰 상한. 서비스가 정하지 않으면 defaultMaxTokens
 	Answers   int  // 만들 답변의 개수(n)
 	Prism     prismInfo
-	AccountID int64 // 질문한 직원. 모르면 0이고, 보안 예외를 찾을 때 쓴다
+	AccountID int64 // 질문한 직원. 모르면 0이고, 보안 예외와 정책을 찾을 때 쓴다
+	TeamID    int64 // 돈을 내는 팀. 직원을 모를 때 이 팀의 정책을 따른다
 	repeats   bool  // 같은 지시문을 조금 전에도 보냈다. Claude가 기억하게 표시한다
 
 	// Prism이 모르는 항목(temperature 등)도 그대로 전달하려고 원본을 보관한다

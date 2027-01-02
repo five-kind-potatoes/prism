@@ -624,7 +624,7 @@ def list_changes(
 
 @router.post("", status_code=201, summary="가드레일 만들기")
 def create_guardrail(body: NewGuardrail, request: Request) -> Guardrail:
-    """만들면 바로 모든 팀의 질문을 이 항목으로 검사한다."""
+    """가드레일을 모두 쓰는 정책에는 바로 적용된다. 골라 쓰는 정책에는 담아야 적용된다."""
     try:
         with connect() as conn:
             guardrail_id = conn.execute(
@@ -784,8 +784,22 @@ def save_guardrail(
 
 @router.delete("/{guardrail_id}", status_code=204, summary="가드레일 지우기")
 def delete_guardrail(guardrail_id: RowId, reason: Reason, request: Request) -> None:
-    """담았던 항목은 지우지 않는다."""
+    """담았던 항목은 지우지 않는다. 정책이 쓰는 가드레일은 지우지 않는다."""
     with connect() as conn:
+        # 지우는 동안 다른 관리자가 정책에 담지 못하게 잠근다
+        conn.execute(
+            "SELECT 1 FROM guardrails WHERE id = %s FOR UPDATE", (guardrail_id,)
+        )
+        users = conn.execute(
+            """
+            SELECT p.name FROM policy_guardrails m JOIN policies p ON p.id = m.policy_id
+            WHERE m.guardrail_id = %s ORDER BY p.id
+            """,
+            (guardrail_id,),
+        ).fetchall()
+        if users:
+            names = ", ".join(name for (name,) in users[:3])
+            raise HTTPException(409, f"정책에서 사용 중: {names}")
         row = conn.execute(
             "DELETE FROM guardrails WHERE id = %s RETURNING name", (guardrail_id,)
         ).fetchone()

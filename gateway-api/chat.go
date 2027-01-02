@@ -31,6 +31,7 @@ type gateway struct {
 	limits         limiter
 	budget         budget
 	findEmployee   findEmployee
+	policyAliases  findPolicyAliases // 정책에서 허용한 별칭. 없으면 정책을 보지 않는다
 	health         *health
 	save           saveLog
 	store          *shared     // 저장한 답변을 두는 Redis. 없으면 답변을 다시 쓰지 않는다
@@ -97,6 +98,9 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 
 	// 돈을 낼 팀을 먼저 찾아, 막은 요청도 그 팀의 기록에 남긴다. 실패는 번호 검사를 통과한 뒤에 알린다
 	unpaid := g.findPayer(r.Context(), &entry)
+	if unpaid == nil {
+		unpaid = g.applyPolicy(r.Context(), &entry.Caller, "")
+	}
 
 	// 2-1. 긴 대화를 줄이는 서비스면 오래된 앞부분을 뺀다. 보내지 않을 글은 검사하지 않아도 된다
 	if raw, dropped := trimTurns(req.fields["messages"], entry.Caller.Saving.KeepTurns); dropped > 0 {
@@ -105,7 +109,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. 저장된 가드레일로 검사해 차단하거나 이름표로 바꾼다. 확인하지 못하면 보내지 않는다
-	req.AccountID = entry.Caller.AccountID
+	req.AccountID, req.TeamID = entry.Caller.AccountID, entry.Caller.TeamID
 	masked, err := g.check(r.Context(), &req)
 	if err != nil {
 		var blocked errBlocked
@@ -150,11 +154,11 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 	// 3-2. prism-auto 요청은 마스킹된 질문을 보고 난이도에 따라 prism-fast / prism-smart를 고른다
 	if req.Alias == autoAlias {
 		if !entry.Caller.canUse(autoAlias) {
-			entry.reject(w, http.StatusForbidden, "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+autoAlias)
+			entry.reject(w, http.StatusForbidden, "model_not_allowed", entry.Caller.refusal(autoAlias))
 			record()
 			return
 		}
-		decision := g.chooseAlias(r.Context(), req)
+		decision := g.chooseAllowed(r.Context(), entry.Caller, req)
 		writeRouteHeaders(w, decision)
 		if decision.HasScore { // 두 라우터를 비교하기 위한 기록. 질문 내용은 남기지 않는다
 			log.Printf("라우터 판단: id=%s sent=%s current=%s current_score=%.4f learned=%q learned_score=%.4f",
@@ -182,7 +186,7 @@ func (g *gateway) chat(w http.ResponseWriter, r *http.Request) {
 
 	// 4. 이 키로 쓸 수 있는 모델인지, 최대 비용을 계산할 수 있는지 확인한다
 	if !canUse {
-		entry.reject(w, http.StatusForbidden, "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+req.Alias)
+		entry.reject(w, http.StatusForbidden, "model_not_allowed", entry.Caller.refusal(req.Alias))
 		record()
 		return
 	}

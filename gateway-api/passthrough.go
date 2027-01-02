@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -120,7 +121,7 @@ func (g *gateway) resolveNativeAlias(ctx context.Context, c caller, requested st
 	if !c.canUse(autoAlias) {
 		return requested, false, routeDecision{}
 	}
-	decision = g.chooseAlias(ctx, routeReq)
+	decision = g.chooseAllowed(ctx, c, routeReq)
 	if c.canUse(decision.Alias) {
 		return decision.Alias, true, decision
 	}
@@ -130,8 +131,8 @@ func (g *gateway) resolveNativeAlias(ctx context.Context, c caller, requested st
 			return cand, true, decision
 		}
 	}
-	for _, cand := range c.Aliases {
-		if cand != "" && cand != autoAlias {
+	for _, cand := range slices.Concat(c.Aliases, c.PolicyAliases) {
+		if cand != "" && cand != autoAlias && c.canUse(cand) {
 			decision.Alias = cand
 			return cand, true, decision
 		}
@@ -168,7 +169,7 @@ func (g *gateway) findNativeAlias(ctx context.Context, c caller, spec nativeSpec
 			return cand, m, true
 		}
 	}
-	for _, cand := range c.Aliases {
+	for _, cand := range slices.Concat(c.Aliases, c.PolicyAliases) {
 		if m, ok := tryCandidate(cand); ok {
 			return cand, m, true
 		}
@@ -232,9 +233,12 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 	}
 
 	unpaid := g.findPayer(r.Context(), &entry)
+	if unpaid == nil {
+		unpaid = g.applyPolicy(r.Context(), &entry.Caller, "")
+	}
 
 	// 개인정보·API 키를 찾아 차단하거나 이름표로 가린다.
-	masked, err := g.check(r.Context(), &chatRequest{AccountID: entry.Caller.AccountID, fields: req.Fields})
+	masked, err := g.check(r.Context(), &chatRequest{AccountID: entry.Caller.AccountID, TeamID: entry.Caller.TeamID, fields: req.Fields})
 	if err != nil {
 		var blocked errBlocked
 		switch {
@@ -288,7 +292,7 @@ func (g *gateway) passthrough(w http.ResponseWriter, r *http.Request, spec nativ
 
 	if !canUse {
 		entry.Status, entry.ErrorCode = http.StatusForbidden, "model_not_allowed"
-		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+req.Alias)
+		spec.writeErr(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", entry.Caller.refusal(req.Alias))
 		record()
 		return
 	}
@@ -552,9 +556,7 @@ func (g *gateway) runNative(c *nativeConv, first model) {
 				held, err = g.budget.reserve(ctx, entry, most, caller.Limits.budgetCap(cheaper))
 				if errors.Is(err, errOverBudget) && caller.Limits.OnLimit == onLimitDowngrade && !cheaper {
 					cheaper = true
-					findCtx, cancelFind := context.WithTimeout(ctx, 3*time.Second)
-					low, findErr := g.findModel(findCtx, caller.Limits.LowCostAlias)
-					cancelFind()
+					low, findErr := g.findLowCost(ctx, caller)
 					if findErr == nil && ((c.spec.bridge != nil && !needNative) || c.spec.allowProvider(low.Provider)) {
 						queue = []model{low}
 						if c.spec.allowFallback == nil || c.spec.allowFallback(c.req.Fields) {

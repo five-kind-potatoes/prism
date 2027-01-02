@@ -49,27 +49,33 @@ var builtInKinds = map[string]string{
 }
 
 // loadRules는 지금 적용할 검사 항목을 읽는 함수다. 테스트에서는 DB 없이 가짜 함수를 넣는다.
-type loadRules func(ctx context.Context) ([]rule, error)
+type loadRules func(ctx context.Context, who asker) ([]rule, error)
 
 // loadRulesInDB는 요청마다 가드레일과 항목의 버전을 확인한다. 그래서 콘솔에서 저장하면 다음 요청부터 적용된다.
-// 바뀌지 않았으면 전에 만든 정규식을 다시 쓴다. 정책 화면이 생기기 전까지는 모든 팀에 모든 가드레일을 적용한다.
+// 바뀌지 않았으면 전에 만든 정규식을 다시 쓴다. 어느 가드레일을 쓸지는 질문한 사람의 팀에 적용되는 정책이 정한다.
 func loadRulesInDB(db *pgxpool.Pool) loadRules {
 	var lock sync.Mutex
-	var lastVersion string
-	var last []rule
+	type made struct {
+		version string
+		rules   []rule
+	}
+	last := map[int64]made{} // 정책의 번호마다 하나씩 둔다. 모든 가드레일을 쓰는 정책은 0번을 함께 쓴다
 	const versionQuery = `
-		SELECT COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM guardrails), '-') || '/' ||
+		SELECT COALESCE(` + guardPolicy + `, 0),
+		       COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM policies), '-') || '/' ||
+		       COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM guardrails), '-') || '/' ||
 		       COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM guardrail_items), '-')`
-	return func(ctx context.Context) ([]rule, error) {
+	return func(ctx context.Context, who asker) ([]rule, error) {
+		var policy int64
 		var version string
-		if err := db.QueryRow(ctx, versionQuery).Scan(&version); err != nil {
+		if err := db.QueryRow(ctx, versionQuery, who.AccountID, who.EmployeeNo, who.TeamID).Scan(&policy, &version); err != nil {
 			return nil, err
 		}
 		lock.Lock()
-		rules, same := last, version == lastVersion
+		found := last[policy]
 		lock.Unlock()
-		if same {
-			return rules, nil
+		if found.version == version {
+			return found.rules, nil
 		}
 		// 버전과 항목이 어긋나지 않게 같은 시점의 값을 읽는다
 		tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -77,7 +83,7 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 			return nil, err
 		}
 		defer tx.Rollback(ctx)
-		if err := tx.QueryRow(ctx, versionQuery).Scan(&version); err != nil {
+		if err := tx.QueryRow(ctx, versionQuery, who.AccountID, who.EmployeeNo, who.TeamID).Scan(&policy, &version); err != nil {
 			return nil, err
 		}
 		rows, _ := tx.Query(ctx, `
@@ -87,27 +93,28 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 				-- 한 항목이 여러 가드레일에 있으면 가장 강한 처리를 따른다
 				SELECT DISTINCT ON (item_id) item_id, guardrail_id, position, action
 				FROM guardrail_members
+				WHERE $1 = 0 OR guardrail_id IN (SELECT guardrail_id FROM policy_guardrails WHERE policy_id = $1)
 				ORDER BY item_id, array_position(ARRAY['block', 'mask', 'log'], action), guardrail_id
 			) AS member ON member.item_id = guardrail_items.id
-			ORDER BY guardrail_id, position, id`)
+			ORDER BY guardrail_id, position, id`, policy)
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[guardrailItem])
 		if err != nil {
 			return nil, err
 		}
-		rules = nil
+		var rules []rule
 		for _, item := range items {
-			made, err := item.rule()
+			r, err := item.rule()
 			if err != nil {
 				// 항목 하나가 틀렸다고 모든 질문을 멈추지 않는다. 콘솔이 저장할 때 거르므로 드물다
 				log.Printf("가드레일 항목을 건너뜀: %s: %v", item.Name, err)
 				continue
 			}
-			if made != nil {
-				rules = append(rules, *made)
+			if r != nil {
+				rules = append(rules, *r)
 			}
 		}
 		lock.Lock()
-		last, lastVersion = rules, version
+		last[policy] = made{version, rules}
 		lock.Unlock()
 		return rules, nil
 	}

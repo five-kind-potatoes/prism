@@ -32,7 +32,7 @@ func TestNativeUsesSavedGuardrails(t *testing.T) {
 		}
 		io.WriteString(w, `{"type":"message","input_tokens":1,"usage":{"input_tokens":1,"output_tokens":1}}`)
 	}, nil, func(g *gateway) {
-		g.check = checkWith(func(context.Context) ([]rule, error) { return rules, failure }, nil, nil, nil)
+		g.check = checkWith(func(context.Context, asker) ([]rule, error) { return rules, failure }, nil, nil, nil)
 		g.pickAlias = func(_ context.Context, req chatRequest) routeDecision {
 			if _, hasMax := req.fields["max_completion_tokens"]; hasMax {
 				return routeDecision{Alias: "prism-claude", Difficulty: "hard", Reason: "test"}

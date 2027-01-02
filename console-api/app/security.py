@@ -80,6 +80,8 @@ class GuardrailState(BaseModel):
     name: str
     checks: int  # 막거나 가리는 항목
     log_only: int  # 기록만 하는 항목
+    teams: int  # 정책에 따라 이 가드레일을 쓰는 팀
+    all_teams: int
 
 
 class Week(BaseModel):
@@ -413,7 +415,15 @@ def read_overview() -> Overview:
         cur.execute(
             """
             SELECT g.name, count(i.id) FILTER (WHERE action <> 'log') AS checks,
-                   count(i.id) FILTER (WHERE action = 'log') AS log_only
+                   count(i.id) FILTER (WHERE action = 'log') AS log_only,
+                   (SELECT count(*) FROM teams WHERE closed_at IS NULL) AS all_teams,
+                   (SELECT count(*) FROM teams t, LATERAL (
+                        SELECT p.id, p.guard_mode
+                        FROM policy_line(t.id) l JOIN policies p ON p.id = l.id
+                        WHERE p.guard_mode <> 'follow' ORDER BY l.place LIMIT 1
+                    ) p WHERE t.closed_at IS NULL AND (p.guard_mode = 'all' OR EXISTS (
+                        SELECT 1 FROM policy_guardrails
+                        WHERE policy_id = p.id AND guardrail_id = g.id))) AS teams
             FROM guardrails g
             -- AI 판단 항목은 저장만 하고 아직 검사하지 않으므로 세지 않는다
             LEFT JOIN (guardrail_members m JOIN guardrail_items i

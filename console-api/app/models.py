@@ -232,7 +232,7 @@ def set_alias(alias: AliasName, body: Target) -> Alias:
 def delete_alias(alias: AliasName) -> None:
     """대체 순서도 함께 지워진다. 요청 기록은 남는다.
 
-    Auto Router가 쓰는 별칭과, 팀 예산이나 Prism 키가 쓰는 별칭은 지우지 않는다.
+    Auto Router가 쓰는 별칭과, 팀 예산, Prism 키, 정책이 쓰는 별칭은 지우지 않는다.
     """
     if alias in ("prism-fast", "prism-smart"):
         raise HTTPException(
@@ -249,6 +249,10 @@ def delete_alias(alias: AliasName) -> None:
             SELECT 'Prism 키 ' || name FROM api_keys
             WHERE %(a)s = ANY(allowed_aliases)
               AND revoked_at IS NULL AND replaced_at IS NULL
+            UNION ALL
+            SELECT '정책 ' || p.name
+            FROM policy_aliases a JOIN policies p ON p.id = a.policy_id
+            WHERE a.alias = %(a)s
             """,
             {"a": alias},
         )

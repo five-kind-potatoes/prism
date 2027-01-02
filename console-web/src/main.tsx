@@ -25,6 +25,8 @@ import { LoginTimer } from './LoginTimer'
 import { LOGIN_SETTINGS_PAGE, LoginSettingsPage } from './LoginSettingsPage'
 import { MENU, pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
+import { POLICY_PAGE, PolicyManage } from './PolicyManage'
+import { POLICY_HOME, PolicyOverview } from './PolicyOverview'
 import { REQUEST_PAGE, RequestsPage } from './RecentRequests'
 import { ROUTE_LOG_PAGE, RouteLogPage } from './RouteLogPage'
 import './style.css'
@@ -80,6 +82,8 @@ const READY: Record<string, (props: PageProps) => ReactNode> = {
   // 배치를 보려고 먼저 넣은 예시 화면. 서버 값이 아니다
   [SECURITY_PAGE]: ({ me }) => <SecurityPage myNo={me.employee_no} />,
   [GUARDRAIL_PAGE]: () => <GuardPage />,
+  [POLICY_HOME]: () => <PolicyOverview />,
+  [POLICY_PAGE]: ({ id }) => <PolicyManage id={id} />,
   [EXCEPTION_PAGE]: ({ inbox }) => <SecurityExceptionPage inbox={inbox} />,
 }
 
@@ -100,6 +104,8 @@ const NEEDED: Record<string, Permission> = {
   [KEY_PAGE]: 'key.view',
   [SECURITY_PAGE]: 'security.edit',
   [GUARDRAIL_PAGE]: 'guardrail.edit',
+  [POLICY_HOME]: 'policy.view',
+  [POLICY_PAGE]: 'policy.view',
   [EXCEPTION_PAGE]: 'security_record.view',
   [ACTION_PAGE]: 'security_record.view',
 }

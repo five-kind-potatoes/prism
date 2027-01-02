@@ -16,18 +16,19 @@ import (
 
 // caller는 요청을 보낸 팀과 서비스다.
 type caller struct {
-	KeyID     int64
-	OwnerID   int64 // 서비스를 운영하는 팀. 분당 한도를 이 팀으로 센다
-	TeamID    int64 // 돈을 내는 팀. 처음에는 운영하는 팀이고, findPayer가 직원의 팀으로 바꾼다
-	Team      string
-	ServiceID int64 // 배포하는 동안 이전 버전의 콘솔이 발급한 키는 서비스가 없어 0이다
-	Service   string
-	BilledTo  string
-	AccountID int64    // 금액을 한도에 셀 직원. 처음에는 직원용 키의 주인이고, 서비스의 키면 0이다
-	Aliases   []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
-	Limits    limits
-	Saving    saving
-	Suspended bool // 직원용 키인데 그 직원의 계정이 중지됐다. 서비스의 키는 늘 false다
+	KeyID         int64
+	OwnerID       int64 // 서비스를 운영하는 팀. 분당 한도를 이 팀으로 센다
+	TeamID        int64 // 돈을 내는 팀. 처음에는 운영하는 팀이고, findPayer가 직원의 팀으로 바꾼다
+	Team          string
+	ServiceID     int64 // 배포하는 동안 이전 버전의 콘솔이 발급한 키는 서비스가 없어 0이다
+	Service       string
+	BilledTo      string
+	AccountID     int64    // 금액을 한도에 셀 직원. 처음에는 직원용 키의 주인이고, 서비스의 키면 0이다
+	Aliases       []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
+	PolicyAliases []string // 정책에서 허용한 별칭. 비어 있으면 모두 쓸 수 있다
+	Limits        limits
+	Saving        saving
+	Suspended     bool // 직원용 키인데 그 직원의 계정이 중지됐다. 서비스의 키는 늘 false다
 }
 
 // saving은 서비스마다 정한 비용 줄이기 설정이다(services 테이블). 비어 있으면 모두 꺼져 있다.
@@ -38,8 +39,9 @@ type saving struct {
 	KeepTurns    int    // 긴 대화에서 남길 최근 질문 수. 0이면 줄이지 않는다
 }
 
+// canUse는 키와 정책이 모두 이 별칭을 허용하는지 확인한다.
 func (c caller) canUse(alias string) bool {
-	return len(c.Aliases) == 0 || slices.Contains(c.Aliases, alias)
+	return (len(c.Aliases) == 0 || slices.Contains(c.Aliases, alias)) && c.policyAllows(alias)
 }
 
 var (

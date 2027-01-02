@@ -173,9 +173,7 @@ func (g *gateway) answer(c *conversation, first model) {
 				held, err = g.budget.reserve(ctx, entry, most, caller.Limits.budgetCap(cheaper))
 				if errors.Is(err, errOverBudget) && caller.Limits.OnLimit == onLimitDowngrade && !cheaper {
 					cheaper = true
-					findCtx, cancelFind := context.WithTimeout(ctx, 3*time.Second)
-					low, findErr := g.findModel(findCtx, caller.Limits.LowCostAlias)
-					cancelFind()
+					low, findErr := g.findLowCost(ctx, caller)
 					if findErr == nil {
 						first, queue = low, g.route(ctx, caller.Limits.LowCostAlias, c.req.Prism.Task, low)
 						break

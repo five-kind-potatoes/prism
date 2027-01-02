@@ -59,12 +59,11 @@ export function SecurityPage({ myNo }: { myNo: string }) {
                     <span>{check}</span>
                   </li>
                 ))}
-                {/* 팀마다 다르게 적용하는 정책이 아직 없어서 가드레일은 모든 팀에 적용된다 */}
-                {data.guardrails.map(({ name, checks, log_only }) => (
-                  <li key={name} className={`security-guard ${checks ? '' : 'off'}`}>
-                    {checks ? <CircleCheck size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}
+                {data.guardrails.map(({ name, checks, log_only, teams, all_teams }) => (
+                  <li key={name} className={`security-guard ${checks && teams ? '' : 'off'}`}>
+                    {checks && teams ? <CircleCheck size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}
                     <span>{name}</span>
-                    <span className="muted">{checks ? `${checks}개 검사 · 전체 팀` : log_only ? '기록만 함' : '검사 없음'}</span>
+                    <span className="muted">{checks ? `${teams}/${all_teams}팀 적용 중` : log_only ? '기록만 함' : '검사 없음'}</span>
                   </li>
                 ))}
               </ul>

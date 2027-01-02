@@ -163,7 +163,7 @@ func fakeMCP(t *testing.T, rules []rule, ask findPeople, score scoreQuestion, to
 				Policy: mcpPermission{ServerID: 1, Enabled: true},
 			}}, nil
 		},
-		func(context.Context) ([]rule, error) { return rules, nil },
+		func(context.Context, asker) ([]rule, error) { return rules, nil },
 		ask, score,
 		func(_ context.Context, entry mcpCallLog) error { *logs = append(*logs, entry); return nil },
 	), logs

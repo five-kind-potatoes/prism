@@ -78,6 +78,7 @@ func main() {
 		listAliasInfos:  listAliasInfosInDB(db),
 		findFallbacks:   findFallbacksInDB(db),
 		findKey:         findProviderKeyInDB(db, box),
+		policyAliases:   findPolicyAliasesInDB(db),
 		check:           checkWith(rules, findExceptionsInDB(db), ask, score),
 		pickAlias:       withSettings(newHTTPRouterFromEnv(), loadRouterSettingsInDB(db), defaultFastAlias, defaultSmartAlias),
 		limits:          limits,
@@ -99,11 +100,11 @@ func main() {
 	go watchUsage(ctx, db)
 	mux.HandleFunc("GET /health/models", showModels(db, g.health))
 	mux.HandleFunc("GET /v1/key", requireKey(find, requireActive(showKey)))
-	mux.HandleFunc("GET /v1/models", requireKey(find, requireActive(showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db)))))
+	mux.HandleFunc("GET /v1/models", requireKey(find, requireActive(g.withPolicy(showAliasesWithProviders(listAliasesInDB(db), listAliasInfosInDB(db))))))
 	mux.HandleFunc("POST /v1/chat/completions", requireKey(find, g.chat))
 	mux.HandleFunc("POST /v1/guardrails/try", requireKey(find, requireActive(tryGuardrails(ask, score))))
 	mux.HandleFunc("POST /v1/messages", requireKey(find, g.messages))
-	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, requireActive(g.countTokens)))
+	mux.HandleFunc("POST /v1/messages/count_tokens", requireKey(find, requireActive(g.withPolicy(g.countTokens))))
 	mux.HandleFunc("POST /v1/responses", requireKey(find, g.responses))
 	mux.HandleFunc("/mcp", requireKey(find, requireActive(mcpGW.handle)))
 

@@ -19,6 +19,7 @@ from app import (
     mcp_oauth,
     models,
     org_import,
+    policies,
     providers,
     requests,
     roster,
@@ -59,6 +60,7 @@ app.include_router(mcp.router)
 app.include_router(mcp_oauth.my_router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
+app.include_router(policies.router)
 app.include_router(security.router)
 app.include_router(security_exceptions.my_router)
 app.include_router(security_exceptions.router)

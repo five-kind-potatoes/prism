@@ -27,6 +27,7 @@ PATHS = [
         (r"/security/reviews/(\d{1,18})/", "review"),
         (r"/guardrails/items/(\d{1,18})$", "item"),
         (r"/guardrails/(\d{1,18})$", "guardrail"),
+        (r"/policies/(\d{1,18})(?:/|$)", "policy"),
         (r"/mcp/servers/(\d{1,18})(?:/|$)", "mcp_server"),
         (r"/mcp/permissions/(\d{1,18})$", "mcp_permission"),
     ]
@@ -43,6 +44,7 @@ KINDS = {
     "service": "서비스",
     "item": "검사 대상",
     "guardrail": "가드레일",
+    "policy": "정책",
     "mcp_server": "MCP 서버",
     "mcp_permission": "MCP 서버",
     "budget_request": "직원",
@@ -62,6 +64,7 @@ NEW_KINDS = {
     "/accounts": "account",
     "/positions": "position",
     "/guardrails": "guardrail",
+    "/policies": "policy",
     "/mcp/servers": "mcp_server",
     "/guardrails/suggest": "item",
 }
@@ -77,6 +80,7 @@ CATEGORIES = [
     for pattern, category in [
         (r"/login-settings/|/teams/\d+/tool-login$", "로그인"),
         (r"/(guardrails|security|security-exceptions)(/|$)", "보안"),
+        (r"/policies(/|$)", "정책"),
         (r"/mcp/", "MCP"),
         (
             r"/budgets/|.*/budget-requests/|/services/\d+/(billing|saving|saved-answers)",
@@ -106,6 +110,7 @@ NAMES = {
     "service": "SELECT id, name FROM services WHERE id = ANY(%s)",
     "item": "SELECT id, name FROM guardrail_items WHERE id = ANY(%s)",
     "guardrail": "SELECT id, name FROM guardrails WHERE id = ANY(%s)",
+    "policy": "SELECT id, name FROM policies WHERE id = ANY(%s)",
     "mcp_server": "SELECT id, display_name FROM mcp_servers WHERE id = ANY(%s)",
     "mcp_permission": """
         SELECT p.id, s.display_name FROM mcp_permissions p
@@ -226,6 +231,8 @@ TEXTS = {
     "conditions": "조회 조건",
 }
 COUNTS = {
+    "guardrail_ids": ("가드레일", "개"),
+    "aliases": ("사용 모델", "개"),
     "rows": ("명단", "줄"),
     "gone": ("명단에 없음", "건"),
     "accounts": ("계정", "명"),
@@ -280,9 +287,14 @@ LABELS = {
     "가드레일 만들기": "가드레일 추가",
     "가드레일 저장": "가드레일 수정",
     "가드레일 지우기": "가드레일 삭제",
+    "정책 목록의 순서 바꾸기": "정책 순서 변경",
+    "정책 만들기": "정책 추가",
+    "정책 저장": "정책 수정",
+    "정책 지우기": "정책 삭제",
 }
 # 켰는지 껐는지를 이름에 바로 적는 작업 → (보낸 항목, 켰을 때, 껐을 때)
 SWITCH_LABELS = {
+    "정책 켜고 끄기": ("is_on", "정책 켜기", "정책 끄기"),
     "모델 켜고 끄기": ("is_enabled", "모델 켜기", "모델 끄기"),
     "키 켜고 끄기": ("is_enabled", "키 켜기", "키 끄기"),
     "팀의 개발 도구 로그인 켜기, 끄기": (

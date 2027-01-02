@@ -38,7 +38,7 @@ export type MyUsage = { used_usd: string; limit_usd: string | null; used_percent
 /** 연결 프로그램으로 로그인한 내 PC */
 export type ConnectedPC = { id: number; device_name: string; created_at: string; last_used_at: string; expires_at: string }
 /** 콘솔 권한. 서버의 app/auth.py와 같다 */
-export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'action.view'
+export type Permission = 'budget.view' | 'budget.edit' | 'budget.total' | 'budget.sync' | 'team.edit' | 'model.view' | 'model.edit' | 'provider_key.edit' | 'key.view' | 'key.edit' | 'record.view' | 'stats.view' | 'security.edit' | 'security_record.view' | 'guardrail.edit' | 'policy.view' | 'policy.edit' | 'action.view'
 /** is_allowed는 소속 팀이 개발 도구를 로그인으로 쓸 수 있는지 */
 export type Connector = { name: string; employee_no: string; team: string | null; is_allowed: boolean }
 /** permissions는 권한마다 쓸 수 있는 조직 번호다. null이면 회사 전체 */
@@ -646,6 +646,17 @@ export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: st
 /** guardrail_id가 비어 있으면 가드레일이 아니라 검사 대상을 바꾼 기록이다 */
 export type GuardrailRecord = { id: number; guardrail_id: number | null; guardrail: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
 
+/** follow는 적용 순서에서 다음 정책의 값을 따른다는 뜻이다 */
+export type PolicyMode = 'follow' | 'all' | 'chosen'
+/** 정책 하나. team_id가 비어 있으면 전 직원에게 적용한다. 예산은 팀에 저장돼 있어 여기에 없다 */
+export type SavedPolicy = { id: number; name: string; team_id: number | null; team: string | null; is_base: boolean; is_on: boolean; /** 팀 정책보다 먼저 적용하는 전 직원 정책 */ is_first: boolean; guard_mode: PolicyMode; guardrails: { id: number; name: string }[]; alias_mode: PolicyMode; aliases: string[]; version: number; updated_at: string }
+export type PolicyBody = Pick<SavedPolicy, 'name' | 'team_id' | 'is_first' | 'guard_mode' | 'alias_mode' | 'aliases'> & { guardrail_ids: number[] }
+/** 팀 하나에 적용되는 정책. policy_ids는 먼저 확인하는 순서다 */
+/** 정책 화면에서 바꾼 예산. 예산 화면과 같은 값이고 바꾼 것만 보낸다 */
+export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: string; on_limit?: Team['on_limit']; low_cost_alias?: string }
+export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number }
+export type PolicyRecord = { id: number; policy_id: number; policy: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
+
 /** 막은 요청 하나. 질문 원문은 게이트웨이가 저장하지 않아서 시각, 업무, 종류, 개수만 있다 */
 export type SecurityHit = { at: string; task_name: string | null; service: string; kinds: Record<string, number> }
 /** 관리자가 판단할 일. 무엇을 올리는지는 서버의 app/security.py가 정한다 */
@@ -690,7 +701,7 @@ export type SecurityOverview = {
     companies: { provider: string; updated_at: string | null }[]
   }
   tasks: SecurityTask[]
-  guardrails: { name: string; checks: number; log_only: number }[]
+  guardrails: { name: string; checks: number; log_only: number; /** 정책에 따라 이 가드레일을 쓰는 팀 */ teams: number; all_teams: number }[]
   /** 꺼진 기본 검사와 상태. 예: 카드번호 꺼짐 */
   off_checks: string[]
   /** 최근 7일에 막거나 가린 질문과 MCP 호출의 수 */
@@ -797,6 +808,16 @@ export const consoleApi = {
   suggestItem: (name: string, method: GuardrailItem['method'], part: 'find' | 'more' | 'skip' | 'sentence') =>
     call<{ find: string[]; skip: string[]; sentences: string[] }>('POST', '/guardrails/suggest', { name, method, part }),
   guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
+  policies: () => call<SavedPolicy[]>('GET', '/policies'),
+  appliedPolicies: () => call<AppliedPolicy[]>('GET', '/policies/applied'),
+  policyGuardrails: () => call<{ id: number; name: string }[]>('GET', '/policies/guardrails'),
+  recentPolicyChanges: () => call<PolicyRecord[]>('GET', '/policies/changes?limit=30'),
+  policyChanges: () => readAll<PolicyRecord>('/policies/changes'),
+  createPolicy: (body: PolicyBody) => call<SavedPolicy>('POST', '/policies', body),
+  savePolicy: ({ id, version }: SavedPolicy, body: PolicyBody, budget: PolicyBudget | undefined, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}`, { ...body, budget, version, reason }),
+  orderPolicies: (ids: number[]) => call<void>('PUT', '/policies/order', { ids }),
+  switchPolicy: ({ id, version }: SavedPolicy, isOn: boolean, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}/switch`, { is_on: isOn, version, reason }),
+  deletePolicy: (id: number, reason: string) => call<void>('DELETE', `/policies/${id}?reason=${encodeURIComponent(reason)}`),
   security: () => call<SecurityOverview>('GET', '/security'),
   securityReviews: () => readAll<SecurityReview>('/security/reviews'),
   /** 화면에 보인 데까지(seen_until) 판단한 것으로 남긴다. 계정 중지면 실제 계정도 멈춘다 */
