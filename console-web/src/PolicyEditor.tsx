@@ -13,7 +13,7 @@ import { useLoad } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
 import { GUARDRAIL_PAGE } from './PolicyGuardrails'
-import { ApplyDialog, Failure, SwitchDialog, TargetSelect } from './PolicyDialogs'
+import { ApplyDialog, Failure, SwitchDialog, TargetButton } from './PolicyDialogs'
 import type { PolicyData } from './PolicyManage'
 import { FAST, FOLLOW, modelText, POLICY_PAGE, SMART } from './policyText'
 import { tierOf } from './RouteLogPage'
@@ -413,7 +413,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
           </label>
           <label>
             적용 대상
-            <TargetSelect
+            <TargetButton
               teams={teams}
               value={draft.team_id}
               disabled={!canEdit || policy.is_base}

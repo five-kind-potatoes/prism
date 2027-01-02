@@ -3,22 +3,13 @@ import { consoleApi, type SavedPolicy, type Team } from './consoleApi'
 import { Dialog } from './GuardDialogs'
 import { useSend } from './KeyPage'
 import { pageLink } from './menu'
-import { inTree } from './orgTree'
 import { EVERYONE, POLICY_PAGE, targetOf } from './policyText'
+import { TeamButton } from './TeamPicker'
 
-/** 적용할 팀을 고르는 칸. 조직도 순서로 보인다 */
-export function TargetSelect({ teams, value, disabled, onPick }: { teams: Team[]; value: number | null; disabled?: boolean; onPick: (id: number | null) => void }) {
-  return (
-    <select aria-label="적용 대상" value={value ?? ''} disabled={disabled} onChange={(event) => onPick(event.target.value ? Number(event.target.value) : null)}>
-      <option value="">{EVERYONE}</option>
-      {inTree(teams).map(({ team, depth }) => (
-        <option key={team.id} value={team.id}>
-          {'\u00a0'.repeat(depth * 3)}
-          {team.name}
-        </option>
-      ))}
-    </select>
-  )
+/** 정책을 적용할 부서를 찾는 단추. 가장 작은 단위가 팀이라 직원은 고르지 않는다 */
+export function TargetButton({ teams, value, disabled, onPick }: { teams: Team[]; value: number | null; disabled?: boolean; onPick: (id: number | null) => void }) {
+  const team = teams.find(({ id }) => id === value)
+  return <TeamButton label="적용 대상" all={EVERYONE} teams={teams} picked={team ? { name: team.name, names: [team.name] } : null} disabled={disabled} onPick={(_, id) => onPick(id)} />
 }
 
 export const Failure = ({ error }: { error: string }) =>
@@ -50,7 +41,7 @@ export function AddDialog({ teams, onClose }: { teams: Team[]; onClose: () => vo
         </label>
         <label>
           적용 대상
-          <TargetSelect teams={teams} value={target} onPick={setTarget} />
+          <TargetButton teams={teams} value={target} onPick={setTarget} />
         </label>
         <Failure error={error} />
         <div className="security-actions">

@@ -1220,7 +1220,8 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .pol-fields > :is(button, b) { display: inline-flex; align-items: center; height: 40px; }
 .pol-fields > label { display: grid; gap: 4px; color: var(--muted); }
 .pol-fields > label > * { height: 40px; color: var(--text); }
-.pol-fields select { width: 176px; }
+.pol-fields :is(select, .team-button) { width: 176px; }
+:is(.pol-fields, .rail-form) .team-button { justify-content: flex-start; height: 40px; border-color: var(--field); }
 .pol-fields > .pol-name { flex: 1 1 200px; }
 .pol-name input { width: 100%; font-size: var(--size-l); font-weight: var(--strong); }
 .pol-delete:not(:disabled) { color: var(--red); }
@@ -1283,7 +1284,7 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .pol-handle:empty { width: 0; }
   .pol-switch { flex-direction: column-reverse; gap: 2px; height: auto; }
   .pol-fields > .pol-switch { flex-direction: row; }
-  .pol-fields > label, .pol-fields select, .pol-apply { width: 100%; }
+  .pol-fields > label, .pol-fields :is(select, .team-button), .pol-apply { width: 100%; }
   .pol-apply > span { flex: 1; min-width: 0; text-align: left; }
   .pol-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pol-rows select { width: 176px; }
