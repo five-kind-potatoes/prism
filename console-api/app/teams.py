@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
 from app.db import connect
-from app.org_scope import WHERE, read_scope, read_tree
+from app.org_scope import describe_limit, read_scope, read_tree
 from app.synced import EditReason, check_edit, note_edit
 
 # 이 파일의 모든 주소는 관리자만 쓸 수 있다
@@ -123,9 +123,9 @@ TEAM_COLUMNS = SQL(
     requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at,
     allows_tool_login, code, closed_at, created_at,
     NOT (SELECT can_edit_budget FROM company_policy) AS is_budget_locked,
-    (SELECT NOT can_edit_budget AND budget_move <> 'none' FROM company_policy)
+    (SELECT NOT can_edit_budget AND budget_move <> 0 FROM company_policy)
         AS is_budget_movable,
-    (SELECT NOT can_edit_org AND org_move = 'none' FROM company_policy)
+    (SELECT NOT can_edit_org AND org_move = 0 FROM company_policy)
         AS is_parent_locked
     """
 )
@@ -308,7 +308,7 @@ def find_parents(cur, team_id: int) -> set[int | None]:
 def refuse_parent(cur, team_id: int, parent_id: int | None) -> str:
     if parent_id in find_parents(cur, team_id):
         return ""
-    return f"전사 정책에서 조직 이동은 {WHERE[read_scope(cur, 'org')]} 안으로 제한"
+    return f"전사 정책에서 조직 이동은 {describe_limit(read_scope(cur, 'org'))}"
 
 
 @router.get("/{team_id}/parents", tags=["팀"], summary="위 조직으로 고를 수 있는 조직")

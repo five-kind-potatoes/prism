@@ -17,7 +17,7 @@ from app.auth import require_admin
 from app.budget_requests import MyAccount
 from app.db import connect
 from app.guardrails import text
-from app.org_scope import SCOPES, Scope, ScopeChoice, read_tree
+from app.org_scope import COMPANY, Scope, ScopeChoice, name_scope, read_tree
 from app.policies import MOVED, lock, record
 from app.security_exceptions import LIVE, TODAY
 from app.synced import Edit, lock_teams, read_edits, restore, restore_all
@@ -44,12 +44,6 @@ SWITCHES = {
 }
 
 KINDS = {"budget": "예산", "org": "조직"}
-MOVES = {
-    "none": "이동 안 함",
-    "parent": "바로 위 조직 안",
-    "division": "본부 안",
-    "company": "회사 전체",
-}
 
 
 class Rules(BaseModel):
@@ -237,15 +231,15 @@ def summarize(before: Company, after: Company) -> str:
             changes.append(f"{name}({on if getattr(after, field) else off})")
     for kind, name in KINDS.items():
         if (scope := getattr(after, f"{kind}_move")) != getattr(before, f"{kind}_move"):
-            changes.append(f"{name} 이동({MOVES[scope]})")
+            changes.append(f"{name} 이동({name_scope(scope)})")
     return ", ".join(changes)
 
 
 def reach(rules: Rules, kind: str) -> int:
     """예산이나 조직을 얼마나 넓게 바꿀 수 있는지"""
     if getattr(rules, f"can_edit_{kind}"):
-        return len(SCOPES)
-    return SCOPES.index(getattr(rules, f"{kind}_move"))
+        return COMPANY + 1
+    return getattr(rules, f"{kind}_move")
 
 
 def write(conn: Connection, body: CompanyChange) -> None:

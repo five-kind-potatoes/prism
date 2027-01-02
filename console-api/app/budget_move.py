@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.auth import Actor, require_admin
 from app.db import connect
 from app.guardrails import text
-from app.org_scope import WHERE, Scope, Tree, read_scope, read_tree
+from app.org_scope import NONE, Scope, Tree, describe_limit, read_scope, read_tree
 from app.synced import lock_teams, note_edit
 from app.teams import TeamId
 
@@ -44,7 +44,7 @@ class Move(BaseModel):
 def refusal(tree: Tree, sender: int, receiver: int, scope: Scope, actor: Actor) -> str:
     """옮길 수 없는 까닭. 없으면 빈 글"""
     if not tree.allows(sender, receiver, scope):
-        return f"전사 정책에서 예산 이동은 {WHERE[scope]} 안으로 제한"
+        return f"전사 정책에서 예산 이동은 {describe_limit(scope)}"
     if tree.rows[sender]["is_synced"] != tree.rows[receiver]["is_synced"]:
         # 연동 전 조직은 처음 받는 파일의 금액으로 바뀌어 합계가 어긋난다
         return "연동한 조직과 연동 전 조직 사이는 이동 불가"
@@ -62,7 +62,7 @@ def list_targets(team_id: TeamId, request: Request) -> list[MoveTarget]:
         scope, tree = read_scope(cur, "budget"), read_tree(cur)
     if team_id not in tree.rows:
         raise HTTPException(404, "팀 없음")
-    if scope == "none":
+    if scope == NONE:
         return []
     return [
         MoveTarget(**row, can_receive=row["closed_at"] is None)
@@ -82,7 +82,7 @@ def move_budget(team_id: TeamId, body: Move, request: Request) -> None:
         tree = read_tree(cur)
         if team_id not in tree.rows or body.to_id not in tree.rows:
             raise HTTPException(404, "팀 없음")
-        if scope == "none":
+        if scope == NONE:
             raise HTTPException(409, "전사 정책에서 예산 이동을 허용하지 않음")
         if message := refusal(tree, team_id, body.to_id, scope, actor):
             raise HTTPException(409, message)

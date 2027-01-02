@@ -4,6 +4,7 @@ import { type Absence, type ApprovalGroup, type Approver, type ApproverTeam, typ
 import { dayLabel, timeLabel } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
+import { TeamTree } from './TeamTree'
 
 /** 결재경로의 구분. 순서와 규칙은 서버(app/approval_path.py)와 같아야 한다. pass는 다음 사람에게 넘기고, final은 결재를 끝내고 마지막 담당자에게 넘긴다 */
 const KINDS: { name: PathKind; type: 'pass' | 'final' | 'absent'; about: string }[] = [
@@ -405,13 +406,14 @@ function PeopleFinder(props: { me: Approver; chosen: number[]; picked?: number; 
       </div>
       <section aria-label="조직도" className="path-box">
         <h3>조직도</h3>
-        <ul>
-          {treeOf(teams.data ?? []).map(({ id, name, depth }) => (
-            <li key={id}>
+        {teams.data && (
+          <TeamTree
+            teams={teams.data}
+            pickedIds={shownTeam === null ? [] : [shownTeam]}
+            row={({ id, name }) => (
               <button
                 type="button"
                 aria-pressed={!query && id === shownTeam}
-                style={{ paddingLeft: 12 + depth * 16 }}
                 onClick={() => {
                   setTeamId(id)
                   setText('')
@@ -419,9 +421,9 @@ function PeopleFinder(props: { me: Approver; chosen: number[]; picked?: number; 
               >
                 {name}
               </button>
-            </li>
-          ))}
-        </ul>
+            )}
+          />
+        )}
         {teams.error && <p className="small over">{teams.error}</p>}
       </section>
       <section aria-label="직원" className="path-box">

@@ -7,7 +7,7 @@ import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can, ifCan, isAdmin } from './login'
 import { ORG_FORM, readOrgFile } from './orgFile'
-import { OrgName, useOrgTree } from './OrgName'
+import { MANY_TEAMS, OrgName, useOrgTree } from './OrgName'
 import { PolicyLock } from './PolicyLock'
 import { inTree, type Place } from './orgTree'
 
@@ -37,7 +37,7 @@ export function TeamPage() {
   const [isOpen, setIsOpen] = useState(false)
   const [isImportOpen, setIsImportOpen] = useState(false)
   const [editing, setEditing] = useState<Team | null>(null)
-  const { tree, shown, closed, toggle, toggleAll } = useOrgTree(data ?? [], (data?.length ?? 0) > 50)
+  const { tree, shown, closed, toggle, toggleAll } = useOrgTree(data ?? [], (data?.length ?? 0) > MANY_TEAMS)
   return (
     <section className="card">
       <div className="card-head">

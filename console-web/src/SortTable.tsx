@@ -13,6 +13,8 @@ export type Column<T> = {
   file?: (row: T) => Cell
   /** 직원 이름이나 사번이 든 칸. 내보낼 때 가릴 수 있다 */
   isPerson?: boolean
+  /** 단추만 있어 정렬하지 않는 칸. 칸 이름은 화면 읽기에만 쓴다 */
+  isPlain?: boolean
 }
 
 /** 내보낼 표. 화면이 좁아서 숨은 칸도 모두 넣는다 */
@@ -89,7 +91,8 @@ export function PagedTable<T>({ rows, columns, keyOf, onPick, canPick = () => tr
               <input type="checkbox" aria-label="이 쪽 모두 선택" disabled={checkable.length === 0} checked={checkable.length > 0 && checkable.every((key) => check.checked.has(key))} onChange={(event) => check.onCheck(checkable, event.target.checked)} />
             </th>
           )}
-          {columns.map(({ name, size, value }) => {
+          {columns.map(({ name, size, value, isPlain }) => {
+            if (isPlain) return <th key={name} className={size} aria-label={name} />
             const isSorted = sort?.name === name
             const Icon = !isSorted ? ChevronsUpDown : sort.isDown ? ArrowDown : ArrowUp
             return (
@@ -113,14 +116,14 @@ export function PagedTable<T>({ rows, columns, keyOf, onPick, canPick = () => tr
                   <input type="checkbox" aria-label={`${check.labelOf(row)} 선택`} disabled={!check.canCheck(row)} checked={check.canCheck(row) && check.checked.has(keyOf(row))} onChange={(event) => check.onCheck([keyOf(row)], event.target.checked)} />
                 </td>
               )}
-              {columns.map(({ name, size, show }, n) =>
+              {columns.map(({ name, size, show, isPlain }, n) =>
                 n === 0 ? (
                   <th key={name} className={size} scope="row">
                     {/* 키보드로는 이 버튼을 쓴다. 누르면 줄의 onClick이 받는다 */}
                     {pick ? <button className="link">{show(row)}</button> : show(row)}
                   </th>
                 ) : (
-                  <td key={name} className={size} data-label={name}>
+                  <td key={name} className={size} data-label={isPlain ? undefined : name}>
                     {show(row)}
                   </td>
                 ),

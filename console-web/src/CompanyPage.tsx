@@ -38,16 +38,18 @@ const bodyOf = (c: CompanyPolicy): CompanyBody => ({
 const MODES = { always: '모든 팀에서 검사', team: '고른 팀만 검사', out: '빼기' }
 const same = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((v) => b.includes(v)))
 
-const SCOPES: Record<MoveScope, string> = { none: '이동 안 함', parent: '바로 위 조직 안', division: '본부 안', company: '회사 전체' }
-const WIDTH = Object.keys(SCOPES)
-/** 조직도가 바뀌어 지금은 없는 단계면, 뜻이 같은 단계를 보인다 */
-const scopeOf = (scope: MoveScope, choices: ScopeChoice[]): MoveScope => [scope, ...(scope === 'parent' ? (['division'] as const) : [])].find((one) => choices.some((c) => c.scope === one)) ?? 'none'
+const COMPANY = 99
+const scopeName = (scope: MoveScope) => (scope === 0 ? '이동 안 함' : scope === COMPANY ? '회사 전체' : `${scope}단계`)
+/** 조직도가 바뀌어 지금은 없는 단계면, 뜻이 같은 가장 높은 단계를 보인다 */
+const scopeOf = (scope: MoveScope, choices: ScopeChoice[]): MoveScope => choices.findLast((c) => c.scope <= scope)?.scope ?? 0
+/** 예: 정책조정팀 ↔ 예산총괄팀 (정책기획국 안) */
+const exampleText = ({ one, other, parent, inside }: NonNullable<ScopeChoice['example']>, kind: SyncedEdit['kind']) => `예: ${kind === 'budget' ? `${one} ↔ ${other}` : `${one} → ${parent} 아래`}${inside && ` (${inside} 안)`}`
 /** 예산이나 조직을 얼마나 넓게 바꿀 수 있는지 */
-const reach = (c: CompanyBody, kind: SyncedEdit['kind']) => (c[`can_edit_${kind}`] ? WIDTH.length : WIDTH.indexOf(c[`${kind}_move`]))
+const reach = (c: CompanyBody, kind: SyncedEdit['kind']) => (c[`can_edit_${kind}`] ? COMPANY + 1 : c[`${kind}_move`])
 const ruleText = (c: CompanyBody, kind: SyncedEdit['kind'], choices: ScopeChoice[]) => {
   if (c[`can_edit_${kind}`]) return '관리자 수정 허용'
   const scope = scopeOf(c[`${kind}_move`], choices)
-  return scope === 'none' ? '연동 값으로 고정' : `고정, ${SCOPES[scope]} 이동`
+  return scope === 0 ? '연동 값으로 고정' : `고정, ${scopeName(scope)} 이동`
 }
 
 /** 적용하기 전에 보일, 바뀐 것 하나씩 */
@@ -88,7 +90,11 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
   const [name, system, at] = kind === 'budget' ? ['예산 수정', '재무 시스템', company.budget_synced_at] : ['조직 수정', '인사 시스템', company.org_synced_at]
   const field = `can_edit_${kind}` as const
   const scope = scopeOf(draft[`${kind}_move`], company.scopes)
-  const groups = (!draft[field] && company.scopes.find((c) => c.scope === scope)?.groups) || []
+  const choice = company.scopes.find((c) => c.scope === scope)
+  const groups = (!draft[field] && choice?.groups) || []
+  /** 저장된 단계를 다시 고르면 저장된 값 그대로 둔다. 낮은 값으로 바뀌면 고친 것이 연동 값으로 돌아간다 */
+  const saved = company[`${kind}_move`]
+  const pickScope = (next: MoveScope) => change({ [`${kind}_move`]: next === scopeOf(saved, company.scopes) ? saved : next })
   const mine = company.edits.filter((e) => e.kind === kind)
   const undo: Column<SyncedEdit> = {
     name: '되돌리기',
@@ -112,14 +118,15 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
           <div className="co-head">
             <h3>이동 범위</h3>
           </div>
-          <div className="co-pick" role="radiogroup" aria-label="이동 범위">
+          <div className="co-steps" role="radiogroup" aria-label="이동 범위">
             {company.scopes.map((c) => (
-              <label key={c.scope}>
-                <input type="radio" name={`${kind}-scope`} disabled={!isAdmin()} checked={c.scope === scope} onChange={() => change({ [`${kind}_move`]: c.scope })} />
-                <b>{SCOPES[c.scope]}</b>
+              <label key={c.scope} className={c.scope <= scope ? 'is-in' : undefined}>
+                <input type="radio" name={`${kind}-scope`} disabled={!isAdmin()} checked={c.scope === scope} onChange={() => pickScope(c.scope)} />
+                <b>{scopeName(c.scope)}</b>
               </label>
             ))}
           </div>
+          <p className="co-example">{choice?.example && exampleText(choice.example, kind)}</p>
         </>
       )}
       <div className={`co-lists${groups.length ? ' is-two' : ''}`}>
@@ -127,10 +134,10 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
           <div>
             <div className="co-head">
               <h3>
-                {kind === 'budget' ? '합계 고정' : '이동 단위'} <span className="muted">{groups.length}곳</span>
+                이동 단위 <span className="muted">{groups.length}곳</span>
               </h3>
             </div>
-            <ul className="pol-rows co-groups" tabIndex={0} aria-label={kind === 'budget' ? '합계를 고정하는 조직' : '이동할 수 있는 조직'}>
+            <ul className="pol-rows co-groups" tabIndex={0} aria-label="이동할 수 있는 조직">
               {groups.map(({ name, total, members }) => (
                 <li key={name} title={members.join(', ')}>
                   <b className="one-line">{name}</b>

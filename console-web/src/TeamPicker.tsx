@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { treeOf } from './approvalPath'
 import { type ApproverTeam, consoleApi } from './consoleApi'
 import { useLoad, Waiting } from './load'
+import { TeamTree } from './TeamTree'
 
 /** 고른 부서. names에는 아래 부서의 이름도 들어간다(부서 이름은 겹치지 않는다) */
 export type PickedTeam = { name: string; names: string[] }
@@ -15,6 +16,8 @@ type Props = {
   label?: string
   /** 부서를 고르지 않았을 때의 이름 */
   all?: string
+  /** 부서가 없는 것도 고르게 할 때의 이름. 고르면 names가 비어 있다 */
+  none?: string
   /** 화면이 이미 읽은 조직. 없으면 팝업을 열 때 읽는다 */
   teams?: ApproverTeam[]
 }
@@ -35,7 +38,7 @@ export function TeamButton({ label = '부서', all = '전체 부서', disabled, 
 }
 
 /** 조직도에서 부서 하나를 고르는 팝업. 누르면 바로 골라지고 닫힌다 */
-function TeamPicker({ picked, onPick, all, teams: known, onClose }: Props & { all: string; onClose: () => void }) {
+function TeamPicker({ picked, onPick, all, none, teams: known, onClose }: Props & { all: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const teams = useLoad(known ? async () => known : consoleApi.approverTeams)
   const [text, setText] = useState('')
@@ -43,8 +46,8 @@ function TeamPicker({ picked, onPick, all, teams: known, onClose }: Props & { al
     dialog.current?.showModal()
   }, [])
   const word = text.trim().toLowerCase()
-  const tree = treeOf(teams.data ?? [])
-  const shown = tree.filter(({ name }) => name.toLowerCase().includes(word))
+  const isFound = teams.data?.some(({ name }) => name.toLowerCase().includes(word))
+  const pickedId = teams.data?.find(({ name }) => name === picked?.name)?.id ?? null
   function pick(team: PickedTeam | null, id: number | null) {
     onPick(team, id)
     dialog.current?.close()
@@ -55,23 +58,34 @@ function TeamPicker({ picked, onPick, all, teams: known, onClose }: Props & { al
       <input type="search" aria-label="부서 검색" placeholder="부서 검색" value={text} onChange={(event) => setText(event.target.value)} />
       <div className="path-box">
         {(!teams.data || teams.error) && <Waiting {...teams} />}
-        {teams.data && word && shown.length === 0 && !all.includes(text.trim()) && <p className="small muted">검색 결과 없음</p>}
-        <ul>
-          {all.includes(text.trim()) && (
-            <li>
-              <button type="button" aria-pressed={!picked} onClick={() => pick(null, null)}>
-                {all}
-              </button>
-            </li>
-          )}
-          {shown.map(({ id, name, depth }) => (
-            <li key={id} style={{ paddingLeft: word ? 0 : depth * 16 }}>
-              <button type="button" aria-pressed={name === picked?.name} onClick={() => pick({ name, names: [name, ...treeOf(teams.data!, id).map((below) => below.name)] }, id)}>
+        {teams.data && word && !isFound && !all.includes(text.trim()) && !none?.includes(text.trim()) && <p className="small muted">검색 결과 없음</p>}
+        {teams.data && (
+          <TeamTree
+            teams={teams.data}
+            pickedIds={pickedId === null ? [] : [pickedId]}
+            word={word}
+            row={({ id, name }) => (
+              <button type="button" aria-pressed={id === pickedId} onClick={() => pick({ name, names: [name, ...treeOf(teams.data!, id).map((below) => below.name)] }, id)}>
                 {name}
               </button>
-            </li>
-          ))}
-        </ul>
+            )}
+          >
+            {all.includes(text.trim()) && (
+              <li>
+                <button type="button" aria-pressed={!picked} onClick={() => pick(null, null)}>
+                  {all}
+                </button>
+              </li>
+            )}
+            {none?.includes(text.trim()) && (
+              <li>
+                <button type="button" aria-pressed={picked?.name === none} onClick={() => pick({ name: none, names: [] }, null)}>
+                  {none}
+                </button>
+              </li>
+            )}
+          </TeamTree>
+        )}
       </div>
       <div className="actions">
         <button type="button" onClick={() => dialog.current?.close()}>

@@ -11,6 +11,7 @@ import { hasScope, roleName } from './roles'
 import { RosterDialog } from './RosterDialog'
 import { useSuspendPeriod } from './SuspendPeriod'
 import { SOCIALS } from './socials'
+import { type Column, SortTable } from './SortTable'
 
 export const ACCOUNT_PAGE = '조직/사용자관리'
 export const PERMISSION_PAGE = '조직/권한관리'
@@ -26,6 +27,10 @@ const loadAccounts = async () => {
   const [accounts, teams, positions, login] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions(), consoleApi.loginSettings()])
   return { accounts, teams, positions, hasPasswords: login.is_password_on, needsEmail: (login.issuer !== null && login.match_by === 'email') || SOCIALS.some((name) => login.socials[name].client_id !== null) }
 }
+const PAGE_SIZE = 20
+const stateOf = (account: Account) => (account.is_active ? '사용 중' : account.left_at ? '퇴사' : '중지')
+/** 직위로 정렬하면 높은 직위가 먼저 온다 */
+export const rankOf = (account: Account, positions: Position[] = []) => (account.position_id === null ? null : -positions.findIndex(({ id }) => id === account.position_id))
 type Work = 'move' | 'password'
 
 /** 챗봇과 콘솔에 로그인하는 계정. 콘솔 역할은 권한관리에서 정한다 */
@@ -41,6 +46,91 @@ export function AccountPage({ myNo }: { myNo: string }) {
   const accounts = data?.accounts ?? []
   const people = usePeopleFilter(accounts, data?.teams ?? [], data?.positions ?? [])
   const { shown } = people
+  const columns: Column<Account>[] = [
+    {
+      name: '이름',
+      value: (account) => account.name,
+      show: (account) => (
+        <>
+          {account.name}
+          <span className="small muted policy-note">{account.employee_no}
+            {account.login_id && account.login_id !== account.employee_no && ` · 아이디 ${account.login_id}`}
+            {account.email && ` · ${account.email}`}
+            {data?.needsEmail && !account.email && !account.is_company_linked && ' · 회사 이메일 없음'}
+          </span>
+        </>
+      ),
+    },
+    { name: '팀', value: (account) => account.team, show: (account) => account.team ?? '-' },
+    { name: '직위', value: (account) => rankOf(account, data?.positions), show: (account) => account.position ?? '-' },
+    { name: '콘솔 역할', value: (account) => (account.role === 'employee' ? null : roleName(account.role)), show: (account) => (account.role === 'employee' ? '-' : roleName(account.role)) },
+    {
+      name: '상태',
+      value: (account) => stateOf(account),
+      show: (account) => (
+        <>
+          <span className={`state ${account.is_active ? 'on' : account.left_at ? '' : 'off'}`}>{stateOf(account)}</span>
+          {account.left_at && <span className="small muted policy-note">{dayLabel(account.left_at)} 처리</span>}
+          {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
+        </>
+      ),
+    },
+    {
+      name: '관리',
+      isPlain: true,
+      value: () => null,
+      show: (account) => (
+        <span className="account-buttons">
+          {account.hr_synced_at ? (
+            <HrLock at={account.hr_synced_at} />
+          ) : (
+            <button aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
+              정보 변경
+            </button>
+          )}
+          {account.is_company_linked && (
+            <button
+              disabled={isSending}
+              title="현재 로그인 종료"
+              aria-label={`${account.name} 회사 계정 연결 해제`}
+              onClick={() =>
+                void send(async () => {
+                  await consoleApi.unlinkCompanyLogin(account.id)
+                  loaded.retry()
+                })
+              }
+            >
+              회사 계정 연결 해제
+            </button>
+          )}
+          {(data?.hasPasswords || account.role === 'admin') && (
+            <button aria-label={`${account.name} 비밀번호 ${account.login_id ? '재설정' : '발급'}`} onClick={() => setOpen({ work: 'password', account })}>
+              비밀번호 {account.login_id ? '재설정' : '발급'}
+            </button>
+          )}
+          {!account.is_active && !account.left_at && (
+            <button disabled={isSending} aria-label={`${account.name} 계정 중지 기간 변경`} onClick={() => setSuspending(account)}>
+              기간 변경
+            </button>
+          )}
+          <button
+            disabled={isSending || account.employee_no === myNo}
+            title={account.employee_no === myNo ? '본인 계정은 중지 불가' : undefined}
+            aria-label={`${account.name} 계정 ${account.is_active ? '중지' : '중지 해제'}`}
+            onClick={() => {
+              if (account.is_active) return setSuspending(account)
+              void send(async () => {
+                await consoleApi.changeAccount(account.id, { is_active: true })
+                loaded.retry()
+              })
+            }}
+          >
+            {account.is_active ? '계정 중지' : '중지 해제'}
+          </button>
+        </span>
+      ),
+    },
+  ]
   return (
     <section className="card">
       <div className="card-head">
@@ -76,90 +166,7 @@ export function AccountPage({ myNo }: { myNo: string }) {
       )}
       {accounts.length > 0 && shown.length === 0 && <p className="muted home-empty">조건에 맞는 직원 없음.</p>}
       {data && shown.length > 0 && (
-        <table className="usage-table">
-          <thead>
-            <tr className="small muted">
-              <th>이름</th>
-              <th>팀</th>
-              <th>직위</th>
-              <th>콘솔 역할</th>
-              <th>상태</th>
-              <th aria-label="관리" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((account) => (
-              <tr key={account.id}>
-                <th scope="row">
-                  {account.name}
-                  <span className="small muted policy-note">{account.employee_no}
-                    {account.login_id && account.login_id !== account.employee_no && ` · 아이디 ${account.login_id}`}
-                    {account.email && ` · ${account.email}`}
-                    {data.needsEmail && !account.email && !account.is_company_linked && ' · 회사 이메일 없음'}
-                  </span>
-                </th>
-                <td data-label="팀">{account.team ?? '-'}</td>
-                <td data-label="직위">{account.position ?? '-'}</td>
-                <td data-label="콘솔 역할">{account.role === 'employee' ? '-' : roleName(account.role)}</td>
-                <td data-label="상태">
-                  <span className={`state ${account.is_active ? 'on' : account.left_at ? '' : 'off'}`}>{account.is_active ? '사용 중' : account.left_at ? '퇴사' : '중지'}</span>
-                  {account.left_at && <span className="small muted policy-note">{dayLabel(account.left_at)} 처리</span>}
-                  {account.suspended_through && <span className="small muted policy-note">{dayLabel(account.suspended_through)}까지</span>}
-                </td>
-                <td>
-                  <span className="account-buttons">
-                    {account.hr_synced_at ? (
-                      <HrLock at={account.hr_synced_at} />
-                    ) : (
-                      <button aria-label={`${account.name} 정보 변경`} onClick={() => setOpen({ work: 'move', account })}>
-                        정보 변경
-                      </button>
-                    )}
-                    {account.is_company_linked && (
-                      <button
-                        disabled={isSending}
-                        title="현재 로그인 종료"
-                        aria-label={`${account.name} 회사 계정 연결 해제`}
-                        onClick={() =>
-                          void send(async () => {
-                            await consoleApi.unlinkCompanyLogin(account.id)
-                            loaded.retry()
-                          })
-                        }
-                      >
-                        회사 계정 연결 해제
-                      </button>
-                    )}
-                    {(data.hasPasswords || account.role === 'admin') && (
-                      <button aria-label={`${account.name} 비밀번호 ${account.login_id ? '재설정' : '발급'}`} onClick={() => setOpen({ work: 'password', account })}>
-                        비밀번호 {account.login_id ? '재설정' : '발급'}
-                      </button>
-                    )}
-                    {!account.is_active && !account.left_at && (
-                      <button disabled={isSending} aria-label={`${account.name} 계정 중지 기간 변경`} onClick={() => setSuspending(account)}>
-                        기간 변경
-                      </button>
-                    )}
-                    <button
-                      disabled={isSending || account.employee_no === myNo}
-                      title={account.employee_no === myNo ? '본인 계정은 중지 불가' : undefined}
-                      aria-label={`${account.name} 계정 ${account.is_active ? '중지' : '중지 해제'}`}
-                      onClick={() => {
-                        if (account.is_active) return setSuspending(account)
-                        void send(async () => {
-                          await consoleApi.changeAccount(account.id, { is_active: true })
-                          loaded.retry()
-                        })
-                      }}
-                    >
-                      {account.is_active ? '계정 중지' : '중지 해제'}
-                    </button>
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <SortTable rows={shown} columns={columns} keyOf={(account) => String(account.id)} pageSize={PAGE_SIZE} search={people.search} />
       )}
       {suspending && (
         <SuspendDialog

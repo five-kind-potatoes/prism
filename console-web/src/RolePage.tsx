@@ -1,11 +1,15 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Account, consoleApi, type Role, type Team } from './consoleApi'
+import { rankOf } from './AccountPage'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { inTree } from './orgTree'
+import { type Column, SortTable } from './SortTable'
+import { TeamTree } from './TeamTree'
 import { usePeopleFilter } from './peopleFilter'
 import { hasScope, isCompany, roleName, ROLES } from './roles'
 
+const PAGE_SIZE = 20
 const load = async () => {
   const [accounts, teams, positions] = await Promise.all([consoleApi.accounts(), consoleApi.teams(), consoleApi.positions()])
   return { accounts: accounts.filter((account) => account.is_active), teams, positions }
@@ -27,6 +31,36 @@ export function PermissionPage({ myNo }: { myNo: string }) {
   // 고른 뒤에 조건을 바꿔 안 보이게 된 사람은 바꾸지 않는다
   const chosen = free.filter(({ id }) => picked.has(id))
   const pick = (ids: number[], isOn: boolean) => setPicked(new Set(isOn ? [...picked, ...ids] : [...picked].filter((id) => !ids.includes(id))))
+  const isAll = chosen.length === free.length
+  const placeOf = (account: Account) => (isCompany(account.role) ? '회사 전체' : account.scope_ids.map((id) => nameOf(id, data.teams)).join(', ') || null)
+  const columns: Column<Account>[] = [
+    {
+      name: '이름',
+      value: (account) => account.name,
+      show: (account) => (
+        <>
+          {account.name}
+          <span className="small muted policy-note">{account.employee_no}</span>
+        </>
+      ),
+    },
+    { name: '팀', value: (account) => account.team, show: (account) => account.team ?? '-' },
+    { name: '직위', value: (account) => rankOf(account, data.positions), show: (account) => account.position ?? '-' },
+    { name: '역할', value: (account) => -ROLES.findIndex(({ id }) => id === account.role), show: (account) => (account.role === 'employee' ? <span className="muted">{roleName(account.role)}</span> : <b>{roleName(account.role)}</b>) },
+    { name: '맡은 조직', value: placeOf, show: (account) => placeOf(account) ?? '-' },
+    {
+      name: '관리',
+      isPlain: true,
+      value: () => null,
+      show: (account) => (
+        <span className="account-buttons">
+          <button disabled={account.employee_no === myNo} title={account.employee_no === myNo ? '본인 역할은 변경 불가' : undefined} aria-label={`${account.name} 역할 변경`} onClick={() => setOpen([account])}>
+            변경
+          </button>
+        </span>
+      ),
+    },
+  ]
   return (
     <>
       {loaded.error && <Waiting {...loaded} />}
@@ -65,6 +99,11 @@ export function PermissionPage({ myNo }: { myNo: string }) {
           <span className="small muted" role="status">
             {shown.length}명
           </span>
+          {free.length > PAGE_SIZE && (
+            <button className="link small" onClick={() => pick(free.map(({ id }) => id), !isAll)}>
+              {isAll ? '선택 해제' : `${free.length}명 모두 선택`}
+            </button>
+          )}
           {(people.isFiltered || role) && (
             <button className="link small" onClick={() => (people.clear(), setRole(''))}>
               조건 지우기
@@ -74,53 +113,19 @@ export function PermissionPage({ myNo }: { myNo: string }) {
         {shown.length === 0 ? (
           <p className="muted home-empty">조건에 맞는 직원 없음.</p>
         ) : (
-          <table className="usage-table role-table">
-            <thead>
-              <tr className="small muted">
-                <th>
-                  <label className="check">
-                    <input type="checkbox" aria-label="보이는 사람 모두 선택" disabled={free.length === 0} checked={free.length > 0 && chosen.length === free.length} onChange={(event) => pick(free.map(({ id }) => id), event.target.checked)} />
-                    이름
-                  </label>
-                </th>
-                <th>팀</th>
-                <th>직위</th>
-                <th>역할</th>
-                <th>맡은 조직</th>
-                <th aria-label="관리" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((account) => {
-                const isMine = account.employee_no === myNo
-                const title = isMine ? '본인 역할은 변경 불가' : undefined
-                return (
-                  <tr key={account.id}>
-                    <th scope="row">
-                      <label className="check">
-                        <input type="checkbox" aria-label={`${account.name} 선택`} title={title} disabled={isMine} checked={picked.has(account.id) && !isMine} onChange={(event) => pick([account.id], event.target.checked)} />
-                        <span>
-                          {account.name}
-                          <span className="small muted policy-note">{account.employee_no}</span>
-                        </span>
-                      </label>
-                    </th>
-                    <td data-label="팀">{account.team ?? '-'}</td>
-                    <td data-label="직위">{account.position ?? '-'}</td>
-                    <td data-label="역할">{account.role === 'employee' ? <span className="muted">{roleName(account.role)}</span> : <b>{roleName(account.role)}</b>}</td>
-                    <td data-label="맡은 조직">{isCompany(account.role) ? '회사 전체' : account.scope_ids.map((id) => nameOf(id, data.teams)).join(', ') || '-'}</td>
-                    <td>
-                      <span className="account-buttons">
-                        <button disabled={isMine} title={title} aria-label={`${account.name} 역할 변경`} onClick={() => setOpen([account])}>
-                          변경
-                        </button>
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <SortTable
+            rows={shown}
+            columns={columns}
+            keyOf={(account) => String(account.id)}
+            pageSize={PAGE_SIZE}
+            search={`${people.search}|${role}`}
+            check={{
+              checked: new Set([...picked].map(String)),
+              canCheck: (account) => account.employee_no !== myNo,
+              labelOf: (account) => account.name,
+              onCheck: (keys, isOn) => pick(keys.map(Number), isOn),
+            }}
+          />
         )}
       </section>
       {open && (
@@ -200,17 +205,21 @@ function RoleDialog({ people, teams, onClose }: { people: Account[]; teams: Team
             </label>
             {!isOwn && (
               <div className="role-teams" role="group" aria-label="맡을 조직">
-                {tree.map(({ team, depth }) => (
-                  <label key={team.id} className="check" style={{ paddingLeft: depth * 20 }}>
-                    <input
-                      type="checkbox"
-                      disabled={covered.has(team.id)}
-                      checked={ids.includes(team.id) || covered.has(team.id)}
-                      onChange={(event) => setIds(event.target.checked ? [...ids, team.id] : ids.filter((id) => id !== team.id))}
-                    />
-                    {team.name}
-                  </label>
-                ))}
+                <TeamTree
+                  teams={teams}
+                  pickedIds={ids}
+                  row={(team) => (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        disabled={covered.has(team.id)}
+                        checked={ids.includes(team.id) || covered.has(team.id)}
+                        onChange={(event) => setIds(event.target.checked ? [...ids, team.id] : ids.filter((id) => id !== team.id))}
+                      />
+                      {team.name}
+                    </label>
+                  )}
+                />
               </div>
             )}
           </fieldset>

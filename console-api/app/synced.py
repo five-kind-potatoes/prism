@@ -89,7 +89,7 @@ def read_edits(conn: Connection) -> list[Edit]:
 def check_edit(cur, team_id: int, kind: Kind, reason: str | None) -> bool:
     """고쳐도 되는지 보고, 받은 값이면 True를 돌려준다. 올리는 도중이면 기다린다."""
     cur.execute(
-        "SELECT can_edit_budget AS budget, can_edit_org OR org_move <> 'none' AS org"
+        "SELECT can_edit_budget AS budget, can_edit_org OR org_move <> 0 AS org"
         " FROM company_policy FOR SHARE"
     )
     # 조직의 이동 범위는 위 조직을 바꾸는 곳에서 본다

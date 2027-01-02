@@ -45,8 +45,8 @@ def set_rules():
                 [
                     rules.get("can_edit_budget", False),
                     rules.get("can_edit_org", False),
-                    rules.get("budget_move", "none"),
-                    rules.get("org_move", "none"),
+                    rules.get("budget_move", 0),
+                    rules.get("org_move", 0),
                 ],
             )
 

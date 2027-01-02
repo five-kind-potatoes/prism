@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from itertools import pairwise
 
 import pytest
 from fastapi.testclient import TestClient
@@ -87,18 +88,18 @@ def test_이동_범위는_조직도를_따른다(orgs, set_rules):
     everyone = set(orgs)
     set_rules()
     assert targets(orgs, "가팀") == set()
-    set_rules(budget_move="parent")
+    set_rules(budget_move=1)
     assert targets(orgs, "가팀") == {"나팀", "플랫폼실"}
     assert targets(orgs, "회사") == set()
-    set_rules(budget_move="division")
+    set_rules(budget_move=2)
     assert targets(orgs, "가팀") == {"나팀", "플랫폼실", "연구실", "다팀", "개발본부"}
     assert targets(orgs, "라팀") == {"영업본부"}
-    set_rules(budget_move="company")
+    set_rules(budget_move=99)
     assert targets(orgs, "가팀") == everyone - {"가팀"}
 
 
 def test_정한_조직의_합계는_그대로다(orgs, set_rules):
-    set_rules(budget_move="division")
+    set_rules(budget_move=2)
     move(orgs, "가팀", "다팀")
     assert budget(orgs, "가팀") == (70, None) and budget(orgs, "다팀") == (180, None)
     assert budget(orgs, "플랫폼실") == (50, 220)
@@ -118,7 +119,7 @@ def test_정한_조직의_합계는_그대로다(orgs, set_rules):
     assert "이동 금액" in str(actions) and "받는 조직" in str(actions)
 
     # 본부 직속에서 다른 본부로 보내면 두 본부의 합계만 달라진다
-    set_rules(budget_move="company")
+    set_rules(budget_move=99)
     move(orgs, "개발본부", "라팀", 20)
     assert budget(orgs, "개발본부") == (30, 480) and budget(orgs, "영업본부") == (
         50,
@@ -136,7 +137,7 @@ def test_정한_조직의_합계는_그대로다(orgs, set_rules):
 
 def test_예산을_다시_올려도_이동한_만큼은_지킨다(orgs, set_rules):
     names = {name: rows(orgs)[id_]["name"] for name, id_ in orgs.items()}
-    set_rules(budget_move="division")
+    set_rules(budget_move=2)
     move(orgs, "가팀", "나팀")
 
     def send(amount):
@@ -151,7 +152,7 @@ def test_예산을_다시_올려도_이동한_만큼은_지킨다(orgs, set_rule
 
 
 def test_이동한_조직에_팀이_생겨도_합계가_맞는다(orgs, set_rules):
-    set_rules(budget_move="division")
+    set_rules(budget_move=2)
     move(orgs, "가팀", "나팀")
     names = {name: rows(orgs)[id_]["name"] for name, id_ in orgs.items()}
     new = f"{names['가팀']}1"
@@ -168,7 +169,7 @@ def test_이동한_조직에_팀이_생겨도_합계가_맞는다(orgs, set_rule
 
 
 def test_연동_전_조직과는_옮기지_않는다(orgs, set_rules):
-    set_rules(budget_move="company")
+    set_rules(budget_move=99)
     with connect() as conn:
         conn.execute(
             "UPDATE teams SET budget_synced_at = NULL WHERE id = %s", (orgs["나팀"],)
@@ -180,21 +181,21 @@ def test_연동_전_조직과는_옮기지_않는다(orgs, set_rules):
 def test_위_조직은_범위_안에서만_바꾼다(orgs, set_rules):
     set_rules()
     assert parents(orgs, "가팀") == set() and put_under(orgs, "가팀", "연구실") == 409
-    set_rules(org_move="parent")
+    set_rules(org_move=1)
     assert parents(orgs, "가팀") == {"플랫폼실", "나팀"}
-    set_rules(org_move="division")
+    set_rules(org_move=2)
     inside = {"개발본부", "플랫폼실", "연구실", "나팀", "다팀"}
     assert parents(orgs, "가팀") == inside and parents(orgs, "개발본부") == set()
     assert put_under(orgs, "가팀", "영업본부") == 409
     assert put_under(orgs, "가팀", "연구실") == 200
     # 범위는 연동 값에서부터 재어, 옮긴 뒤에도 같다
     assert parents(orgs, "가팀") == inside
-    set_rules(org_move="company")
+    set_rules(org_move=99)
     assert put_under(orgs, "가팀", "영업본부") == 200
 
 
 def test_새_조직도에서_범위를_벗어나면_파일을_따른다(orgs, set_rules):
-    set_rules(org_move="division")
+    set_rules(org_move=2)
     assert put_under(orgs, "가팀", "연구실") == 200
     codes = {name: rows(orgs)[id_]["code"] for name, id_ in orgs.items()}
     above = {name: parent for name, parent, _, _ in ORGS}
@@ -227,9 +228,49 @@ def test_조직도에_있는_단계만_고른다():
         ]
         return [choice.scope for choice in Tree(made).choices()]
 
-    assert scopes((1, None)) == ["none"]
-    assert scopes((1, None), (2, None)) == ["none", "company"]
-    assert scopes((1, None), (2, 1), (3, 1)) == ["none", "company"]
+    assert scopes((1, None)) == [0]
+    assert scopes((1, None), (2, None)) == [0, 99]
+    assert scopes((1, None), (2, 1), (3, 1)) == [0, 99]
     two = ((1, None), (2, 1), (3, 2), (4, 2))
-    assert scopes(*two) == ["none", "division", "company"]
-    assert scopes(*two, (5, 3)) == ["none", "parent", "division", "company"]
+    assert scopes(*two) == [0, 1, 99]
+    assert scopes(*two, (5, 3)) == [0, 1, 2, 99]
+
+
+def test_단계마다_보이는_묶음과_예가_규칙과_같다():
+    # 깊이가 다른 본부 셋. 8은 본부 바로 아래, 12는 아래 조직이 없는 본부
+    pairs = [(1, None), (2, 1), (3, 2), (4, 2), (5, 3), (6, 3), (7, 4), (8, 2)]
+    pairs += [(9, 5), (10, 5), (11, 7), (12, 1), (13, 1), (14, 13)]
+    row = {"monthly_budget_usd": 1, "org_budget_usd": None}
+    tree = Tree([row | {"id": i, "parent_id": p, "name": str(i)} for i, p in pairs])
+    choices = tree.choices()
+    assert [c.scope for c in choices] == [0, 1, 2, 3, 99]
+    for choice in choices:
+        sets = [{int(x) for x in (g.name, *g.members)} for g in choice.groups]
+        for a, _ in pairs:
+            for b, _ in pairs:
+                shown = a != b and any({a, b} <= one for one in sets)
+                assert shown == tree.allows(a, b, choice.scope), (choice.scope, a, b)
+    for before, choice in pairwise(choices):
+        example = choice.example
+        one, other = int(example.one), int(example.other)
+        assert tree.allows(one, other, choice.scope)
+        assert not tree.allows(one, other, before.scope)
+        base = tree.rows[one]["parent_id"]
+        assert tree.allows_parent(base, int(example.parent), choice.scope)
+
+
+def test_단계를_정한다(orgs, set_rules):
+    set_rules(budget_move=2)
+    now = client.get("/company-policy").json()
+    keep = ("approves_budget", "approves_exception", "can_edit_budget", "can_edit_org")
+    body = {k: now[k] for k in keep} | {"version": now["version"], "reason": "시험"}
+    body |= {"org_move": 1, "items": {}, "blocked_aliases": [], "servers": {}}
+    for wrong in (-1, 100, "division"):
+        sent = client.put("/company-policy", json=body | {"budget_move": wrong})
+        assert sent.status_code == 422
+    move(orgs, "가팀", "다팀")
+    sent = client.put("/company-policy", json=body | {"budget_move": 1})
+    assert sent.status_code == 200 and sent.json()["budget_move"] == 1
+    # 좁히면 그 전에 옮긴 것이 돌아간다
+    assert budget(orgs, "가팀") == (100, None)
+    move(orgs, "가팀", "다팀", code=409)

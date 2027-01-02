@@ -2,6 +2,9 @@ import { Building2, ChevronRight, Folder, Users } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { inTree, type Node, type Place } from './orgTree'
 
+/** 조직이 이보다 많으면 접은 채로 시작한다 */
+export const MANY_TEAMS = 50
+
 /** 접고 펼 수 있는 조직도. isStartClosed면 맨 위 조직의 바로 아래까지만 편 채로 시작한다 */
 export function useOrgTree<T extends Place>(teams: T[], isStartClosed = false) {
   const tree = inTree(teams)

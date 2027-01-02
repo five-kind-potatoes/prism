@@ -3,7 +3,7 @@ import { consoleApi, type Team } from './consoleApi'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
-import { inTree } from './orgTree'
+import { TeamTree } from './TeamTree'
 
 /** 직원이 Claude Code와 Codex를 로그인으로 쓸 수 있는 팀을 정하는 창. 누를 때마다 바로 저장한다 */
 export function ToolLoginTeams({ onClose }: { onClose: () => void }) {
@@ -27,12 +27,16 @@ export function ToolLoginTeams({ onClose }: { onClose: () => void }) {
         {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
         {loaded.data && (
           <div className="role-teams tool-login-teams" role="group" aria-label="로그인으로 쓸 수 있는 팀">
-            {inTree(teams).map(({ team, depth }) => (
-              <label key={team.id} className="check" style={{ paddingLeft: depth * 20 }}>
-                <input type="checkbox" disabled={isSending} checked={team.allows_tool_login} onChange={(event) => change(team, event.target.checked)} />
-                {team.name}
-              </label>
-            ))}
+            <TeamTree
+              teams={teams}
+              pickedIds={teams.filter((team) => team.allows_tool_login).map(({ id }) => id)}
+              row={(team) => (
+                <label className="check">
+                  <input type="checkbox" disabled={isSending} checked={team.allows_tool_login} onChange={(event) => change(team, event.target.checked)} />
+                  {team.name}
+                </label>
+              )}
+            />
           </div>
         )}
         <p className="small muted">누르면 바로 저장돼요. 아래 조직은 따로 골라야 하고, 끄면 다음 요청부터 막혀요. 발급한 Prism 키는 그대로 동작해요.</p>

@@ -852,6 +852,8 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .usage-table { width: 100%; margin-top: 12px; border-collapse: collapse; }
 .usage-table :is(th, td) { padding: 12px 0 12px 16px; text-align: right; font-weight: 400; }
 .usage-table :is(th, td):first-child { padding-left: 0; text-align: left; }
+.usage-table .c-check { width: 32px; }
+.usage-table .c-check + th { padding-left: 0; text-align: left; }
 .usage-table tbody th { font-weight: var(--strong); }
 .usage-table tbody th span { font-weight: 400; }
 .usage-table tbody tr { border-top: 1px solid var(--line); }
@@ -903,14 +905,14 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
 .account-filters input { width: 260px; }
 .account-filters select { width: 240px; }
 .account-filters select.short { width: 140px; }
+.account-filters .team-button { justify-content: flex-start; width: 240px; height: 40px; border-color: var(--field); }
 @media (max-width: 760px) {
-  .account-filters :is(input, select) { width: 100%; }
+  .account-filters :is(input, select, select.short, .team-button) { width: 100%; }
 }
 .account-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .permission-dialog { width: min(520px, calc(100vw - 32px)); }
 .permissions { display: grid; gap: 12px; }
 .role-card { margin-bottom: 16px; }
-.role-table .check { align-items: center; }
 .role-teams { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; margin-left: 24px; padding: 12px; border-radius: 8px; background: var(--ground); }
 .tool-login-teams { max-height: 45vh; margin-left: 0; }
 .connect-facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
@@ -1798,11 +1800,20 @@ button.rail-group:focus-visible { outline-offset: -2px; }
 .path-search > svg { position: absolute; top: 12px; left: 12px; color: var(--muted); pointer-events: none; }
 .path-search input { width: 100%; height: 40px; padding-left: 36px; }
 .path-box { height: 208px; border: 1px solid var(--line); border-radius: 8px; overflow-y: auto; }
-.path-box h3 { position: sticky; top: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--ground); font-size: var(--size-s); }
-.path-box ul { margin: 0; padding: 4px; list-style: none; }
+.path-box h3 { position: sticky; z-index: 1; top: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--ground); font-size: var(--size-s); }
+.path-box > ul { margin: 0; padding: 4px; list-style: none; }
 .path-box p { margin: 8px 12px; }
 .path-box li button { justify-content: flex-start; width: 100%; padding-block: 6px; border: 0; background: none; font-weight: inherit; text-align: left; }
 .path-box li button:hover:enabled, .path-box li button[aria-pressed='true'] { background: var(--selected); }
+.team-tree { margin: 0; padding: 0; list-style: none; }
+.team-tree li { display: flex; align-items: center; min-height: 32px; }
+.team-tree li > :last-child { flex: 1; min-width: 0; }
+.team-tree li > .team-fold { flex: none; justify-content: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); }
+.team-tree li > .team-fold:hover { background: var(--selected); color: var(--text); }
+.team-fold svg { transition: transform 0.15s; }
+.team-fold[aria-expanded='true'] svg { transform: rotate(90deg); }
+.team-leaf { flex: none; width: 28px; }
+.team-tree li > :is(.team-fold, .team-leaf) + button { padding-left: 6px; }
 .path-dialog .tabs { margin-bottom: 12px; }
 .path-group li { padding: 6px 12px; }
 .path-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
@@ -1961,4 +1972,16 @@ nav button.star[aria-pressed='true'] svg { color: var(--amber-fill); fill: var(-
   .co-lists.is-two .co-scroll { flex: none; height: 320px; }
 }
 .co-field { display: grid; gap: 6px; justify-items: start; }
-@media (max-width: 700px) { .co-pick:has(> label:nth-child(4)):not(.co-servers) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 이동 범위. 고른 단계까지 선을 채운다 */
+.co-steps { display: flex; flex: none; margin-block: 12px 4px; }
+.co-steps label { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding-block: 4px; text-align: center; cursor: pointer; }
+.co-steps label:has(:disabled) { cursor: default; }
+.co-steps label + label::before { position: absolute; top: 13px; right: 50%; width: 100%; height: 4px; background: var(--line); content: ''; }
+.co-steps label.is-in + label.is-in::before { background: var(--navy); }
+.co-steps input { position: relative; z-index: 1; flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 3px solid var(--line); border-radius: 50%; background: var(--surface); appearance: none; cursor: inherit; }
+.co-steps label:hover input:enabled { border-color: var(--edge); }
+.co-steps .is-in input, .co-steps label.is-in:hover input:enabled { border-color: var(--navy); background: var(--navy); }
+.co-steps input:checked { box-shadow: 0 0 0 4px var(--navy-soft); }
+.co-steps b { color: var(--muted); font-size: 14px; word-break: keep-all; }
+.co-steps label:has(:checked) b { color: var(--navy); }
+.co-example { flex: none; min-height: 21px; margin: 0 0 8px; color: var(--muted); font-size: 14px; text-align: center; word-break: keep-all; }
