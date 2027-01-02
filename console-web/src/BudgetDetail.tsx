@@ -1,11 +1,13 @@
 import { Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { BudgetMoveDialog } from './BudgetMove'
 import { LimitForm, ON_LIMIT, ServiceLimitDialog, TeamLimitDialog } from './BudgetDialogs'
 import { SavingDialog, savingNote } from './SavingDialog'
 import { EMPLOYEE_SERVICE, handedOut, isShared, type Left, leftText, type Limited, limitLeft, limitOf, limitPercent, type Org, percentOf, suggestLimit, tighter } from './budgetMath'
 import { type Alias, consoleApi, type EmployeeUsage } from './consoleApi'
 import { dollars, dayLabel } from './format'
 import { can, isAdmin } from './login'
+import { PolicyLock } from './PolicyLock'
 import { Meter, Status, stepOf } from './Meter'
 import { Rows } from './Rows'
 
@@ -77,6 +79,11 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
           <Lock size={14} aria-hidden /> 재무 시스템에서 받은 예산 · {dayLabel(synced)}
         </p>
       )}
+      {isLocked && (
+        <p className="small muted budget-lock">
+          {!synced && <Lock size={14} aria-hidden />} 예산 금액: <PolicyLock kind="budget" />
+        </p>
+      )}
       {org.isOrg && (
         <section>
           <Head title="조직 전체 예산" label={`${org.name} 조직 전체 예산 변경`} onEdit={canTotal && !isLocked ? editOrg : undefined} />
@@ -97,7 +104,9 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
       )}
       {org.hasOwn && (
         <section>
-          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} ${isLocked ? '설정' : '예산'} 변경`} action={isLocked ? '설정 변경' : '변경'} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined} />
+          <Head title={u.below > 0 ? '직속 예산' : '팀 예산'} label={`${org.name} ${isLocked ? '설정' : '예산'} 변경`} action={isLocked ? '설정 변경' : '변경'} onEdit={canTotal ? () => open(<TeamLimitDialog team={team} aliases={aliases} above={above} onClose={close} />) : undefined}>
+            {canTotal && team.is_budget_movable && <button onClick={() => open(<BudgetMoveDialog org={org} orgs={orgs} onClose={close} />)}>예산 이동</button>}
+          </Head>
           {u.below > 0 && <p className="small muted budget-about">아래 팀이 아니라 {org.name}에 바로 속한 직원과 서비스가 써요.{synced && ' 조직 전체 예산에서 아래 조직의 예산을 뺀 나머지예요.'}</p>}
           <Amount label={`${org.name} 예산 사용률`} used={u.used_usd} budget={u.monthly_budget_usd} percent={percentOf(u)} left={ownLeft} isOwnLeft={ownLeft !== above} />
           <p className="row small budget-given">
@@ -156,14 +165,17 @@ export function BudgetDetail({ org, orgs, aliases, open, close }: Props) {
   )
 }
 
-const Head = ({ title, label, action = '변경', onEdit }: { title: ReactNode; label: string; action?: string; onEdit?: () => void }) => (
+const Head = ({ title, label, action = '변경', onEdit, children }: { title: ReactNode; label: string; action?: string; onEdit?: () => void; children?: ReactNode }) => (
   <div className="row budget-section">
     <h3>{title}</h3>
-    {onEdit && (
-      <button aria-label={label} onClick={onEdit}>
-        {action}
-      </button>
-    )}
+    <span className="account-buttons">
+      {children}
+      {onEdit && (
+        <button aria-label={label} onClick={onEdit}>
+          {action}
+        </button>
+      )}
+    </span>
   </div>
 )
 

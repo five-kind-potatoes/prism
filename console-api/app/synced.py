@@ -1,6 +1,7 @@
 """재무·인사 시스템에서 받은 예산과 위 조직.
 
-전사 정책에서 허용하면 관리자가 고칠 수 있다. 고친 값은 파일을 다시 올려도 그대로 두고,
+전사 정책에서 허용하면 관리자가 고칠 수 있다. 고정이면 받은 적이 없는 조직도
+파일로만 바꾼다. 고친 값은 파일을 다시 올려도 그대로 두고,
 받은 값은 따로 저장해 무엇이 다른지 보여주고 되돌린다.
 """
 
@@ -87,23 +88,30 @@ def read_edits(conn: Connection) -> list[Edit]:
 
 def check_edit(cur, team_id: int, kind: Kind, reason: str | None) -> bool:
     """고쳐도 되는지 보고, 받은 값이면 True를 돌려준다. 올리는 도중이면 기다린다."""
-    cur.execute("SELECT can_edit_budget, can_edit_org FROM company_policy FOR SHARE")
-    allowed = cur.fetchone()[f"can_edit_{kind}"]
+    cur.execute(
+        "SELECT can_edit_budget AS budget, can_edit_org OR org_move <> 'none' AS org"
+        " FROM company_policy FOR SHARE"
+    )
+    # 조직의 이동 범위는 위 조직을 바꾸는 곳에서 본다
+    allowed = cur.fetchone()[kind]
     cur.execute(
         "SELECT budget_synced_at AS budget, hr_synced_at AS org FROM teams"
         " WHERE id = %s FOR UPDATE",
         (team_id,),
     )
     row = cur.fetchone()
-    if row is None or row[kind] is None:
+    if row is None:
         return False
+    # 받은 적이 없는 조직도 전사 정책을 따른다
     if not allowed:
+        name = "예산" if kind == "budget" else "조직"
         raise HTTPException(
             409,
-            "재무 시스템에서 받은 예산은 바꿀 수 없습니다. 파일을 다시 올려 주세요"
-            if kind == "budget"
-            else "인사 시스템에서 받은 조직은 바꿀 수 없습니다. 조직도를 다시 올려 주세요",
+            f"전사 정책에서 {name}을 연동 값으로 고정함."
+            f" 전사 정책의 {name} 수정에서 변경 가능",
         )
+    if row[kind] is None:
+        return False
     if not reason:
         raise HTTPException(422, "연동 값을 고치는 사유 입력 필요")
     return True

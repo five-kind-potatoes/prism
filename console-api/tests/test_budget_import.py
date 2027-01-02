@@ -99,12 +99,16 @@ def test_없는_조직과_두_번_적은_조직은_거부한다(org):
     assert statuses(send(mark, file, "/preview")) == ["error"] * 3
 
 
-def test_받은_예산은_전체_관리자도_손으로_바꿀_수_없다(org):
+def test_받은_예산은_전체_관리자도_손으로_바꿀_수_없다(org, set_rules):
     mark, ids = org
+    set_rules(can_edit_budget=True)
     limits, total = f"/teams/{ids['팀']}/limits", f"/teams/{ids['본부']}/org-budget"
     assert root.patch(limits, json={"monthly_budget_usd": "60"}).is_success
     assert root.put(total, json={"org_budget_usd": 400}).is_success
-    # 금액이 그대로여도 올리면 잠긴다
+    # 고정하면 올리기 전에도 잠긴다
+    set_rules()
+    assert root.patch(limits, json={"monthly_budget_usd": "70"}).status_code == 409
+    # 금액이 그대로여도 올린 것으로 센다
     file = [("본부", "400"), ("팀", "60")]
     assert statuses(send(mark, file)) == ["changed"] * 2
     assert statuses(send(mark, file)) == ["same"] * 2
@@ -113,11 +117,11 @@ def test_받은_예산은_전체_관리자도_손으로_바꿀_수_없다(org):
     direct = f"/teams/{ids['본부']}/limits"
     assert root.patch(direct, json={"monthly_budget_usd": "1"}).status_code == 409
     assert saved(ids)["본부"] == (400, 340)
-    # 금액이 아닌 설정과, 파일에 없던 조직의 예산은 바꿀 수 있다
+    # 금액이 아닌 설정은 바꿀 수 있고, 파일에 없던 조직의 예산도 고정이다
     changed = root.patch(limits, json={"on_limit": "notify"}).json()
     assert changed["on_limit"] == "notify" and changed["budget_synced_at"]
     free = f"/teams/{ids['회사']}/org-budget"
-    assert root.put(free, json={"org_budget_usd": 900}).is_success
+    assert root.put(free, json={"org_budget_usd": 900}).status_code == 409
 
 
 def test_아래_조직만_올려도_본부의_직속_예산을_다시_계산한다(org):

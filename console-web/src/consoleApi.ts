@@ -340,8 +340,10 @@ export type Team = {
   tokens_per_minute: number
   /** 재무 시스템에서 정한 예산을 파일로 받은 시각 */
   budget_synced_at: string | null
-  /** 받은 값이고 전사 정책에서 고치는 것을 허용하지 않았는지 */
+  /** 전사 정책에서 금액과 위 조직을 고정했는지 */
   is_budget_locked: boolean
+  /** 금액은 고정했지만 정한 범위 안에서 옮길 수는 있는지 */
+  is_budget_movable: boolean
   is_parent_locked: boolean
   /** 조직도 파일로 받은 시각. 있으면 이름을 바꾸거나 지울 수 없다 */
   hr_synced_at: string | null
@@ -662,14 +664,19 @@ export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: strin
 export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number | null; tool_policy_id: number | null; result_policy_id: number | null }
 /** always=모든 팀이 검사, team=정책에서 고른 팀만, out=회사 기준에서 뺌 */
 export type ItemMode = 'always' | 'team' | 'out'
-export type CompanyRules = { approves_budget: boolean; approves_exception: boolean; can_edit_budget: boolean; can_edit_org: boolean }
+/** 연동 값으로 고정했을 때 옮길 수 있는 범위. 그 조직의 합계는 지킨다. division은 회사 바로 아래 조직이다 */
+export type MoveScope = 'none' | 'parent' | 'division' | 'company'
+export type ScopeChoice = { scope: MoveScope; groups: { name: string; total: string; members: string[] }[] }
+/** 예산을 주고받을 수 있는 조직. 없어진 조직은 보내기만 한다 */
+export type MoveTarget = { id: number; name: string; parent_id: number | null; can_receive: boolean; monthly_budget_usd: string }
+export type CompanyRules = { approves_budget: boolean; approves_exception: boolean; can_edit_budget: boolean; budget_move: MoveScope; can_edit_org: boolean; org_move: MoveScope }
 export type CompanyItem = GuardAction & { id: number; name: string; /** 담긴 가드레일의 이름 */ guardrails: string[]; mode: ItemMode; /** 쓰고 있는 정책의 이름과 보안 예외의 수. 빼기 전에 알린다 */ used_by: string[] }
 /** allowed가 비어 있으면 뺀 서버, null이면 제한하지 않는다 */
 export type CompanyServer = { id: number; name: string; tools: { name: string; description: string }[]; allowed: string[] | null }
 /** 재무·인사 시스템에서 받은 값과 다른 것 하나 */
 export type SyncedEdit = { team_id: number; team: string; kind: 'budget' | 'org'; item: '월 예산' | '조직 전체 예산' | '위 조직'; synced: string | null; now: string | null; name: string; reason: string; created_at: string }
 /** 모든 팀에 적용하는 전사 정책 */
-export type CompanyPolicy = CompanyRules & { items: CompanyItem[]; aliases: { alias: string; is_allowed: boolean }[]; servers: CompanyServer[]; version: number; updated_at: string; edits: SyncedEdit[]; budget_synced_at: string | null; org_synced_at: string | null }
+export type CompanyPolicy = CompanyRules & { items: CompanyItem[]; aliases: { alias: string; is_allowed: boolean }[]; servers: CompanyServer[]; version: number; updated_at: string; edits: SyncedEdit[]; budget_synced_at: string | null; org_synced_at: string | null; /** 지금 조직도에서 고를 수 있는 이동 범위 */ scopes: ScopeChoice[] }
 export type CompanyBody = CompanyRules & { items: Record<number, ItemMode>; blocked_aliases: string[]; servers: Record<number, string[] | null> }
 export type PolicyRecord = { id: number; policy_id: number; policy: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
 
@@ -868,6 +875,10 @@ export const consoleApi = {
   createTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   /** 전체 관리자만 할 수 있다 */
   setParent: (teamId: number, parentId: number | null, reason?: string) => call<Team>('PUT', `/teams/${teamId}/parent`, { parent_id: parentId, reason }),
+  /** 위 조직으로 고를 수 있는 조직. 맨 위로 옮길 수 있으면 null이 들어 있다 */
+  parentChoices: (teamId: number) => call<(number | null)[]>('GET', `/teams/${teamId}/parents`),
+  budgetTargets: (teamId: number) => call<MoveTarget[]>('GET', `/teams/${teamId}/budget-moves`),
+  moveBudget: (fromId: number, toId: number, amount: string, reason: string) => call<void>('POST', `/teams/${fromId}/budget-moves`, { to_id: toId, amount_usd: amount, reason }),
   setOrgBudget: (teamId: number, budget: string | null, reason?: string) => call<Team>('PUT', `/teams/${teamId}/org-budget`, { org_budget_usd: budget, reason }),
   setTeamLimits: (teamId: number, limits: TeamLimits) => call<Team>('PATCH', `/teams/${teamId}/limits`, limits),
   usage: () => call<TeamUsage[]>('GET', '/usage'),

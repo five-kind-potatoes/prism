@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
 from app.db import connect
+from app.org_scope import WHERE, read_scope, read_tree
 from app.synced import EditReason, check_edit, note_edit
 
 # 이 파일의 모든 주소는 관리자만 쓸 수 있다
@@ -54,8 +55,9 @@ class Team(BaseModel):
     budget_synced_at: datetime | None  # 재무 시스템에서 정한 예산을 파일로 받은 시각
     # 조직도 파일로 받은 시각. 있으면 이름을 바꾸거나 지울 수 없다
     hr_synced_at: datetime | None
-    # 받은 값이고, 전사 정책에서 고치는 것을 허용하지 않았는지
+    # 전사 정책에서 금액과 위 조직을 고정했는지
     is_budget_locked: bool
+    is_budget_movable: bool  # 고정했지만 조직끼리 옮길 수는 있는지
     is_parent_locked: bool
     allows_tool_login: bool  # 직원이 개발 도구를 로그인으로 쓸 수 있는지
     code: str | None  # 인사 시스템의 조직 코드
@@ -120,10 +122,11 @@ TEAM_COLUMNS = SQL(
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
     requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at,
     allows_tool_login, code, closed_at, created_at,
-    budget_synced_at IS NOT NULL
-        AND NOT (SELECT can_edit_budget FROM company_policy) AS is_budget_locked,
-    hr_synced_at IS NOT NULL
-        AND NOT (SELECT can_edit_org FROM company_policy) AS is_parent_locked
+    NOT (SELECT can_edit_budget FROM company_policy) AS is_budget_locked,
+    (SELECT NOT can_edit_budget AND budget_move <> 'none' FROM company_policy)
+        AS is_budget_movable,
+    (SELECT NOT can_edit_org AND org_move = 'none' FROM company_policy)
+        AS is_parent_locked
     """
 )
 
@@ -283,6 +286,38 @@ def delete_team(team_id: TeamId) -> None:
         cur.execute("DELETE FROM teams WHERE id = %s", (team_id,))
 
 
+def find_parents(cur, team_id: int) -> set[int | None]:
+    """전사 정책의 범위 안에서 위 조직으로 고를 수 있는 조직. None은 맨 위다"""
+    cur.execute("SELECT can_edit_org FROM company_policy")
+    is_free = cur.fetchone()["can_edit_org"]
+    scope, tree = read_scope(cur, "org"), read_tree(cur)
+    if team_id not in tree.rows:
+        raise HTTPException(404, "팀을 찾을 수 없습니다")
+    others = set(tree.rows) - set(tree.inside(team_id))
+    if is_free:
+        return {None, *others}
+    cur.execute(
+        "SELECT CASE WHEN hr_synced_at IS NULL THEN parent_id ELSE synced_parent_id END"
+        " AS base FROM teams WHERE id = %s",
+        (team_id,),
+    )
+    base = cur.fetchone()["base"]
+    return {x for x in others if tree.allows_parent(base, x, scope)}
+
+
+def refuse_parent(cur, team_id: int, parent_id: int | None) -> str:
+    if parent_id in find_parents(cur, team_id):
+        return ""
+    return f"전사 정책에서 조직 이동은 {WHERE[read_scope(cur, 'org')]} 안으로 제한"
+
+
+@router.get("/{team_id}/parents", tags=["팀"], summary="위 조직으로 고를 수 있는 조직")
+def list_parents(team_id: TeamId) -> list[int | None]:
+    """전사 정책의 이동 범위와 조직도를 함께 본다. 맨 위로 옮길 수 있으면 null이 들어 있다."""
+    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return sorted(find_parents(cur, team_id), key=lambda id_: id_ or 0)
+
+
 @router.put("/{team_id}/parent", tags=["팀"], summary="위 조직 정하기")
 def set_parent(team_id: TeamId, body: Parent, request: Request) -> Team:
     """다음 요청부터 바로 적용된다. 이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨진다.
@@ -305,6 +340,8 @@ def set_parent(team_id: TeamId, body: Parent, request: Request) -> Team:
             )
         if row["found"] < (1 if body.parent_id is None else 2):
             raise HTTPException(404, "팀을 찾을 수 없습니다")
+        if refused := refuse_parent(cur, team_id, body.parent_id):
+            raise HTTPException(409, refused)
         cur.execute(
             SQL("UPDATE teams SET parent_id = %s WHERE id = %s RETURNING {}").format(
                 TEAM_COLUMNS

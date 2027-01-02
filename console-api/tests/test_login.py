@@ -269,6 +269,7 @@ def org():
             conn.execute("DELETE FROM teams WHERE id = %s", (team,))
 
 
+@pytest.mark.usefixtures("free_edits")
 def test_예산_관리자는_맡은_조직과_그_아래만_다룬다(make, org):
     account, password = make()
     top, team, part, other = org

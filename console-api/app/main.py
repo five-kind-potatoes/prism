@@ -8,6 +8,7 @@ from app import (
     accounts,
     auto_router,
     budget_import,
+    budget_move,
     budget_requests,
     company,
     company_login,
@@ -47,6 +48,7 @@ app.include_router(accounts.actions_router)
 app.include_router(teams.router)
 app.include_router(org_import.router)
 app.include_router(budget_import.router)
+app.include_router(budget_move.router)
 app.include_router(teams.keys_router)
 app.include_router(tool_login.router)
 app.include_router(tool_login.team_router)

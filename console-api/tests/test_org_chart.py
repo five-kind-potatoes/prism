@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.db import connect
 from app.main import app
 
+pytestmark = pytest.mark.usefixtures("free_edits")
 client = TestClient(
     app, headers={"Authorization": f"Bearer {os.environ['ADMIN_TOKEN']}"}
 )

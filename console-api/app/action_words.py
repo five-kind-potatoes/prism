@@ -87,7 +87,7 @@ CATEGORIES = [
             "예산",
         ),
         (r"/teams/\d+/restore$", "정책"),
-        (r"/teams/.*/(limits?|employee-limit|org-budget)$", "예산"),
+        (r"/teams/.*/(limits?|employee-limit|org-budget|budget-moves)$", "예산"),
         (r"/(models|aliases|providers|router)(/|$)", "AI 모델"),
         (r"/teams/\d+/keys(/|$)", "Prism 키"),
         (r"/(teams|accounts|positions)(/|$)", "조직"),
@@ -145,6 +145,7 @@ IDS = {
     "parent_id": ("상위 조직", "team"),
     "position_id": ("직위", "position"),
     "account_id": ("직원", "account"),
+    "to_id": ("받는 조직", "team"),
 }
 LIMITS = {
     "monthly_budget_usd": "월 예산",
@@ -591,6 +592,8 @@ class Words:
             return None
         if field == "kind" and path.endswith("/restore"):
             return "되돌린 값", {"budget": "예산", "org": "상위 조직"}[value]
+        if field == "amount_usd" and path.endswith("/budget-moves"):
+            return "이동 금액", _money(value)
         if field in LIMITS:
             return LIMITS[field], "한도 없음" if value is None else _money(value)
         if field in IDS:

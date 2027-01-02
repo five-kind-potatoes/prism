@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 
 from app.auth import require_admin
 from app.db import connect
+from app.org_scope import Tree, read_scope
 from app.synced import drop_same, edited_teams, find_loop
 from app.teams import Name
 
@@ -61,6 +62,7 @@ class Plan(BaseModel):
     parents: list[Key | None] = []
     renamed: dict[int, str] = {}  # 같은 이름을 새 조직에 내주는 이전 조직
     edited: set[int] = set()  # 관리자가 위 조직을 고쳐, 파일을 올려도 그대로 두는 조직
+    dropped: set[int] = set()  # 고쳤지만 이동 범위를 벗어나 연동 값으로 돌리는 조직
 
 
 def is_loop(key: Key, parents: dict[Key, Key | None]) -> bool:
@@ -109,6 +111,19 @@ def plan(cur, chart: OrgChart) -> Plan:
     parents = [in_file.get(row.parent, by_code.get(row.parent)) for row in chart.rows]
     after |= dict(zip(keys, parents, strict=True))
     edited = edited_teams(cur, "org")
+    cur.execute("SELECT can_edit_org FROM company_policy")
+    if not cur.fetchone()["can_edit_org"]:
+        # 새 조직도에서 이동 범위를 벗어난 것은 파일대로 돌린다
+        scope = read_scope(cur, "org")
+        tree = Tree([{"id": key, "parent_id": above} for key, above in after.items()])
+        dropped = {
+            id_
+            for id_ in edited
+            if not tree.allows_parent(after[id_], orgs[id_]["now_parent_id"], scope)
+        }
+        edited -= dropped
+    else:
+        dropped = set()
     kept = after | {id_: orgs[id_]["now_parent_id"] for id_ in edited}
     conflicts = find_loop(kept)
 
@@ -184,7 +199,12 @@ def plan(cur, chart: OrgChart) -> Plan:
                 )
             )
     return Plan(
-        results=results, keys=keys, parents=parents, renamed=renamed, edited=edited
+        results=results,
+        keys=keys,
+        parents=parents,
+        renamed=renamed,
+        edited=edited,
+        dropped=dropped,
     )
 
 
@@ -240,6 +260,11 @@ def import_chart(body: OrgChart) -> list[OrgResult]:
                 }
                 for key, parent in zip(todo.keys, todo.parents, strict=True)
             ],
+        )
+        # 파일에 없는 조직도 돌린다
+        cur.execute(
+            "UPDATE teams SET parent_id = synced_parent_id WHERE id = ANY(%s)",
+            (list(todo.dropped),),
         )
         drop_same(cur, "org")
         missing = {r.id: r for r in todo.results if r.status == "missing"}

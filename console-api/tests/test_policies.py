@@ -273,6 +273,7 @@ def test_list_keeps_dragged_order(new, new_team):
     assert one(a["id"])["version"] == a["version"]
 
 
+@pytest.mark.usefixtures("free_edits")
 def test_budget_is_shared_with_budget_page(new, new_team):
     team = new_team()
     policy = new(team_id=team)

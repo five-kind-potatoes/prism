@@ -122,6 +122,8 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/usage-alerts"): "budget.view",
     ("PATCH", "/teams/{team_id}/limits"): "budget.total",
     ("PUT", "/teams/{team_id}/org-budget"): "budget.total",
+    ("GET", "/teams/{team_id}/budget-moves"): "budget.total",
+    ("POST", "/teams/{team_id}/budget-moves"): "budget.total",
     ("POST", "/budgets/import"): "budget.sync",
     ("POST", "/budgets/import/preview"): "budget.sync",
     ("GET", "/services"): "budget.view",

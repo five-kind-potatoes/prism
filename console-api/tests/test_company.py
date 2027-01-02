@@ -79,6 +79,8 @@ def save(code=200, **change):
         "approves_exception": now["approves_exception"],
         "can_edit_budget": now["can_edit_budget"],
         "can_edit_org": now["can_edit_org"],
+        "budget_move": now["budget_move"],
+        "org_move": now["org_move"],
         "items": {},
         "blocked_aliases": [a["alias"] for a in now["aliases"] if not a["is_allowed"]],
         "servers": {},
@@ -270,10 +272,12 @@ def test_count_only_open_exceptions():
         now = company.read(conn).items[0].used_by
         for start, end in (("-9", "-2"), ("0", "5")):
             conn.execute(
-                "WITH e AS (INSERT INTO security_exceptions"
+                "WITH a AS (INSERT INTO login_accounts (employee_no, name, team_id)"
+                " SELECT gen_random_uuid(), '시험', min(id) FROM teams RETURNING id),"
+                " e AS (INSERT INTO security_exceptions"
                 " (account_id, start_on, end_on, title, reason)"
-                " SELECT min(id), current_date + %s::int, current_date + %s::int,"
-                " '시험', '시험' FROM login_accounts RETURNING id)"
+                " SELECT id, current_date + %s::int, current_date + %s::int,"
+                " '시험', '시험' FROM a RETURNING id)"
                 " INSERT INTO security_exception_items SELECT id, %s, '시험' FROM e",
                 (start, end, item),
             )

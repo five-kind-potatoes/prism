@@ -162,7 +162,7 @@ def test_줄_수와_권한을_확인한다(mark):
     assert TestClient(app).post("/teams/import", json={}).status_code == 401
 
 
-def test_파일로_받은_조직은_파일로만_바꾼다(mark):
+def test_파일로_받은_조직은_파일로만_바꾼다(mark, set_rules):
     made = root.post("/teams", json={"name": f"{mark}회사"}).json()
     other = root.post("/teams", json={"name": f"{mark}직접 등록"}).json()
     # 코드가 없던 조직은 처음 한 번만 이름으로 찾는다
@@ -180,8 +180,11 @@ def test_파일로_받은_조직은_파일로만_바꾼다(mark):
     assert root.delete(url).status_code == 409
     assert saved(mark) == {"회사": None, "직접 등록": None}
 
-    # 파일에 없는 조직은 계속 바꿀 수 있고, 받은 조직의 아래에도 둘 수 있다
+    # 위 조직은 파일에 없는 조직도 전사 정책을 따르고, 이름은 계속 바꿀 수 있다
     url = f"/teams/{other['id']}"
+    body = {"parent_id": made["id"]}
+    assert root.put(f"{url}/parent", json=body).status_code == 409
+    set_rules(can_edit_budget=True, can_edit_org=True)
     assert root.put(f"{url}/parent", json={"parent_id": made["id"]}).is_success
     assert root.patch(url, json={"name": f"{mark}새 이름"}).is_success
     assert root.delete(url).status_code == 204

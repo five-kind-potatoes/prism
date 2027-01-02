@@ -10,6 +10,7 @@ import type { Trial } from './GuardDialogs'
 import { ACTS, itemBody } from './guardExample'
 import { ListHead, PickForm, RowButtons } from './CompanyRules'
 import { useSend } from './KeyPage'
+import { PolicyLock } from './PolicyLock'
 import { useLoad } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
@@ -175,7 +176,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
             </Row>
             {isLocked && (
               <Row name="한도 변경">
-                <b>재무 시스템에서만 가능</b>
+                <PolicyLock kind="budget" />
               </Row>
             )}
             {!isWhole && (
@@ -207,7 +208,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
               </Row>
             )}
             <li className="pol-more">
-              <a href={pageLink(BUDGET_PAGE)}>예산 배분</a>
+              <a href={pageLink(BUDGET_PAGE)}>{org.team.is_budget_movable ? '예산 배분에서 이동' : '예산 배분'}</a>
             </li>
           </ul>
         ),

@@ -8,6 +8,7 @@ import { useLoad, Waiting } from './load'
 import { can, ifCan, isAdmin } from './login'
 import { ORG_FORM, readOrgFile } from './orgFile'
 import { OrgName, useOrgTree } from './OrgName'
+import { PolicyLock } from './PolicyLock'
 import { inTree, type Place } from './orgTree'
 
 export const TEAM_PAGE = '조직/조직관리'
@@ -191,16 +192,15 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
   const [isDeleting, setIsDeleting] = useState(team.closed_at !== null) // 없어진 조직은 지울 수만 있다
   // 인사 시스템에서 받은 조직은 위 조직만 바꾸고 사유를 남긴다
   const isSynced = team.hr_synced_at !== null
+  // 전사 정책의 이동 범위 안에 있는 조직
+  const choices = useLoad(() => (team.closed_at ? Promise.resolve([]) : consoleApi.parentChoices(team.id)))
+  const canPick = (id: number | null) => id === team.parent_id || choices.data?.includes(id)
   const [why, setWhy] = useState('')
   const { isSending, error, setError, send } = useSend()
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  // 자신과 아래 조직은 고를 수 없다. 서버도 막는다
-  const tree = inTree(teams)
-  const at = tree.findIndex((row) => row.team.id === team.id)
-  const next = tree.findIndex((row, i) => i > at && row.depth <= tree[at].depth)
-  const others = [...tree.slice(0, at), ...(next < 0 ? [] : tree.slice(next))]
+  const others = inTree(teams).filter((row) => canPick(row.team.id))
   function save(event: FormEvent) {
     event.preventDefault()
     if (!isDeleting && !name.trim()) return setError('이름을 입력해 주세요')
@@ -230,8 +230,8 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
             )}
             <label>
               위 조직
-              <select value={parent} onChange={(event) => setParent(Number(event.target.value))}>
-                <option value={0}>없음 (맨 위)</option>
+              <select value={parent} disabled={team.is_parent_locked || !choices.data} onChange={(event) => setParent(Number(event.target.value))}>
+                {canPick(null) && <option value={0}>없음 (맨 위)</option>}
                 {others.map(({ team: t, depth }) => (
                   <option key={t.id} value={t.id}>
                     {'\u3000'.repeat(depth)}
@@ -239,7 +239,7 @@ function EditDialog({ team, teams, onClose }: { team: Team; teams: Place[]; onCl
                   </option>
                 ))}
               </select>
-              <span className="small muted">이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨져요. 팀에 정한 예산은 그대로예요.</span>
+              {team.is_parent_locked ? <PolicyLock kind="org" /> : <span className="small muted">이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨져요. 팀에 정한 예산은 그대로예요.</span>}
             </label>
             {isSynced ? (
               <label>

@@ -28,6 +28,7 @@ router = APIRouter(
 
 MAX_ROWS = 1000
 KEPT = "관리자가 고친 값 유지"
+MOVED = "조직 간 이동 금액 유지"
 Cell = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 BUDGET = TypeAdapter(Budget)
 
@@ -77,6 +78,9 @@ class Org:
     is_org: bool  # 화면과 같게, 아래 조직이 있거나 조직 전체 예산을 정한 곳
     is_synced: bool
     is_closed: bool  # 조직도에서 없어진 조직
+    # 받은 값에서 달라진 만큼. 합계를 고정했으면 새로 받은 값에도 그대로 더한다
+    own_moved: Decimal
+    total_moved: Decimal
 
     @property
     def amount(self) -> Decimal | None:
@@ -90,7 +94,9 @@ def read_orgs(cur) -> dict[str, Org]:
         SELECT name, id, parent_id, own, total, total IS NOT NULL OR EXISTS (
                    SELECT 1 FROM teams c WHERE c.parent_id = t.id) AS is_org,
                budget_synced_at IS NOT NULL AS is_synced,
-               closed_at IS NOT NULL AS is_closed
+               closed_at IS NOT NULL AS is_closed,
+               monthly_budget_usd - own AS own_moved,
+               COALESCE(org_budget_usd - total, 0) AS total_moved
         FROM teams t, LATERAL (
             SELECT CASE WHEN budget_synced_at IS NULL THEN monthly_budget_usd
                         ELSE synced_monthly_usd END AS own,
@@ -100,6 +106,11 @@ def read_orgs(cur) -> dict[str, Org]:
         """
     )
     return {row.pop("name"): Org(**row) for row in cur}
+
+
+def is_total_fixed(cur) -> bool:
+    cur.execute("SELECT NOT can_edit_budget AS is_fixed FROM company_policy")
+    return cur.fetchone()["is_fixed"]
 
 
 def find_names(cur, body: Budgets) -> Budgets:
@@ -196,6 +207,18 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
                     errors.setdefault(each, message)
 
     kept = edited_teams(cur, "budget")
+    is_fixed = is_total_fixed(cur)
+    for name in touched if is_fixed else ():
+        org = after[name]
+        if org.own + org.own_moved < 0 or (org.total or 0) + org.total_moved < 0:
+            # 파일에 없는 조직이면, 금액을 바꾼 아래 조직의 줄에 적는다
+            below = find_below(org, children, names)
+            wrong = [name] if name in listed else [x for x in below if x in listed]
+            for each in wrong or list(listed):
+                errors.setdefault(
+                    each,
+                    f"{name}에서 이동한 금액이 새 예산보다 많음. 이동 되돌리기 필요",
+                )
     results = []
     for row in body.rows:
         if row.name in errors:
@@ -205,7 +228,10 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
         else:
             result = ("changed", describe(before[row.name], after[row.name], children))
         if result[0] != "error" and row.name in after and after[row.name].id in kept:
-            result = (result[0], f"{result[1]}, {KEPT}".removeprefix(", "))
+            result = (
+                result[0],
+                f"{result[1]}, {MOVED if is_fixed else KEPT}".removeprefix(", "),
+            )
         results.append(BudgetResult(name=row.name, status=result[0], message=result[1]))
     for name in closed:
         message = f"없어진 조직, {show(before[name].amount)} → $0"
@@ -250,7 +276,7 @@ def import_budgets(body: Budgets) -> list[BudgetResult]:
         results, changes = plan(cur, body)
         if wrong := sum(result.status == "error" for result in results):
             raise HTTPException(409, f"오류 {wrong}건으로 반영 취소.")
-        edited = edited_teams(cur, "budget")
+        edited, is_fixed = edited_teams(cur, "budget"), is_total_fixed(cur)
         cur.executemany(
             "UPDATE teams SET synced_monthly_usd = %s, synced_org_usd = %s"
             " WHERE id = %s",
@@ -260,7 +286,17 @@ def import_budgets(body: Budgets) -> list[BudgetResult]:
         cur.executemany(
             "UPDATE teams SET monthly_budget_usd = %s, org_budget_usd = %s"
             " WHERE id = %s",
-            [(org.own, org.total, org.id) for org in changes if org.id not in edited],
+            [
+                (
+                    org.own + org.own_moved,
+                    None if org.total is None else org.total + org.total_moved,
+                    org.id,
+                )
+                if org.id in edited
+                else (org.own, org.total, org.id)
+                for org in changes
+                if org.id not in edited or is_fixed
+            ],
         )
         # 금액이 그대로여도 이번에 받은 것이다
         cur.execute(

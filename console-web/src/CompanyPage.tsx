@@ -1,8 +1,8 @@
 import { Bot, Building2, Database, FileCheck2, Server, ShieldCheck, Undo2 } from 'lucide-react'
 import { useState } from 'react'
-import { type CompanyBody, type CompanyPolicy, consoleApi, type SavedPolicy, type SyncedEdit } from './consoleApi'
+import { type CompanyBody, type CompanyPolicy, consoleApi, type MoveScope, type SavedPolicy, type ScopeChoice, type SyncedEdit } from './consoleApi'
 import { ListHead, PickForm, REQUESTS, type RequestKey, RowButtons, Rules } from './CompanyRules'
-import { shortTime } from './format'
+import { dollars, shortTime } from './format'
 import type { Trial } from './GuardDialogs'
 import { itemBody } from './guardExample'
 import { useSend } from './KeyPage'
@@ -28,7 +28,9 @@ const bodyOf = (c: CompanyPolicy): CompanyBody => ({
   approves_budget: c.approves_budget,
   approves_exception: c.approves_exception,
   can_edit_budget: c.can_edit_budget,
+  budget_move: c.budget_move,
   can_edit_org: c.can_edit_org,
+  org_move: c.org_move,
   items: Object.fromEntries(c.items.map((i) => [i.id, i.mode])),
   blocked_aliases: c.aliases.filter((a) => !a.is_allowed).map((a) => a.alias),
   servers: Object.fromEntries(c.servers.map((s) => [s.id, s.allowed])),
@@ -36,11 +38,23 @@ const bodyOf = (c: CompanyPolicy): CompanyBody => ({
 const MODES = { always: '모든 팀에서 검사', team: '고른 팀만 검사', out: '빼기' }
 const same = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((v) => b.includes(v)))
 
+const SCOPES: Record<MoveScope, string> = { none: '이동 안 함', parent: '바로 위 조직 안', division: '본부 안', company: '회사 전체' }
+const WIDTH = Object.keys(SCOPES)
+/** 조직도가 바뀌어 지금은 없는 단계면, 뜻이 같은 단계를 보인다 */
+const scopeOf = (scope: MoveScope, choices: ScopeChoice[]): MoveScope => [scope, ...(scope === 'parent' ? (['division'] as const) : [])].find((one) => choices.some((c) => c.scope === one)) ?? 'none'
+/** 예산이나 조직을 얼마나 넓게 바꿀 수 있는지 */
+const reach = (c: CompanyBody, kind: SyncedEdit['kind']) => (c[`can_edit_${kind}`] ? WIDTH.length : WIDTH.indexOf(c[`${kind}_move`]))
+const ruleText = (c: CompanyBody, kind: SyncedEdit['kind'], choices: ScopeChoice[]) => {
+  if (c[`can_edit_${kind}`]) return '관리자 수정 허용'
+  const scope = scopeOf(c[`${kind}_move`], choices)
+  return scope === 'none' ? '연동 값으로 고정' : `고정, ${SCOPES[scope]} 이동`
+}
+
 /** 적용하기 전에 보일, 바뀐 것 하나씩 */
 function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBody, policies: SavedPolicy[]): string[] {
   const off = draft.blocked_aliases.filter((a) => !before.blocked_aliases.includes(a))
   const users = policies.filter((p) => p.is_on && p.alias_mode === 'chosen' && p.aliases.some((a) => off.includes(a)))
-  const locks = (kind: SyncedEdit['kind']) => before[`can_edit_${kind}`] && !draft[`can_edit_${kind}`] && company.edits.some((e) => e.kind === kind)
+  const locks = (kind: SyncedEdit['kind']) => reach(draft, kind) < reach(before, kind) && company.edits.some((e) => e.kind === kind)
   return [
     ...company.items.filter((i) => draft.items[i.id] !== before.items[i.id]).map((i) => `${i.name}: ${MODES[draft.items[i.id]]}${draft.items[i.id] === 'out' && i.used_by.length ? ` (사용 중: ${i.used_by.join(', ')})` : ''}`),
     ...company.aliases.filter((a) => draft.blocked_aliases.includes(a.alias) !== before.blocked_aliases.includes(a.alias)).map((a) => `${a.alias}: ${draft.blocked_aliases.includes(a.alias) ? '막기' : '허용'}`),
@@ -51,6 +65,9 @@ function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBo
       return [`${s.name}: ${is === null ? '전체 허용' : is.length ? `${is.join(', ')}만 허용` : '빼기'}`]
     }),
     ...REQUESTS.filter(([key]) => before[key] && !draft[key]).map(([, name]) => `${name}: 새 신청부터 바로 관리자 승인, 진행 중인 결재는 그대로 진행`),
+    ...(['budget', 'org'] as const)
+      .filter((kind) => reach(draft, kind) !== reach(before, kind))
+      .map((kind) => `${kind === 'budget' ? '예산' : '조직'}: ${ruleText(draft, kind, company.scopes)}`),
     ...(locks('budget') ? ['관리자가 고친 예산이 연동 값으로 돌아감'] : []),
     ...(locks('org') ? ['관리자가 고친 조직이 연동 값으로 돌아감'] : []),
   ]
@@ -70,6 +87,8 @@ const COLUMNS: Column<SyncedEdit>[] = [
 function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['kind']; company: CompanyPolicy; draft: CompanyBody; change: (more: Partial<CompanyBody>) => void; onUndo: (edit: SyncedEdit) => void }) {
   const [name, system, at] = kind === 'budget' ? ['예산 수정', '재무 시스템', company.budget_synced_at] : ['조직 수정', '인사 시스템', company.org_synced_at]
   const field = `can_edit_${kind}` as const
+  const scope = scopeOf(draft[`${kind}_move`], company.scopes)
+  const groups = company.scopes.find((c) => c.scope === scope)?.groups ?? []
   const mine = company.edits.filter((e) => e.kind === kind)
   const undo: Column<SyncedEdit> = {
     name: '되돌리기',
@@ -88,11 +107,41 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
         <span className="muted">{at ? `${system}, ${shortTime(at)} 연동` : `${system} 연동 전`}</span>
       </div>
       <Pick name={name} isOn={!draft[field]} labels={['연동 값으로 고정', '관리자 수정 허용']} disabled={!isAdmin()} onPick={(isLocked) => change({ [field]: !isLocked })} />
+      {!draft[field] && (
+        <>
+          <div className="co-head">
+            <h3>이동 범위</h3>
+          </div>
+          <div className="co-pick" role="radiogroup" aria-label="이동 범위">
+            {company.scopes.map((c) => (
+              <label key={c.scope}>
+                <input type="radio" name={`${kind}-scope`} disabled={!isAdmin()} checked={c.scope === scope} onChange={() => change({ [`${kind}_move`]: c.scope })} />
+                <b>{SCOPES[c.scope]}</b>
+              </label>
+            ))}
+          </div>
+          {groups.length > 0 && (
+            <ul className="pol-rows co-groups" tabIndex={0} aria-label={kind === 'budget' ? '합계를 고정하는 조직' : '이동할 수 있는 조직'}>
+              {groups.map(({ name, total, members }) => (
+                <li key={name}>
+                  <b>
+                    {name}
+                    {kind === 'budget' && ` 합계 ${dollars(total)} 고정`}
+                  </b>
+                  <span className="muted one-line" title={members.join(', ')}>
+                    {members.join(', ')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
       <div className="co-head">
         <h3>
           연동 값과 다름 <span className={mine.length ? 'co-on' : 'muted'}>{mine.length}건</span>
         </h3>
-        {!draft[field] && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
+        {reach(draft, kind) < reach(bodyOf(company), kind) && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
       </div>
       <div className="co-scroll" tabIndex={0} role="region" aria-label={`${name} 연동 값과 다름`}>
         {mine.length === 0 ? <p className="muted home-empty">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</p> : <SortTable rows={mine} keyOf={keyOf} columns={isAdmin() ? [...COLUMNS, undo] : COLUMNS} />}
@@ -150,22 +199,22 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
   const count = (mode: string) => modes.filter((one) => one === mode).length
   const inUse = company.servers.filter((s) => draft.servers[s.id]?.length !== 0).length
   const edits = (kind: SyncedEdit['kind']) => company.edits.filter((e) => e.kind === kind).length
-  const lock = (canChange: boolean) => (canChange ? '관리자 수정 허용' : '연동 값으로 고정')
+  const lock = (kind: SyncedEdit['kind']) => ruleText(draft, kind, company.scopes)
   const changes = [
     company.items.some((i) => draft.items[i.id] !== before.items[i.id]) && '검사 항목',
     !same(draft.blocked_aliases, before.blocked_aliases) && 'AI 모델',
     company.servers.some((s) => !same(draft.servers[s.id], before.servers[s.id])) && 'MCP 서버',
     REQUESTS.some(([key]) => draft[key] !== before[key]) && '전자결재',
-    draft.can_edit_budget !== before.can_edit_budget && '예산 수정',
-    draft.can_edit_org !== before.can_edit_org && '조직 수정',
+    (draft.can_edit_budget !== before.can_edit_budget || draft.budget_move !== before.budget_move) && '예산 수정',
+    (draft.can_edit_org !== before.can_edit_org || draft.org_move !== before.org_move) && '조직 수정',
   ].filter((text) => text !== false)
   const cards = [
     { name: '검사 항목', Icon: ShieldCheck, about: [count('always') && `항상 검사 ${count('always')}개`, count('team') && `팀에서 선택 ${count('team')}개`].filter(Boolean).join(', ') || '없음' },
     { name: 'AI 모델', Icon: Bot, about: company.aliases.length ? `${company.aliases.length - draft.blocked_aliases.length}/${company.aliases.length}개 허용` : '등록된 모델 없음' },
     { name: 'MCP 서버', Icon: Server, about: company.servers.length ? `${inUse}/${company.servers.length}개 허용` : '등록된 서버 없음' },
     { name: '전자결재', Icon: FileCheck2, about: REQUESTS.filter(([key]) => draft[key]).map(([, name]) => name).join(', ') || '사용 안 함' },
-    { name: '예산 수정', Icon: Database, about: lock(draft.can_edit_budget), differs: edits('budget') },
-    { name: '조직 수정', Icon: Building2, about: lock(draft.can_edit_org), differs: edits('org') },
+    { name: '예산 수정', Icon: Database, about: lock('budget'), differs: edits('budget') },
+    { name: '조직 수정', Icon: Building2, about: lock('org'), differs: edits('org') },
   ].map((card) => ({
     ...card,
     note: (
@@ -175,6 +224,8 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
       </>
     ),
   }))
+  // 예산은 한쪽만 되돌리면 합계가 달라져, 고정이면 옮긴 것을 모두 되돌린다
+  const isAllUndone = undoing?.kind === 'budget' && !company.can_edit_budget
   const synced = { company, draft, change, onUndo: setUndoing }
   return (
     <div className="pol">
@@ -236,16 +287,16 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
       )}
       {undoing && (
         <ApplyDialog
-          policy={`${undoing.team} ${undoing.kind === 'budget' ? '예산' : '위 조직'}`}
+          policy={`${isAllUndone ? '이동한' : undoing.team} ${undoing.kind === 'budget' ? '예산' : '위 조직'}`}
           verb="되돌리기"
           // 예산은 팀 예산과 조직 전체 예산을 함께 되돌린다
-          changes={company.edits.filter((e) => e.team_id === undoing.team_id && e.kind === undoing.kind).map((e) => `${e.item} ${syncedText(e, 'now')} → ${syncedText(e, 'synced')}`)}
+          changes={company.edits.filter((e) => (isAllUndone || e.team_id === undoing.team_id) && e.kind === undoing.kind).map((e) => `${isAllUndone ? `${e.team} ` : ''}${e.item} ${syncedText(e, 'now')} → ${syncedText(e, 'synced')}`)}
           warnings={[]}
           onClose={() => setUndoing(null)}
           onApply={async (reason) => {
             await consoleApi.restoreSynced(undoing.team_id, undoing.kind, reason)
             setUndoing(null)
-            onDone(`${undoing.team} 되돌리기 완료`)
+            onDone(`${isAllUndone ? '이동한 예산' : undoing.team} 되돌리기 완료`)
           }}
         />
       )}
