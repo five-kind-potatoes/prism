@@ -50,7 +50,7 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	alias = stripClaudeContextSuffix(alias)
 	caller := callerFrom(r.Context())
 	// 토큰 수 계산 요청에도 민감정보가 포함될 수 있어 차단/마스킹을 동일하게 적용한다.
-	masked, err := g.check(r.Context(), &chatRequest{AccountID: caller.AccountID, fields: fields})
+	masked, err := g.check(r.Context(), &chatRequest{AccountID: caller.AccountID, TeamID: caller.TeamID, fields: fields})
 	if err != nil {
 		var blocked errBlocked
 		if errors.As(err, &blocked) {
@@ -72,7 +72,7 @@ func (g *gateway) countTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	routedAlias, _, _ := g.resolveNativeAlias(r.Context(), caller, alias, routeReq)
 	if !caller.canUse(routedAlias) {
-		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", "이 Prism 키로는 쓸 수 없는 모델입니다: "+routedAlias)
+		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model_not_allowed", caller.refusal(routedAlias))
 		return
 	}
 

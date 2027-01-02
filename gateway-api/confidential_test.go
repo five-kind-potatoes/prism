@@ -34,7 +34,7 @@ func TestConfidential(t *testing.T) {
 				return tt.score, tt.fail
 			}
 			rules := makeGuards(t, tt.items...)
-			check := checkWith(func(context.Context) ([]rule, error) { return rules, nil }, nil, nil, score)
+			check := checkWith(func(context.Context, asker) ([]rule, error) { return rules, nil }, nil, nil, score)
 			req, err := parseChat([]byte(`{"model":"a","messages":[{"role":"user","content":"지난 질문"},{"role":"user","content":"매출 010-1234-5678"}]}`))
 			if err != nil {
 				t.Fatal(err)

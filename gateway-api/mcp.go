@@ -283,7 +283,7 @@ func (m *mcpGateway) handleCallTool(w http.ResponseWriter, r *http.Request, id j
 
 	// 2. 가드레일 규칙 로드 (읽지 못하면 안전을 위해 실행하지 않는다)
 	ruleCtx, cancelRule := context.WithTimeout(r.Context(), 3*time.Second)
-	rules, err := m.loadRules(ruleCtx)
+	rules, err := m.loadRules(ruleCtx, askerOf(c, userID))
 	cancelRule()
 	if err != nil {
 		entry.Status, entry.ErrorCode = "blocked_guardrail", "privacy_check_unavailable"

@@ -50,7 +50,7 @@ func TestExceptionsInCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
 			rules, asked := exceptionGuards(t), []string{}
-			check := checkWith(func(context.Context) ([]rule, error) { return rules, nil },
+			check := checkWith(func(context.Context, asker) ([]rule, error) { return rules, nil },
 				func(context.Context, int64, string) ([]exception, error) { return tt.found, tt.failure }, fakePeople(&asked), nil)
 			req, _ := parseChat([]byte(userSays(tt.in)))
 			req.AccountID = 7
@@ -190,7 +190,7 @@ func TestInternalExceptionNeverLeaves(t *testing.T) {
 					// 예산을 넘으면 외부의 저비용 모델로 바꾸는 팀
 					return employee{ID: 7, No: "emp-007", IsActive: true, TeamID: 2, Limits: limits{Budget: 100_00000000, OnLimit: onLimitDowngrade, LowCostAlias: "prism-fast"}}, nil
 				}
-				g.check = checkWith(func(context.Context) ([]rule, error) { return rules, nil },
+				g.check = checkWith(func(context.Context, asker) ([]rule, error) { return rules, nil },
 					func(context.Context, int64, string) ([]exception, error) {
 						return []exception{{ID: 10, ItemID: 1, Internal: tt.internal}}, nil
 					}, nil, nil)

@@ -71,7 +71,7 @@ func checkWith(load loadRules, exceptions findExceptions, ask findPeople, score 
 	return func(ctx context.Context, req *chatRequest) (*mask, error) {
 		loading, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		rules, err := load(loading)
+		rules, err := load(loading, asker{AccountID: req.AccountID, TeamID: req.TeamID})
 		if err != nil {
 			return nil, fmt.Errorf("가드레일을 읽지 못함: %w", err)
 		}

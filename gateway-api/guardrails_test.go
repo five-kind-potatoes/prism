@@ -146,7 +146,7 @@ func TestBrokenGuardrailItems(t *testing.T) {
 	if r, err := (guardrailItem{Name: "a", Method: "ai", Values: []string{"기준"}, Action: actBlock}).rule(); r != nil || err != nil {
 		t.Errorf("AI 판단 = %v, %v", r, err)
 	}
-	check := checkWith(func(context.Context) ([]rule, error) { return nil, errors.New("DB 고장") }, nil, nil, nil)
+	check := checkWith(func(context.Context, asker) ([]rule, error) { return nil, errors.New("DB 고장") }, nil, nil, nil)
 	if _, err := check(context.Background(), &chatRequest{}); err == nil {
 		t.Error("가드레일을 읽지 못했는데 통과시켰다")
 	}
@@ -177,7 +177,7 @@ func TestLoadRulesInDB(t *testing.T) {
 	load := loadRulesInDB(db)
 	mine := func() *rule {
 		t.Helper()
-		rules, err := load(ctx)
+		rules, err := load(ctx, asker{})
 		if err != nil {
 			t.Fatal(err)
 		}

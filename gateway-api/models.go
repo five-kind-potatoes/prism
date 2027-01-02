@@ -111,7 +111,7 @@ func listAliasInfosInDB(db *pgxpool.Pool) listAliasInfos {
 	}
 }
 
-// usableAliases는 이 키로 쓸 수 있는 별칭만 남긴다. prism-auto는 고를 수 있는 두 별칭을 모두 쓸 수 있을 때 맨 앞에 넣는다.
+// usableAliases는 이 키로 쓸 수 있는 별칭만 남긴다. prism-auto는 정책에서 허용한 기본 별칭을 모두 쓸 수 있을 때 맨 앞에 넣는다.
 func usableAliases(c caller, all []string) []string {
 	usable := []string{}
 	for _, alias := range all {
@@ -119,7 +119,8 @@ func usableAliases(c caller, all []string) []string {
 			usable = append(usable, alias)
 		}
 	}
-	if c.canUse(autoAlias) && slices.Contains(usable, defaultFastAlias) && slices.Contains(usable, defaultSmartAlias) {
+	missing := func(alias string) bool { return c.policyAllows(alias) && !slices.Contains(usable, alias) }
+	if c.canUse(autoAlias) && !missing(defaultFastAlias) && !missing(defaultSmartAlias) {
 		usable = slices.Insert(usable, 0, autoAlias)
 	}
 	return usable
