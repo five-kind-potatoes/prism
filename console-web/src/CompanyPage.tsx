@@ -3,9 +3,13 @@ import { useState } from 'react'
 import { type CompanyBody, type CompanyPolicy, consoleApi, type SavedPolicy, type SyncedEdit } from './consoleApi'
 import { ListHead, PickForm, REQUESTS, type RequestKey, RowButtons, Rules } from './CompanyRules'
 import { shortTime } from './format'
+import type { Trial } from './GuardDialogs'
+import { itemBody, sampleOf } from './guardExample'
+import { useSend } from './KeyPage'
 import { can, isAdmin } from './login'
 import { ApplyDialog } from './PolicyDialogs'
-import { Cards } from './PolicyFrame'
+import { AskTrial, askSamples, Cards, membersOf } from './PolicyFrame'
+import type { PolicyData } from './PolicyManage'
 import { shown, syncedText } from './policyText'
 import { type Column, SortTable } from './SortTable'
 
@@ -97,8 +101,36 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
   )
 }
 
+/** 회사 기준으로 시험하는 칸. 적용하지 않은 변경도 넣어서 본다 */
+function CompanyTrial({ data: { guards, items, company }, modes }: { data: PolicyData; modes: CompanyBody['items'] }) {
+  const members = membersOf(guards, () => false, items, { ...company, items: company.items.map((i) => ({ ...i, mode: modes[i.id] })) })
+  const [sentence, setSentence] = useState<string | null>(null)
+  const [trial, setTrial] = useState<{ key: string; trial: Trial } | null>(null)
+  const { isSending, error, setError, send } = useSend()
+  const text = sentence ?? sampleOf(members.slice(0, 1))
+  const body = members.map((m) => ({ ...itemBody(m), action: m.act }))
+  // 문장이나 검사 항목을 바꾸면 앞의 결과는 맞지 않아 지운다
+  const key = JSON.stringify([text, body])
+  return (
+    <AskTrial
+      samples={askSamples(members)}
+      text={text}
+      isSending={isSending}
+      disabled={!members.length}
+      error={error}
+      trial={trial?.key === key ? trial.trial : undefined}
+      onText={(next) => {
+        setError('')
+        setSentence(next)
+      }}
+      onTest={() => void send(async () => setTrial({ key, trial: { items: members, result: await consoleApi.tryGuardrail(text, body) } }))}
+    />
+  )
+}
+
 /** 모든 팀에 적용하는 전사 정책 */
-export function CompanyPage({ company, policies, onDone }: { company: CompanyPolicy; policies: SavedPolicy[]; onDone: (message: string) => void }) {
+export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (message: string) => void }) {
+  const { company, policies } = data
   const before = bodyOf(company)
   const [draft, setDraft] = useState(before)
   const [isApplying, setIsApplying] = useState(false)
@@ -113,6 +145,8 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
     shown.card = card
     setPicked(card)
   }
+  // 회사 기준을 정하는 블록 옆에 둔다
+  const hasTrial = picked < 3 && can('guardrail.edit')
   const modes = Object.values(draft.items)
   const count = (mode: string) => modes.filter((one) => one === mode).length
   const inUse = company.servers.filter((s) => draft.servers[s.id]?.length !== 0).length
@@ -162,29 +196,32 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
         </div>
       </section>
       <Cards isOrdered={false} label="전사 정책 설정" cards={cards} picked={picked} onPick={pick} />
-      <section className="card pol-panel co-panel" aria-label={`${cards[picked].name} 설정`} key={picked}>
-        {picked < 3 && <Rules show={(['items', 'models', 'servers'] as const)[picked]} company={company} draft={draft} canEdit={canEdit} change={change} />}
-        {picked === 3 && (
-          <>
-            <div className="co-head">
-              <h2>전자결재 설정</h2>
-            </div>
-            <Pick name="전자결재" isOn={routed.length > 0} labels={['사용', '사용 안 함']} disabled={!isAdmin()} onPick={(isOn) => (isOn ? setIsAdding(true) : route([]))} />
-            <ListHead name="결재할 신청" full={routed.length === REQUESTS.length && '신청 모두 추가됨'} onAdd={isAdmin() ? () => setIsAdding(true) : undefined} />
-            <ul className="pol-rows" tabIndex={0} aria-label="결재할 신청">
-              {routed.length === 0 && <li className="muted">모두 바로 관리자 승인</li>}
-              {REQUESTS.filter(([key]) => draft[key]).map(([key, name]) => (
-                <li key={key}>
-                  <span>{name}</span>
-                  {isAdmin() && <RowButtons name={name} onRemove={() => route(routed.filter((k) => k !== key))} />}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {picked === 4 && <Synced kind="budget" {...synced} />}
-        {picked === 5 && <Synced kind="org" {...synced} />}
-      </section>
+      <div className={hasTrial ? 'pol-two' : undefined}>
+        <section className="card pol-panel co-panel" aria-label={`${cards[picked].name} 설정`} key={picked}>
+          {picked < 3 && <Rules show={(['items', 'models', 'servers'] as const)[picked]} company={company} draft={draft} canEdit={canEdit} change={change} />}
+          {picked === 3 && (
+            <>
+              <div className="co-head">
+                <h2>전자결재 설정</h2>
+              </div>
+              <Pick name="전자결재" isOn={routed.length > 0} labels={['사용', '사용 안 함']} disabled={!isAdmin()} onPick={(isOn) => (isOn ? setIsAdding(true) : route([]))} />
+              <ListHead name="결재할 신청" full={routed.length === REQUESTS.length && '신청 모두 추가됨'} onAdd={isAdmin() ? () => setIsAdding(true) : undefined} />
+              <ul className="pol-rows" tabIndex={0} aria-label="결재할 신청">
+                {routed.length === 0 && <li className="muted">모두 바로 관리자 승인</li>}
+                {REQUESTS.filter(([key]) => draft[key]).map(([key, name]) => (
+                  <li key={key}>
+                    <span>{name}</span>
+                    {isAdmin() && <RowButtons name={name} onRemove={() => route(routed.filter((k) => k !== key))} />}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {picked === 4 && <Synced kind="budget" {...synced} />}
+          {picked === 5 && <Synced kind="org" {...synced} />}
+        </section>
+        {hasTrial && <CompanyTrial data={data} modes={draft.items} />}
+      </div>
       {isAdding && (
         <PickForm
           title="전자결재 신청 추가"

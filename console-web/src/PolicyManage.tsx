@@ -72,7 +72,7 @@ export function PolicyManage({ id }: { id?: number }) {
           </div>
           {/* 다른 탭을 보는 동안에도 적용하지 않은 변경이 남게 숨기기만 한다 */}
           <div hidden={tab !== 'company'}>
-            <CompanyPage key={loaded.data!.company.version} company={data.company} policies={data.policies} onDone={done} />
+            <CompanyPage key={loaded.data!.company.version} data={data} onDone={done} />
           </div>
           <div hidden={tab !== 'llm'}>
             <List kind="llm" data={data} onDone={done} />

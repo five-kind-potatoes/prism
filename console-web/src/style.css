@@ -1306,12 +1306,10 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .co-cards { gap: 16px; }
 .co-cards button { height: 176px; }
 .co-cards .pol-diff { margin-top: auto; }
-/* 고른 블록의 설정. 넓어서 목록은 두 줄로 나눠 놓는다 */
-.co-panel { height: 480px; }
-.co-panel > .co-head:first-child { margin: 0 0 4px; }
+/* 고른 블록의 설정 */
+.co-panel > .co-head:first-child { margin: -6px 0 4px; }
 .co-panel > .co-pick { flex: none; margin-block: 8px; }
 .co-panel > :is(.pol-rows, .co-scroll) { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
-.co-panel > .pol-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; column-gap: 48px; }
 .co-scroll .usage-table { margin-top: 0; table-layout: fixed; }
 .co-scroll .usage-table :is(th, td) { height: 52px; padding-block: 4px; text-align: left; font-weight: inherit; }
 .co-scroll .c-who { width: 200px; }
@@ -1343,7 +1341,6 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .co-items li select { flex: none; width: 128px; }
 .rail-form .co-tabs { margin: 0; }
 @media (max-width: 1100px) {
-  .co-panel > .pol-rows { grid-template-columns: minmax(0, 1fr); }
   .co-scroll .c-why { display: none; }
 }
 @media (max-width: 760px) {

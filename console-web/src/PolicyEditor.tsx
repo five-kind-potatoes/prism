@@ -6,14 +6,14 @@ import { handedOut, toOrg } from './budgetMath'
 import { BUDGET_PAGE } from './BudgetPage'
 import { consoleApi, type PolicyBody, type PolicyBudget, type RouteChoice, type SavedPolicy, type Team } from './consoleApi'
 import { dollars } from './format'
-import { type Trial, TrialView } from './GuardDialogs'
+import type { Trial } from './GuardDialogs'
 import { ACTS, itemBody, sampleOf } from './guardExample'
 import { ListHead, PickForm, RowButtons } from './CompanyRules'
 import { useSend } from './KeyPage'
 import { useLoad } from './load'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
-import { bodyOf, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
+import { AskTrial, askSamples, bodyOf, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
 import type { PolicyData } from './PolicyManage'
 import { canAdd, COMPANY, FAST, FOLLOW, modelText, SMART } from './policyText'
 import { tierOf } from './RouteLogPage'
@@ -348,7 +348,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
       ),
     },
   ]
-  const samples: [string, string][] = [...members.map((m): [string, string] => [m.name, sampleOf([m])]).filter(([, value]) => value), ['일반 질문', '연차 신청은 어떻게 해?'], ['어려운 일', '지난 분기 매출이 줄어든 원인을 비용, 가격, 고객 이탈로 나눠 분석하고 대응 방안을 비교해 줘']]
+  const samples: [string, string][] = [...askSamples(members), ['어려운 일', '지난 분기 매출이 줄어든 원인을 비용, 가격, 고객 이탈로 나눠 분석하고 대응 방안을 비교해 줘']]
   return (
     <>
       <PolicyFrame
@@ -376,37 +376,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
         onApply={(reason) => consoleApi.savePolicy(policy, { ...draft, name: draft.name.trim() }, hasBudget ? budget : undefined, reason)}
         onDone={onDone}
         trial={
-          seesGuards && (
-            <section className="card pol-panel" aria-label="시험 질문">
-              <h2>시험 질문</h2>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  test()
-                }}
-              >
-                <div className="pol-samples">
-                  {samples.map(([name, value]) => (
-                    <button key={name} type="button" onClick={() => setSentence(value)}>
-                      {name}
-                    </button>
-                  ))}
-                </div>
-                <label htmlFor="policy-try">질문</label>
-                <textarea id="policy-try" rows={3} maxLength={2000} value={text} onChange={(event) => setSentence(event.target.value)} />
-                <button className="primary" disabled={isSending || !text.trim() || !members.length}>
-                  {isSending ? '시험 중' : '시험하기'}
-                </button>
-              </form>
-              <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
-                {now && (
-                  <section className="rail-result">
-                    <TrialView {...now.guard} />
-                  </section>
-                )}
-              </div>
-            </section>
-          )
+          seesGuards && <AskTrial samples={samples} text={text} onText={setSentence} isSending={isSending} disabled={!members.length} trial={now?.guard} onTest={test} />
         }
       />
       {isAdding && (
