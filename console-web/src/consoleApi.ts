@@ -579,7 +579,7 @@ export type Key = {
   /** 직원용 키의 주인. 서비스의 키면 비어 있다 */
   employee: string | null
   key_prefix: string
-  status: '사용 중' | '교체됨' | '만료됨' | '폐기됨'
+  status: '사용 중' | '교체됨' | '꺼짐' | '만료됨' | '폐기됨'
   /** 비어 있으면 모든 별칭을 쓸 수 있다 */
   allowed_aliases: string[] | null
   requests_per_minute: number
@@ -588,7 +588,7 @@ export type Key = {
   expires_at: string | null
   created_at: string
 }
-export type TeamKey = Key & { team_id: number; team: string; replaced_at: string | null; revoked_at: string | null }
+export type TeamKey = Key & { team_id: number; team: string; replaced_at: string | null; revoked_at: string | null; disabled_at: string | null }
 export type IssuedKey = Key & { key: string }
 export type KeyLimits = Pick<Key, 'requests_per_minute' | 'tokens_per_minute'>
 
@@ -873,6 +873,7 @@ export const consoleApi = {
   issueKey: (teamId: number, body: { name: string; account_id?: number; expires_in_days: number; allowed_aliases: string[] | null }) => call<IssuedKey>('POST', `/teams/${teamId}/keys`, body),
   setKeyLimits: (teamId: number, keyId: number, limits: KeyLimits) => call<Key>('PATCH', `/teams/${teamId}/keys/${keyId}/limits`, limits),
   rotateKey: ({ team_id, id }: TeamKey, body: { overlap_hours: number; expires_in_days: number }) => call<IssuedKey>('POST', `/teams/${team_id}/keys/${id}/rotate`, body),
+  switchKey: ({ team_id, id }: TeamKey, isOn: boolean) => call<Key>('PATCH', `/teams/${team_id}/keys/${id}/enabled`, { is_enabled: isOn }),
   setToolLogin: (teamId: number, isOn: boolean) => call<Team>('PUT', `/teams/${teamId}/tool-login`, { is_on: isOn }),
   revokeKey: ({ team_id, id }: TeamKey) => call<Key>('POST', `/teams/${team_id}/keys/${id}/revoke`),
 

@@ -43,6 +43,7 @@ func TestRequireKey(t *testing.T) {
 		{"끝난 로그인", "Bearer prism-login-x", find, 401, "연결 프로그램에서 다시 로그인"},
 		{"폐기된 키", "Bearer valid-key", fail(errKeyRevoked), 401, "폐기된"},
 		{"만료된 키", "Bearer valid-key", fail(errKeyExpired), 401, "만료된"},
+		{"꺼진 키", "Bearer valid-key", fail(errKeyDisabled), 401, "꺼져 있는"},
 		{"DB 장애", "Bearer valid-key", dbDown, 503, "key_check_unavailable"},
 	}
 	for _, tt := range tests {
@@ -186,4 +187,28 @@ func TestSuspendedEmployeeKey(t *testing.T) {
 	if got := resolveActiveAccountID(t.Context(), b.db, caller{AccountID: id}, ""); got != id {
 		t.Errorf("중지가 풀린 직원의 MCP 계정 = %d", got)
 	}
+}
+
+// 끈 키는 바로 다음 요청부터 막히고, 켜면 같은 키를 그대로 다시 쓴다.
+func TestDisabledKey(t *testing.T) {
+	b, c := testDB(t)
+	hash := sha256.Sum256([]byte("test-disabled-key"))
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := b.db.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name string, want error) {
+		t.Helper()
+		if _, err := findCallerInDB(b.db)(t.Context(), hash[:]); !errors.Is(err, want) {
+			t.Errorf("%s: 오류 = %v, 기대값 %v", name, err, want)
+		}
+	}
+	exec(`INSERT INTO api_keys (team_id, service_id, name, key_prefix, key_hash) VALUES ($1, $2, '끌 키', 'test', $3)`, c.TeamID, c.ServiceID, hash[:])
+	check("끄기 전", nil)
+	exec(`UPDATE api_keys SET disabled_at = now() WHERE key_hash = $1`, hash[:])
+	check("끔", errKeyDisabled)
+	exec(`UPDATE api_keys SET disabled_at = NULL WHERE key_hash = $1`, hash[:])
+	check("다시 켬", nil)
 }

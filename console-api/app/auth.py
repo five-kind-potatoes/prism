@@ -163,6 +163,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("POST", "/teams/{team_id}/keys/{key_id}/revoke"): "key.edit",
     ("POST", "/teams/{team_id}/keys/{key_id}/rotate"): "key.edit",
     ("PATCH", "/teams/{team_id}/keys/{key_id}/limits"): "key.edit",
+    ("PATCH", "/teams/{team_id}/keys/{key_id}/enabled"): "key.edit",
     ("PUT", "/teams/{team_id}/tool-login"): "key.edit",
     ("GET", "/requests"): "record.view",
     ("GET", "/requests/search"): "record.view",

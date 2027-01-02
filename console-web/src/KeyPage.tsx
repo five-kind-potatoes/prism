@@ -12,7 +12,12 @@ export const KEY_PAGE = '보안/Prism 키 관리'
 
 /** 교체한 키도 만료 전까지는 동작한다 */
 const isWorking = ({ status }: TeamKey) => status === '사용 중' || status === '교체됨'
-const VIEWS: Record<string, (key: TeamKey) => boolean> = { '사용 가능': isWorking, '만료·폐기': (key) => !isWorking(key), 전체: () => true }
+const isOff = ({ status }: TeamKey) => status === '꺼짐'
+/** 켜져 있거나, 꺼 두었지만 다시 켤 수 있다 */
+const isAlive = (key: TeamKey) => isWorking(key) || isOff(key)
+const VIEWS: Record<string, (key: TeamKey) => boolean> = { '사용 가능': isWorking, 꺼짐: isOff, '만료·폐기': (key) => !isAlive(key), 전체: () => true }
+/** 전체에서 보이는 순서. 쓰는 키, 꺼 둔 키, 끝난 키 */
+const rank = (key: TeamKey) => (isWorking(key) ? 0 : isOff(key) ? 1 : 2)
 const DAYS = [30, 90, 180, 365]
 /** 서버가 받는 범위는 0~168시간이다 */
 const OVERLAPS: [hours: number, label: string][] = [
@@ -24,7 +29,7 @@ const OVERLAPS: [hours: number, label: string][] = [
 const day = (time: string) => exactTime(time).slice(0, 10)
 const minute = (time: string) => exactTime(time).slice(0, 16)
 
-type Open = { type: 'issue' | 'tools' } | { type: 'rotate' | 'revoke'; key: TeamKey }
+type Open = { type: 'issue' | 'tools' } | { type: 'rotate' | 'revoke' | 'off'; key: TeamKey }
 
 /** 만료되지 않는 키는 가장 나중으로 본다 */
 const endOf = ({ expires_at }: TeamKey) => (expires_at === null ? Number.MAX_SAFE_INTEGER : Date.parse(expires_at))
@@ -32,27 +37,34 @@ const endOf = ({ expires_at }: TeamKey) => (expires_at === null ? Number.MAX_SAF
 /** 목록이 길어도 고른 키가 보이게 한다 */
 const showRow = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: 'center' })
 
-/** 서비스마다 발급한 Prism 키. 발급하거나 폐기하면 다음 요청부터 바로 적용된다 */
+/** 서비스마다 발급한 Prism 키. 발급하거나 끄거나 폐기하면 다음 요청부터 바로 적용된다 */
 export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focusId?: number }) {
   const loaded = useLoad(consoleApi.keys)
   const all = loaded.data ?? []
   const [open, setOpen] = useState<Open | null>(null)
   const focused = all.find(({ id }) => id === focusId)
   const [picked, setView] = useState('')
-  const view = picked || (focused && !isWorking(focused) ? '만료·폐기' : '사용 가능')
+  const view = picked || (focused ? Object.keys(VIEWS).find((name) => VIEWS[name](focused))! : '사용 가능')
   const [team, setTeam] = useState('')
   const teams = [...new Set(all.map((key) => key.team))].sort()
   const keys = all.filter((key) => !team || key.team === team)
   // 곧 만료되는 것부터 보여준다. 만료·폐기는 최근 것부터다
-  const shown = keys.filter(VIEWS[view]).sort((a, b) => Number(isWorking(b)) - Number(isWorking(a)) || (isWorking(a) ? 1 : -1) * (endOf(a) - endOf(b)))
+  const shown = keys.filter(VIEWS[view]).sort((a, b) => rank(a) - rank(b) || (isAlive(a) ? 1 : -1) * (endOf(a) - endOf(b)))
   // 응답을 받지 못했어도 서버에서는 바뀌었을 수 있어, 닫을 때 항상 다시 읽는다
   const close = () => {
     setOpen(null)
     loaded.retry()
   }
+  const { isSending, error, send } = useSend()
+  const turnOn = (key: TeamKey) =>
+    void send(async () => {
+      await consoleApi.switchKey(key, true).finally(loaded.retry)
+    })
+  /** 같은 서비스에서 지금 쓸 수 있는 다른 키. 교체한 지 얼마 안 되면 있다 */
+  const hasOther = (key: TeamKey) => all.some((other) => isWorking(other) && other.id !== key.id && other.team_id === key.team_id && other.name === key.name)
   if (open?.type === 'issue') return <IssueForm teamName={team} onBack={close} />
   return (
-    <section className="card">
+    <section className="card key-card">
       <div className="card-head">
         <h2>Prism 키</h2>
         <div className="key-head-actions">
@@ -84,7 +96,8 @@ export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focu
         </select>
       </div>
       {(!loaded.data || loaded.error) && <Waiting {...loaded} />}
-      <div className="key-table">
+      <Failure error={error} />
+      <div className="key-table" tabIndex={0} role="region" aria-label="Prism 키 목록">
         <div className="small muted" aria-hidden>
           <span>서비스</span>
           <span>키</span>
@@ -123,14 +136,14 @@ export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focu
                   <span className="key-label">만료일 </span>
                   {key.expires_at ? day(key.expires_at) : '없음'}
                 </span>
-                <State keyInfo={key} />
+                <State keyInfo={key} isBusy={isSending} onSwitch={can('key.edit', key.team_id) && isAlive(key) ? () => (isOff(key) ? turnOn(key) : setOpen({ type: 'off', key })) : undefined} />
                 <span className="key-buttons">
                   {can('key.edit', key.team_id) && !key.revoked_at && !key.replaced_at && (
                     <button aria-label={`${key.team} ${key.name} 키 교체`} onClick={() => setOpen({ type: 'rotate', key })}>
                       교체
                     </button>
                   )}
-                  {can('key.edit', key.team_id) && isWorking(key) && (
+                  {can('key.edit', key.team_id) && isAlive(key) && (
                     <button aria-label={`${key.team} ${key.name} 키 폐기`} onClick={() => setOpen({ type: 'revoke', key })}>
                       폐기
                     </button>
@@ -143,18 +156,27 @@ export function KeyPage({ focusId }: { /** 보안총괄에서 고른 키 */ focu
       </div>
       {open?.type === 'tools' && <ToolLoginTeams onClose={close} />}
       {open?.type === 'rotate' && <RotateDialog keyInfo={open.key} onClose={close} />}
-      {open?.type === 'revoke' && <RevokeDialog keyInfo={open.key} hasOther={all.some((other) => isWorking(other) && other.id !== open.key.id && other.team_id === open.key.team_id && other.name === open.key.name)} onClose={close} />}
+      {open?.type === 'revoke' && <RevokeDialog keyInfo={open.key} hasOther={hasOther(open.key)} onClose={close} />}
+      {open?.type === 'off' && <OffDialog keyInfo={open.key} hasOther={hasOther(open.key)} onClose={close} />}
     </section>
   )
 }
 
-function State({ keyInfo: key }: { keyInfo: TeamKey }) {
+/** onSwitch가 있으면 누를 수 있는 스위치로, 없으면 글자로만 보여준다 */
+function State({ keyInfo: key, isBusy, onSwitch }: { keyInfo: TeamKey; isBusy: boolean; onSwitch?: () => void }) {
   const { status: state, expires_at: expires } = key
   const left = expires ? -daysSince(expires) : Infinity
-  const note = { '사용 중': left > 7 ? '' : left > 0 ? `${left}일 뒤 만료` : '오늘 만료', 교체됨: expires && `${minute(expires)}까지 동작`, 만료됨: '', 폐기됨: key.revoked_at && day(key.revoked_at) }[state]
+  const note = { '사용 중': left > 7 ? '' : left > 0 ? `${left}일 뒤 만료` : '오늘 만료', 교체됨: expires && `${minute(expires)}까지 동작`, 꺼짐: key.disabled_at && day(key.disabled_at), 만료됨: '', 폐기됨: key.revoked_at && day(key.revoked_at) }[state]
   return (
-    <span className="small">
-      <span className={`state ${isWorking(key) ? 'on' : ''}`}>{state}</span>
+    <span className="small key-state">
+      {onSwitch ? (
+        <button role="switch" aria-checked={isWorking(key)} aria-label={`${key.team} ${key.name} 키 사용`} className="policy-switch" disabled={isBusy} onClick={onSwitch}>
+          <i aria-hidden />
+          {state}
+        </button>
+      ) : (
+        <span className={`state ${isWorking(key) ? 'on' : ''}`}>{state}</span>
+      )}
       {note && <span className={`policy-note ${state === '사용 중' ? 'step-text-80' : 'muted'}`}>{note}</span>}
     </span>
   )
@@ -296,6 +318,36 @@ function RotateDialog({ keyInfo: key, onClose }: { keyInfo: TeamKey; onClose: ()
           </div>
         </form>
       )}
+    </dialog>
+  )
+}
+
+function OffDialog({ keyInfo: key, hasOther, onClose }: { keyInfo: TeamKey; hasOther: boolean; onClose: () => void }) {
+  const { dialog, close } = useDialog()
+  const { isSending, error, send } = useSend()
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="key-title">
+      <h2 id="key-title">{key.name} 키 끄기</h2>
+      <p className="muted policy-warn">다음 요청부터 AI 질문, MCP 도구, 모델 목록 차단. 다시 켜면 같은 키 그대로 사용.</p>
+      <p className="notice warn policy-warn">{key.employee ? `${key.employee} 직원이 이 키로 쓰는 개발 도구 중지` : hasOther ? '이 키를 쓰는 곳만 중지. 같은 서비스의 다른 키는 계속 동작' : `"${key.name}" 서비스 전체 중지 (${key.team})`}</p>
+      <Failure error={error} />
+      <div className="actions">
+        <button autoFocus onClick={close}>
+          취소
+        </button>
+        <button
+          className="primary"
+          disabled={isSending}
+          onClick={() =>
+            void send(async () => {
+              await consoleApi.switchKey(key, false)
+              close()
+            })
+          }
+        >
+          끄기
+        </button>
+      </div>
     </dialog>
   )
 }

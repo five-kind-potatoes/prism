@@ -778,6 +778,8 @@ dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .key-label { display: none; }
 .key-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .key-close { grid-template-columns: 1fr; }
+.key-state { min-width: 96px; }
+.key-state .policy-switch { flex-direction: row; height: 32px; margin: -4px 0; padding: 0; font-size: inherit; font-weight: var(--strong); white-space: nowrap; }
 .key-secret { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .key-secret .request-id { word-break: break-all; user-select: all; }
 @media (max-width: 1000px) {
@@ -1167,6 +1169,15 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .guard-example { max-width: 240px; }
   .guard-table .guard-users { max-width: 180px; }
   .policy-table > div { margin-top: 0; }
+}
+
+/* 탭이나 팀을 바꿔도 카드와 칸의 크기가 그대로다. 밑단은 왼쪽 메뉴에 맞추고, 키가 많으면 표 안에서 스크롤한다 */
+@media (min-width: 1161px) {
+  .key-card { display: flex; flex-direction: column; height: max(480px, calc(100dvh - 136px)); } /* 위의 머리 120px, 아래 16px */
+  .content:has(.key-card) { padding-bottom: 16px; }
+  .key-card > * { flex: none; }
+  .key-card > .key-table { flex: 1; align-content: start; min-height: 0; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; scrollbar-gutter: stable; grid-template-columns: minmax(0, 2fr) 96px minmax(0, 1.2fr) 116px 76px 76px 100px 116px; }
+  .key-table > div { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 }
 
 /* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
