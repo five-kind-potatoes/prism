@@ -2,7 +2,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Dialog } from '../src/GuardDialogs'
 import { Failure } from '../src/PolicyDialogs'
-import { ACT, ALL_GUARDS, BUNDLES, type Company, type Guard, MODELS, REQUESTS, SERVERS, type State, toolKey } from './data'
+import { ACT, ALL_GUARDS, ALL_SERVERS, BUNDLES, type Company, type Guard, type McpServer, MODELS, REQUESTS, type State, toolKey } from './data'
 
 const MODE = { on: '항상 검사', off: '팀에서 선택' }
 const Actions = ({ name, onClose, children }: { name: string; onClose: () => void; children?: ReactNode }) => (
@@ -144,8 +144,7 @@ function GuardEdit({ guard, mode, isUsed, onClose, onRemove, onSave }: { guard: 
   )
 }
 
-type Line = [id: string, name: string, note: string]
-function AllowForm({ title, list, picked, onClose, onSave }: { title: string; list: Line[]; picked: string[]; onClose: () => void; onSave: (ids: string[]) => void }) {
+function AllowForm({ title, list, picked, onClose, onSave }: { title: string; list: string[]; picked: string[]; onClose: () => void; onSave: (ids: string[]) => void }) {
   const [ids, setIds] = useState(picked)
   return (
     <Dialog title={`${title} 수정`} onClose={onClose}>
@@ -153,17 +152,14 @@ function AllowForm({ title, list, picked, onClose, onSave }: { title: string; li
         className="rail-form"
         onSubmit={(event) => {
           event.preventDefault()
-          onSave(list.map(([id]) => id).filter((id) => ids.includes(id)))
+          onSave(list.filter((id) => ids.includes(id)))
         }}
       >
         <ul className="pol-rows co-items" tabIndex={0}>
-          {list.map(([id, name, note]) => (
+          {list.map((id) => (
             <li key={id}>
-              <span>
-                {name}
-                {note && <span className="muted">{note}</span>}
-              </span>
-              <select aria-label={`${name} 허용`} value={ids.includes(id) ? 'on' : 'off'} onChange={(event) => setIds(event.target.value === 'on' ? [...ids, id] : ids.filter((v) => v !== id))}>
+              <span>{id}</span>
+              <select aria-label={`${id} 허용`} value={ids.includes(id) ? 'on' : 'off'} onChange={(event) => setIds(event.target.value === 'on' ? [...ids, id] : ids.filter((v) => v !== id))}>
                 <option value="on">허용</option>
                 <option value="off">막기</option>
               </select>
@@ -208,14 +204,84 @@ export function RequestForm({ picked, onClose, onSave }: { picked: string[]; onC
   )
 }
 
-const MODEL_LINES = MODELS.map((m): Line => [m.alias, m.alias, ''])
-const TOOL_LINES = SERVERS.flatMap((s) => s.tools.map((t): Line => [toolKey(s.id, t.name), `${s.name} ${t.about}`, t.isWrite ? '쓰기' : '읽기']))
+const keysOf = (s: McpServer) => s.tools.map((t) => toolKey(s.id, t.name))
+
+/** MCP 서버 하나를 고르고 그 서버에서 허용할 권한을 정한다. 이미 추가한 서버를 열면 권한만 고친다 */
+function ServerForm({ servers, server, picked, onClose, onRemove, onSave }: { servers: McpServer[]; server?: McpServer; picked: string[]; onClose: () => void; onRemove?: () => void; onSave: (server: McpServer, keys: string[]) => void }) {
+  const readsOf = (s: McpServer) => s.tools.filter((t) => !t.isWrite).map((t) => toolKey(s.id, t.name))
+  const [now, setNow] = useState(server ?? servers[0])
+  const [keys, setKeys] = useState(server ? picked : readsOf(now))
+  const [error, setError] = useState('')
+  return (
+    <Dialog title={server ? `${server.name} 권한 수정` : 'MCP 서버 추가'} onClose={onClose}>
+      <form
+        className="rail-form"
+        onChange={() => setError('')}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!keys.length) return setError('허용할 권한 선택 필요')
+          onSave(now, keysOf(now).filter((k) => keys.includes(k)))
+        }}
+      >
+        {!server && (
+          <div className="co-pick co-servers" role="radiogroup" aria-label="서버">
+            {servers.map((s) => (
+              <label key={s.id}>
+                <input type="radio" name="server" checked={s.id === now.id} onChange={() => (setNow(s), setKeys(readsOf(s)))} />
+                <b>{s.name}</b>
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="co-perms" role="group" aria-label={`${now.name}에서 허용할 권한`} tabIndex={0}>
+          {[false, true].map((isWrite) => (
+            <div key={String(isWrite)}>
+              <h3>{isWrite ? '쓰기' : '읽기'}</h3>
+              <ul className="pol-rows co-items">
+                {now.tools
+                  .filter((t) => t.isWrite === isWrite)
+                  .map((t) => {
+                    const k = toolKey(now.id, t.name)
+                    return (
+                      <li key={k}>
+                        <label>
+                          <input type="checkbox" checked={keys.includes(k)} onChange={() => setKeys(keys.includes(k) ? keys.filter((v) => v !== k) : [...keys, k])} />
+                          {t.about}
+                        </label>
+                      </li>
+                    )
+                  })}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <Failure error={error} />
+        <Actions name={server ? '수정' : '추가'} onClose={onClose}>
+          {onRemove && (
+            <button type="button" className="co-delete" onClick={onRemove}>
+              빼기
+            </button>
+          )}
+        </Actions>
+      </form>
+    </Dialog>
+  )
+}
 
 /** 회사 기준. 고친 것은 위의 적용하기를 눌러야 적용된다 */
 export function Rules({ state, draft, change }: { state: State; draft: Company; change: (more: Partial<Company>) => void }) {
-  /** 연 창: 검사 항목 고르기, 고칠 검사 항목, 모델, 도구 */
-  const [opened, setOpened] = useState<'new' | 'models' | 'tools' | Guard | null>(null)
+  /** 연 창: 검사 항목 고르기, 고칠 검사 항목, 모델 */
+  const [opened, setOpened] = useState<'new' | 'models' | Guard | null>(null)
+  /** 연 창: 서버 추가, 권한을 고칠 서버 */
+  const [server, setServer] = useState<'new' | McpServer | null>(null)
   const close = () => setOpened(null)
+  const rest = ALL_SERVERS.filter((s) => !draft.servers.includes(s.id))
+  const setKeys = (s: McpServer, keys: string[] | null) => {
+    const others = draft.servers.filter((id) => id !== s.id)
+    // 새로 추가한 서버가 맨 위에 보인다
+    change({ servers: !keys ? others : draft.servers.includes(s.id) ? draft.servers : [s.id, ...others], tools: [...draft.tools.filter((k) => !k.startsWith(`${s.id}/`)), ...(keys ?? [])] })
+    setServer(null)
+  }
   const guard = typeof opened === 'object' ? opened : null
   const isUsed = (id: string) => state.exceptions.some((e) => e.guard === id) || [...state.llm.map((p) => p.guards), ...state.mcp.flatMap((p) => [p.input, p.output])].some((ids) => ids?.includes(id))
   const modes: Record<string, Mode> = Object.fromEntries(draft.rails.map((g) => [g.id, draft.guards.includes(g.id) ? 'on' : 'off']))
@@ -225,7 +291,6 @@ export function Rules({ state, draft, change }: { state: State; draft: Company; 
     change({ rails, guards: rails.filter((g) => next[g.id] === 'on').map((g) => g.id) })
     setOpened(null)
   }
-  const allow = opened === 'models' || opened === 'tools' ? opened : null
   return (
     <section className="card" aria-label="회사 기준">
       <h2>회사 기준</h2>
@@ -252,32 +317,50 @@ export function Rules({ state, draft, change }: { state: State; draft: Company; 
             })}
           </ul>
         </div>
-        {(
-          [
-            ['models', 'AI 모델', MODEL_LINES],
-            ['tools', 'MCP 도구', TOOL_LINES],
-          ] as const
-        ).map(([key, title, list]) => (
-          <div key={key} role="group" aria-label={title}>
-            <div className="row">
-              <h3>{title}</h3>
-              <button onClick={() => setOpened(key)}>
-                <Pencil size={16} aria-hidden /> 수정
-              </button>
-            </div>
-            <ul className="pol-rows" tabIndex={0}>
-              {list.map(([id, name, note]) => (
+        <div role="group" aria-label="AI 모델">
+          <div className="row">
+            <h3>AI 모델</h3>
+            <button onClick={() => setOpened('models')}>
+              <Pencil size={16} aria-hidden /> 수정
+            </button>
+          </div>
+          <ul className="pol-rows" tabIndex={0}>
+            {MODELS.map(({ alias }) => (
+              <li key={alias}>
+                <span>{alias}</span>
+                <b className={draft.models.includes(alias) ? 'co-on' : 'co-no'}>{draft.models.includes(alias) ? '허용' : '막기'}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div role="group" aria-label="MCP 서버">
+          <div className="row">
+            <h3>MCP 서버</h3>
+            <button disabled={!rest.length} onClick={() => setServer('new')}>
+              <Plus size={16} aria-hidden /> 추가
+            </button>
+          </div>
+          <ul className="pol-rows" tabIndex={0}>
+            {draft.servers.map((id) => {
+              const s = ALL_SERVERS.find((v) => v.id === id)!
+              const on = s.tools.filter((t) => draft.tools.includes(toolKey(id, t.name)))
+              return (
                 <li key={id}>
                   <span>
-                    {name}
-                    {note && <span className="muted">{note}</span>}
+                    {s.name}
+                    <span className="muted">{on.map((t) => t.about).join(', ')}</span>
                   </span>
-                  <b className={draft[key].includes(id) ? 'co-on' : 'co-no'}>{draft[key].includes(id) ? '허용' : '막기'}</b>
+                  <b className="co-on">
+                    {on.length}/{s.tools.length}
+                  </b>
+                  <button className="icon" aria-label={`${s.name} 권한 수정`} title="권한 수정" onClick={() => setServer(s)}>
+                    <Pencil size={16} aria-hidden />
+                  </button>
                 </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+              )
+            })}
+          </ul>
+        </div>
       </div>
       {opened === 'new' && <GuardPick modes={modes} isUsed={isUsed} onClose={close} onSave={save} />}
       {guard && (
@@ -290,16 +373,26 @@ export function Rules({ state, draft, change }: { state: State; draft: Company; 
           onSave={(mode) => save({ ...modes, [guard.id]: mode })}
         />
       )}
-      {allow && (
+      {opened === 'models' && (
         <AllowForm
-          title={allow === 'models' ? 'AI 모델' : 'MCP 도구'}
-          list={allow === 'models' ? MODEL_LINES : TOOL_LINES}
-          picked={draft[allow]}
+          title="AI 모델"
+          list={MODELS.map(({ alias }) => alias)}
+          picked={draft.models}
           onClose={close}
-          onSave={(ids) => {
-            change({ [allow]: ids })
+          onSave={(models) => {
+            change({ models })
             close()
           }}
+        />
+      )}
+      {server && (
+        <ServerForm
+          servers={rest}
+          server={server === 'new' ? undefined : server}
+          picked={draft.tools}
+          onClose={() => setServer(null)}
+          onRemove={server === 'new' ? undefined : () => setKeys(server, null)}
+          onSave={setKeys}
         />
       )}
     </section>

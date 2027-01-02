@@ -4,14 +4,13 @@
 .co-title h2 { font-size: 20px; }
 .pol .card > h2 { margin-bottom: 16px; font-size: 18px; }
 .pol .co-title h2, .pol .pol-title h2 { margin: 0; }
-.co-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.co-pick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: 12px; }
 .co-pick label { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 2px solid var(--line); border-radius: 12px; cursor: pointer; }
 .co-pick label:hover { border-color: var(--edge); }
 .co-pick label:has(:checked) { border-color: var(--navy); background: var(--navy-soft); }
 .co-pick input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--navy); }
 .co-pick label > span > * { display: block; }
 .co-top > .card { min-height: 372px; }
-.co-wide > .co-pick { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .co-flow { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; list-style: none; }
 .co-flow li { display: flex; align-items: center; gap: 8px; }
 .co-flow li > span { padding: 6px 14px; border-radius: 8px; background: var(--ground); font-weight: var(--strong); }
@@ -143,3 +142,15 @@ dialog .cs-draft { margin: 8px 0 12px; }
 .co-items li > label .muted { display: block; }
 .co-pool { height: 320px; }
 .rail-form .co-tabs { display: flex; gap: 4px; margin: 0; }
+
+.co-pick b { white-space: nowrap; }
+.co-servers { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-height: 132px; overflow-y: auto; }
+.co-perms { height: 300px; overflow-y: auto; }
+.co-perms > div + div { margin-top: 16px; }
+.co-perms h3 { margin: 0; font-size: var(--size-m); color: var(--muted); }
+.co-perms .co-items { max-height: none; }
+.pol-rows .co-server { min-height: 0; padding-bottom: 4px; }
+.co-server h4 { margin: 0; color: var(--navy); font-size: var(--size-m); }
+@media (max-width: 480px) { .co-pick:not(.co-servers) { gap: 6px; } .co-pick:not(.co-servers) label { gap: 6px; padding: 12px 8px; font-size: 14px; } .co-pick:not(.co-servers) input { width: 16px; height: 16px; } }
+@media (min-width: 1101px) and (max-width: 1240px) { .co-pick:not(.co-servers) { gap: 8px; } .co-pick:not(.co-servers) label { gap: 8px; padding: 14px 8px; } }
+@media (max-width: 380px) { .co-pick:not(.co-servers) { gap: 4px; } .co-pick:not(.co-servers) label { gap: 4px; padding: 12px 5px; font-size: 13px; } }

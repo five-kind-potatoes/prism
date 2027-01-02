@@ -19,7 +19,7 @@ export const REQUESTS = [
 export const routed = (c: Company) => (c.approval === 'on' ? c.routed : [])
 export type Company = { approval: 'on' | 'off'; routed: string[]; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean
   /** 회사 기준. 검사 항목은 모든 팀이 항상 검사하고, 모델과 도구는 여기서 허용한 것만 팀이 고른다 */
-  /** 회사 기준에서 고른 검사 항목 */ rails: Guard[]; /** 그중 모든 팀이 항상 검사하는 것 */ guards: string[]; models: string[]; tools: string[] }
+  /** 회사 기준에서 고른 검사 항목 */ rails: Guard[]; /** 그중 모든 팀이 항상 검사하는 것 */ guards: string[]; models: string[]; /** 추가한 MCP 서버와 그 서버에서 허용한 권한 */ servers: string[]; tools: string[] }
 /** 직원 한 명의 답. of는 동의할 때의 저장 방식 */
 export type Consent = { of: string; safety: boolean; training: boolean; at: string }
 /** 이 값이 바뀌면 동의를 다시 받는다 */
@@ -67,7 +67,9 @@ export const MODELS = [
 export const LEVELS = ['품질 최우선', '품질 우선', '균형', '절약 우선', '절약 최우선']
 
 export type Tool = { name: string; about: string; isWrite: boolean; input: string; output: string }
-export const SERVERS: { id: string; name: string; tools: Tool[] }[] = [
+export type McpServer = { id: string; name: string; tools: Tool[] }
+/** 등록된 MCP 서버 */
+export const ALL_SERVERS: McpServer[] = [
   {
     id: 'notion',
     name: 'Notion',
@@ -93,10 +95,37 @@ export const SERVERS: { id: string; name: string; tools: Tool[] }[] = [
       { name: 'send_message', about: '메시지 보내기', isWrite: true, input: '주민등록번호 900101-1234567 확인 부탁', output: '메시지 1건을 보냄' },
     ],
   },
+  {
+    id: 'drive',
+    name: 'Google Drive',
+    tools: [
+      { name: 'search_files', about: '파일 검색', isWrite: false, input: '견적서', output: '견적서 2건' },
+      { name: 'read_file', about: '파일 읽기', isWrite: false, input: '거래처 목록', output: '거래처 3곳. 대표 번호 010-3456-7890' },
+      { name: 'upload_file', about: '파일 올리기', isWrite: true, input: '주간 보고서', output: '파일 1개를 올림' },
+      { name: 'share_file', about: '파일 공유', isWrite: true, input: '주간 보고서를 kim@example.com에 공유', output: '1명에게 공유함' },
+    ],
+  },
+  {
+    id: 'jira',
+    name: 'Jira',
+    tools: [
+      { name: 'search_issues', about: '업무 검색', isWrite: false, input: '이번 주 마감', output: '업무 4건' },
+      { name: 'create_issue', about: '업무 만들기', isWrite: true, input: '로그인 오류 확인', output: '업무 1개를 만듦' },
+      { name: 'update_issue', about: '업무 수정', isWrite: true, input: '담당자 변경', output: '업무 1개를 고침' },
+    ],
+  },
 ]
 export const toolKey = (server: string, tool: string) => `${server}/${tool}`
-export const ALL_TOOLS = SERVERS.flatMap((s) => s.tools.map((t) => toolKey(s.id, t.name)))
-export const READ_TOOLS = SERVERS.flatMap((s) => s.tools.filter((t) => !t.isWrite).map((t) => toolKey(s.id, t.name)))
+const keysOf = (servers: McpServer[], isRead = false) => servers.flatMap((s) => s.tools.filter((t) => !isRead || !t.isWrite).map((t) => toolKey(s.id, t.name)))
+/** 회사 기준에 추가한 서버. 전사 정책을 적용할 때 setServers로 바꾼다 */
+export let SERVERS = ALL_SERVERS.slice(0, 3)
+export let ALL_TOOLS = keysOf(SERVERS)
+export let READ_TOOLS = keysOf(SERVERS, true)
+export const setServers = (ids: string[]) => {
+  SERVERS = ALL_SERVERS.filter((s) => ids.includes(s.id))
+  ALL_TOOLS = keysOf(SERVERS)
+  READ_TOOLS = keysOf(SERVERS, true)
+}
 
 /** null이면 상위 정책을 따른다. 가드레일(guards, input, output)은 회사 기준에 더하는 것만 담는다 */
 type Common = { id: string; name: string; team: number | null; isBase?: boolean; isFirst?: boolean; isOn: boolean; edit: Edit }
@@ -111,7 +140,7 @@ export type Exception = { team: number; guard: string; until: string; edit: Edit
 export type State = { exceptions: Exception[]; company: Company; consent?: Consent; budgets: Record<number, Budget>; orgs: OrgDiff[]; llm: Llm[]; mcp: Mcp[]; changes: (Edit & { id: number; what: string; text: string })[] }
 const budget = (synced: number, used: number, more: Partial<Budget> = {}): Budget => ({ synced, now: synced, used, onLimit: 'block', low: '', ...more })
 export const START: State = {
-  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, rails: FIRST, guards: FIRST.slice(0, 6).map((g) => g.id), models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
+  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, rails: FIRST, guards: FIRST.slice(0, 6).map((g) => g.id), models: MODELS.map(({ alias }) => alias), servers: SERVERS.map((s) => s.id), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
   budgets: {
     1: budget(5000, 1240),
     2: budget(900, 388),

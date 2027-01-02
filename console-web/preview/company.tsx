@@ -4,7 +4,7 @@ import { ApplyDialog } from '../src/PolicyDialogs'
 import { type Column, SortTable } from '../src/SortTable'
 import { Dialog } from '../src/GuardDialogs'
 import { answerOf, ConsentForm } from './consent'
-import { type Company, type Gap, gapsOf, PEOPLE, REQUESTS, routed, setGuards, type State, storeKey } from './data'
+import { ALL_SERVERS, type Company, type Gap, gapsOf, PEOPLE, REQUESTS, READ_TOOLS, routed, setGuards, setServers, type State, storeKey, toolKey } from './data'
 import type { Page } from './main'
 import { RequestForm, Rules } from './rules'
 
@@ -35,7 +35,7 @@ const blockedFor = (state: State, before: Company, draft: Company) => {
   const hit = (all: { name: string; isOn: boolean }[], uses: (i: number) => string[] | null, gone: string[]) => all.filter((p, i) => p.isOn && uses(i)?.some((v) => gone.includes(v))).map((p) => p.name)
   const models = hit(state.llm, (i) => state.llm[i].models, off('models'))
   const tools = hit(state.mcp, (i) => state.mcp[i].tools, off('tools'))
-  return [...(models.length ? [`막은 모델을 쓰는 정책: ${models.join(', ')}`] : []), ...(tools.length ? [`막은 도구를 쓰는 정책: ${tools.join(', ')}`] : [])]
+  return [...(models.length ? [`막은 모델을 쓰는 정책: ${models.join(', ')}`] : []), ...(tools.length ? [`막은 MCP 권한을 쓰는 정책: ${tools.join(', ')}`] : [])]
 }
 const differ = (a: string[], b: string[]) => a.length !== b.length || a.some((v) => !b.includes(v))
 /** 검사 항목에서 바뀐 것을 하나씩 */
@@ -49,6 +49,23 @@ const railChanges = (before: Company, draft: Company) => [
     ]
   }),
 ]
+/** MCP 서버마다 바뀐 권한 */
+const serverChanges = (before: Company, draft: Company) =>
+  ALL_SERVERS.flatMap((s) => {
+    const names = (c: Company) => s.tools.filter((t) => c.tools.includes(toolKey(s.id, t.name))).map((t) => t.about)
+    const [was, is] = [before.servers.includes(s.id), draft.servers.includes(s.id)]
+    if (was && !is) return [`${s.name}: 빼기`]
+    if (!was && is) return [`${s.name}: 추가, ${names(draft).join(', ')} 허용`]
+    const [on, off] = [names(draft).filter((n) => !names(before).includes(n)), names(before).filter((n) => !names(draft).includes(n))]
+    return on.length || off.length ? [`${s.name}: ${[on.length && `${on.join(', ')} 허용`, off.length && `${off.join(', ')} 막기`].filter(Boolean).join(', ')}`] : []
+  })
+/** "읽기만"과 "허용된 도구 전체"로 둔 정책은 회사가 허용한 권한이 바뀌면 같이 바뀐다 */
+const followTools = (tools: string[] | null, before: Company, draft: Company, oldReads: string[]) => {
+  if (!tools) return tools
+  const now = tools.filter((k) => before.tools.includes(k))
+  if (!differ(now, before.tools)) return draft.tools
+  return differ(now, before.tools.filter((k) => oldReads.includes(k))) ? tools : draft.tools.filter((k) => READ_TOOLS.includes(k))
+}
 const DAYS = { rewritten: [30, 90, 365], raw: [1, 3, 7] }
 
 export const GAP_COLUMNS: Column<Gap>[] = [
@@ -77,7 +94,7 @@ export function CompanyPage({ state, update, toast }: Page) {
     draft.org !== before.org && '조직 수정',
     railChanges(before, draft).length > 0 && '검사 항목',
     differ(draft.models, before.models) && '허용 모델',
-    differ(draft.tools, before.tools) && '허용 도구',
+    (differ(draft.tools, before.tools) || differ(draft.servers, before.servers)) && 'MCP 서버',
   ].filter((text) => text !== false)
   const locks = (kind: 'budget' | 'org', name: Gap['kind']) => draft[kind] === 'lock' && before[kind] === 'edit' && gaps.some((g) => g.kind === name)
   const restore = (gap: Gap, why: string) => {
@@ -307,6 +324,7 @@ export function CompanyPage({ state, update, toast }: Page) {
           changes={changes}
           warnings={[
             ...railChanges(before, draft),
+            ...serverChanges(before, draft),
             ...blockedFor(state, before, draft),
             ...REQUESTS.filter((r) => routed(before).includes(r.id) && !routed(draft).includes(r.id)).map((r) => `${r.name}: 새 신청부터 바로 관리자 승인, 진행 중인 결재는 그대로 진행`),
             ...(draft.prompt !== 'none' && storeKey(draft) !== storeKey(before) ? ['직원이 다음에 로그인할 때 동의창 표시, 동의한 직원의 질문만 저장'] : []),
@@ -316,9 +334,12 @@ export function CompanyPage({ state, update, toast }: Page) {
           ]}
           onClose={() => setIsApplying(false)}
           onApply={async (why) => {
+            const oldReads = READ_TOOLS
+            setServers(draft.servers)
             const reset = (s: State): State => ({
               ...s,
               company: draft,
+              mcp: s.mcp.map((p) => ({ ...p, tools: followTools(p.tools, before, draft, oldReads) })),
               budgets: draft.budget === 'lock' ? Object.fromEntries(Object.entries(s.budgets).map(([id, b]) => [id, { ...b, now: b.synced, edit: undefined }])) : s.budgets,
               orgs: draft.org === 'lock' ? [] : s.orgs,
             })

@@ -21,7 +21,7 @@ const MENUS = [
 ]
 const TABS: Record<string, string> = { company: '전사 정책', llm: 'LLM 정책', mcp: 'MCP 정책' }
 const ICONS = [House, User, Wallet, Building2, Cpu, Route, FileClock, ShieldCheck, Scale, ChartColumn]
-const toolText = (tools: string[]) => (tools.length === ALL_TOOLS.length ? '전체' : tools.length === READ_TOOLS.length && tools.every((k) => READ_TOOLS.includes(k)) ? '읽기만' : `${tools.length}개`)
+const toolText = (all: string[], tools = all.filter((k) => ALL_TOOLS.includes(k))) => (tools.length === ALL_TOOLS.length ? '전체' : tools.length === READ_TOOLS.length && tools.every((k) => READ_TOOLS.includes(k)) ? '읽기만' : `${tools.length}개`)
 
 const llmText = (p: Llm) => [p.guards?.length && `검사 항목 ${guardNames(p.guards)} 더함`, p.route && `라우팅 ${routeText(p.route)}`, p.models && (p.models.length === MODELS.length ? '허용된 모델 전체' : `모델 ${p.models.join(', ')}`)].filter(Boolean).join(', ') || '없음'
 const mcpText = (p: Mcp) => [p.tools && `도구 ${toolText(p.tools)}`, p.input?.length && `입력 검사 ${guardNames(p.input)} 더함`, p.output?.length && `결과 검사 ${guardNames(p.output)} 더함`].filter(Boolean).join(', ') || '없음'

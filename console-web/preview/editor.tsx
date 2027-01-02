@@ -1,7 +1,7 @@
 import { ArrowRight, Bot, ChevronLeft, Database, FileText, History, Lock, type LucideIcon, Route as RouteIcon, Search, Server, ShieldCheck, Wrench } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ApplyDialog, TargetButton } from '../src/PolicyDialogs'
-import { ACT, ALL_TOOLS, type Checked, check, decides, type Edit, type Exception, exceptionsOf, GUARDS, guardNames, LEVELS, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, type Route, routeText, SERVERS, TEAMS, toolKey, usd } from './data'
+import { ACT, ALL_SERVERS, ALL_TOOLS, type Checked, check, decides, type Edit, type Exception, exceptionsOf, GUARDS, guardNames, LEVELS, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, type Route, routeText, SERVERS, TEAMS, toolKey, usd } from './data'
 import type { Page } from './main'
 
 type Diff = [name: string, mine: string, theirs: string]
@@ -458,9 +458,9 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
 
 export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp }) {
   const [draft, setDraft] = useState(policy)
-  const [pick, setPick] = useState('notion/search')
-  const findTool = (k: string) => SERVERS.flatMap((s) => s.tools.filter((t) => toolKey(s.id, t.name) === k))[0]
-  const [text, setText] = useState(findTool('notion/search').input)
+  const [pick, setPick] = useState(ALL_TOOLS[0] ?? 'notion/search')
+  const findTool = (k: string) => ALL_SERVERS.flatMap((s) => s.tools.filter((t) => toolKey(s.id, t.name) === k))[0]
+  const [text, setText] = useState(findTool(pick).input)
   const [tried, setTried] = useState<string | null>(null)
   const change = (more: Partial<Mcp>) => setDraft({ ...draft, ...more })
   const base = state.mcp.find((p) => p.isBase)!
@@ -511,7 +511,7 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
       name: '도구',
       Icon: Wrench,
       about: toolsText,
-      diffs: policy.isBase || !draft.tools ? [] : SERVERS.flatMap((s) => s.tools.filter((t) => tools.includes(toolKey(s.id, t.name)) !== baseTools.includes(toolKey(s.id, t.name))).map((t): Diff => [t.about, tools.includes(toolKey(s.id, t.name)) ? '허용' : '막기', baseTools.includes(toolKey(s.id, t.name)) ? '허용' : '막기'])),
+      diffs: policy.isBase || !draft.tools ? [] : SERVERS.flatMap((s) => s.tools.filter((t) => tools.includes(toolKey(s.id, t.name)) !== baseTools.includes(toolKey(s.id, t.name))).map((t): Diff => [`${s.name} ${t.about}`, tools.includes(toolKey(s.id, t.name)) ? '허용' : '막기', baseTools.includes(toolKey(s.id, t.name)) ? '허용' : '막기'])),
       edit: toolEdit,
       result: isTried ? (!hasServer ? SKIPPED : hasTool ? { text: '허용', tone: 'good' } : { text: '막음', tone: 'bad' }) : undefined,
       show: (
@@ -519,16 +519,19 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
           <Row name="쓸 수 있는 도구">
             <Select label="쓸 수 있는 도구" value={mode} options={[...follow(policy.isBase, up.tools.name), ['all', '허용된 도구 전체'], ['read', '읽기만'], ['chosen', '직접 선택']]} onPick={(v) => change({ tools: v === 'follow' ? null : v === 'all' ? allowed : v === 'read' ? readable : tools })} />
           </Row>
-          {SERVERS.flatMap((s) =>
-            s.tools.map((t) => {
+          {SERVERS.flatMap((s) => [
+            <li key={s.id} className="co-server">
+              <h4>{s.name}</h4>
+            </li>,
+            ...s.tools.map((t) => {
               const k = toolKey(s.id, t.name)
               return (
-                <Row key={k} name={<>{s.name} {t.about} {t.isWrite && <span className="co-kind">쓰기</span>}</>} note={t.name}>
+                <Row key={k} name={<>{t.about} {t.isWrite && <span className="co-kind">쓰기</span>}</>} note={t.name}>
                   {!allowed.includes(k) ? <Fixed>회사에서 막음</Fixed> : <Select label={`${s.name} ${t.about} 허용`} value={tools.includes(k) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ tools: toggle(tools, k, v === 'on') })} />}
                 </Row>
               )
             }),
-          )}
+          ])}
         </ul>
       ),
     },
