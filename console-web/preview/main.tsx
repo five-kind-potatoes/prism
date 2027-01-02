@@ -11,7 +11,7 @@ import { type Column, SortTable } from '../src/SortTable'
 import { type PickedTeam, TeamButton } from '../src/TeamPicker'
 import { CompanyPage, GAP_COLUMNS } from './company'
 import { ConsentPage, Employee } from './consent'
-import { addedText, ALL_TOOLS, decides, type Edit, exceptionsOf, gapsOf, guardNames, LEAVES, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, routeText, START, type State, TEAMS, usd } from './data'
+import { addedText, ALL_TOOLS, decides, type Edit, exceptionsOf, gapsOf, guardNames, LEAVES, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, REQUESTS, routeText, START, type State, TEAMS, usd } from './data'
 import { LlmEditor, McpEditor } from './editor'
 
 export type Page = { state: State; update: (change: (s: State) => State, log: { what: string; text: string; why: string }) => void; toast: (message: string) => void }
@@ -144,7 +144,7 @@ function Home({ state }: Page) {
     return { id, team: name, llm: l.map((p) => p.name).join(' → '), guard: [addedText(c, decides(l, 'guards').guards!), ...exceptionsOf(state, id).map((e) => `${guardNames([e.guard])} 예외`)].join(', '), route: routeText(decides(l, 'route').route!), money: state.budgets[id].now, mcp: m.map((p) => p.name).join(' → '), tools: toolText(decides(m, 'tools').tools!.filter((k) => c.tools.includes(k))) }
   })
   const facts = [
-    ['전자결재', c.approval === 'on' ? '사용' : '사용 안 함'],
+    ['전자결재', c.approval === 'off' ? '사용 안 함' : c.routed.length === REQUESTS.length ? '사용' : `${REQUESTS.filter((r) => c.routed.includes(r.id)).map((r) => r.name).join(', ')}만 사용`],
     ['프롬프트 저장', { none: '저장 안 함', rewritten: '바꿔 쓴 문장만', raw: '원문' }[c.prompt]],
     ['예산 수정', c.budget === 'lock' ? '연동 값 고정' : '관리자 허용'],
     ['조직 수정', c.org === 'lock' ? '연동 값 고정' : '관리자 허용'],

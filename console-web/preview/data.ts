@@ -10,7 +10,14 @@ export const nameOf = (id: number | null) => TEAMS.find((t) => t.id === id)?.nam
 export type Edit = { by: string; at: string; why: string }
 export type Budget = { synced: number; now: number; used: number; onLimit: 'block' | 'downgrade' | 'notify'; low: string; edit?: Edit }
 export type OrgDiff = { id: number; what: string; synced: string; now: string; edit: Edit }
-export type Company = { approval: 'on' | 'off'; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean
+/** 관리자가 승인하는 신청. 결재경로를 거칠지는 전사 정책에서 신청마다 고른다 */
+export const REQUESTS = [
+  { id: 'budget', name: '예산' },
+  { id: 'exception', name: '보안 예외' },
+]
+/** 결재경로를 거치는 신청. 전자결재를 안 쓰면 하나도 없다 */
+export const routed = (c: Company) => (c.approval === 'on' ? c.routed : [])
+export type Company = { approval: 'on' | 'off'; routed: string[]; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean
   /** 회사 기준. 가드레일은 모든 팀이 항상 검사하고, 모델과 도구는 여기서 허용한 것만 팀이 고른다 */
   guards: string[]; models: string[]; tools: string[] }
 /** 직원 한 명의 답. of는 동의할 때의 저장 방식 */
@@ -105,7 +112,7 @@ export type Exception = { team: number; guard: string; until: string; edit: Edit
 export type State = { exceptions: Exception[]; company: Company; consent?: Consent; budgets: Record<number, Budget>; orgs: OrgDiff[]; llm: Llm[]; mcp: Mcp[]; changes: (Edit & { id: number; what: string; text: string })[] }
 const budget = (synced: number, used: number, more: Partial<Budget> = {}): Budget => ({ synced, now: synced, used, onLimit: 'block', low: '', ...more })
 export const START: State = {
-  company: { approval: 'on', budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, guards: ['person', 'key', 'secret'], models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
+  company: { approval: 'on', routed: ['budget', 'exception'], budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, guards: ['person', 'key', 'secret'], models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
   budgets: {
     1: budget(5000, 1240),
     2: budget(900, 388),

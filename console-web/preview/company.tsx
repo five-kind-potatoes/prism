@@ -4,7 +4,7 @@ import { ApplyDialog } from '../src/PolicyDialogs'
 import { type Column, SortTable } from '../src/SortTable'
 import { Dialog } from '../src/GuardDialogs'
 import { answerOf, ConsentForm } from './consent'
-import { type Company, type Gap, gapsOf, guardNames, GUARDS, MODELS, PEOPLE, SERVERS, toolKey, type State, storeKey } from './data'
+import { type Company, type Gap, gapsOf, guardNames, GUARDS, MODELS, PEOPLE, REQUESTS, routed, SERVERS, toolKey, type State, storeKey } from './data'
 import type { Page } from './main'
 
 type Option = { value: string; name: string; about: string }
@@ -84,7 +84,7 @@ export function CompanyPage({ state, update, toast }: Page) {
   const before = state.company
   const gaps = gapsOf(state)
   const changes = [
-    draft.approval !== before.approval && '전자결재',
+    differ(routed(draft), routed(before)) && '전자결재',
     (draft.prompt !== before.prompt || (draft.prompt === 'rewritten' && draft.rewrittenDays !== before.rewrittenDays) || (draft.prompt === 'raw' && draft.rawDays !== before.rawDays) || (draft.prompt !== 'none' && draft.training !== before.training)) && '프롬프트 저장',
     draft.budget !== before.budget && '예산 수정',
     draft.org !== before.org && '조직 수정',
@@ -127,10 +127,7 @@ export function CompanyPage({ state, update, toast }: Page) {
     <div className="pol">
       <section className="card pol-head" aria-label="전사 정책">
         <div className="pol-fields">
-          <div className="co-title">
-            <span className="muted">적용 대상</span>
-            <b>회사 전체</b>
-          </div>
+          <h2>전사 정책</h2>
           <div className="pol-apply">
             <span className="muted">{changes.length ? `적용하지 않은 변경 ${changes.length}개` : '모두 적용됨'}</span>
             <button disabled={!changes.length} onClick={() => setDraft(before)}>
@@ -158,21 +155,34 @@ export function CompanyPage({ state, update, toast }: Page) {
             value={draft.approval}
             onPick={(approval) => change({ approval: approval as Company['approval'] })}
             options={[
-              { value: 'on', name: '사용', about: '결재경로를 거친 뒤 관리자 승인' },
+              { value: 'on', name: '사용', about: '결재경로를 거칠 신청 선택' },
               { value: 'off', name: '사용 안 함', about: '결재경로 없이 바로 관리자 승인' },
             ]}
           />
-          <Flow steps={draft.approval === 'on' ? ['신청', '결재경로', '관리자 승인', '적용'] : ['신청', '관리자 승인', '적용']} />
-          <dl className="co-facts">
-            <div>
-              <dt>대상 신청</dt>
-              <dd>예산, 보안 예외</dd>
-            </div>
-            <div>
-              <dt>진행 중인 결재 3건</dt>
-              <dd>원래 결재경로대로 진행</dd>
-            </div>
-          </dl>
+          {REQUESTS.map((r) => {
+            const isRouted = routed(draft).includes(r.id)
+            return (
+              <div key={r.id} className="co-request">
+                <div className="row">
+                  <h3>{r.name} 신청</h3>
+                  <select
+                    aria-label={`${r.name} 신청 승인 방식`}
+                    disabled={draft.approval === 'off'}
+                    value={isRouted ? 'on' : 'off'}
+                    onChange={(event) => {
+                      const ids = event.target.value === 'on' ? [...draft.routed, r.id] : draft.routed.filter((id) => id !== r.id)
+                      // 결재경로를 거치는 신청이 없으면 전자결재를 안 쓰는 것과 같다
+                      change(ids.length ? { routed: ids } : { approval: 'off' })
+                    }}
+                  >
+                    <option value="on">결재경로 거침</option>
+                    <option value="off">바로 관리자 승인</option>
+                  </select>
+                </div>
+                <Flow steps={isRouted ? ['신청', '결재경로', '관리자 승인', '적용'] : ['신청', '관리자 승인', '적용']} />
+              </div>
+            )
+          })}
         </section>
         <section className="card" aria-label="프롬프트 저장">
           <h2>프롬프트 저장</h2>
@@ -299,7 +309,7 @@ export function CompanyPage({ state, update, toast }: Page) {
             ...before.guards.filter((id) => !draft.guards.includes(id)).map((id) => `${guardNames([id])}: 직접 더한 팀만 검사`),
             ...draft.guards.filter((id) => !before.guards.includes(id)).map((id) => `${guardNames([id])}: 모든 팀에서 검사`),
             ...blockedFor(state, before, draft),
-            ...(draft.approval === 'off' && before.approval === 'on' ? ['진행 중인 결재 3건은 원래 결재경로대로 진행'] : []),
+            ...REQUESTS.filter((r) => routed(before).includes(r.id) && !routed(draft).includes(r.id)).map((r) => `${r.name}: 새 신청부터 바로 관리자 승인, 진행 중인 결재는 그대로 진행`),
             ...(draft.prompt !== 'none' && storeKey(draft) !== storeKey(before) ? ['직원이 다음에 로그인할 때 동의창 표시, 동의한 직원의 질문만 저장'] : []),
             ...(draft.prompt === 'none' && before.prompt !== 'none' ? ['저장된 질문 모두 삭제'] : []),
             ...(locks('budget', '예산') ? ['관리자가 고친 예산이 연동 값으로 돌아감'] : []),
