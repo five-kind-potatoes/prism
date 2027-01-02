@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from router.learned import LearnedRouter
+from router.llm_judge import LLMJudge
 from router.router import DifficultyRouter, RouteFeatures
 
 
@@ -41,6 +42,9 @@ class RouteResponse(BaseModel):
 
 api = APIRouter()
 
+# DifficultyRouter가 모델의 판단과 상관없이 고성능으로 보내는 이유
+RULE_REASONS = {"tool_use", "complex_input"}
+
 
 @api.get("/health")
 def health(request: Request) -> dict[str, object]:
@@ -62,17 +66,6 @@ def route(body: RouteRequest, request: Request) -> RouteResponse:
     if r is None:
         raise HTTPException(status_code=503, detail="라우터 모델이 아직 준비되지 않았습니다")
     started = time.perf_counter()
-    learned_result: dict[str, object] = {}
-    model: LearnedRouter | None = request.app.state.learned
-    if model is not None and body.query.strip():
-        score = model.score(body.query)
-        learned_result = {
-            "learned_alias": r.fast_alias if score >= model.threshold else r.smart_alias,
-            "learned_score": round(score, 4),
-            "learned_version": model.version,
-            "learned_threshold": model.threshold,
-            "learned_factors": model.factors(body.query),
-        }
     decision = r.route(
         body.query,
         RouteFeatures(
@@ -85,6 +78,22 @@ def route(body: RouteRequest, request: Request) -> RouteResponse:
             has_tools=body.features.has_tools,
         ),
     )
+    learned_result: dict[str, object] = {}
+    model: LearnedRouter | None = request.app.state.learned
+    if model is not None and body.query.strip():
+        judge: LLMJudge | None = request.app.state.judge
+        p_yes = None
+        # 고정 규칙에 걸린 요청은 어차피 고성능으로 가므로 묻지 않는다
+        if judge is not None and model.llm is not None and decision.reason not in RULE_REASONS:
+            p_yes = judge.ask(body.query)
+        score = model.score(body.query, p_yes)
+        learned_result = {
+            "learned_alias": r.fast_alias if score >= model.threshold else r.smart_alias,
+            "learned_score": round(score, 4),
+            "learned_version": model.version if p_yes is None else model.llm.version,
+            "learned_threshold": model.threshold,
+            "learned_factors": model.factors(body.query, p_yes),
+        }
     return RouteResponse(
         alias=decision.alias,
         difficulty=decision.difficulty,
