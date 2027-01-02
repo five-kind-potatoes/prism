@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react'
-import { consoleApi, type SavedPolicy, type Team } from './consoleApi'
+import { consoleApi, type PolicyKind, type SavedPolicy, type Team } from './consoleApi'
 import { Dialog } from './GuardDialogs'
 import { useSend } from './KeyPage'
 import { pageLink } from './menu'
@@ -20,7 +20,7 @@ export const Failure = ({ error }: { error: string }) =>
   )
 
 /** 이름과 대상만 정해 꺼진 채로 만들고, 나머지는 설정 화면에서 정한다 */
-export function AddDialog({ teams, onClose }: { teams: Team[]; onClose: () => void }) {
+export function AddDialog({ kind, teams, onClose }: { kind: PolicyKind; teams: Team[]; onClose: () => void }) {
   const [name, setName] = useState('')
   const [target, setTarget] = useState<number | null>(null)
   const { isSending, error, setError, send } = useSend()
@@ -28,12 +28,12 @@ export function AddDialog({ teams, onClose }: { teams: Team[]; onClose: () => vo
     event.preventDefault()
     if (!name.trim()) return setError('이름 입력 필요')
     void send(async () => {
-      const { id } = await consoleApi.createPolicy({ name: name.trim(), team_id: target, is_first: false, guard_mode: 'follow', guardrail_ids: [], alias_mode: 'follow', aliases: [] })
+      const { id } = await consoleApi.createPolicy({ kind, name: name.trim(), team_id: target })
       location.assign(pageLink(POLICY_PAGE, id))
     })
   }
   return (
-    <Dialog title="정책 추가" onClose={onClose}>
+    <Dialog title={kind === 'mcp' ? 'MCP 정책 추가' : '정책 추가'} onClose={onClose}>
       <form className="rail-form" onSubmit={add} onChange={() => setError('')}>
         <label>
           정책 이름

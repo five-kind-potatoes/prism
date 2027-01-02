@@ -20,18 +20,20 @@ const mcpNamespaceSep = "__"
 type mcpGateway struct {
 	client      *mcpHTTPClient
 	listServers listMCPServersFunc
-	loadRules   loadRules
+	loadRules   loadRules     // 도구에 보낼 값을 검사할 항목
+	loadResults loadRules     // 도구의 결과를 검사할 항목
 	ask         findPeople    // 이름과 주소를 찾는 모델. 채팅과 같은 inference-api다
 	score       scoreQuestion // 기밀 점수를 매기는 모델
 	saveLog     saveMCPLogFunc
 	saving      sync.WaitGroup // 기밀 점수를 기다리느라 아직 저장하지 못한 기록
 }
 
-func newMCPGateway(list listMCPServersFunc, rules loadRules, ask findPeople, score scoreQuestion, save saveMCPLogFunc) *mcpGateway {
+func newMCPGateway(list listMCPServersFunc, rules, results loadRules, ask findPeople, score scoreQuestion, save saveMCPLogFunc) *mcpGateway {
 	return &mcpGateway{
 		client:      newMCPHTTPClient(),
 		listServers: list,
 		loadRules:   rules,
+		loadResults: results,
 		ask:         ask,
 		score:       score,
 		saveLog:     save,
@@ -283,7 +285,13 @@ func (m *mcpGateway) handleCallTool(w http.ResponseWriter, r *http.Request, id j
 
 	// 2. 가드레일 규칙 로드 (읽지 못하면 안전을 위해 실행하지 않는다)
 	ruleCtx, cancelRule := context.WithTimeout(r.Context(), 3*time.Second)
-	rules, err := m.loadRules(ruleCtx, askerOf(c, userID))
+	who := askerOf(c, userID)
+	rules, err := m.loadRules(ruleCtx, who)
+	var resultRules guards
+	if err == nil {
+		// 도구를 부른 뒤에 못 읽으면 이미 실행된 결과를 버리게 되므로 미리 읽는다
+		resultRules, err = m.loadResults(ruleCtx, who)
+	}
 	cancelRule()
 	if err != nil {
 		entry.Status, entry.ErrorCode = "blocked_guardrail", "privacy_check_unavailable"
@@ -340,8 +348,8 @@ func (m *mcpGateway) handleCallTool(w http.ResponseWriter, r *http.Request, id j
 	if len(callRes.StructuredContent) > 0 {
 		outFields["input"] = callRes.StructuredContent
 	}
-	scoreText(rules, resultText(callRes))
-	outMask, outErr := m.checkFields(r.Context(), outFields, rules)
+	scoreText(resultRules, resultText(callRes))
+	outMask, outErr := m.checkFields(r.Context(), outFields, resultRules)
 	mergeCounts(&entry.PersonalInfo, outMask.Counts)
 	mergeCounts(&entry.LoggedInfo, outMask.Logged)
 	if outErr != nil {

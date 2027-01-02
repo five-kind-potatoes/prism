@@ -191,7 +191,7 @@ export function RequestForm({ picked, onClose, onSave }: { picked: RequestKey[];
 export const toolsOf = (server: CompanyServer, allowed: string[] | null) => (allowed === null ? server.tools : server.tools.filter((t) => allowed.includes(t.name)))
 
 /** MCP 서버 하나를 고르고 그 서버에서 허용할 권한을 정한다. 이미 추가한 서버를 열면 권한만 고친다 */
-function ServerForm({ servers, server, allowed, onClose, onSave }: { servers: CompanyServer[]; server?: CompanyServer; allowed: string[] | null; onClose: () => void; onSave: (server: CompanyServer, tools: string[] | null) => void }) {
+export function ServerForm({ servers, server, allowed, onClose, onSave }: { servers: CompanyServer[]; server?: CompanyServer; allowed: string[] | null; onClose: () => void; onSave: (server: CompanyServer, tools: string[] | null) => void }) {
   const [now, setNow] = useState(server ?? servers[0])
   const [tools, setTools] = useState(server ? toolsOf(server, allowed).map((t) => t.name) : [])
   const [error, setError] = useState('')

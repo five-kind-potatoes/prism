@@ -1348,6 +1348,18 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .co-pick:not(.co-servers) label { gap: 6px; padding: 12px 8px; font-size: 14px; }
 }
 
+.co-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+@media (min-width: 1101px) { .co-steps-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.pol-panel li:has(.co-tools) > span { flex: 1; min-width: 0; }
+.pol-panel li:has(.co-tools) > b { flex: none; }
+.pol-panel .co-try { gap: 10px; }
+.pol-panel .co-try label { display: grid; gap: 4px; }
+.pol-panel .co-try textarea { height: 62px; }
+.pol-trial section + section { margin-top: 20px; }
+.pol-trial .co-found { display: flex; align-items: center; justify-content: space-between; }
+.pol-trial .co-found :is(h3, .pol-result) { margin: 0; font-size: var(--size-m); }
+.pol-trial blockquote { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* 목록의 칸 나누기. 칸마다 내용의 폭에 같은 여백을 더해서, 어떤 칸도 붙어 보이지 않게 한다. 모든 줄이 같은 칸을 쓴다 */
 @media (min-width: 1001px) {
   .request-table, .policy-table, .guard-table, .alias-table, .key-table { display: grid; column-gap: 16px; }

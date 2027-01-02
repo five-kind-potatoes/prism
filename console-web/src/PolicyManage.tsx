@@ -1,25 +1,29 @@
 import { Menu, Plus, Search } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from 'react'
-import { type Alias, type AppliedPolicy, type CompanyPolicy, consoleApi, type SavedGuardrail, type SavedPolicy, type Team, type TeamUsage } from './consoleApi'
+import { type Alias, type AppliedPolicy, type CompanyPolicy, consoleApi, type McpPermission, type PolicyKind, type SavedGuardrail, type SavedPolicy, type Team, type TeamUsage } from './consoleApi'
 import { type Item, itemOf } from './guardExample'
 import { useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
+import { McpPolicyEditor, NoServer } from './McpPolicyEditor'
 import { pageLink } from './menu'
 import { AddDialog, SwitchDialog } from './PolicyDialogs'
 import { CompanyPage } from './CompanyPage'
 import { PolicyEditor } from './PolicyEditor'
-import { budgetText, EVERYONE, guardText, modelText, POLICY_PAGE, settingsOf, shown, targetOf } from './policyText'
+import { budgetText, EVERYONE, POLICY_PAGE, settingsOf, shown, targetOf } from './policyText'
 import { Choice } from './RecordFilters'
 import { useToast } from './SecurityDialog'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export { POLICY_PAGE }
 
-export type PolicyData = { policies: SavedPolicy[]; applied: AppliedPolicy[]; teams: Team[]; aliases: Alias[]; guards: SavedGuardrail[]; items: Item[]; usage: TeamUsage[]; company: CompanyPolicy }
+export type PolicyData = { policies: SavedPolicy[]; applied: AppliedPolicy[]; /** MCP 정책. policies와 applied에는 LLM 정책만 있다 */ mcp: SavedPolicy[]; mcpApplied: AppliedPolicy[]; permissions: McpPermission[]; teams: Team[]; aliases: Alias[]; guards: SavedGuardrail[]; items: Item[]; usage: TeamUsage[]; company: CompanyPolicy }
 const load = async (): Promise<PolicyData> => {
-  const [policies, applied, teams, aliases, guards, items, usage, company] = await Promise.all([
+  const [policies, applied, mcp, mcpApplied, permissions, teams, aliases, guards, items, usage, company] = await Promise.all([
     consoleApi.policies(),
     consoleApi.appliedPolicies(),
+    consoleApi.policies('mcp'),
+    consoleApi.appliedPolicies('mcp'),
+    ifCan('model.view', consoleApi.mcpPermissions, []),
     consoleApi.teams(),
     consoleApi.aliases(),
     // 가드레일을 고칠 권한이 없으면 이름만 받는다
@@ -28,7 +32,7 @@ const load = async (): Promise<PolicyData> => {
     ifCan('budget.view', consoleApi.usage, []),
     consoleApi.companyPolicy(),
   ])
-  return { policies, applied, teams, aliases, guards, items: items.map(itemOf), usage, company }
+  return { policies, applied, mcp, mcpApplied, permissions, teams, aliases, guards, items: items.map(itemOf), usage, company }
 }
 
 /** 정책 목록. 줄을 누르면 그 정책의 설정이 열린다 */
@@ -36,8 +40,7 @@ export function PolicyManage({ id }: { id?: number }) {
   const loaded = useLoad(load, id ?? 0)
   const [toast, setToast] = useToast()
   const { data } = loaded
-  const [tab, setTab] = useState(id === undefined ? shown.tab : 'llm')
-  if (id !== undefined) shown.tab = 'llm'
+  const [tab, setTab] = useState(shown.tab)
   const pick = (next: typeof shown.tab) => {
     shown.tab = next
     setTab(next)
@@ -46,7 +49,10 @@ export function PolicyManage({ id }: { id?: number }) {
     loaded.retry()
     setToast(message)
   }
-  const policy = data?.policies.find((p) => p.id === id)
+  const policy = data && [...data.policies, ...data.mcp].find((p) => p.id === id)
+  // 목록으로 돌아가면 이 정책이 있는 탭을 연다
+  if (policy && (tab !== policy.kind || shown.tab !== policy.kind)) pick(policy.kind)
+  const Editor = policy?.kind === 'mcp' ? McpPolicyEditor : PolicyEditor
   return (
     <>
       {(!data || loaded.error) && <Waiting {...loaded} />}
@@ -59,17 +65,23 @@ export function PolicyManage({ id }: { id?: number }) {
             <button aria-pressed={tab === 'llm'} onClick={() => pick('llm')}>
               LLM 정책
             </button>
+            <button aria-pressed={tab === 'mcp'} onClick={() => pick('mcp')}>
+              MCP 정책
+            </button>
           </div>
           {/* 다른 탭을 보는 동안에도 적용하지 않은 변경이 남게 숨기기만 한다 */}
           <div hidden={tab !== 'company'}>
             <CompanyPage key={loaded.data!.company.version} company={data.company} policies={data.policies} onDone={done} />
           </div>
           <div hidden={tab !== 'llm'}>
-            <List data={data} onDone={done} />
+            <List kind="llm" data={data} onDone={done} />
+          </div>
+          <div hidden={tab !== 'mcp'}>
+            <List kind="mcp" data={data} onDone={done} />
           </div>
         </>
       )}
-      {data && id !== undefined && (policy ? <PolicyEditor key={`${id}-${policy.version}`} policy={policy} data={data} onDone={done} /> : <p className="notice">삭제된 정책</p>)}
+      {data && id !== undefined && (policy ? <Editor key={`${id}-${policy.version}`} policy={policy} data={data} onDone={done} /> : <p className="notice">삭제된 정책</p>)}
       {toast}
     </>
   )
@@ -140,8 +152,9 @@ function Grip({ label, drag, index, onMove, onDrop }: { label: string; /** 함�
   )
 }
 
-function List({ data, onDone }: { data: PolicyData; onDone: (message: string) => void }) {
-  const { policies, teams } = data
+function List({ kind, data, onDone }: { kind: PolicyKind; data: PolicyData; onDone: (message: string) => void }) {
+  const { teams, company } = data
+  const policies = kind === 'mcp' ? data.mcp : data.policies
   const [team, setTeam] = useState<PickedTeam | null>(null)
   const [state, setState] = useState('')
   const [sort, setSort] = useState<string>(SORTS[0])
@@ -154,7 +167,7 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
   const canEdit = can('policy.edit')
   const word = query.trim().toLowerCase()
   const isAll = !team && !state && !word
-  const isShown = (p: SavedPolicy) => (!team || (p.team !== null && team.names.includes(p.team))) && (!state || p.is_on === (state === STATES[0])) && [p.name, targetOf(p), ...settingsOf(p)].some((text) => text.toLowerCase().includes(word))
+  const isShown = (p: SavedPolicy) => (!team || (p.team !== null && team.names.includes(p.team))) && (!state || p.is_on === (state === STATES[0])) && [p.name, targetOf(p), ...settingsOf(p, company.servers)].some((text) => text.toLowerCase().includes(word))
   const groups = sortGroups(dragged ?? groupsOf(policies.filter(isShown)), sort)
   // 일부만 보일 때 끌면 안 보이는 정책의 순서를 알 수 없다
   const canDrag = canEdit && isAll && sort === SORTS[0]
@@ -182,7 +195,7 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
       },
     )
   }
-  const about = (p: SavedPolicy) => [...settingsOf(p), ...(p.team_id !== null && can('budget.view') ? [`월 예산 ${budgetText(p, teams)}`] : [])].join(', ') || '없음'
+  const about = (p: SavedPolicy) => [...settingsOf(p, company.servers), ...(kind === 'llm' && p.team_id !== null && can('budget.view') ? [`월 예산 ${budgetText(p, teams)}`] : [])].join(', ') || '없음'
   return (
     <div className="pol">
       <div className="action-filters" role="search">
@@ -195,7 +208,7 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
         </select>
         <div className="action-search">
           <Search size={16} aria-hidden />
-          <input type="search" aria-label="정책 검색" placeholder="정책, 대상, 가드레일, 모델" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" aria-label="정책 검색" placeholder={kind === 'mcp' ? '정책, 대상, 도구, 검사' : '정책, 대상, 가드레일, 모델'} value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         {canEdit && (
           <button className="primary" onClick={() => setIsAdding(true)}>
@@ -203,6 +216,11 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
           </button>
         )}
       </div>
+      {kind === 'mcp' && !company.servers.length && (
+        <section className="card">
+          <NoServer />
+        </section>
+      )}
       {groups.length === 0 && <p className="card muted home-empty">조회 결과 없음</p>}
       {groups.map((group, g) => {
         const name = group.team ?? EVERYONE
@@ -223,7 +241,7 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
                     </span>
                     <span>
                       <span className="muted">{p.is_base ? '주요 설정' : '따로 정한 설정'}</span>
-                      <span className="pol-about">{p.is_base ? `${guardText(p)}, 모델 ${modelText(p)}` : about(p)}</span>
+                      <span className="pol-about">{about(p)}</span>
                     </span>
                   </a>
                   {canEdit && !p.is_base ? (
@@ -239,7 +257,7 @@ function List({ data, onDone }: { data: PolicyData; onDone: (message: string) =>
           </section>
         )
       })}
-      {isAdding && <AddDialog teams={teams} onClose={() => setIsAdding(false)} />}
+      {isAdding && <AddDialog kind={kind} teams={teams} onClose={() => setIsAdding(false)} />}
       {switching && (
         <SwitchDialog
           policy={switching}

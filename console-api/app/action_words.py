@@ -235,6 +235,8 @@ TEXTS = {
 COUNTS = {
     "guardrail_ids": ("가드레일", "개"),
     "aliases": ("사용 모델", "개"),
+    "tools": ("도구를 고른 서버", "개"),
+    "result_guardrail_ids": ("결과 검사 가드레일", "개"),
     "rows": ("명단", "줄"),
     "gone": ("명단에 없음", "건"),
     "accounts": ("계정", "명"),

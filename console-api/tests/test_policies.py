@@ -291,3 +291,85 @@ def test_budget_is_shared_with_budget_page(new, new_team):
     wrong = save(saved.json(), name=only("새"), budget={"on_limit": "downgrade"})
     assert wrong.status_code == 422
     assert one(policy["id"])["name"] == policy["name"]
+
+
+def mcp(policy, **change):
+    fields = ("kind", "name", "team_id", "is_first", "guard_mode", "tool_mode")
+    body = {name: policy[name] for name in fields} | {
+        "tools": policy["tools"],
+        "guardrail_ids": [rail["id"] for rail in policy["guardrails"]],
+        "result_mode": policy["result_mode"],
+        "result_guardrail_ids": [r["id"] for r in policy["result_guardrails"]],
+        "version": policy["version"],
+        "reason": "시험",
+    }
+    return client.put(f"/policies/{policy['id']}", json=body | change)
+
+
+@pytest.fixture
+def server():
+    with connect() as conn:
+        row = conn.execute(
+            "INSERT INTO mcp_servers (name, display_name, url)"
+            " VALUES (%s, '시험 서버', 'http://x') RETURNING id",
+            (f"t-{uuid.uuid4().hex[:8]}",),
+        ).fetchone()
+    yield row[0]
+    with connect() as conn:
+        conn.execute("DELETE FROM mcp_servers WHERE id = %s", row)
+
+
+def test_mcp_policy_is_apart_from_llm(new, new_team, rail, server):
+    team = new_team()
+    llm = new(True, team_id=team)
+    policy = new(True, kind="mcp", team_id=team, name=llm["name"])
+    assert one(llm["id"])["is_on"]  # 같은 팀, 같은 이름이어도 서로 끄지 않는다
+
+    saved = mcp(
+        policy,
+        tool_mode="chosen",
+        tools={server: ["b", "a", "a"]},
+        result_mode="chosen",
+        result_guardrail_ids=[rail],
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["tools"] == {str(server): ["a", "b"]}
+    assert body["guardrails"] == []
+    assert [r["id"] for r in body["result_guardrails"]] == [rail]
+    change = client.get("/policies/changes").json()[0]
+    assert change["policy"] == f"MCP {policy['name']}"
+    assert change["summary"].endswith("도구(2개 허용)")
+
+    kinds = {p["kind"] for p in client.get("/policies").json()}
+    assert kinds == {"llm"}
+    all_mcp = client.get("/policies", params={"kind": "mcp"}).json()
+    first = next(p for p in all_mcp if p["is_base"])
+    assert policy["id"] in [p["id"] for p in all_mcp]
+    rows = client.get("/policies/applied", params={"kind": "mcp"}).json()
+    row = next(r for r in rows if r["team_id"] == team)
+    assert row["policy_ids"] == [policy["id"], first["id"]]
+    assert row["tool_policy_id"] == row["result_policy_id"] == policy["id"]
+    assert row["guard_policy_id"] == first["id"]
+    deleted = client.delete(f"/guardrails/{rail}", params={"reason": "시험"})
+    assert deleted.status_code == 409
+
+    # 하나도 고르지 않으면 그 팀은 도구를 쓰지 못한다
+    assert mcp(body, tool_mode="chosen", tools={server: []}).json()["tools"] == {}
+    assert mcp(first, tool_mode="follow").status_code == 400
+    assert mcp(body, tools={2**40: ["a"]}, tool_mode="chosen").status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"tool_mode": "all"},
+        {"result_mode": "all"},
+        {"kind": "mcp", "alias_mode": "all"},
+        {"kind": "mcp", "tools": {"1": ["a"]}},
+        {"kind": "mcp", "result_mode": "chosen"},
+    ],
+)
+def test_refuse_setting_of_other_kind(body):
+    response = client.post("/policies", json={"name": only("정책")} | body)
+    assert response.status_code == 422

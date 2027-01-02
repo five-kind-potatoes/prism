@@ -792,8 +792,9 @@ def delete_guardrail(guardrail_id: RowId, reason: Reason, request: Request) -> N
         )
         users = conn.execute(
             """
-            SELECT p.name FROM policy_guardrails m JOIN policies p ON p.id = m.policy_id
-            WHERE m.guardrail_id = %s ORDER BY p.id
+            SELECT p.name FROM policies p
+            WHERE id IN (SELECT policy_id FROM policy_guardrails WHERE guardrail_id = %s)
+            ORDER BY p.id
             """,
             (guardrail_id,),
         ).fetchall()

@@ -53,15 +53,15 @@ type loadRules func(ctx context.Context, who asker) ([]rule, error)
 
 // loadRulesInDB는 요청마다 가드레일과 항목의 버전을 확인한다. 그래서 콘솔에서 저장하면 다음 요청부터 적용된다.
 // 바뀌지 않았으면 전에 만든 정규식을 다시 쓴다. 회사 기준은 모두에게 적용하고, 질문한 사람의 팀에 적용되는 정책이 여기에 더한다.
-func loadRulesInDB(db *pgxpool.Pool) loadRules {
+func loadRulesInDB(db *pgxpool.Pool, use guardUse) loadRules {
 	var lock sync.Mutex
 	type made struct {
 		version string
 		rules   []rule
 	}
 	last := map[int64]made{} // 정책의 번호마다 하나씩 둔다. 모든 가드레일을 더하는 정책은 0번을 함께 쓴다
-	const versionQuery = `
-		SELECT COALESCE(` + guardPolicy + `, 0),
+	versionQuery := `
+		SELECT COALESCE(` + use.policy() + `, 0),
 		       (SELECT version FROM company_policy) || '/' ||
 		       COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM policies), '-') || '/' ||
 		       COALESCE((SELECT string_agg(id || ':' || version, ',' ORDER BY id) FROM guardrails), '-') || '/' ||
@@ -96,10 +96,10 @@ func loadRulesInDB(db *pgxpool.Pool) loadRules {
 				FROM guardrail_members LEFT JOIN company_policy_items company USING (item_id)
 				-- 회사 기준에서 따로 정하지 않은 항목은 항상 검사한다
 				WHERE company.mode IS NULL OR company.mode = 'team' AND (
-				      $1 = 0 OR guardrail_id IN (SELECT guardrail_id FROM policy_guardrails WHERE policy_id = $1))
+				      $1 = 0 OR guardrail_id IN (SELECT guardrail_id FROM policy_guardrails WHERE policy_id = $1 AND is_result = $2))
 				ORDER BY item_id, array_position(ARRAY['block', 'mask', 'log'], action), guardrail_id
 			) AS member ON member.item_id = guardrail_items.id
-			ORDER BY guardrail_id, position, id`, policy)
+			ORDER BY guardrail_id, position, id`, policy, use.isResult)
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[guardrailItem])
 		if err != nil {
 			return nil, err

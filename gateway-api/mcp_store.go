@@ -41,6 +41,7 @@ type mcpPermission struct {
 	AllowedTools []string
 	DeniedTools  []string
 	CompanyTools []string // 회사 기준에서 허용한 도구. nil이면 제한하지 않는다
+	PolicyTools  []string // MCP 정책에서 고른 도구. nil이면 제한하지 않는다
 	Enabled      bool
 }
 
@@ -102,12 +103,15 @@ func resolveMCPPolicy(perms []mcpPermission, c caller) (mcpPermission, bool) {
 }
 
 // canCallMCPTool은 정책의 allowed_tools / denied_tools 기준으로 도구 실행 허용 여부를 판정한다.
-// 회사 기준에서 막은 도구와 denied_tools가 항상 우선한다.
+// 회사 기준이나 MCP 정책에서 막은 도구와 denied_tools가 항상 우선한다.
 func canCallMCPTool(p mcpPermission, toolName string) bool {
 	if !p.Enabled {
 		return false
 	}
 	if p.CompanyTools != nil && !slices.Contains(p.CompanyTools, toolName) {
+		return false
+	}
+	if p.PolicyTools != nil && !slices.Contains(p.PolicyTools, toolName) {
 		return false
 	}
 	if slices.Contains(p.DeniedTools, toolName) || slices.Contains(p.DeniedTools, "*") {
@@ -377,19 +381,39 @@ func listMCPServersInDB(db *pgxpool.Pool, box cipher.AEAD) listMCPServersFunc {
 			return nil, err
 		}
 
+		policyTools, err := findPolicyTools(ctx, db, askerOf(c, userID))
+		if err != nil {
+			return nil, err
+		}
+
 		var authorized []mcpAuthorizedServer
 		for _, srv := range servers {
 			tools, isLimited := companyTools[srv.ID]
 			if isLimited && len(tools) == 0 {
 				continue // 회사에서 쓰지 않기로 한 서버
 			}
+			if policyTools != nil && len(policyTools[srv.ID]) == 0 {
+				continue // 정책에서 고르지 않은 서버
+			}
 			if policy, ok := resolveMCPPolicy(permsByServer[srv.ID], c); ok {
-				policy.CompanyTools = tools
+				policy.CompanyTools, policy.PolicyTools = tools, policyTools[srv.ID]
 				authorized = append(authorized, mcpAuthorizedServer{Server: srv, Policy: policy})
 			}
 		}
 		return authorized, nil
 	}
+}
+
+// findPolicyTools는 MCP 정책에서 고른 도구를 서버마다 모은다. 정책에서 도구를 제한하지 않으면 nil이다.
+func findPolicyTools(ctx context.Context, db *pgxpool.Pool, who asker) (map[int64][]string, error) {
+	var chosen map[int64][]string
+	err := db.QueryRow(ctx, `
+		SELECT CASE WHEN p.tool_mode = 'chosen' THEN COALESCE((
+		       SELECT jsonb_object_agg(server_id, tools) FROM policy_tools WHERE policy_id = p.id), '{}') END
+		FROM policy_line(`+policyTeam+`, 'mcp') line JOIN policies p ON p.id = line.id
+		WHERE p.tool_mode <> 'follow'
+		ORDER BY line.place LIMIT 1`, who.AccountID, who.EmployeeNo, who.TeamID).Scan(&chosen)
+	return chosen, err
 }
 
 func saveMCPLogInDB(db *pgxpool.Pool) saveMCPLogFunc {

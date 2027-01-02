@@ -652,12 +652,14 @@ export type GuardrailRecord = { id: number; guardrail_id: number | null; guardra
 /** follow는 적용 순서에서 다음 정책의 값을 따른다는 뜻이다 */
 export type PolicyMode = 'follow' | 'all' | 'chosen'
 /** 정책 하나. team_id가 비어 있으면 전 직원에게 적용한다. 예산은 팀에 저장돼 있어 여기에 없다 */
-export type SavedPolicy = { id: number; name: string; team_id: number | null; team: string | null; is_base: boolean; is_on: boolean; /** 팀 정책보다 먼저 적용하는 전 직원 정책 */ is_first: boolean; guard_mode: PolicyMode; guardrails: { id: number; name: string }[]; alias_mode: PolicyMode; aliases: string[]; version: number; updated_at: string }
-export type PolicyBody = Pick<SavedPolicy, 'name' | 'team_id' | 'is_first' | 'guard_mode' | 'alias_mode' | 'aliases'> & { guardrail_ids: number[] }
+/** LLM 정책은 alias_mode를, MCP 정책은 tool_mode와 result_mode를 정한다. guard_mode는 질문이나 도구에 보낼 값의 검사다 */
+export type PolicyKind = 'llm' | 'mcp'
+export type SavedPolicy = { id: number; kind: PolicyKind; name: string; team_id: number | null; team: string | null; is_base: boolean; is_on: boolean; /** 팀 정책보다 먼저 적용하는 전 직원 정책 */ is_first: boolean; guard_mode: PolicyMode; guardrails: { id: number; name: string }[]; alias_mode: PolicyMode; aliases: string[]; tool_mode: PolicyMode; /** 서버 번호마다 고른 도구. 없는 서버는 쓸 수 없다 */ tools: Record<number, string[]>; result_mode: PolicyMode; result_guardrails: { id: number; name: string }[]; version: number; updated_at: string }
+export type PolicyBody = Pick<SavedPolicy, 'kind' | 'name' | 'team_id' | 'is_first' | 'guard_mode' | 'alias_mode' | 'aliases' | 'tool_mode' | 'tools' | 'result_mode'> & { guardrail_ids: number[]; result_guardrail_ids: number[] }
 /** 팀 하나에 적용되는 정책. policy_ids는 먼저 확인하는 순서다 */
 /** 정책 화면에서 바꾼 예산. 예산 화면과 같은 값이고 바꾼 것만 보낸다 */
 export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: string; on_limit?: Team['on_limit']; low_cost_alias?: string }
-export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number }
+export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number | null; tool_policy_id: number | null; result_policy_id: number | null }
 /** always=모든 팀이 검사, team=정책에서 고른 팀만, out=회사 기준에서 뺌 */
 export type ItemMode = 'always' | 'team' | 'out'
 export type CompanyRules = { approves_budget: boolean; approves_exception: boolean; can_edit_budget: boolean; can_edit_org: boolean }
@@ -822,8 +824,8 @@ export const consoleApi = {
   suggestItem: (name: string, method: GuardrailItem['method'], part: 'find' | 'more' | 'skip' | 'sentence') =>
     call<{ find: string[]; skip: string[]; sentences: string[] }>('POST', '/guardrails/suggest', { name, method, part }),
   guardrailChanges: () => readAll<GuardrailRecord>('/guardrails/changes'),
-  policies: () => call<SavedPolicy[]>('GET', '/policies'),
-  appliedPolicies: () => call<AppliedPolicy[]>('GET', '/policies/applied'),
+  policies: (kind: PolicyKind = 'llm') => call<SavedPolicy[]>('GET', `/policies?kind=${kind}`),
+  appliedPolicies: (kind: PolicyKind = 'llm') => call<AppliedPolicy[]>('GET', `/policies/applied?kind=${kind}`),
   companyPolicy: () => call<CompanyPolicy>('GET', '/company-policy'),
   saveCompanyPolicy: (body: CompanyBody, version: number, reason: string) => call<CompanyPolicy>('PUT', '/company-policy', { ...body, version, reason }),
   /** 관리자가 고친 예산이나 위 조직을 받은 값으로 되돌린다 */
@@ -833,7 +835,7 @@ export const consoleApi = {
   policyGuardrails: () => call<{ id: number; name: string }[]>('GET', '/policies/guardrails'),
   recentPolicyChanges: () => call<PolicyRecord[]>('GET', '/policies/changes?limit=30'),
   policyChanges: () => readAll<PolicyRecord>('/policies/changes'),
-  createPolicy: (body: PolicyBody) => call<SavedPolicy>('POST', '/policies', body),
+  createPolicy: (body: Pick<PolicyBody, 'kind' | 'name' | 'team_id'> & Partial<PolicyBody>) => call<SavedPolicy>('POST', '/policies', body),
   savePolicy: ({ id, version }: SavedPolicy, body: PolicyBody, budget: PolicyBudget | undefined, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}`, { ...body, budget, version, reason }),
   orderPolicies: (ids: number[]) => call<void>('PUT', '/policies/order', { ids }),
   switchPolicy: ({ id, version }: SavedPolicy, isOn: boolean, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}/switch`, { is_on: isOn, version, reason }),

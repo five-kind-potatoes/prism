@@ -164,6 +164,7 @@ func fakeMCP(t *testing.T, rules []rule, ask findPeople, score scoreQuestion, to
 			}}, nil
 		},
 		func(context.Context, asker) ([]rule, error) { return rules, nil },
+		func(context.Context, asker) ([]rule, error) { return rules, nil },
 		ask, score,
 		func(_ context.Context, entry mcpCallLog) error { *logs = append(*logs, entry); return nil },
 	), logs
@@ -177,4 +178,22 @@ func callMCP(gw *mcpGateway, query string) string {
 	rec := httptest.NewRecorder()
 	gw.handle(rec, req)
 	return rec.Body.String()
+}
+
+// 입력에만 더한 가드레일로 결과를 막지 않고, 결과 가드레일을 못 읽으면 도구를 부르지 않는다.
+func TestMCPChecksInputAndResultApart(t *testing.T) {
+	calls := 0
+	block := []rule{{Kind: kindPhone, Action: actBlock, BuiltIn: true}}
+	gw, logs := fakeMCP(t, block, nil, nil, func(map[string]string) string { calls++; return "010-1234-5678" })
+	gw.loadResults = func(context.Context, asker) ([]rule, error) { return nil, nil }
+	if got := callMCP(gw, "010-1234-5678"); calls != 0 || !strings.Contains(got, "isError") {
+		t.Errorf("입력 검사: %d번 부름, %s", calls, got)
+	}
+	if got := callMCP(gw, "안녕"); calls != 1 || !strings.Contains(got, "010-1234-5678") {
+		t.Errorf("결과는 검사하지 않음: %d번 부름, %s", calls, got)
+	}
+	gw.loadResults = func(context.Context, asker) ([]rule, error) { return nil, errors.New("DB 끊김") }
+	if callMCP(gw, "안녕"); calls != 1 || (*logs)[len(*logs)-1].ErrorCode != "privacy_check_unavailable" {
+		t.Errorf("결과 가드레일을 못 읽었는데 도구를 부름: %d번, %+v", calls, *logs)
+	}
 }

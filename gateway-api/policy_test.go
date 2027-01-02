@@ -57,7 +57,7 @@ func TestPolicyInDB(t *testing.T) {
 		db.Exec(ctx, `UPDATE company_policy SET version = version + 1`)
 	})
 
-	load, find := loadRulesInDB(db), findPolicyAliasesInDB(db)
+	load, find := loadRulesInDB(db, forQuestion), findPolicyAliasesInDB(db)
 	check := func(what string, who asker, onlyMine bool, want ...string) {
 		t.Helper()
 		rules, err := load(ctx, who)
@@ -231,5 +231,62 @@ func TestCompanyLimitsMCPTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(tt.what, tt.want...)
+	}
+
+	// 회사에서 읽기만 허용했으면 팀 정책에서 쓰기까지 골라도 읽기만 쓴다
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { db.Exec(ctx, `DELETE FROM policies WHERE name = $1`, name) })
+	exec(`UPDATE company_policy_servers SET tools = '{read}' WHERE server_id = $1`, id)
+	exec(`INSERT INTO policies (kind, name, team_id, is_on, tool_mode) VALUES ('mcp', $1, $2, true, 'chosen')`, name, c.TeamID)
+	check("정책에서 아무 도구도 고르지 않음")
+	exec(`INSERT INTO policy_tools SELECT id, $2, '{read,write}' FROM policies WHERE name = $1`, name, id)
+	check("정책이 회사보다 넓음", "read")
+	exec(`DELETE FROM company_policy_servers WHERE server_id = $1`, id)
+	exec(`UPDATE policy_tools SET tools = '{write}' WHERE server_id = $1`, id)
+	check("정책에서 쓰기만 고름", "write")
+	exec(`UPDATE policies SET tool_mode = 'all' WHERE name = $1`, name)
+	check("정책에서 모두 허용", "read", "write")
+}
+
+// 입력과 결과에 정책마다 다른 가드레일을 더하고, LLM 정책의 것은 쓰지 않는다.
+func TestMCPPolicyGuards(t *testing.T) {
+	b, c := testDB(t)
+	db, ctx := b.db, context.Background()
+	name := "t-" + newRequestID()[:12]
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"policies", "guardrails", "guardrail_items"} {
+			db.Exec(ctx, `DELETE FROM `+table+` WHERE name LIKE $1 || '%'`, name)
+		}
+		db.Exec(ctx, `DELETE FROM company_policy_items`)
+		db.Exec(ctx, `UPDATE company_policy SET version = version + 1`)
+	})
+	for _, kind := range []string{"질문", "입력", "결과"} {
+		exec(`INSERT INTO guardrails (name) VALUES ($1)`, name+kind)
+		exec(`INSERT INTO guardrail_items (name, method, find_values) VALUES ($1, 'word', '{시험단어}')`, name+kind)
+		exec(`INSERT INTO guardrail_members SELECT g.id, i.id, 1, 'block' FROM guardrails g, guardrail_items i WHERE g.name = $1 AND i.name = $1`, name+kind)
+	}
+	exec(`INSERT INTO company_policy_items SELECT id, 'team' FROM guardrail_items`)
+	exec(`UPDATE company_policy SET version = version + 1`)
+	exec(`INSERT INTO policies (name, team_id, is_on, guard_mode) VALUES ($1, $2, true, 'chosen')`, name, c.TeamID)
+	exec(`INSERT INTO policies (kind, name, team_id, is_on, guard_mode, result_mode) VALUES ('mcp', $1, $2, true, 'chosen', 'chosen')`, name, c.TeamID)
+	exec(`INSERT INTO policy_guardrails (policy_id, guardrail_id, is_result)
+		SELECT p.id, g.id, g.name LIKE '%결과' FROM policies p, guardrails g
+		WHERE p.name = $1 AND g.name LIKE $1 || '%' AND (p.kind = 'llm') = (g.name LIKE '%질문')`, name)
+	for kind, use := range map[string]guardUse{"질문": forQuestion, "입력": forToolInput, "결과": forResult} {
+		rules, err := loadRulesInDB(db, use)(ctx, asker{TeamID: c.TeamID})
+		if err != nil || len(rules) != 1 || rules[0].Kind != name+kind {
+			t.Errorf("%s: %+v, %v", kind, rules, err)
+		}
 	}
 }

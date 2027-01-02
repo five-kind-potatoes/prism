@@ -133,6 +133,7 @@ func TestMCPGatewayEndToEndWithExternalSSEAndGuardrails(t *testing.T) {
 			}}, nil
 		},
 		func(context.Context, asker) ([]rule, error) { return defaultGuards, nil },
+		func(context.Context, asker) ([]rule, error) { return defaultGuards, nil },
 		nil, nil,
 		func(ctx context.Context, entry mcpCallLog) error {
 			logs = append(logs, entry)

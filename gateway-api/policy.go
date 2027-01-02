@@ -123,10 +123,24 @@ func (g *gateway) findLowCost(ctx context.Context, c caller) (model, error) {
 	return g.findModel(ctx, c.Limits.LowCostAlias)
 }
 
-// guardPolicy는 회사 기준에 검사 항목을 더하는 정책의 번호다. 모든 가드레일을 더하면 0이다.
+// guardUse는 무엇을 검사하는 가드레일인지다. 어느 종류의 정책에서 어느 설정을 볼지 정한다.
+type guardUse struct {
+	kind, mode string // policies의 kind와, 가드레일을 정한 칸
+	isResult   bool   // policy_guardrails에서 결과 검사로 고른 것
+}
+
+var (
+	forQuestion  = guardUse{"llm", "guard_mode", false}
+	forToolInput = guardUse{"mcp", "guard_mode", false}
+	forResult    = guardUse{"mcp", "result_mode", true}
+)
+
+// policy는 회사 기준에 검사 항목을 더하는 정책의 번호를 찾는 SQL이다. 모든 가드레일을 더하면 0이다.
 // 기본 정책의 "전체"는 회사 기준만 따른다는 뜻이라, 고른 가드레일이 없는 기본 정책의 번호가 된다.
-const guardPolicy = `(
-	SELECT CASE WHEN p.guard_mode = 'chosen' OR p.is_base THEN p.id ELSE 0 END
-	FROM policy_line(` + policyTeam + `) line JOIN policies p ON p.id = line.id
-	WHERE p.guard_mode <> 'follow'
+func (u guardUse) policy() string {
+	return `(
+	SELECT CASE WHEN p.` + u.mode + ` = 'chosen' OR p.is_base THEN p.id ELSE 0 END
+	FROM policy_line(` + policyTeam + `, '` + u.kind + `') line JOIN policies p ON p.id = line.id
+	WHERE p.` + u.mode + ` <> 'follow'
 	ORDER BY line.place LIMIT 1)`
+}

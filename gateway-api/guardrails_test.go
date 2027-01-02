@@ -174,7 +174,7 @@ func TestLoadRulesInDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Exec(ctx, `DELETE FROM guardrails WHERE id = $1`, id) })
-	load := loadRulesInDB(db)
+	load := loadRulesInDB(db, forQuestion)
 	mine := func() *rule {
 		t.Helper()
 		rules, err := load(ctx, asker{})

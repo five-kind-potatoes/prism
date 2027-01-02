@@ -5,7 +5,7 @@ import { dollars, shortTime } from './format'
 import { useLoad, Waiting } from './load'
 import { can } from './login'
 import { pageLink } from './menu'
-import { aliasText, budgetOfTeam, guardText, POLICY_HOME, POLICY_PAGE, problemsOf, shown as lastTab } from './policyText'
+import { aliasText, budgetOfTeam, guardText, POLICY_HOME, POLICY_PAGE, problemsOf, shown as lastTab, toolText } from './policyText'
 import { Nothing } from './RecordCells'
 import { Choice, useRowsThatFit } from './RecordFilters'
 import { Title } from './SecurityKeys'
@@ -14,22 +14,28 @@ import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export { POLICY_HOME }
 
-type Row = AppliedPolicy & { /** 적용되는 순서대로 */ line: SavedPolicy[]; policy: SavedPolicy; guard: SavedPolicy; alias: SavedPolicy; budget: Team | undefined }
+type Row = AppliedPolicy & { /** 적용되는 순서대로 */ line: SavedPolicy[]; policy: SavedPolicy; guard: SavedPolicy; alias: SavedPolicy; budget: Team | undefined; /** MCP에서 쓸 수 있는 도구 */ tools: string }
 const COLUMNS: Column<Row>[] = [
   { name: '부서', value: (row) => row.team, show: (row) => <b>{row.team}</b> },
   { name: '적용 정책', value: (row) => row.policy.name, show: (row) => <span className="two-lines">{row.line.map(({ name }) => name).join(' → ')}</span> },
   { name: '가드레일', value: (row) => guardText(row.guard), show: (row) => <span className="two-lines">{guardText(row.guard)}</span> },
   { name: '사용 모델', value: (row) => aliasText(row.alias), show: (row) => <span className="two-lines">{aliasText(row.alias)}</span> },
+  { name: 'MCP 도구', value: (row) => row.tools, show: (row) => <span className="two-lines">{row.tools}</span> },
 ]
 const BUDGET: Column<Row> = { name: '월 예산', size: 'c-budget', value: (row) => (row.budget ? budgetOfTeam(row.budget) : null), show: (row) => (row.budget ? dollars(budgetOfTeam(row.budget)) : <Nothing />) }
 
 const load = async () => {
-  const [policies, applied, changes, teams, company] = await Promise.all([consoleApi.policies(), consoleApi.appliedPolicies(), consoleApi.recentPolicyChanges(), consoleApi.teams(), consoleApi.companyPolicy()])
-  const find = (id: number) => policies.find((p) => p.id === id)
+  const [llm, applied, mcp, mcpApplied, changes, teams, company] = await Promise.all([consoleApi.policies(), consoleApi.appliedPolicies(), consoleApi.policies('mcp'), consoleApi.appliedPolicies('mcp'), consoleApi.recentPolicyChanges(), consoleApi.teams(), consoleApi.companyPolicy()])
+  const policies = [...llm, ...mcp]
+  const find = (id: number | null) => policies.find((p) => p.id === id)
+  const toolsFor = (teamId: number) => {
+    const policy = find(mcpApplied.find((a) => a.team_id === teamId)?.tool_policy_id ?? null)
+    return policy ? toolText(policy, company.servers) : ''
+  }
   const rows = applied.flatMap((a): Row[] => {
     const [policy, guard, alias] = [a.policy_ids[0], a.guard_policy_id, a.alias_policy_id].map(find)
     // 두 응답 사이에 바뀐 팀은 다음에 읽을 때 나온다
-    return policy && guard && alias ? [{ ...a, line: a.policy_ids.flatMap((id) => find(id) ?? []), policy, guard, alias, budget: teams.find(({ id }) => id === a.team_id) }] : []
+    return policy && guard && alias ? [{ ...a, line: a.policy_ids.flatMap((id) => find(id) ?? []), policy, guard, alias, budget: teams.find(({ id }) => id === a.team_id), tools: toolsFor(a.team_id) }] : []
   })
   return { policies, rows, changes, problems: problemsOf(policies, applied, teams, company) }
 }

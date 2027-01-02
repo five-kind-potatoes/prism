@@ -66,7 +66,7 @@ func main() {
 	find := findCallerInDB(db)
 	store := &shared{rdb: cache}
 	limits, budget := newSharedLimits(store), newDBBudget(db)
-	rules := loadRulesInDB(db)
+	rules := loadRulesInDB(db, forQuestion)
 	ask, score := newPeopleFinder(os.Getenv("PII_URL")), newQuestionScorer(os.Getenv("PII_URL"))
 	if ask == nil {
 		log.Println("PII_URL이 없어 이름, 주소, 기밀 질문은 검사하지 않습니다")
@@ -93,7 +93,7 @@ func main() {
 		retryWaits:      retryWaits,
 	}
 	g.health = newHealth(store, g.probe)
-	mcpGW := newMCPGateway(listMCPServersInDB(db, box), rules, ask, score, saveMCPLogInDB(db))
+	mcpGW := newMCPGateway(listMCPServersInDB(db, box), loadRulesInDB(db, forToolInput), loadRulesInDB(db, forResult), ask, score, saveMCPLogInDB(db))
 	go limits.watch(ctx)
 	go budget.watch(ctx)
 	go g.health.watch(ctx)
