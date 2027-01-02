@@ -1944,9 +1944,21 @@ nav button.star[aria-pressed='true'] svg { color: var(--amber-fill); fill: var(-
 .export-mask input { margin: 0; }
 @media (max-width: 560px) { .export-formats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* 연동 값으로 고정했을 때의 이동 범위 */
-.co-panel > .pol-rows.co-groups { flex: 0 1 auto; max-height: 168px; margin-top: 4px; }
-.co-groups li { gap: 16px; }
-.co-groups b { flex: none; }
-.co-groups span { flex: 1; min-width: 0; text-align: right; }
+/* 합계를 고정하는 조직과 연동 값과 다른 것을 나란히 두고, 저마다 안에서 스크롤한다 */
+.co-panel:has(.co-lists) { height: 648px; }
+.co-lists { display: grid; flex: 1; gap: 0 32px; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.co-lists.is-two { grid-template-columns: 280px minmax(0, 1fr); }
+.co-lists > div { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.co-lists :is(.pol-rows, .co-scroll) { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
+.co-groups li { gap: 12px; min-height: 52px; }
+.pol-rows.co-groups li > b { flex: 1; min-width: 0; text-align: left; }
+.co-groups span { flex: none; }
+.co-lists .usage-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+@media (max-width: 1300px) {
+  .co-panel:has(.co-lists.is-two) { height: auto; }
+  .co-lists.is-two { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .co-lists.is-two .co-groups { flex: none; height: 212px; }
+  .co-lists.is-two .co-scroll { flex: none; height: 320px; }
+}
 .co-field { display: grid; gap: 6px; justify-items: start; }
 @media (max-width: 700px) { .co-pick:has(> label:nth-child(4)):not(.co-servers) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); } }

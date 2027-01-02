@@ -88,7 +88,7 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
   const [name, system, at] = kind === 'budget' ? ['예산 수정', '재무 시스템', company.budget_synced_at] : ['조직 수정', '인사 시스템', company.org_synced_at]
   const field = `can_edit_${kind}` as const
   const scope = scopeOf(draft[`${kind}_move`], company.scopes)
-  const groups = company.scopes.find((c) => c.scope === scope)?.groups ?? []
+  const groups = (!draft[field] && company.scopes.find((c) => c.scope === scope)?.groups) || []
   const mine = company.edits.filter((e) => e.kind === kind)
   const undo: Column<SyncedEdit> = {
     name: '되돌리기',
@@ -120,31 +120,37 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['ki
               </label>
             ))}
           </div>
-          {groups.length > 0 && (
+        </>
+      )}
+      <div className={`co-lists${groups.length ? ' is-two' : ''}`}>
+        {groups.length > 0 && (
+          <div>
+            <div className="co-head">
+              <h3>
+                {kind === 'budget' ? '합계 고정' : '이동 단위'} <span className="muted">{groups.length}곳</span>
+              </h3>
+            </div>
             <ul className="pol-rows co-groups" tabIndex={0} aria-label={kind === 'budget' ? '합계를 고정하는 조직' : '이동할 수 있는 조직'}>
               {groups.map(({ name, total, members }) => (
-                <li key={name}>
-                  <b>
-                    {name}
-                    {kind === 'budget' && ` 합계 ${dollars(total)} 고정`}
-                  </b>
-                  <span className="muted one-line" title={members.join(', ')}>
-                    {members.join(', ')}
-                  </span>
+                <li key={name} title={members.join(', ')}>
+                  <b className="one-line">{name}</b>
+                  <span className="muted">{kind === 'budget' ? dollars(total) : `${members.length}개 조직`}</span>
                 </li>
               ))}
             </ul>
-          )}
-        </>
-      )}
-      <div className="co-head">
-        <h3>
-          연동 값과 다름 <span className={mine.length ? 'co-on' : 'muted'}>{mine.length}건</span>
-        </h3>
-        {reach(draft, kind) < reach(bodyOf(company), kind) && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
-      </div>
-      <div className="co-scroll" tabIndex={0} role="region" aria-label={`${name} 연동 값과 다름`}>
-        {mine.length === 0 ? <p className="muted home-empty">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</p> : <SortTable rows={mine} keyOf={keyOf} columns={isAdmin() ? [...COLUMNS, undo] : COLUMNS} />}
+          </div>
+        )}
+        <div>
+          <div className="co-head">
+            <h3>
+              연동 값과 다름 <span className={mine.length ? 'co-on' : 'muted'}>{mine.length}건</span>
+            </h3>
+            {reach(draft, kind) < reach(bodyOf(company), kind) && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
+          </div>
+          <div className="co-scroll" tabIndex={0} role="region" aria-label={`${name} 연동 값과 다름`}>
+            {mine.length === 0 ? <p className="muted home-empty">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</p> : <SortTable rows={mine} keyOf={keyOf} columns={isAdmin() ? [...COLUMNS, undo] : COLUMNS} />}
+          </div>
+        </div>
       </div>
     </>
   )
