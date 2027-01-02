@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from app.auth import CAN_LOG_IN, AllowedTeams, require_admin
 from app.db import connect
+from app.synced import EditReason, check_edit, note_edit
 
 # 이 파일의 모든 주소는 관리자만 쓸 수 있다
 router = APIRouter(prefix="/teams", dependencies=[Depends(require_admin)])
@@ -50,10 +51,12 @@ class Team(BaseModel):
     low_cost_alias: str | None
     requests_per_minute: int
     tokens_per_minute: int
-    # 재무 시스템에서 정한 예산을 파일로 받은 시각. 있으면 금액을 바꿀 수 없다
-    budget_synced_at: datetime | None
-    # 조직도 파일로 받은 시각. 있으면 이름과 위 조직을 바꾸거나 지울 수 없다
+    budget_synced_at: datetime | None  # 재무 시스템에서 정한 예산을 파일로 받은 시각
+    # 조직도 파일로 받은 시각. 있으면 이름을 바꾸거나 지울 수 없다
     hr_synced_at: datetime | None
+    # 받은 값이고, 전사 정책에서 고치는 것을 허용하지 않았는지
+    is_budget_locked: bool
+    is_parent_locked: bool
     allows_tool_login: bool  # 직원이 개발 도구를 로그인으로 쓸 수 있는지
     code: str | None  # 인사 시스템의 조직 코드
     closed_at: datetime | None  # 조직도 파일에서 빠져 없어진 조직으로 처리한 시각
@@ -64,6 +67,7 @@ class Parent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     parent_id: Annotated[int, Field(ge=1, le=2**63 - 1)] | None  # null이면 맨 위로
+    reason: EditReason = None
 
 
 class NewKey(BaseModel):
@@ -115,7 +119,11 @@ TEAM_COLUMNS = SQL(
     """
     id, name, parent_id, monthly_budget_usd, org_budget_usd, default_user_limit_usd, on_limit, low_cost_alias,
     requests_per_minute, tokens_per_minute, budget_synced_at, hr_synced_at,
-    allows_tool_login, code, closed_at, created_at
+    allows_tool_login, code, closed_at, created_at,
+    budget_synced_at IS NOT NULL
+        AND NOT (SELECT can_edit_budget FROM company_policy) AS is_budget_locked,
+    hr_synced_at IS NOT NULL
+        AND NOT (SELECT can_edit_org FROM company_policy) AS is_parent_locked
     """
 )
 
@@ -276,7 +284,7 @@ def delete_team(team_id: TeamId) -> None:
 
 
 @router.put("/{team_id}/parent", tags=["팀"], summary="위 조직 정하기")
-def set_parent(team_id: TeamId, body: Parent) -> Team:
+def set_parent(team_id: TeamId, body: Parent, request: Request) -> Team:
     """다음 요청부터 바로 적용된다. 이번 달에 쓴 금액도 새 위 조직의 합계로 옮겨진다.
 
     회사나 본부의 예산에서 빠져나갈 수 있어 전체 관리자만 할 수 있다.
@@ -284,7 +292,7 @@ def set_parent(team_id: TeamId, body: Parent) -> Team:
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         # 두 사람이 동시에 서로의 아래로 옮겨 물고 도는 일이 없게 한 명씩 바꾼다
         cur.execute("LOCK TABLE teams IN SHARE ROW EXCLUSIVE MODE")
-        refuse_hr(cur, team_id)
+        is_synced = check_edit(cur, team_id, "org", body.reason)
         cur.execute(
             "SELECT count(*) AS found, %(parent)s IN (SELECT id FROM org_members(%(id)s))"
             " AS is_below FROM teams WHERE id IN (%(id)s, %(parent)s)",
@@ -303,7 +311,10 @@ def set_parent(team_id: TeamId, body: Parent) -> Team:
             ),
             (body.parent_id, team_id),
         )
-        return Team(**cur.fetchone())
+        row = cur.fetchone()
+        if is_synced:
+            note_edit(cur, team_id, "org", request.state.actor, body.reason)
+        return Team(**row)
 
 
 @router.post("/{team_id}/keys", status_code=201, tags=["Prism 키"], summary="키 발급")

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.sql import SQL, Identifier, Placeholder
@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import AllowedTeams, require_admin
 from app.db import connect
+from app.synced import EditReason, check_edit, note_edit
 from app.teams import KEY_COLUMNS, TEAM_COLUMNS, Key, KeyId, Team, TeamId
 
 router = APIRouter(dependencies=[Depends(require_admin)], tags=["예산과 한도"])
@@ -82,12 +83,14 @@ class TeamLimits(KeyLimits):
     # 100%에서 block=차단, downgrade=차단(80%부터 low_cost_alias로 전환), notify=알림만
     on_limit: Literal["block", "downgrade", "notify"] | None = None
     low_cost_alias: str | None = None
+    reason: EditReason = None
 
 
 class OrgBudget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     org_budget_usd: Budget | None  # null을 보내면 확인하지 않는다
+    reason: EditReason = None
 
 
 class Usage(BaseModel):
@@ -144,33 +147,22 @@ class UsageAlert(BaseModel):
 
 def set_clause(body: BaseModel) -> tuple[SQL, dict]:
     """보낸 항목만 바꾸는 SET 절을 만든다."""
-    values = body.model_dump(exclude_none=True)
+    values = body.model_dump(exclude_none=True, exclude={"reason"})
     if not values:
         raise HTTPException(422, "바꿀 항목을 하나 이상 보내야 합니다")
     parts = [SQL("{} = {}").format(Identifier(k), Placeholder(k)) for k in values]
     return SQL(", ").join(parts), values
 
 
-def refuse_synced(cur, team_id: int) -> None:
-    """재무 시스템에서 받은 예산은 전체 관리자도 바꿀 수 없다. 올리는 도중이면 기다린다."""
-    cur.execute(
-        "SELECT budget_synced_at FROM teams WHERE id = %s FOR UPDATE", (team_id,)
-    )
-    row = cur.fetchone()
-    if row and row["budget_synced_at"]:
-        raise HTTPException(
-            409, "재무 시스템에서 받은 예산은 바꿀 수 없습니다. 파일을 다시 올려 주세요"
-        )
-
-
 @router.patch("/teams/{team_id}/limits", summary="팀 한도 바꾸기")
-def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
+def set_team_limits(team_id: TeamId, body: TeamLimits, request: Request) -> Team:
     """보낸 항목만 바꾼다. 다음 요청부터 바로 적용된다."""
     changes, values = set_clause(body)
     try:
         with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-            if body.monthly_budget_usd is not None:
-                refuse_synced(cur, team_id)
+            is_synced = body.monthly_budget_usd is not None and check_edit(
+                cur, team_id, "budget", body.reason
+            )
             cur.execute(
                 SQL("UPDATE teams SET {} WHERE id = %(id)s RETURNING {}").format(
                     changes, TEAM_COLUMNS
@@ -178,6 +170,8 @@ def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
                 values | {"id": team_id},
             )
             row = cur.fetchone()
+            if is_synced:
+                note_edit(cur, team_id, "budget", request.state.actor, body.reason)
     except errors.ForeignKeyViolation as error:
         raise HTTPException(422, "low_cost_alias가 등록되지 않은 별칭입니다") from error
     except errors.CheckViolation as error:
@@ -190,10 +184,10 @@ def set_team_limits(team_id: TeamId, body: TeamLimits) -> Team:
 
 
 @router.put("/teams/{team_id}/org-budget", summary="조직 전체 예산 정하기")
-def set_org_budget(team_id: TeamId, body: OrgBudget) -> Team:
+def set_org_budget(team_id: TeamId, body: OrgBudget, request: Request) -> Team:
     """이 팀과 아래 조직이 함께 쓰는 예산. 넘으면 아래 팀의 요청도 모두 거부한다."""
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        refuse_synced(cur, team_id)
+        is_synced = check_edit(cur, team_id, "budget", body.reason)
         cur.execute(
             SQL(
                 "UPDATE teams SET org_budget_usd = %s WHERE id = %s RETURNING {}"
@@ -201,6 +195,8 @@ def set_org_budget(team_id: TeamId, body: OrgBudget) -> Team:
             (body.org_budget_usd, team_id),
         )
         row = cur.fetchone()
+        if is_synced:
+            note_edit(cur, team_id, "budget", request.state.actor, body.reason)
     if row is None:
         raise HTTPException(404, "팀을 찾을 수 없습니다")
     return Team(**row)

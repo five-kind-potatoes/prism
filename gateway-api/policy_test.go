@@ -43,6 +43,20 @@ func TestPolicyInDB(t *testing.T) {
 	exec(`INSERT INTO policy_guardrails VALUES ($1, $2)`, policy, rail)
 	exec(`INSERT INTO policy_aliases VALUES ($1, 'prism-fast')`, policy)
 
+	// 기본 제공 항목은 정책에서 고른 팀만 검사하게 해서, 정책이 더하는 것만 본다
+	exec(`INSERT INTO company_policy_items SELECT id, 'team' FROM guardrail_items`)
+	company := func(sql string, args ...any) {
+		t.Helper()
+		exec(sql, args...)
+		exec(`UPDATE company_policy SET version = version + 1`)
+	}
+	company(`SELECT 1`)
+	t.Cleanup(func() {
+		db.Exec(ctx, `DELETE FROM company_policy_items`)
+		db.Exec(ctx, `DELETE FROM company_policy_aliases`)
+		db.Exec(ctx, `UPDATE company_policy SET version = version + 1`)
+	})
+
 	load, find := loadRulesInDB(db), findPolicyAliasesInDB(db)
 	check := func(what string, who asker, onlyMine bool, want ...string) {
 		t.Helper()
@@ -69,6 +83,21 @@ func TestPolicyInDB(t *testing.T) {
 	check("팀 정책이 먼저", asker{TeamID: c.TeamID}, true, "prism-fast")
 	exec(`UPDATE policies SET is_on = false, version = version + 1 WHERE id = $1`, policy)
 	check("팀 정책을 끔", asker{TeamID: c.TeamID}, false, "prism-fake")
+
+	company(`DELETE FROM company_policy_items WHERE item_id = $1`, item)
+	check("회사 기준이면 정책이 없어도 검사", asker{}, true, "prism-fake")
+	company(`INSERT INTO company_policy_items VALUES ($1, 'out')`, item)
+	exec(`UPDATE policies SET is_on = true, version = version + 1 WHERE id = $1`, policy)
+	check("회사 기준에서 빼면 정책에서 골라도 검사하지 않음", asker{TeamID: c.TeamID}, false, "prism-fast")
+	company(`INSERT INTO company_policy_aliases VALUES ('prism-fast')`)
+	check("회사에서 막은 모델만 고른 팀", asker{TeamID: c.TeamID}, false)
+	if aliases, err := find(ctx, asker{TeamID: c.TeamID}); err != nil || aliases == nil || (caller{PolicyAliases: aliases}).policyAllows("prism-fast") {
+		t.Errorf("쓸 수 있는 모델이 없어야 함: %v, %v", aliases, err)
+	}
+	exec(`UPDATE policies SET is_on = false WHERE id = ANY($1)`, []int64{policy, first})
+	if aliases, err := find(ctx, asker{}); err != nil || len(aliases) == 0 || slices.Contains(aliases, "prism-fast") {
+		t.Errorf("막은 모델만 빠져야 함: %v, %v", aliases, err)
+	}
 }
 
 func TestPolicyLimitsModels(t *testing.T) {
@@ -157,5 +186,50 @@ func TestPolicyOnModelListAndLowCost(t *testing.T) {
 	c = caller{PolicyAliases: []string{"prism-fast"}}
 	if alias, routed, _ := g.resolveNativeAlias(t.Context(), c, "claude-x", chatRequest{}); alias != "prism-fast" || !routed {
 		t.Errorf("개발 도구의 별칭 = %q, %v", alias, routed)
+	}
+}
+
+// 회사 기준에서 허용한 MCP 도구 안에서만 권한이 적용되는지 확인한다.
+func TestCompanyLimitsMCPTools(t *testing.T) {
+	b, c := testDB(t)
+	db, ctx := b.db, context.Background()
+	name := "t-" + newRequestID()[:12]
+	var id int64
+	if err := db.QueryRow(ctx, `INSERT INTO mcp_servers (name, display_name, url) VALUES ($1, $1, 'http://x') RETURNING id`, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Exec(ctx, `DELETE FROM mcp_servers WHERE id = $1`, id) })
+	if _, err := db.Exec(ctx, `INSERT INTO mcp_permissions (server_id) VALUES ($1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	list := listMCPServersInDB(db, nil)
+	check := func(what string, want ...string) {
+		t.Helper()
+		servers, err := list(ctx, c, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range servers {
+			for _, tool := range []string{"read", "write"} {
+				if s.Server.ID == id && canCallMCPTool(s.Policy, tool) {
+					got = append(got, tool)
+				}
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+	check("제한 없음", "read", "write")
+	for _, tt := range []struct {
+		what  string
+		tools []string
+		want  []string
+	}{{"읽기만 허용", []string{"read"}, []string{"read"}}, {"뺀 서버", []string{}, nil}} {
+		if _, err := db.Exec(ctx, `INSERT INTO company_policy_servers VALUES ($1, $2) ON CONFLICT (server_id) DO UPDATE SET tools = $2`, id, tt.tools); err != nil {
+			t.Fatal(err)
+		}
+		check(tt.what, tt.want...)
 	}
 }

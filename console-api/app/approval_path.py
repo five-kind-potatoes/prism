@@ -46,6 +46,8 @@ class PathStep(BaseModel):
 
 # 결재 순서대로
 ApprovalPath = Annotated[list[PathStep], Field(min_length=1, max_length=20)]
+# 전사 정책에서 전자결재를 쓰지 않는 신청은 결재경로 없이 보낸다
+AskedPath = Annotated[list[PathStep], Field(max_length=20)]
 
 
 class Step(BaseModel):
@@ -69,6 +71,19 @@ class MyPart(BaseModel):
     is_final: bool  # 마지막 결재자. 승인하면 결재가 끝나고 담당자에게 넘어간다
     my_kind: Kind
     my_at: datetime | None  # 내가 처리한 때
+
+
+def needs_path(
+    conn: Connection, kind: Literal["budget", "exception"], path: list[PathStep]
+) -> bool:
+    """새 신청이 결재를 거치는지. 거치지 않으면 보낸 경로를 쓰지 않고 바로 담당자에게 넘긴다."""
+    found = conn.execute(
+        SQL("SELECT {} FROM company_policy").format(Identifier(f"approves_{kind}"))
+    )
+    needs = found.fetchone()[0]
+    if needs and not path:
+        raise HTTPException(422, "결재경로 지정 필요")
+    return needs
 
 
 def check_path(path: list[PathStep], account_id: int) -> None:

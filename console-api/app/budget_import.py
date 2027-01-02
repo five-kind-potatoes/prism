@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 from app.auth import require_admin
 from app.db import connect
 from app.limits import Budget
+from app.synced import drop_same, edited_teams
 
 router = APIRouter(
     prefix="/budgets/import",
@@ -26,6 +27,7 @@ router = APIRouter(
 )
 
 MAX_ROWS = 1000
+KEPT = "관리자가 고친 값 유지"
 Cell = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 BUDGET = TypeAdapter(Budget)
 
@@ -82,14 +84,19 @@ class Org:
 
 
 def read_orgs(cur) -> dict[str, Org]:
+    """전에 받은 조직은 관리자가 고친 값이 아니라 받은 값으로 계산한다."""
     cur.execute(
         """
-        SELECT name, id, parent_id, monthly_budget_usd AS own, org_budget_usd AS total,
-               org_budget_usd IS NOT NULL OR EXISTS (
+        SELECT name, id, parent_id, own, total, total IS NOT NULL OR EXISTS (
                    SELECT 1 FROM teams c WHERE c.parent_id = t.id) AS is_org,
                budget_synced_at IS NOT NULL AS is_synced,
                closed_at IS NOT NULL AS is_closed
-        FROM teams t
+        FROM teams t, LATERAL (
+            SELECT CASE WHEN budget_synced_at IS NULL THEN monthly_budget_usd
+                        ELSE synced_monthly_usd END AS own,
+                   CASE WHEN budget_synced_at IS NULL THEN org_budget_usd
+                        ELSE synced_org_usd END AS total
+        ) budget
         """
     )
     return {row.pop("name"): Org(**row) for row in cur}
@@ -188,6 +195,7 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
                 if each in listed:
                     errors.setdefault(each, message)
 
+    kept = edited_teams(cur, "budget")
     results = []
     for row in body.rows:
         if row.name in errors:
@@ -196,6 +204,8 @@ def plan(cur, body: Budgets) -> tuple[list[BudgetResult], list[Org]]:
             result = ("same", "")
         else:
             result = ("changed", describe(before[row.name], after[row.name], children))
+        if result[0] != "error" and row.name in after and after[row.name].id in kept:
+            result = (result[0], f"{result[1]}, {KEPT}".removeprefix(", "))
         results.append(BudgetResult(name=row.name, status=result[0], message=result[1]))
     for name in closed:
         message = f"없어진 조직, {show(before[name].amount)} → $0"
@@ -240,14 +250,22 @@ def import_budgets(body: Budgets) -> list[BudgetResult]:
         results, changes = plan(cur, body)
         if wrong := sum(result.status == "error" for result in results):
             raise HTTPException(409, f"오류 {wrong}건으로 반영 취소.")
+        edited = edited_teams(cur, "budget")
+        cur.executemany(
+            "UPDATE teams SET synced_monthly_usd = %s, synced_org_usd = %s"
+            " WHERE id = %s",
+            [(org.own, org.total, org.id) for org in changes],
+        )
+        # 관리자가 고친 예산은 그대로 둔다. 전사 정책 화면에서 받은 값과 비교한다
         cur.executemany(
             "UPDATE teams SET monthly_budget_usd = %s, org_budget_usd = %s"
             " WHERE id = %s",
-            [(org.own, org.total, org.id) for org in changes],
+            [(org.own, org.total, org.id) for org in changes if org.id not in edited],
         )
         # 금액이 그대로여도 이번에 받은 것이다
         cur.execute(
             "UPDATE teams SET budget_synced_at = now() WHERE name = ANY(%s)",
             ([row.name for row in body.rows if row.budget],),
         )
+        drop_same(cur, "budget")
         return results

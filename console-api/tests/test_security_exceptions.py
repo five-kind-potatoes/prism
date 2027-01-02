@@ -615,3 +615,17 @@ def test_보낼_곳을_적지_않으면_승인하지_않는다(world):
         {"sends_to": "external", "start_on": start},
     ):
         assert root.post(path, json=body).status_code == 422
+
+
+def test_전자결재를_쓰지_않으면_바로_보안_관리자에게_간다(world):
+    mine = hire()
+    item = mine.get(MINE).json()["items"][0]["id"]
+    assert ask(mine, [], item).status_code == 422
+    with connect() as conn:
+        conn.execute("UPDATE company_policy SET approves_exception = false")
+    try:
+        assert ask(mine, [], item).status_code == 201
+        assert last(mine)["steps"] == [] and last(mine)["state"] == "review"
+    finally:
+        with connect() as conn:
+            conn.execute("UPDATE company_policy SET approves_exception = true")

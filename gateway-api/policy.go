@@ -31,15 +31,20 @@ func askerOf(c caller, employeeNo string) asker {
 const policyTeam = `COALESCE((
 	SELECT team_id FROM login_accounts WHERE id = $1::bigint OR $1::bigint = 0 AND employee_no = lower($2::text)), $3::bigint)`
 
-// findPolicyAliases는 정책에서 허용한 별칭을 찾는다. 모두 쓸 수 있으면 비어 있다. 테스트에서는 가짜를 넣는다.
+// findPolicyAliases는 정책에서 허용한 별칭을 찾는다. 모두 쓸 수 있으면 nil이고, 비어 있으면 하나도 쓸 수 없다. 테스트에서는 가짜를 넣는다.
 type findPolicyAliases func(ctx context.Context, who asker) ([]string, error)
 
 // findPolicyAliasesInDB는 요청마다 DB에서 읽는다. 그래서 콘솔에서 정책을 바꾸면 다음 요청부터 적용된다.
 func findPolicyAliasesInDB(db *pgxpool.Pool) findPolicyAliases {
 	return func(ctx context.Context, who asker) (aliases []string, err error) {
+		// 회사에서 막은 모델은 정책에서 골랐어도 쓸 수 없다
 		err = db.QueryRow(ctx, `
-			SELECT CASE WHEN p.alias_mode = 'chosen'
-			       THEN ARRAY(SELECT alias FROM policy_aliases WHERE policy_id = p.id ORDER BY alias) ELSE '{}' END
+			SELECT CASE WHEN p.alias_mode = 'chosen' OR EXISTS (SELECT 1 FROM company_policy_aliases)
+			       THEN ARRAY(SELECT alias FROM model_aliases m
+			                  WHERE NOT EXISTS (SELECT 1 FROM company_policy_aliases c WHERE c.alias = m.alias)
+			                    AND (p.alias_mode <> 'chosen' OR EXISTS (
+			                         SELECT 1 FROM policy_aliases a WHERE a.policy_id = p.id AND a.alias = m.alias))
+			                  ORDER BY alias) END
 			FROM policy_line(`+policyTeam+`) line JOIN policies p ON p.id = line.id
 			WHERE p.alias_mode <> 'follow'
 			ORDER BY line.place LIMIT 1`, who.AccountID, who.EmployeeNo, who.TeamID).Scan(&aliases)
@@ -77,7 +82,7 @@ func (g *gateway) withPolicy(next http.HandlerFunc) http.HandlerFunc {
 
 // policyAllows는 정책에서 허용한 별칭인지 확인한다. prism-auto는 고를 수 있는 두 별칭 중 하나만 허용해도 쓸 수 있다.
 func (c caller) policyAllows(alias string) bool {
-	if len(c.PolicyAliases) == 0 {
+	if c.PolicyAliases == nil {
 		return true
 	}
 	if alias == autoAlias {
@@ -118,9 +123,10 @@ func (g *gateway) findLowCost(ctx context.Context, c caller) (model, error) {
 	return g.findModel(ctx, c.Limits.LowCostAlias)
 }
 
-// guardPolicy는 이 사람에게 적용할 가드레일을 정한 정책의 번호다. 모든 가드레일을 쓰면 0이다.
+// guardPolicy는 회사 기준에 검사 항목을 더하는 정책의 번호다. 모든 가드레일을 더하면 0이다.
+// 기본 정책의 "전체"는 회사 기준만 따른다는 뜻이라, 고른 가드레일이 없는 기본 정책의 번호가 된다.
 const guardPolicy = `(
-	SELECT CASE WHEN p.guard_mode = 'chosen' THEN p.id ELSE 0 END
+	SELECT CASE WHEN p.guard_mode = 'chosen' OR p.is_base THEN p.id ELSE 0 END
 	FROM policy_line(` + policyTeam + `) line JOIN policies p ON p.id = line.id
 	WHERE p.guard_mode <> 'follow'
 	ORDER BY line.place LIMIT 1)`

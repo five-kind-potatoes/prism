@@ -332,3 +332,27 @@ def test_한도가_없던_직원은_승인한_금액이_새_한도가_된다(tea
     done = decide(root, team, request, approved_usd="15", seen_limit_usd=None)
     assert done.status_code == 200, done.text
     assert limit_of(number) == 15
+
+
+def test_전자결재를_쓰지_않으면_경로_없이_바로_담당자에게_간다(teams):
+    _, team, _ = teams
+    _, before, _ = hire(team)
+    _, chat, _ = hire(team)
+    boss, _, _ = hire(team)
+    ask(before, path=[(boss, "결재")])
+    rules = "/auth/me/approval-rules?app=chat"
+    assert chat.get(rules).json() == {"budget": True, "exception": True}
+    with connect() as conn:
+        conn.execute("UPDATE company_policy SET approves_budget = false")
+    try:
+        assert chat.get(rules).json() == {"budget": False, "exception": True}
+        assert ask(chat, path=[]).status_code == 201
+        [mine] = chat.get(f"{MINE}?app=chat").json()
+        assert (mine["state"], mine["steps"]) == ("review", [])
+        # 먼저 낸 신청은 원래 경로대로 끝낸다
+        [old] = before.get(f"{MINE}?app=chat").json()
+        assert old["state"] != "review" and len(old["steps"]) == 1
+        assert decide(root, team, mine).status_code == 200
+    finally:
+        with connect() as conn:
+            conn.execute("UPDATE company_policy SET approves_budget = true")

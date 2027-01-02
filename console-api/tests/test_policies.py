@@ -217,17 +217,36 @@ def test_refuse_to_delete_alias_in_policy(new, new_team):
 
 def test_security_overview_counts_teams(new, new_team, rail):
     team = new_team()
+    with connect() as conn:  # 회사 기준이 아니라 정책에서 고른 팀만 검사하는 항목
+        item = conn.execute(
+            "INSERT INTO guardrail_items (name, method, find_values)"
+            " VALUES (%s, 'word', '{시험}') RETURNING id",
+            (only("항목"),),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO guardrail_members VALUES (%s, %s, 1, 'block')", (rail, item)
+        )
 
     def teams():
         rows = {r["name"]: r for r in client.get("/security").json()["guardrails"]}
         name = client.get("/guardrails").json()
         return rows[next(r["name"] for r in name if r["id"] == rail)]
 
-    before = teams()
-    assert before["teams"] == before["all_teams"]
-    other = client.get("/guardrails").json()[0]["id"]
-    new(True, team_id=team, guard_mode="chosen", guardrail_ids=[other])
-    assert teams()["teams"] == before["teams"] - 1
+    try:
+        before = teams()
+        assert before["teams"] == before["all_teams"]
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO company_policy_items VALUES (%s, 'team')", (item,)
+            )
+        assert teams()["teams"] == 0
+        new(True, team_id=team, guard_mode="chosen", guardrail_ids=[rail])
+        assert teams()["teams"] == 1
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM policies WHERE team_id = %s", (team,))
+            conn.execute("DELETE FROM guardrails WHERE id = %s", (rail,))
+            conn.execute("DELETE FROM guardrail_items WHERE id = %s", (item,))
 
 
 def test_action_log_names_policy(new, new_team):

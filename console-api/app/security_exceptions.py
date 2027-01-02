@@ -28,6 +28,7 @@ from app import gateway
 from app.approval_path import (
     Absence,
     ApprovalPath,
+    AskedPath,
     Kind,
     MyPart,
     RowId,
@@ -38,6 +39,7 @@ from app.approval_path import (
     check_turn,
     is_solo,
     my_part,
+    needs_path,
 )
 from app.auth import CAN_LOG_IN, require_admin
 from app.budget_requests import MyAccount, Status, Text
@@ -97,7 +99,7 @@ class Approval(BaseModel):
 
 class NewException(Period):
     item_ids: Annotated[list[RowId], Field(min_length=1, max_length=100)]
-    path: ApprovalPath
+    path: AskedPath = []
     title: Title
     reason: Text
 
@@ -444,7 +446,8 @@ def create(body: NewException, account_id: MyAccount) -> MyException:
                 "INSERT INTO security_exception_items VALUES (%s, %s, %s)",
                 [(number, item, name) for item, name in chosen.items()],
             )
-        STEPS.save(conn, number, body.path, account_id)
+        if needs_path(conn, "exception", body.path):
+            STEPS.save(conn, number, body.path, account_id)
         [row] = read(conn, SQL("WHERE e.id = %(id)s"), {"id": number})
         return MyException(**row)
 

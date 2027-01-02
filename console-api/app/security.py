@@ -418,12 +418,24 @@ def read_overview() -> Overview:
                    count(i.id) FILTER (WHERE action = 'log') AS log_only,
                    (SELECT count(*) FROM teams WHERE closed_at IS NULL) AS all_teams,
                    (SELECT count(*) FROM teams t, LATERAL (
-                        SELECT p.id, p.guard_mode
+                        SELECT p.id, p.guard_mode, p.is_base
                         FROM policy_line(t.id) l JOIN policies p ON p.id = l.id
                         WHERE p.guard_mode <> 'follow' ORDER BY l.place LIMIT 1
-                    ) p WHERE t.closed_at IS NULL AND (p.guard_mode = 'all' OR EXISTS (
-                        SELECT 1 FROM policy_guardrails
-                        WHERE policy_id = p.id AND guardrail_id = g.id))) AS teams
+                    ) p WHERE t.closed_at IS NULL AND (
+                        -- 회사 기준이라 모든 팀이 검사하는 항목이 있거나
+                        EXISTS (
+                            SELECT 1 FROM guardrail_members m
+                            LEFT JOIN company_policy_items c USING (item_id)
+                            WHERE m.guardrail_id = g.id AND c.mode IS NULL)
+                        -- 팀에서 고르는 항목이 있고 팀의 정책이 더한 가드레일
+                        OR EXISTS (
+                            SELECT 1 FROM guardrail_members m
+                            JOIN company_policy_items c USING (item_id)
+                            WHERE m.guardrail_id = g.id AND c.mode = 'team')
+                        AND (p.guard_mode = 'all' AND NOT p.is_base OR EXISTS (
+                            SELECT 1 FROM policy_guardrails
+                            WHERE policy_id = p.id AND guardrail_id = g.id))
+                    )) AS teams
             FROM guardrails g
             -- AI 판단 항목은 저장만 하고 아직 검사하지 않으므로 세지 않는다
             LEFT JOIN (guardrail_members m JOIN guardrail_items i

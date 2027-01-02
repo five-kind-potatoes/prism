@@ -18,7 +18,7 @@ from psycopg.sql import SQL
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.approval_path import (
-    ApprovalPath,
+    AskedPath,
     MyPart,
     Step,
     StepTable,
@@ -26,6 +26,7 @@ from app.approval_path import (
     check_turn,
     is_solo,
     my_part,
+    needs_path,
 )
 from app.auth import (
     AllowedTeams,
@@ -59,7 +60,7 @@ class NewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     amount_usd: Amount  # 지금 한도에 더할 금액. 한도가 없으면 새 한도
-    path: ApprovalPath
+    path: AskedPath = []
     title: Title
     reason: Text
 
@@ -205,7 +206,8 @@ def create(body: NewRequest, account_id: MyAccount) -> MyRequest:
         except errors.UniqueViolation as error:
             raise HTTPException(409, "이미 처리를 기다리는 신청이 있습니다") from error
         number = cur.fetchone()["id"]
-        STEPS.save(conn, number, body.path, account_id)
+        if needs_path(conn, "budget", body.path):
+            STEPS.save(conn, number, body.path, account_id)
         [made] = read_mine(cur, SQL("WHERE r.id = %(id)s"), {"id": number})
         return made
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 
 from app.auth import require_admin
 from app.db import connect
+from app.synced import drop_same, edited_teams, find_loop
 from app.teams import Name
 
 # 위 조직을 바꾸면 본부와 회사의 예산에서 빠져나갈 수 있어 전체 관리자만 할 수 있다
@@ -59,6 +60,7 @@ class Plan(BaseModel):
     keys: list[Key] = []  # 줄마다 가리키는 조직
     parents: list[Key | None] = []
     renamed: dict[int, str] = {}  # 같은 이름을 새 조직에 내주는 이전 조직
+    edited: set[int] = set()  # 관리자가 위 조직을 고쳐, 파일을 올려도 그대로 두는 조직
 
 
 def is_loop(key: Key, parents: dict[Key, Key | None]) -> bool:
@@ -84,7 +86,9 @@ def is_valid(adapter: TypeAdapter, value: str) -> bool:
 def plan(cur, chart: OrgChart) -> Plan:
     cur.execute(
         """
-        SELECT id, code, name, parent_id, hr_synced_at, closed_at,
+        SELECT id, code, name, parent_id AS now_parent_id,
+               CASE WHEN hr_synced_at IS NULL THEN parent_id
+                    ELSE synced_parent_id END AS parent_id, hr_synced_at, closed_at,
                (SELECT count(*) FROM login_accounts a
                 WHERE a.team_id = t.id AND a.left_at IS NULL) AS people
         FROM teams t ORDER BY id
@@ -104,6 +108,9 @@ def plan(cur, chart: OrgChart) -> Plan:
     # 위 조직이 파일의 아래쪽에 있어도 된다. 모르는 코드는 아래에서 거부한다
     parents = [in_file.get(row.parent, by_code.get(row.parent)) for row in chart.rows]
     after |= dict(zip(keys, parents, strict=True))
+    edited = edited_teams(cur, "org")
+    kept = after | {id_: orgs[id_]["now_parent_id"] for id_ in edited}
+    conflicts = find_loop(kept)
 
     # 없어진 조직의 이름을 새 조직이 이어받을 수 있다. 이전 조직의 이름 뒤에 코드를 붙인다
     wanted = {row.name for row in chart.rows}
@@ -132,6 +139,8 @@ def plan(cur, chart: OrgChart) -> Plan:
             message = f"등록되지 않은 위 조직 코드: {row.parent}"
         elif is_loop(key, after):
             message = "아래 조직은 위 조직으로 지정 불가"
+        elif key in conflicts:
+            message = "관리자가 고친 위 조직과 맞지 않음. 전사 정책에서 되돌린 뒤 가능"
         elif before is None:
             status, needs_check = "new", True
             message = f"위 조직 {names.get(parent, '없음')}"
@@ -149,7 +158,10 @@ def plan(cur, chart: OrgChart) -> Plan:
                 parts.append("다시 사용")
             if before["hr_synced_at"] is None:  # 처음 받으면 값이 같아도 잠긴다
                 parts.append("이제 파일로만 변경")
-            status, message = "changed" if parts else "same", ", ".join(parts)
+            status = "changed" if parts else "same"
+            if key in edited:
+                parts.append("관리자가 고친 위 조직 유지")
+            message = ", ".join(parts)
         results.append(
             OrgResult(
                 name=row.name,
@@ -171,7 +183,9 @@ def plan(cur, chart: OrgChart) -> Plan:
                     needs_check=True,
                 )
             )
-    return Plan(results=results, keys=keys, parents=parents, renamed=renamed)
+    return Plan(
+        results=results, keys=keys, parents=parents, renamed=renamed, edited=edited
+    )
 
 
 @router.post("/preview", summary="조직도 미리 보기")
@@ -214,14 +228,20 @@ def import_chart(body: OrgChart) -> list[OrgResult]:
                 ids[key] = cur.fetchone()["id"]
         # 위 조직이 이번에 등록한 조직일 수 있어 모두 등록한 뒤에 잇는다
         cur.executemany(
-            "UPDATE teams SET parent_id = %s, hr_synced_at = now(), closed_at = NULL"
-            " WHERE id = %s",
+            "UPDATE teams SET synced_parent_id = %(parent)s, hr_synced_at = now(),"
+            " parent_id = CASE WHEN %(is_kept)s THEN parent_id ELSE %(parent)s END,"
+            " closed_at = NULL WHERE id = %(id)s",
             [
-                # 파일에 없는 조직이 위 조직이면 이미 번호다
-                (ids.get(parent, parent), ids[key])
+                {
+                    # 파일에 없는 조직이 위 조직이면 이미 번호다
+                    "parent": ids.get(parent, parent),
+                    "is_kept": key in todo.edited,
+                    "id": ids[key],
+                }
                 for key, parent in zip(todo.keys, todo.parents, strict=True)
             ],
         )
+        drop_same(cur, "org")
         missing = {r.id: r for r in todo.results if r.status == "missing"}
         gone = [id_ for id_ in missing if id_ in body.gone]
         cur.execute("UPDATE teams SET closed_at = now() WHERE id = ANY(%s)", (gone,))

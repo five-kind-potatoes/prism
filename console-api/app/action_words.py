@@ -80,12 +80,13 @@ CATEGORIES = [
     for pattern, category in [
         (r"/login-settings/|/teams/\d+/tool-login$", "로그인"),
         (r"/(guardrails|security|security-exceptions)(/|$)", "보안"),
-        (r"/policies(/|$)", "정책"),
+        (r"/(policies|company-policy)(/|$)", "정책"),
         (r"/mcp/", "MCP"),
         (
             r"/budgets/|.*/budget-requests/|/services/\d+/(billing|saving|saved-answers)",
             "예산",
         ),
+        (r"/teams/\d+/restore$", "정책"),
         (r"/teams/.*/(limits?|employee-limit|org-budget)$", "예산"),
         (r"/(models|aliases|providers|router)(/|$)", "AI 모델"),
         (r"/teams/\d+/keys(/|$)", "Prism 키"),
@@ -100,6 +101,7 @@ WHOLE = (
     "/accounts/import",
     "/teams/import",
     "/budgets/",
+    "/company-policy",
 )
 
 NAMES = {
@@ -288,6 +290,7 @@ LABELS = {
     "가드레일 저장": "가드레일 수정",
     "가드레일 지우기": "가드레일 삭제",
     "정책 목록의 순서 바꾸기": "정책 순서 변경",
+    "전사 정책 저장": "전사 정책 수정",
     "정책 만들기": "정책 추가",
     "정책 저장": "정책 수정",
     "정책 지우기": "정책 삭제",
@@ -581,6 +584,11 @@ class Words:
             action["path"],
             action["method"] == "POST",
         )
+        if path == "/company-policy" and field != "reason":
+            # 바꾸지 않은 것까지 모두 보낸다. 바꾼 것은 정책 변경 기록에 있다
+            return None
+        if field == "kind" and path.endswith("/restore"):
+            return "되돌린 값", {"budget": "예산", "org": "상위 조직"}[value]
         if field in LIMITS:
             return LIMITS[field], "한도 없음" if value is None else _money(value)
         if field in IDS:

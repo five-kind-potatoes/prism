@@ -170,6 +170,9 @@ NEEDED: dict[tuple[str, str], str] = {
     ("PUT", "/policies/{policy_id}"): "policy.edit",
     ("PUT", "/policies/{policy_id}/switch"): "policy.edit",
     ("DELETE", "/policies/{policy_id}"): "policy.edit",
+    ("GET", "/company-policy"): "policy.view",
+    # 전자결재와 예산·조직 수정은 전체 관리자만 바꾼다. app/company.py가 본다
+    ("PUT", "/company-policy"): "policy.edit",
     ("GET", "/admin-actions"): "action.view",
     ("GET", "/keys"): "key.view",
     ("GET", "/teams/{team_id}/keys"): "key.view",

@@ -9,6 +9,7 @@ from app import (
     auto_router,
     budget_import,
     budget_requests,
+    company,
     company_login,
     employee_limits,
     exports,
@@ -61,6 +62,9 @@ app.include_router(mcp_oauth.my_router)
 app.include_router(providers.router)
 app.include_router(guardrails.router)
 app.include_router(policies.router)
+app.include_router(company.router)
+app.include_router(company.team_router)
+app.include_router(company.my_router)
 app.include_router(security.router)
 app.include_router(security_exceptions.my_router)
 app.include_router(security_exceptions.router)

@@ -40,6 +40,7 @@ type mcpPermission struct {
 	APIKeyID     *int64
 	AllowedTools []string
 	DeniedTools  []string
+	CompanyTools []string // 회사 기준에서 허용한 도구. nil이면 제한하지 않는다
 	Enabled      bool
 }
 
@@ -101,9 +102,12 @@ func resolveMCPPolicy(perms []mcpPermission, c caller) (mcpPermission, bool) {
 }
 
 // canCallMCPTool은 정책의 allowed_tools / denied_tools 기준으로 도구 실행 허용 여부를 판정한다.
-// denied_tools가 항상 우선한다.
+// 회사 기준에서 막은 도구와 denied_tools가 항상 우선한다.
 func canCallMCPTool(p mcpPermission, toolName string) bool {
 	if !p.Enabled {
+		return false
+	}
+	if p.CompanyTools != nil && !slices.Contains(p.CompanyTools, toolName) {
 		return false
 	}
 	if slices.Contains(p.DeniedTools, toolName) || slices.Contains(p.DeniedTools, "*") {
@@ -358,9 +362,29 @@ func listMCPServersInDB(db *pgxpool.Pool, box cipher.AEAD) listMCPServersFunc {
 			return nil, err
 		}
 
+		// 회사 기준에서 허용한 도구. 줄이 없는 서버는 제한하지 않는다
+		companyRows, err := db.Query(ctx, `SELECT server_id, tools FROM company_policy_servers WHERE server_id = ANY($1)`, ids)
+		if err != nil {
+			return nil, err
+		}
+		companyTools := map[int64][]string{}
+		var serverID int64
+		var tools []string
+		if _, err := pgx.ForEachRow(companyRows, []any{&serverID, &tools}, func() error {
+			companyTools[serverID] = append([]string{}, tools...)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+
 		var authorized []mcpAuthorizedServer
 		for _, srv := range servers {
+			tools, isLimited := companyTools[srv.ID]
+			if isLimited && len(tools) == 0 {
+				continue // 회사에서 쓰지 않기로 한 서버
+			}
 			if policy, ok := resolveMCPPolicy(permsByServer[srv.ID], c); ok {
+				policy.CompanyTools = tools
 				authorized = append(authorized, mcpAuthorizedServer{Server: srv, Policy: policy})
 			}
 		}

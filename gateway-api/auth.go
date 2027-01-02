@@ -25,7 +25,7 @@ type caller struct {
 	BilledTo      string
 	AccountID     int64    // 금액을 한도에 셀 직원. 처음에는 직원용 키의 주인이고, 서비스의 키면 0이다
 	Aliases       []string // 이 키로 쓸 수 있는 별칭. 비어 있으면 모두 쓸 수 있다
-	PolicyAliases []string // 정책에서 허용한 별칭. 비어 있으면 모두 쓸 수 있다
+	PolicyAliases []string // 정책과 회사 기준에서 허용한 별칭. nil이면 모두 쓸 수 있다
 	Limits        limits
 	Saving        saving
 	Suspended     bool // 직원용 키인데 그 직원의 계정이 중지됐다. 서비스의 키는 늘 false다

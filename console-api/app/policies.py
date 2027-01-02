@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.auth import Actor, require_admin
 from app.db import connect
 from app.guardrails import Reason, RowId, text
-from app.limits import Budget, refuse_synced, set_clause
+from app.limits import Budget, set_clause
+from app.synced import check_edit, note_edit
 
 router = APIRouter(
     prefix="/policies", dependencies=[Depends(require_admin)], tags=["정책"]
@@ -250,7 +251,11 @@ LIMIT_WORDS = {"block": "차단", "downgrade": "저비용 모델로 전환", "no
 
 
 def change_budget(
-    conn: Connection, actor: Actor, team_id: int | None, body: BudgetChange
+    conn: Connection,
+    actor: Actor,
+    team_id: int | None,
+    body: BudgetChange,
+    reason: str,
 ) -> str:
     """적용 대상의 예산을 바꾸고 무엇을 바꿨는지 돌려준다. 안 바뀌었으면 빈 글이다."""
     changes, values = set_clause(body)
@@ -267,8 +272,9 @@ def change_budget(
         allowed = actor.permissions.get("budget.total", set())
         if actor.role != "admin" and allowed is not None and team_id not in allowed:
             raise HTTPException(403, "이 팀의 예산을 바꿀 권한 없음")
-        if body.monthly_budget_usd is not None or body.org_budget_usd is not None:
-            refuse_synced(cur, team_id)
+        is_synced = (
+            body.monthly_budget_usd is not None or body.org_budget_usd is not None
+        ) and check_edit(cur, team_id, "budget", reason)
         cur.execute("SELECT * FROM teams WHERE id = %s FOR UPDATE", (team_id,))
         before = cur.fetchone()
         if before is None:
@@ -280,6 +286,8 @@ def change_budget(
             )
         except errors.CheckViolation as error:
             raise HTTPException(422, "전환할 저비용 모델 선택 필요") from error
+        if is_synced:
+            note_edit(cur, team_id, "budget", actor, reason)
     words = []
     for name in ("monthly_budget_usd", "org_budget_usd"):
         if name in values and values[name] != before[name]:
@@ -425,7 +433,13 @@ def save_policy(policy_id: RowId, body: PolicyChange, request: Request) -> Polic
             changes = [summarize(before, after)]
             if body.budget:
                 changes.append(
-                    change_budget(conn, request.state.actor, body.team_id, body.budget)
+                    change_budget(
+                        conn,
+                        request.state.actor,
+                        body.team_id,
+                        body.budget,
+                        body.reason,
+                    )
                 )
             summary = ", ".join(filter(None, changes))
             if not summary:
