@@ -7,16 +7,13 @@ import { answerOf, ConsentForm } from './consent'
 import { type Company, type Gap, gapsOf, guardNames, GUARDS, MODELS, PEOPLE, REQUESTS, routed, SERVERS, toolKey, type State, storeKey } from './data'
 import type { Page } from './main'
 
-type Option = { value: string; name: string; about: string }
+type Option = { value: string; name: string }
 const Pick = ({ name, value, options, onPick }: { name: string; value: string; options: Option[]; onPick: (value: string) => void }) => (
   <div className="co-pick" role="radiogroup" aria-label={name}>
     {options.map((o) => (
       <label key={o.value}>
         <input type="radio" name={name} checked={value === o.value} onChange={() => onPick(o.value)} />
-        <span>
-          <b>{o.name}</b>
-          <span className="muted">{o.about}</span>
-        </span>
+        <b>{o.name}</b>
       </label>
     ))}
   </div>
@@ -52,17 +49,16 @@ export const GAP_COLUMNS: Column<Gap>[] = [
   { name: '사유', size: 'c-why', value: (g) => g.edit.why, show: (g) => <span className="two-lines">{g.edit.why}</span> },
 ]
 
-function Rule({ title, about, list, picked, names, onPick }: { title: string; about: string; list: [id: string, name: string, note: string][]; picked: string[]; names: [on: string, off: string]; onPick: (ids: string[]) => void }) {
+function Rule({ title, list, picked, names, onPick }: { title: string; list: [id: string, name: string, note: string][]; picked: string[]; names: [on: string, off: string]; onPick: (ids: string[]) => void }) {
   return (
     <div role="group" aria-label={title}>
       <h3>{title}</h3>
-      <p className="muted">{about}</p>
       <ul className="pol-rows" tabIndex={0}>
         {list.map(([id, name, note]) => (
           <li key={id}>
             <span>
               {name}
-              <span className="muted">{note}</span>
+              {note !== name && <span className="muted">{note}</span>}
             </span>
             <select aria-label={`${name} ${title} 기준`} value={picked.includes(id) ? 'on' : 'off'} onChange={(event) => onPick(event.target.value === 'on' ? [...picked, id] : picked.filter((v) => v !== id))}>
               <option value="on">{names[0]}</option>
@@ -142,9 +138,9 @@ export function CompanyPage({ state, update, toast }: Page) {
       <section className="card" aria-label="회사 기준">
         <h2>회사 기준</h2>
         <div className="co-rules">
-          <Rule title="가드레일" about="모든 팀이 항상 검사, 팀은 더하기만" list={GUARDS.map((g) => [g.id, g.name, g.items.map((i) => i.name).join(', ')])} picked={draft.guards} names={['항상 검사', '팀에서 선택']} onPick={(guards) => change({ guards })} />
-          <Rule title="AI 모델" about="허용한 모델 안에서 팀이 선택" list={MODELS.map((m) => [m.alias, m.alias, m.model])} picked={draft.models} names={['허용', '막기']} onPick={(models) => change({ models })} />
-          <Rule title="MCP 도구" about="허용한 도구 안에서 팀이 선택" list={SERVERS.flatMap((s) => s.tools.map((t): [string, string, string] => [toolKey(s.id, t.name), `${s.name} ${t.about}`, t.isWrite ? '쓰기' : '읽기']))} picked={draft.tools} names={['허용', '막기']} onPick={(tools) => change({ tools })} />
+          <Rule title="가드레일" list={GUARDS.map((g) => [g.id, g.name, g.items.map((i) => i.name).join(', ')])} picked={draft.guards} names={['항상 검사', '팀에서 선택']} onPick={(guards) => change({ guards })} />
+          <Rule title="AI 모델" list={MODELS.map((m) => [m.alias, m.alias, m.model])} picked={draft.models} names={['허용', '막기']} onPick={(models) => change({ models })} />
+          <Rule title="MCP 도구" list={SERVERS.flatMap((s) => s.tools.map((t): [string, string, string] => [toolKey(s.id, t.name), `${s.name} ${t.about}`, t.isWrite ? '쓰기' : '읽기']))} picked={draft.tools} names={['허용', '막기']} onPick={(tools) => change({ tools })} />
         </div>
       </section>
       <div className="pol-two co-top">
@@ -155,8 +151,8 @@ export function CompanyPage({ state, update, toast }: Page) {
             value={draft.approval}
             onPick={(approval) => change({ approval: approval as Company['approval'] })}
             options={[
-              { value: 'on', name: '사용', about: '결재경로를 거칠 신청 선택' },
-              { value: 'off', name: '사용 안 함', about: '결재경로 없이 바로 관리자 승인' },
+              { value: 'on', name: '사용' },
+              { value: 'off', name: '사용 안 함' },
             ]}
           />
           {REQUESTS.map((r) => {
@@ -191,9 +187,9 @@ export function CompanyPage({ state, update, toast }: Page) {
             value={draft.prompt}
             onPick={(prompt) => change({ prompt: prompt as Company['prompt'] })}
             options={[
-              { value: 'none', name: '저장 안 함', about: '시각, 모델, 비용만 기록' },
-              { value: 'rewritten', name: '바꿔 쓴 문장만 (추천)', about: '뜻만 남긴 새 문장과 품질 점수' },
-              { value: 'raw', name: '원문', about: '암호화하고 기간 뒤 삭제' },
+              { value: 'none', name: '저장 안 함' },
+              { value: 'rewritten', name: '바꿔 쓴 문장만 (추천)' },
+              { value: 'raw', name: '원문' },
             ]}
           />
           <dl className="co-facts">
@@ -264,8 +260,8 @@ export function CompanyPage({ state, update, toast }: Page) {
           value={draft.budget}
           onPick={(budget) => change({ budget: budget as Company['budget'] })}
           options={[
-            { value: 'lock', name: '연동 값으로 고정', about: '재무 시스템에서만 변경' },
-            { value: 'edit', name: '관리자 수정 허용', about: '고친 값은 다음 연동 때도 유지' },
+            { value: 'lock', name: '연동 값으로 고정' },
+            { value: 'edit', name: '관리자 수정 허용' },
           ]}
         />
         <Synced kind="예산" system="재무 시스템" />
@@ -277,8 +273,8 @@ export function CompanyPage({ state, update, toast }: Page) {
           value={draft.org}
           onPick={(org) => change({ org: org as Company['org'] })}
           options={[
-            { value: 'lock', name: '연동 값으로 고정', about: '인사 시스템에서만 변경' },
-            { value: 'edit', name: '관리자 수정 허용', about: '고친 값은 다음 연동 때도 유지' },
+            { value: 'lock', name: '연동 값으로 고정' },
+            { value: 'edit', name: '관리자 수정 허용' },
           ]}
         />
         <Synced kind="조직" system="인사 시스템" />

@@ -269,7 +269,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
       result: result ? { text: `${usd(amount - saved.used)} 남음`, tone: 'good' } : undefined,
       show: (
         <ul className="pol-rows">
-          <Row name={`${nameOf(teamId)} 월 한도`} note={isLocked ? '재무 시스템에서만 변경' : `이번 달 ${usd(saved.used)} 사용`}>
+          <Row name={`${nameOf(teamId)} 월 한도`} note={`이번 달 ${usd(saved.used)} 사용`}>
             <label className="pol-money">
               {isLocked && <Lock size={16} aria-label="고정" />}
               <input aria-label="월 한도" inputMode="numeric" disabled={isLocked} value={now} onChange={(event) => setMoney({ ...money, now: event.target.value.replace(/\D/g, '').slice(0, 7) })} /> 달러
@@ -279,7 +279,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
             <Select label="한도를 다 쓰면" value={onLimit} options={[['block', '차단'], ['downgrade', '저비용 모델로 전환'], ['notify', '알림만']]} onPick={(v) => setMoney({ ...money, onLimit: v as typeof onLimit, low: v === 'downgrade' ? low || 'prism-fast' : '' })} />
           </Row>
           {onLimit === 'downgrade' && (
-            <Row name="전환할 모델" note="한도의 80%부터">
+            <Row name="한도 80%부터 쓸 모델">
               <Select label="전환할 모델" value={low} options={MODELS.map((m) => [m.alias, m.alias])} onPick={(v) => setMoney({ ...money, low: v })} />
             </Row>
           )}
@@ -305,7 +305,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
       result: after(guards.includes('secret') ? (secret ? { text: '기밀 83점', tone: 'plain' } : { text: '기밀 아님', tone: 'good' }) : { text: '판단 안 함', tone: 'plain' }),
       show: (
         <ul className="pol-rows">
-          <Row name="기밀 판단" note="가드레일의 회사 기밀과 같은 값">
+          <Row name="기밀 판단">
             {excepted.some((e) => e.guard === 'secret') ? (
               <b className="co-now">예외, {excepted.find((e) => e.guard === 'secret')!.until}까지</b>
             ) : rule.includes('secret') ? (
@@ -340,7 +340,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
               onPick={(v) => (v === 'follow' ? change({ route: null }) : setRoute({ mode: v as Route['mode'] }))}
             />
           </Row>
-          <Row name="비용과 품질" note={route.mode === 'auto' ? undefined : '난이도별 자동일 때 적용'}>
+          <Row name="비용과 품질">
             <Select label="비용과 품질" disabled={route.mode !== 'auto'} value={String(route.level)} options={LEVELS.map((name, i) => [String(i), name])} onPick={(v) => setRoute({ level: Number(v) })} />
           </Row>
           <Row name="쉬운 질문">
@@ -392,7 +392,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
       result: result ? { text: '기록', tone: 'plain' } : undefined,
       show: (
         <ul className="pol-rows">
-          <Row name="프롬프트 저장" note="전사 정책">
+          <Row name="프롬프트 저장">
             <a href="#company">{PROMPT[state.company.prompt]}</a>
           </Row>
           <Row name="항상 기록">
