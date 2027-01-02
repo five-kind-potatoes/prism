@@ -166,6 +166,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/policies/changes"): "policy.view",
     ("GET", "/policies/guardrails"): "policy.view",
     ("POST", "/policies"): "policy.edit",
+    ("PUT", "/policies/order"): "policy.edit",
     ("PUT", "/policies/{policy_id}"): "policy.edit",
     ("PUT", "/policies/{policy_id}/switch"): "policy.edit",
     ("DELETE", "/policies/{policy_id}"): "policy.edit",

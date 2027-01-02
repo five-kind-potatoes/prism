@@ -14,10 +14,10 @@ import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export { POLICY_HOME }
 
-type Row = AppliedPolicy & { policy: SavedPolicy; guard: SavedPolicy; alias: SavedPolicy; budget: Team | undefined }
+type Row = AppliedPolicy & { /** 적용되는 순서대로 */ line: SavedPolicy[]; policy: SavedPolicy; guard: SavedPolicy; alias: SavedPolicy; budget: Team | undefined }
 const COLUMNS: Column<Row>[] = [
   { name: '부서', value: (row) => row.team, show: (row) => <b>{row.team}</b> },
-  { name: '적용 정책', value: (row) => row.policy.name, show: (row) => <span className="two-lines">{row.policy.name}</span> },
+  { name: '적용 정책', value: (row) => row.policy.name, show: (row) => <span className="two-lines">{row.line.map(({ name }) => name).join(' → ')}</span> },
   { name: '가드레일', value: (row) => guardText(row.guard), show: (row) => <span className="two-lines">{guardText(row.guard)}</span> },
   { name: '사용 모델', value: (row) => aliasText(row.alias), show: (row) => <span className="two-lines">{aliasText(row.alias)}</span> },
 ]
@@ -29,7 +29,7 @@ const load = async () => {
   const rows = applied.flatMap((a): Row[] => {
     const [policy, guard, alias] = [a.policy_ids[0], a.guard_policy_id, a.alias_policy_id].map(find)
     // 두 응답 사이에 바뀐 팀은 다음에 읽을 때 나온다
-    return policy && guard && alias ? [{ ...a, policy, guard, alias, budget: teams.find(({ id }) => id === a.team_id) }] : []
+    return policy && guard && alias ? [{ ...a, line: a.policy_ids.flatMap((id) => find(id) ?? []), policy, guard, alias, budget: teams.find(({ id }) => id === a.team_id) }] : []
   })
   return { policies, rows, changes, problems: problemsOf(policies, applied, teams, guards) }
 }
@@ -46,7 +46,7 @@ export function PolicyOverview() {
   const { policies, rows, changes, problems } = data
   const isOwn = ({ policy }: Row) => policy.team_id !== null
   const word = query.trim().toLowerCase()
-  const shown = rows.filter((row) => (!team || team.names.includes(row.team)) && (!policy || row.policy.name === policy) && [row.team, row.policy.name, guardText(row.guard), aliasText(row.alias)].some((text) => text.toLowerCase().includes(word)))
+  const shown = rows.filter((row) => (!team || team.names.includes(row.team)) && (!policy || row.line.some(({ name }) => name === policy)) && [row.team, ...row.line.map(({ name }) => name), guardText(row.guard), aliasText(row.alias)].some((text) => text.toLowerCase().includes(word)))
   return (
     <>
       {loaded.error && <Waiting {...loaded} />}
@@ -71,11 +71,11 @@ export function PolicyOverview() {
       <div className="policy-home">
         <section className="card">
           <div className="card-head">
-            <h2>팀별 적용 정책</h2>
+            <h2>지금 부서마다 적용되는 정책</h2>
           </div>
           <div className="action-filters" role="search">
             <TeamButton picked={team} onPick={setTeam} />
-            <Choice name="정책" value={policy} options={[...new Set(rows.map((row) => row.policy.name))]} onPick={setPolicy} />
+            <Choice name="정책" value={policy} options={[...new Set(rows.flatMap((row) => row.line.map(({ name }) => name)))]} onPick={setPolicy} />
             <div className="action-search">
               <Search size={16} aria-hidden />
               <input type="search" aria-label="팀별 적용 정책 검색" placeholder="부서, 정책, 모델" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -113,10 +113,10 @@ export function PolicyOverview() {
           </section>
           <section className="card">
             <Title to={can('security_record.view') ? pageLink('감사/작업 기록') : undefined} hint="작업 기록 보기">
-              최근 변경
+              바뀐 기록
             </Title>
             {changes.length === 0 && <p className="muted home-empty">변경 기록 없음</p>}
-            <ul className="rows policy-lines" tabIndex={0} aria-label="최근 변경 목록">
+            <ul className="rows policy-lines" tabIndex={0} aria-label="바뀐 기록 목록">
               {changes.map((change) => (
                 <li key={change.id}>
                   <div className="row">

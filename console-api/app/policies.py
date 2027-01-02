@@ -9,11 +9,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection, errors
 from psycopg.rows import dict_row
+from psycopg.sql import SQL
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.auth import require_admin
+from app.auth import Actor, require_admin
 from app.db import connect
 from app.guardrails import Reason, RowId, text
+from app.limits import Budget, refuse_synced, set_clause
 
 router = APIRouter(
     prefix="/policies", dependencies=[Depends(require_admin)], tags=["정책"]
@@ -51,9 +53,27 @@ class NewPolicy(BaseModel):
         return self
 
 
+class BudgetChange(BaseModel):
+    """적용 대상의 예산. 예산 화면과 같은 값이라 정책이 꺼져 있어도 바로 바뀐다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    monthly_budget_usd: Budget | None = None  # 그 팀만 쓰는 예산
+    org_budget_usd: Budget | None = None  # 아래 조직까지 합친 예산
+    on_limit: Literal["block", "downgrade", "notify"] | None = None
+    low_cost_alias: str | None = None
+
+
 class PolicyChange(NewPolicy):
     version: int  # 읽었을 때의 값. 그사이 다른 사람이 저장했으면 거절한다
     reason: text(100, 1)
+    budget: BudgetChange | None = None  # 바꿀 항목만 보낸다
+
+
+class Order(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: Annotated[list[int], Field(min_length=1, max_length=1000)]
 
 
 class Switch(BaseModel):
@@ -108,7 +128,7 @@ class ChangeRecord(BaseModel):
 
 
 def read(conn: Connection, policy_id: int | None = None) -> list[Policy]:
-    """전 직원 정책이 맨 위, 기본 정책이 맨 아래다."""
+    """팀마다 모아서 돌려준다. 전 직원이 맨 위이고, 그 안에서 기본 정책이 맨 아래다."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -123,7 +143,9 @@ def read(conn: Connection, policy_id: int | None = None) -> list[Policy]:
                       WHERE policy_id = p.id ORDER BY alias) AS aliases
             FROM policies p LEFT JOIN teams t ON t.id = p.team_id
             WHERE %(id)s::bigint IS NULL OR p.id = %(id)s
-            ORDER BY p.is_base, p.team_id IS NOT NULL, p.is_first DESC, t.name, p.id
+            ORDER BY p.team_id IS NOT NULL,
+                min(p.list_order) OVER (PARTITION BY p.team_id) NULLS LAST, t.name,
+                p.is_base, p.list_order NULLS LAST, p.is_first DESC, p.id
             """,
             {"id": policy_id},
         )
@@ -224,6 +246,54 @@ def summarize(before: Policy, after: Policy) -> str:
     return ", ".join(changes)
 
 
+LIMIT_WORDS = {"block": "차단", "downgrade": "저비용 모델로 전환", "notify": "알림만"}
+
+
+def change_budget(
+    conn: Connection, actor: Actor, team_id: int | None, body: BudgetChange
+) -> str:
+    """적용 대상의 예산을 바꾸고 무엇을 바꿨는지 돌려준다. 안 바뀌었으면 빈 글이다."""
+    changes, values = set_clause(body)
+    with conn.cursor(row_factory=dict_row) as cur:
+        if team_id is None:
+            # 맨 위 조직이 하나일 때만 그 조직의 예산이 회사 전체의 예산이다
+            cur.execute("SELECT id FROM teams WHERE parent_id IS NULL")
+            tops = cur.fetchall()
+            if len(tops) != 1:
+                raise HTTPException(
+                    400, "맨 위 조직이 여럿이라 예산 화면에서 변경 필요"
+                )
+            team_id = tops[0]["id"]
+        allowed = actor.permissions.get("budget.total", set())
+        if actor.role != "admin" and allowed is not None and team_id not in allowed:
+            raise HTTPException(403, "이 팀의 예산을 바꿀 권한 없음")
+        if body.monthly_budget_usd is not None or body.org_budget_usd is not None:
+            refuse_synced(cur, team_id)
+        cur.execute("SELECT * FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+        before = cur.fetchone()
+        if before is None:
+            raise HTTPException(404, "팀 없음")
+        try:
+            cur.execute(
+                SQL("UPDATE teams SET {} WHERE id = %(id)s").format(changes),
+                values | {"id": team_id},
+            )
+        except errors.CheckViolation as error:
+            raise HTTPException(422, "전환할 저비용 모델 선택 필요") from error
+    words = []
+    for name in ("monthly_budget_usd", "org_budget_usd"):
+        if name in values and values[name] != before[name]:
+            old = "없음" if before[name] is None else f"${before[name].normalize():,f}"
+            words.append(f"월 예산({old} → ${values[name].normalize():,f})")
+    if any(
+        name in values and values[name] != before[name]
+        for name in ("on_limit", "low_cost_alias")
+    ):
+        mode = values.get("on_limit", before["on_limit"])
+        words.append(f"예산 초과 시({LIMIT_WORDS[mode]})")
+    return ", ".join(words)
+
+
 def choice_of(policy: Policy, mode: str, chosen: str) -> str:
     picked = [getattr(one, "name", one) for one in getattr(policy, chosen)]
     words = {"follow": "상위 정책 따름", "all": "전체"}
@@ -234,6 +304,21 @@ def choice_of(policy: Policy, mode: str, chosen: str) -> str:
 def list_policies() -> list[Policy]:
     with connect() as conn:
         return read(conn)
+
+
+@router.put("/order", status_code=204, summary="정책 목록의 순서 바꾸기")
+def order_policies(body: Order) -> None:
+    """보이는 순서만 바꾼다. 팀의 순서는 그 팀에서 맨 앞에 있는 정책을 따른다."""
+    with connect() as conn:
+        lock(conn)
+        conn.execute(
+            """
+            UPDATE policies p SET list_order = o.place
+            FROM unnest(%s::bigint[]) WITH ORDINALITY o(id, place)
+            WHERE p.id = o.id AND NOT p.is_base
+            """,
+            (body.ids,),
+        )
 
 
 @router.get("/applied", summary="팀별 적용 정책")
@@ -337,7 +422,12 @@ def save_policy(policy_id: RowId, body: PolicyChange, request: Request) -> Polic
             )
             write_choices(conn, policy_id, body)
             after = read(conn, policy_id)[0]
-            summary = summarize(before, after)
+            changes = [summarize(before, after)]
+            if body.budget:
+                changes.append(
+                    change_budget(conn, request.state.actor, body.team_id, body.budget)
+                )
+            summary = ", ".join(filter(None, changes))
             if not summary:
                 raise HTTPException(400, "바뀐 내용 없음")
             record(conn, request, policy_id, after.name, summary, body.reason)

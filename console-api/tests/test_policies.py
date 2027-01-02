@@ -96,7 +96,7 @@ def one(policy_id):
 
 
 def base():
-    return client.get("/policies").json()[-1]
+    return next(p for p in client.get("/policies").json() if p["is_base"])
 
 
 def applied(team_id):
@@ -237,3 +237,38 @@ def test_action_log_names_policy(new, new_team):
     log = next(a for a in actions if a["path"] == path)
     assert (log["category"], log["label"]) == ("정책", "정책 켜기")
     assert (log["target_kind"], log["target"]) == ("정책", policy["name"])
+
+
+def test_list_keeps_dragged_order(new, new_team):
+    first, second = new_team(), new_team()
+    a, b, c = new(team_id=first), new(team_id=first), new(team_id=second)
+    ids = [c["id"], b["id"], a["id"]]
+    assert client.put("/policies/order", json={"ids": ids}).status_code == 204
+    policies = client.get("/policies").json()
+    assert [p["id"] for p in policies if p["id"] in ids] == ids
+    # 전 직원 묶음이 맨 위이고 그 안에서 기본 정책이 맨 아래다
+    whole = [p for p in policies if p["team_id"] is None]
+    assert policies[: len(whole)] == whole
+    assert whole[-1]["is_base"]
+    # 순서만 바꾼 것은 저장 중인 다른 관리자를 막지 않는다
+    assert one(a["id"])["version"] == a["version"]
+
+
+def test_budget_is_shared_with_budget_page(new, new_team):
+    team = new_team()
+    policy = new(team_id=team)
+    budget = {"monthly_budget_usd": "70", "on_limit": "notify"}
+    saved = save(policy, budget=budget)
+    assert saved.status_code == 200, saved.text
+    found = next(t for t in client.get("/teams").json() if t["id"] == team)
+    assert (float(found["monthly_budget_usd"]), found["on_limit"]) == (70, "notify")
+    [change] = client.get("/policies/changes?limit=1").json()
+    assert "→ $70)" in change["summary"]
+    assert "예산 초과 시(알림만)" in change["summary"]
+    assert change["reason"] == "시험"
+    # 바뀐 것이 없으면 저장하지 않는다
+    assert save(saved.json(), budget=budget).status_code == 400
+    # 저비용 모델을 고르지 않으면 정책도 함께 저장하지 않는다
+    wrong = save(saved.json(), name=only("새"), budget={"on_limit": "downgrade"})
+    assert wrong.status_code == 422
+    assert one(policy["id"])["name"] == policy["name"]

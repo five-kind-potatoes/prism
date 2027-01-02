@@ -63,7 +63,7 @@ const Marked = ({ parts, items }: { parts: TrialResult['parts']; items: Member[]
     ),
   )
 
-type Trial = { items: Member[]; result: TrialResult }
+export type Trial = { items: Member[]; result: TrialResult }
 /** 문장을 게이트웨이의 실제 검사로 시험한다. 쓰는 동안에는 기다렸다가 멈추면 보낸다 */
 function useTrial(items: Member[], text: string) {
   const [trial, setTrial] = useState<Trial | null>(null)
@@ -151,7 +151,7 @@ export function TryCard({ name, items, text, onText }: { name: string; items: Me
   )
 }
 
-function TrialView({ items, result: { result, parts, message, confidential } }: Trial) {
+export function TrialView({ items, result: { result, parts, message, confidential } }: Trial) {
   // 게이트웨이의 기록과 똑같이 같은 값은 한 건으로 센다
   const masked: Record<string, Set<string>> = {}
   for (const { text, item } of parts) if (item !== null && items[item].act === 'mask') (masked[items[item].name] ??= new Set()).add(text)

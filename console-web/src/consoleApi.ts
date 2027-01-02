@@ -652,6 +652,8 @@ export type PolicyMode = 'follow' | 'all' | 'chosen'
 export type SavedPolicy = { id: number; name: string; team_id: number | null; team: string | null; is_base: boolean; is_on: boolean; /** 팀 정책보다 먼저 적용하는 전 직원 정책 */ is_first: boolean; guard_mode: PolicyMode; guardrails: { id: number; name: string }[]; alias_mode: PolicyMode; aliases: string[]; version: number; updated_at: string }
 export type PolicyBody = Pick<SavedPolicy, 'name' | 'team_id' | 'is_first' | 'guard_mode' | 'alias_mode' | 'aliases'> & { guardrail_ids: number[] }
 /** 팀 하나에 적용되는 정책. policy_ids는 먼저 확인하는 순서다 */
+/** 정책 화면에서 바꾼 예산. 예산 화면과 같은 값이고 바꾼 것만 보낸다 */
+export type PolicyBudget = { monthly_budget_usd?: string; org_budget_usd?: string; on_limit?: Team['on_limit']; low_cost_alias?: string }
 export type AppliedPolicy = { team_id: number; team: string; policy_ids: number[]; guard_policy_id: number; alias_policy_id: number }
 export type PolicyRecord = { id: number; policy_id: number; policy: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
 
@@ -812,7 +814,8 @@ export const consoleApi = {
   recentPolicyChanges: () => call<PolicyRecord[]>('GET', '/policies/changes?limit=30'),
   policyChanges: () => readAll<PolicyRecord>('/policies/changes'),
   createPolicy: (body: PolicyBody) => call<SavedPolicy>('POST', '/policies', body),
-  savePolicy: ({ id, version }: SavedPolicy, body: PolicyBody, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}`, { ...body, version, reason }),
+  savePolicy: ({ id, version }: SavedPolicy, body: PolicyBody, budget: PolicyBudget | undefined, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}`, { ...body, budget, version, reason }),
+  orderPolicies: (ids: number[]) => call<void>('PUT', '/policies/order', { ids }),
   switchPolicy: ({ id, version }: SavedPolicy, isOn: boolean, reason: string) => call<SavedPolicy>('PUT', `/policies/${id}/switch`, { is_on: isOn, version, reason }),
   deletePolicy: (id: number, reason: string) => call<void>('DELETE', `/policies/${id}?reason=${encodeURIComponent(reason)}`),
   security: () => call<SecurityOverview>('GET', '/security'),

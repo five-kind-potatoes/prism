@@ -1166,52 +1166,129 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .policy-lines a:focus-visible { outline-offset: -2px; }
 .policy-lines a > span { display: grid; gap: 2px; }
 .policy-lines a svg { margin-top: 2px; color: var(--amber); }
-/* 정책 하나의 설정. 무엇을 골라도 칸의 크기가 바뀌지 않게 목록의 높이를 정해 둔다 */
-.policy-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.policy-top .back-link { margin-bottom: 0; }
-.policy-top > div { display: flex; align-items: center; gap: 4px; }
-.policy-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.policy-blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.policy-target { display: grid; gap: 16px; }
-.policy-target label, .policy-save label { display: grid; gap: 4px; }
-.policy-target .policy-first, .policy-modes label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.policy-first input, .policy-modes input, .policy-picks input { margin: 0; }
-.policy-budget-facts { margin-top: 0; }
-.policy-budget-facts dd { margin: 0; font-weight: var(--strong); }
-.policy-modes { display: grid; gap: 12px; margin-bottom: 12px; }
-.policy-picks { height: 200px; margin-inline: -12px; margin-bottom: 0; padding-inline: 12px; border-top: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; }
-.policy-picks label { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: center; gap: 12px; padding-block: 2px; cursor: pointer; }
-.policy-picks span { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.policy-auto { display: flex; justify-content: space-between; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
-.card.policy-save { position: sticky; bottom: 16px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; padding-block: 16px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.08); }
-.policy-save > p { flex: 1; margin: 0; }
-.policy-save label { grid-template-columns: auto minmax(0, 280px); align-items: center; gap: 8px; }
-.by-policy .tag { margin-left: 8px; }
-.policy-edit .rail-try { min-height: 480px; }
-@media (max-width: 760px) {
-  .action-filters:has(~ .by-policy) .action-search { order: 1; flex-basis: 100%; }
-  /* 좁은 화면에서 떠 있으면 설정을 가려서 맨 아래에 둔다 */
-  .card.policy-save { position: static; }
-  .policy-save > p { flex-basis: 100%; }
-  .policy-save label { flex: 1 0 100%; grid-template-columns: auto minmax(0, 1fr); }
-}
 @media (min-width: 761px) {
-  .by-policy .c-policy { width: 20%; }
-  .by-policy .c-team { width: 136px; }
-  .by-policy .c-time { width: 128px; }
-  .by-policy .c-switch { width: 120px; }
   .action-list .c-budget { width: 112px; }
-  .by-policy .policy-switch { padding: 0; }
   .by-policy-team.action-list { height: max(312px, calc(100dvh - 444px)); }
-  .policy-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (min-width: 761px) and (max-width: 1100px) { .by-policy :is(.c-time, .c-budget) { display: none; } }
 @media (min-width: 1101px) {
   .policy-home { grid-template-columns: minmax(0, 1fr) 360px; }
   /* 왼쪽 카드의 높이에 맞추고, 내용이 늘어도 커지지 않는다 */
   .policy-side { grid-template-rows: repeat(2, minmax(0, 1fr)); contain: size; }
   .policy-side .policy-lines { flex: 1; max-height: none; }
-  .policy-edit:has(> .rail-try) { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+
+/* 정책관리. 동호와 정한 목업의 모양을 따른다. 고른 블록과 기본 정책과 다른 것은 남색, 켜짐은 초록이다 */
+.pol { --navy: light-dark(#3730a3, #a5b4fc); --navy-soft: light-dark(#eef0fb, #23264a); --navy-line: light-dark(#cfd3f0, #3d4275); display: grid; gap: 24px; }
+.pol button.primary { border-color: var(--navy); background: var(--navy); color: light-dark(#ffffff, #16181d); }
+.pol button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+.pol button.primary:disabled { opacity: 0.45; }
+.pol .action-filters { margin: 0; }
+.pol .card a:is(.pol-back, li > a) { color: var(--text); }
+.pol .card .pol-more > a { color: var(--navy); }
+.pol-on { color: var(--green); }
+.pol-group li > :last-child { justify-content: flex-end; width: 104px; text-align: right; }
+.pol-team { display: flex; align-items: center; min-height: 32px; margin-bottom: 8px; }
+.pol-team h2 { font-size: 18px; }
+.pol-grip { flex: none; justify-content: center; width: 40px; height: 40px; padding: 0; border-color: transparent; background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.pol-grip:hover { background: var(--navy-soft); }
+.pol-grip:active { cursor: grabbing; }
+.pol-group > ul { margin: 0; padding: 0; overflow: hidden; list-style: none; }
+.pol-group li { display: flex; align-items: center; min-height: 80px; padding-right: 24px; }
+.pol-group li + li { border-top: 1px solid var(--line); }
+.pol-group li:hover { background: var(--navy-soft); }
+.pol-handle { flex: none; width: 40px; margin: 0 4px 0 8px; }
+.pol-group li > a { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; align-self: stretch; gap: 4px 24px; padding: 16px 16px 16px 8px; color: inherit; text-decoration: none; }
+.pol-group li > a:focus-visible { outline-offset: -2px; }
+.pol-group li > a > :first-child { font-size: var(--size-l); }
+.pol-group li > a > :last-child > span { display: block; }
+.pol-about { display: -webkit-box !important; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pol-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 6px; background: var(--navy-soft); color: var(--navy); font-size: var(--size-m); font-weight: var(--strong); }
+.pol-switch { flex: none; gap: 10px; padding: 0; border-color: transparent; background: none; font-weight: var(--strong); white-space: nowrap; }
+.pol-switch:hover:not(:disabled) { background: none; }
+.pol-switch i { flex: none; width: 48px; height: 28px; padding: 3px; border-radius: 14px; background: light-dark(#7a8190, #5b6474); }
+.pol-switch i::before { content: ''; display: block; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; transition: transform 0.15s; }
+.pol-switch[aria-checked='true'] { color: var(--green); }
+.pol-switch[aria-checked='true'] i { background: light-dark(#1f7a3f, #2f9e57); }
+.pol-switch[aria-checked='true'] i::before { transform: translateX(20px); }
+/* 설정 화면의 머리 */
+.pol-head { display: grid; gap: 16px; }
+.pol-title { display: flex; align-items: center; gap: 16px; }
+.pol-title h2 { font-size: 20px; }
+.pol-back { display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 14px 0 8px; border: 1px solid var(--edge); border-radius: 8px; color: inherit; text-decoration: none; }
+.pol-back:hover { background: var(--ground); }
+.pol-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.pol-fields > :is(button, b) { display: inline-flex; align-items: center; height: 40px; }
+.pol-fields > label { display: grid; gap: 4px; color: var(--muted); }
+.pol-fields > label > * { height: 40px; color: var(--text); }
+.pol-fields select { width: 176px; }
+.pol-fields > .pol-name { flex: 1 1 200px; }
+.pol-name input { width: 100%; font-size: var(--size-l); font-weight: var(--strong); }
+.pol-delete:not(:disabled) { color: var(--red); }
+.pol-apply { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.pol-apply > span { min-width: 148px; text-align: right; }
+.pol-apply > button { height: 40px; }
+/* 질문이 지나가는 순서. 무엇을 골라도 블록의 크기가 그대로다 */
+.pol-flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 32px; margin: 0; padding: 0; list-style: none; }
+.pol-flow li { position: relative; }
+.pol-flow li > svg { position: absolute; top: 104px; right: -28px; color: var(--muted); }
+.pol-flow button { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; width: 100%; height: 232px; padding: 14px; overflow: hidden; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); font-weight: 400; text-align: left; white-space: normal; }
+.pol-flow button:hover { border-color: var(--edge); }
+.pol-flow button[aria-pressed='true'] { border-color: var(--navy); background: var(--navy-soft); box-shadow: 0 0 0 1px var(--navy); }
+.pol-flow .pol-fixed { background: var(--selected); }
+.pol-flow button > svg { flex: none; margin-block: 2px; }
+.pol-flow button[aria-pressed='true'] > svg, .pol-flow button[aria-pressed='true'] .pol-no { color: var(--navy); }
+.pol-flow button > b { font-size: var(--size-l); }
+.pol-no { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 24px; font-weight: var(--strong); }
+.pol-bad { padding: 1px 8px; border-radius: 12px; background: var(--red-soft); color: var(--red); }
+.pol-diff { display: -webkit-box; flex: none; overflow: hidden; color: var(--navy); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pol-diff b { display: block; }
+.pol-result { margin-top: auto; padding: 1px 8px; border-radius: 6px; background: var(--ground); font-weight: var(--strong); }
+.pol-result.bad { background: var(--red-soft); color: var(--red); }
+.pol-result.good { background: var(--green-soft); color: var(--green); }
+/* 블록 설정과 시험 질문. 높이를 정해 두고 길면 안에서 스크롤한다 */
+.pol-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+.pol-panel { display: flex; flex-direction: column; height: 560px; }
+.pol-panel > h2 { margin-bottom: 12px; font-size: 18px; }
+.pol-scroll { flex: 1; min-height: 0; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; }
+.pol-diffs { margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--navy-soft); color: light-dark(#1e1b4b, #dfe3ff); }
+.pol-diffs > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--navy-line); }
+.pol-rows { margin: 0; padding: 0; list-style: none; }
+.pol-rows li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding-block: 10px; border-top: 1px solid var(--line); }
+.pol-rows li > :first-child > .muted { display: block; }
+.pol-rows li > b { text-align: right; }
+.pol-rows select { flex: none; width: 260px; max-width: 60%; height: 40px; }
+.pol-money { display: flex; flex: none; align-items: center; gap: 8px; }
+.pol-money input { width: 136px; height: 40px; text-align: right; }
+.pol-rows .pol-more { justify-content: flex-end; }
+.pol-more a { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border: 1px solid var(--navy); border-radius: 8px; color: var(--navy); font-weight: var(--strong); text-decoration: none; }
+.pol-more a:hover { background: var(--navy-soft); }
+.pol-clash { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--red-soft); color: var(--red); }
+.pol-clash button { flex: none; border-color: var(--red); background: none; color: inherit; }
+.pol-panel form { display: grid; gap: 8px; }
+.pol-samples { display: flex; flex-wrap: wrap; gap: 8px; max-height: 88px; overflow-y: auto; }
+.pol-samples button { height: 36px; border-radius: 18px; font-weight: 400; }
+.pol-panel textarea { width: 100%; height: 88px; resize: none; }
+.pol-panel form > .primary { justify-self: end; height: 40px; padding-inline: 20px; }
+.pol-trial { margin-top: 12px; }
+@media (max-width: 1100px) {
+  .pol-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .pol-flow li > svg { display: none; }
+  .pol-two { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .pol, .pol-two { gap: 16px; }
+  .pol .action-filters .action-search { order: 1; flex-basis: 100% !important; }
+  .pol-group li { padding-right: 12px; }
+  .pol-group li > a { grid-template-columns: minmax(0, 1fr); }
+  .pol-handle:empty { width: 0; }
+  .pol-switch { flex-direction: column-reverse; gap: 2px; height: auto; }
+  .pol-fields > .pol-switch { flex-direction: row; }
+  .pol-fields > label, .pol-fields select, .pol-apply { width: 100%; }
+  .pol-apply > span { flex: 1; min-width: 0; text-align: left; }
+  .pol-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pol-rows select { width: 176px; }
+  .pol-diffs > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 12px; }
+  .pol-diffs > div > b { grid-column: 1 / -1; }
 }
 
 /* 목록의 칸 나누기. 칸마다 내용의 폭에 같은 여백을 더해서, 어떤 칸도 붙어 보이지 않게 한다. 모든 줄이 같은 칸을 쓴다 */

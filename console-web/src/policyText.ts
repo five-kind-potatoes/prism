@@ -1,5 +1,6 @@
 import type { AppliedPolicy, SavedPolicy, Team } from './consoleApi'
 import { dollars } from './format'
+import { tierOf } from './RouteLogPage'
 
 export const POLICY_HOME = '정책/정책총괄'
 export const POLICY_PAGE = '정책/정책관리'
@@ -7,11 +8,18 @@ export const EVERYONE = '전 직원'
 /** 이 정책에서 정하지 않으면 적용 순서에서 다음 정책의 값을 쓴다 */
 export const FOLLOW = '상위 정책 따름'
 
+export const FAST = 'prism-fast'
+export const SMART = 'prism-smart'
+
 export const targetOf = ({ team }: SavedPolicy) => team ?? EVERYONE
 /** 예: 개인정보, 회사 기밀 외 1 */
 const short = (names: string[]) => names.slice(0, 2).join(', ') + (names.length > 2 ? ` 외 ${names.length - 2}` : '')
 export const guardText = ({ guard_mode, guardrails }: SavedPolicy) => ({ follow: FOLLOW, all: '전체', chosen: short(guardrails.map(({ name }) => name)) })[guard_mode]
 export const aliasText = ({ alias_mode, aliases }: SavedPolicy) => ({ follow: FOLLOW, all: '전체', chosen: short(aliases) })[alias_mode]
+/** 예: 저비용만, prism-smart, 전체 */
+export const modelText = (p: SavedPolicy) => (p.alias_mode === 'chosen' && p.aliases.length === 1 && [FAST, SMART].includes(p.aliases[0]) ? `${tierOf(p.aliases[0])}만` : aliasText(p))
+/** 다음 정책을 따르지 않고 이 정책에서 정한 것 */
+export const settingsOf = (p: SavedPolicy) => [...(p.guard_mode === 'follow' ? [] : [`가드레일 ${guardText(p)}`]), ...(p.alias_mode === 'follow' ? [] : [`모델 ${modelText(p)}`])]
 export const hasGuard = ({ guard_mode, guardrails }: SavedPolicy, id: number) => guard_mode === 'all' || guardrails.some((g) => g.id === id)
 export const hasAlias = ({ alias_mode, aliases }: SavedPolicy, alias: string) => alias_mode === 'all' || aliases.includes(alias)
 
