@@ -51,7 +51,7 @@ export const canAdd = (company: CompanyPolicy, name: string) => company.items.so
 export const isCompanyGuard = (company: CompanyPolicy, name: string) => company.items.some((i) => i.mode === 'always' && i.guardrails.includes(name))
 
 /** 정책관리에서 마지막으로 본 탭. 정책 설정에서 돌아오면 그 탭이 그대로 열린다 */
-export const shown: { tab: 'company' | SavedPolicy['kind'] } = { tab: 'company' }
+export const shown: { tab: 'company' | SavedPolicy['kind']; /** 전사 정책에서 고른 블록. 적용한 뒤에도 그대로 둔다 */ card: number } = { tab: 'company', card: 0 }
 export const hasAlias = ({ alias_mode, aliases }: SavedPolicy, alias: string) => alias_mode === 'all' || aliases.includes(alias)
 
 /** 회사 전체의 한 달 예산. 맨 위 조직마다 아래까지 합친 예산이 있으면 그것을, 없으면 팀 예산을 더한다 */

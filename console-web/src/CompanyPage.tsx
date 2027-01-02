@@ -1,11 +1,13 @@
-import { Undo2 } from 'lucide-react'
+import { Bot, Building2, Database, FileCheck2, Server, ShieldCheck, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { type CompanyBody, type CompanyPolicy, consoleApi, type SavedPolicy, type SyncedEdit } from './consoleApi'
 import { ListHead, PickForm, REQUESTS, type RequestKey, RowButtons, Rules } from './CompanyRules'
 import { shortTime } from './format'
 import { can, isAdmin } from './login'
 import { ApplyDialog } from './PolicyDialogs'
-import { syncedText } from './policyText'
+import { Cards } from './PolicyFrame'
+import { shown, syncedText } from './policyText'
+import { type Column, SortTable } from './SortTable'
 
 const Pick = ({ name, isOn, labels, disabled, onPick }: { name: string; isOn: boolean; labels: [on: string, off: string]; disabled: boolean; onPick: (isOn: boolean) => void }) => (
   <div className="co-pick" role="radiogroup" aria-label={name}>
@@ -50,60 +52,48 @@ function detailsOf(company: CompanyPolicy, before: CompanyBody, draft: CompanyBo
   ]
 }
 
-const SORTS: Record<string, (a: SyncedEdit, b: SyncedEdit) => number> = {
-  최근순: (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
-  부서순: (a, b) => a.team.localeCompare(b.team, 'ko'),
-}
+const keyOf = (e: SyncedEdit) => `${e.team_id}-${e.item}`
+const COLUMNS: Column<SyncedEdit>[] = [
+  { name: '부서', value: (e) => e.team, show: (e) => <b>{e.team}</b> },
+  { name: '항목', value: (e) => e.item, show: (e) => e.item },
+  { name: '연동', value: (e) => (e.kind === 'org' ? syncedText(e, 'synced') : Number(e.synced)), show: (e) => <span className="muted">{syncedText(e, 'synced')}</span> },
+  { name: '지금', value: (e) => (e.kind === 'org' ? syncedText(e, 'now') : Number(e.now)), show: (e) => <b className="co-on">{syncedText(e, 'now')}</b> },
+  { name: '변경', size: 'c-who', value: (e) => e.created_at, show: (e) => `${e.name}, ${shortTime(e.created_at)}` },
+  { name: '사유', size: 'c-why', value: (e) => e.reason, show: (e) => <span className="two-lines">{e.reason}</span> },
+]
 
 /** 받은 값을 고칠 수 있는지 정하고, 지금 다른 것을 보고 되돌린다 */
 function Synced({ kind, company, draft, change, onUndo }: { kind: SyncedEdit['kind']; company: CompanyPolicy; draft: CompanyBody; change: (more: Partial<CompanyBody>) => void; onUndo: (edit: SyncedEdit) => void }) {
   const [name, system, at] = kind === 'budget' ? ['예산 수정', '재무 시스템', company.budget_synced_at] : ['조직 수정', '인사 시스템', company.org_synced_at]
   const field = `can_edit_${kind}` as const
-  const [sort, setSort] = useState('최근순')
-  const mine = company.edits.filter((e) => e.kind === kind).sort(SORTS[sort])
+  const mine = company.edits.filter((e) => e.kind === kind)
+  const undo: Column<SyncedEdit> = {
+    name: '되돌리기',
+    size: 'c-undo',
+    value: () => null,
+    show: (e) => (
+      <button className="icon" aria-label={`${e.team} 연동 값으로 되돌리기`} title="연동 값으로 되돌리기" onClick={() => onUndo(e)}>
+        <Undo2 size={16} aria-hidden />
+      </button>
+    ),
+  }
   return (
-    <div role="group" aria-label={name}>
+    <>
       <div className="co-head">
-        <h3>{name}</h3>
+        <h2>{name} 설정</h2>
         <span className="muted">{at ? `${system}, ${shortTime(at)} 연동` : `${system} 연동 전`}</span>
       </div>
       <Pick name={name} isOn={!draft[field]} labels={['연동 값으로 고정', '관리자 수정 허용']} disabled={!isAdmin()} onPick={(isLocked) => change({ [field]: !isLocked })} />
       <div className="co-head">
-        <h4>
+        <h3>
           연동 값과 다름 <span className={mine.length ? 'co-on' : 'muted'}>{mine.length}건</span>
-        </h4>
-        {!draft[field] && mine.length > 0 ? (
-          <b className="co-turn">적용하면 연동 값으로 돌아감</b>
-        ) : (
-          mine.length > 1 && (
-            <select aria-label={`${name} 정렬`} value={sort} onChange={(event) => setSort(event.target.value)}>
-              {Object.keys(SORTS).map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          )
-        )}
+        </h3>
+        {!draft[field] && mine.length > 0 && <b className="co-turn">적용하면 연동 값으로 돌아감</b>}
       </div>
-      <ul className="pol-rows" tabIndex={0} aria-label={`${name} 연동 값과 다름`}>
-        {mine.length === 0 && <li className="muted">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</li>}
-        {mine.map((e) => (
-          <li key={`${e.team_id}-${e.item}`}>
-            <span>
-              {kind === 'budget' ? `${e.team} ${e.item}` : e.team}
-              <span>
-                {syncedText(e, 'synced')} → <b className="co-on">{syncedText(e, 'now')}</b>
-              </span>
-              <span className="muted co-why" title={e.reason}>{`${e.name}, ${shortTime(e.created_at)}, ${e.reason}`}</span>
-            </span>
-            {isAdmin() && (
-              <button className="icon" aria-label={`${e.team} 연동 값으로 되돌리기`} title="연동 값으로 되돌리기" onClick={() => onUndo(e)}>
-                <Undo2 size={16} aria-hidden />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
+      <div className="co-scroll" tabIndex={0} role="region" aria-label={`${name} 연동 값과 다름`}>
+        {mine.length === 0 ? <p className="muted home-empty">{at ? '모두 연동 값과 같음' : '받은 파일 없음'}</p> : <SortTable rows={mine} keyOf={keyOf} columns={isAdmin() ? [...COLUMNS, undo] : COLUMNS} />}
+      </div>
+    </>
   )
 }
 
@@ -118,14 +108,40 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
   const change = (more: Partial<CompanyBody>) => setDraft({ ...draft, ...more })
   const routed = REQUESTS.map(([key]) => key).filter((key) => draft[key])
   const route = (keys: RequestKey[]) => change(Object.fromEntries(REQUESTS.map(([key]) => [key, keys.includes(key)])))
+  const [picked, setPicked] = useState(shown.card)
+  const pick = (card: number) => {
+    shown.card = card
+    setPicked(card)
+  }
+  const modes = Object.values(draft.items)
+  const count = (mode: string) => modes.filter((one) => one === mode).length
+  const inUse = company.servers.filter((s) => draft.servers[s.id]?.length !== 0).length
+  const edits = (kind: SyncedEdit['kind']) => company.edits.filter((e) => e.kind === kind).length
+  const lock = (canChange: boolean) => (canChange ? '관리자 수정 허용' : '연동 값으로 고정')
   const changes = [
     company.items.some((i) => draft.items[i.id] !== before.items[i.id]) && '검사 항목',
-    !same(draft.blocked_aliases, before.blocked_aliases) && '허용 모델',
+    !same(draft.blocked_aliases, before.blocked_aliases) && 'AI 모델',
     company.servers.some((s) => !same(draft.servers[s.id], before.servers[s.id])) && 'MCP 서버',
     REQUESTS.some(([key]) => draft[key] !== before[key]) && '전자결재',
     draft.can_edit_budget !== before.can_edit_budget && '예산 수정',
     draft.can_edit_org !== before.can_edit_org && '조직 수정',
   ].filter((text) => text !== false)
+  const cards = [
+    { name: '검사 항목', Icon: ShieldCheck, about: [count('always') && `항상 검사 ${count('always')}개`, count('team') && `팀에서 선택 ${count('team')}개`].filter(Boolean).join(', ') || '없음' },
+    { name: 'AI 모델', Icon: Bot, about: company.aliases.length ? `${company.aliases.length - draft.blocked_aliases.length}/${company.aliases.length}개 허용` : '등록된 모델 없음' },
+    { name: 'MCP 서버', Icon: Server, about: company.servers.length ? `${inUse}/${company.servers.length}개 허용` : '등록된 서버 없음' },
+    { name: '전자결재', Icon: FileCheck2, about: REQUESTS.filter(([key]) => draft[key]).map(([, name]) => name).join(', ') || '사용 안 함' },
+    { name: '예산 수정', Icon: Database, about: lock(draft.can_edit_budget), differs: edits('budget') },
+    { name: '조직 수정', Icon: Building2, about: lock(draft.can_edit_org), differs: edits('org') },
+  ].map((card) => ({
+    ...card,
+    note: (
+      <>
+        {!!card.differs && `연동 값과 다름 ${card.differs}건`}
+        {changes.includes(card.name) && <b className="co-turn">적용 전</b>}
+      </>
+    ),
+  }))
   const synced = { company, draft, change, onUndo: setUndoing }
   return (
     <div className="pol">
@@ -145,17 +161,17 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
           )}
         </div>
       </section>
-      <Rules company={company} draft={draft} canEdit={canEdit} change={change} />
-      <section className="card" aria-label="운영 방식">
-        <h2>운영 방식</h2>
-        <div className="co-rules co-ways">
-          <div role="group" aria-label="전자결재">
+      <Cards isOrdered={false} label="전사 정책 설정" cards={cards} picked={picked} onPick={pick} />
+      <section className="card pol-panel co-panel" aria-label={`${cards[picked].name} 설정`} key={picked}>
+        {picked < 3 && <Rules show={(['items', 'models', 'servers'] as const)[picked]} company={company} draft={draft} canEdit={canEdit} change={change} />}
+        {picked === 3 && (
+          <>
             <div className="co-head">
-              <h3>전자결재</h3>
+              <h2>전자결재 설정</h2>
             </div>
             <Pick name="전자결재" isOn={routed.length > 0} labels={['사용', '사용 안 함']} disabled={!isAdmin()} onPick={(isOn) => (isOn ? setIsAdding(true) : route([]))} />
-            <ListHead isSmall name="결재할 신청" full={routed.length === REQUESTS.length && '신청 모두 추가됨'} onAdd={isAdmin() ? () => setIsAdding(true) : undefined} />
-            <ul className="pol-rows" tabIndex={0}>
+            <ListHead name="결재할 신청" full={routed.length === REQUESTS.length && '신청 모두 추가됨'} onAdd={isAdmin() ? () => setIsAdding(true) : undefined} />
+            <ul className="pol-rows" tabIndex={0} aria-label="결재할 신청">
               {routed.length === 0 && <li className="muted">모두 바로 관리자 승인</li>}
               {REQUESTS.filter(([key]) => draft[key]).map(([key, name]) => (
                 <li key={key}>
@@ -164,10 +180,10 @@ export function CompanyPage({ company, policies, onDone }: { company: CompanyPol
                 </li>
               ))}
             </ul>
-          </div>
-          <Synced kind="budget" {...synced} />
-          <Synced kind="org" {...synced} />
-        </div>
+          </>
+        )}
+        {picked === 4 && <Synced kind="budget" {...synced} />}
+        {picked === 5 && <Synced kind="org" {...synced} />}
       </section>
       {isAdding && (
         <PickForm

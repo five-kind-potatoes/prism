@@ -9,9 +9,9 @@ import { pageLink } from './menu'
 import { Failure } from './PolicyDialogs'
 
 /** 정책 화면의 목록은 모두 이 모양이다. 제목 옆에 추가, 줄마다 연필과 쓰레기통을 둔다 */
-export const ListHead = ({ name, label = name, isSmall, full, onAdd }: { name: string; /** 칸 안에서 다시 나눈 목록의 제목 */ isSmall?: boolean; /** 같은 이름의 단추가 여럿일 때 읽어 줄 이름 */ label?: string; /** 더 추가할 수 없는 까닭 */ full?: string | false; /** 없으면 보기만 한다 */ onAdd?: () => void }) => (
+export const ListHead = ({ name, label = name, isPanel, full, onAdd }: { name: string; /** 추가 단추를 읽어 줄 이름 */ label?: string; /** 설정 칸 전체의 제목 */ isPanel?: boolean; /** 더 추가할 수 없는 까닭 */ full?: string | false; /** 없으면 보기만 한다 */ onAdd?: () => void }) => (
   <div className="co-head">
-    {isSmall ? <h4>{name}</h4> : <h3>{name}</h3>}
+    {isPanel ? <h2>{name}</h2> : <h3>{name}</h3>}
     {onAdd && (
       <button type="button" aria-label={`${label} 추가`} disabled={!!full} title={full || undefined} onClick={onAdd}>
         <Plus size={16} aria-hidden /> 추가
@@ -285,8 +285,8 @@ export function ServerForm({ servers, server, allowed, onClose, onSave }: { serv
   )
 }
 
-/** 회사 기준. 고친 것은 위의 적용하기를 눌러야 적용된다 */
-export function Rules({ company, draft, canEdit, change }: { company: CompanyPolicy; draft: CompanyBody; canEdit: boolean; change: (more: Partial<CompanyBody>) => void }) {
+/** 회사 기준 가운데 고른 것 하나의 설정. 고친 것은 위의 적용하기를 눌러야 적용된다 */
+export function Rules({ show, company, draft, canEdit, change }: { show: 'items' | 'models' | 'servers'; company: CompanyPolicy; draft: CompanyBody; canEdit: boolean; change: (more: Partial<CompanyBody>) => void }) {
   const [adding, setAdding] = useState<'items' | 'models' | 'server' | null>(null)
   const [item, setItem] = useState<CompanyItem | null>(null)
   const [model, setModel] = useState<string | null>(null)
@@ -311,61 +311,64 @@ export function Rules({ company, draft, canEdit, change }: { company: CompanyPol
   const allow = (s: CompanyServer, tools: string[] | null) => save({ servers: { ...draft.servers, [s.id]: tools } })
   const add = (what: typeof adding) => (canEdit ? () => setAdding(what) : undefined)
   return (
-    <section className="card" aria-label="회사 기준">
-      <h2>회사 기준</h2>
-      <div className="co-rules">
-        <div role="group" aria-label="검사 항목">
-          <ListHead name="검사 항목" full={!company.items.length && '등록된 검사 항목 없음'} onAdd={add('items')} />
-          <ul className="pol-rows" tabIndex={0}>
-            {items.length === 0 && <li className="muted">검사 항목 없음</li>}
-            {items.map((i) => (
-              <li key={i.id}>
-                <Name item={i} />
-                <b className={draft.items[i.id] === 'always' ? 'co-on' : 'muted'}>{MODE[draft.items[i.id] as keyof typeof MODE]}</b>
-                {canEdit && <RowButtons name={i.name} locked={i.is_used && USED} onEdit={() => setItem(i)} onRemove={() => setMode(i.id, 'out')} />}
+    <>
+      {show === 'items' && (
+        <>
+        <ListHead isPanel name="검사 항목 설정" label="검사 항목" full={!company.items.length && '등록된 검사 항목 없음'} onAdd={add('items')} />
+        <ul className="pol-rows" tabIndex={0} aria-label="검사 항목">
+          {items.length === 0 && <li className="muted">검사 항목 없음</li>}
+          {items.map((i) => (
+            <li key={i.id}>
+              <Name item={i} />
+              <b className={draft.items[i.id] === 'always' ? 'co-on' : 'muted'}>{MODE[draft.items[i.id] as keyof typeof MODE]}</b>
+              {canEdit && <RowButtons name={i.name} locked={i.is_used && USED} onEdit={() => setItem(i)} onRemove={() => setMode(i.id, 'out')} />}
+            </li>
+          ))}
+        </ul>
+        </>
+      )}
+      {show === 'models' && (
+        <>
+        <ListHead isPanel name="AI 모델 설정" label="AI 모델" full={models.length === aliases.length && (aliases.length ? '등록된 모델 모두 추가됨' : '등록된 모델 없음')} onAdd={add('models')} />
+        <ul className="pol-rows" tabIndex={0} aria-label="AI 모델">
+          {models.length === 0 && <li className="muted">{aliases.length ? '허용한 모델 없음' : '등록된 모델 없음'}</li>}
+          {models.map((alias) => (
+            <li key={alias}>
+              <span>{alias}</span>
+              <b className="co-on">허용</b>
+              {canEdit && <RowButtons name={alias} locked={models.length === 1 && LAST_MODEL} onEdit={() => setModel(alias)} onRemove={() => block(alias)} />}
+            </li>
+          ))}
+        </ul>
+        </>
+      )}
+      {show === 'servers' && (
+        <>
+        <ListHead isPanel name="MCP 서버 설정" label="MCP 서버" full={servers.length === company.servers.length && (servers.length ? '등록된 서버 모두 추가됨' : '등록된 서버 없음')} onAdd={add('server')} />
+        <ul className="pol-rows" tabIndex={0} aria-label="MCP 서버">
+          {servers.length === 0 && <li>{company.servers.length ? <span className="muted">허용한 서버 없음</span> : <NoServer />}</li>}
+          {servers.map((s) => {
+            const on = toolsOf(s, draft.servers[s.id])
+            return (
+              <li key={s.id}>
+                <span>
+                  {s.name}
+                  <span className="muted co-tools">{on.map((t) => t.name).join(', ') || '받은 권한 목록 없음'}</span>
+                </span>
+                <b className="co-on">{draft.servers[s.id] === null ? '전체' : `${on.length}/${s.tools.length}`}</b>
+                {canEdit && <RowButtons name={s.name} onEdit={() => setServer(s)} onRemove={() => allow(s, [])} />}
               </li>
-            ))}
-          </ul>
-        </div>
-        <div role="group" aria-label="AI 모델">
-          <ListHead name="AI 모델" full={models.length === aliases.length && (aliases.length ? '등록된 모델 모두 추가됨' : '등록된 모델 없음')} onAdd={add('models')} />
-          <ul className="pol-rows" tabIndex={0}>
-            {models.length === 0 && <li className="muted">{aliases.length ? '허용한 모델 없음' : '등록된 모델 없음'}</li>}
-            {models.map((alias) => (
-              <li key={alias}>
-                <span>{alias}</span>
-                <b className="co-on">허용</b>
-                {canEdit && <RowButtons name={alias} locked={models.length === 1 && LAST_MODEL} onEdit={() => setModel(alias)} onRemove={() => block(alias)} />}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div role="group" aria-label="MCP 서버">
-          <ListHead name="MCP 서버" full={servers.length === company.servers.length && (servers.length ? '등록된 서버 모두 추가됨' : '등록된 서버 없음')} onAdd={add('server')} />
-          <ul className="pol-rows" tabIndex={0}>
-            {servers.length === 0 && <li>{company.servers.length ? <span className="muted">허용한 서버 없음</span> : <NoServer />}</li>}
-            {servers.map((s) => {
-              const on = toolsOf(s, draft.servers[s.id])
-              return (
-                <li key={s.id}>
-                  <span>
-                    {s.name}
-                    <span className="muted co-tools">{on.map((t) => t.name).join(', ') || '받은 권한 목록 없음'}</span>
-                  </span>
-                  <b className="co-on">{draft.servers[s.id] === null ? '전체' : `${on.length}/${s.tools.length}`}</b>
-                  {canEdit && <RowButtons name={s.name} onEdit={() => setServer(s)} onRemove={() => allow(s, [])} />}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      </div>
+            )
+          })}
+        </ul>
+        </>
+      )}
       {adding === 'items' && <ItemPick items={company.items} modes={draft.items} onClose={close} onSave={(next) => save({ items: next })} />}
       {adding === 'models' && <PickForm title="AI 모델 추가" rows={aliases.map((alias) => ({ id: alias, name: alias }))} picked={models} needed={LAST_MODEL} onClose={close} onSave={(on) => save({ blocked_aliases: aliases.filter((alias) => !on.includes(alias)) })} />}
       {adding === 'server' && <ServerForm servers={company.servers.filter(isOut)} allowed={null} onClose={close} onSave={allow} />}
       {item && <ItemEdit item={item} mode={draft.items[item.id]} onClose={close} onSave={(mode) => setMode(item.id, mode)} />}
       {model && <ModelEdit alias={model} isLast={models.length === 1} onClose={close} onSave={(isOff) => (isOff ? block(model) : close())} />}
       {server && <ServerForm servers={[]} server={server} allowed={draft.servers[server.id]} onClose={close} onSave={allow} />}
-    </section>
+    </>
   )
 }

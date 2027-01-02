@@ -141,6 +141,31 @@ export function nextPolicy(policy: SavedPolicy, teamId: number | null, setting: 
   return line.flatMap((id) => policies.filter((p) => p.id === id)).find((p) => p.id !== policy.id && p[setting] !== 'follow' && (p.is_base || p.team_id !== teamId)) ?? policies.find((p) => p.is_base)!
 }
 
+type Card = Omit<Step, 'diffs' | 'show'> & { /** 눈에 띄게 보일 것 */ note?: ReactNode }
+/** 위에 한 줄로 두는 블록. 누르면 아래에 그 설정이 나온다 */
+export const Cards = ({ cards, picked, isOrdered, label, onPick }: { cards: Card[]; picked: number; /** 차례로 지나가는 것이면 번호와 화살표를 붙인다 */ isOrdered: boolean; label: string; onPick: (card: number) => void }) => (
+  <ol className={`pol-flow co-steps-${cards.length}${isOrdered ? '' : ' co-cards'}`} aria-label={label}>
+    {cards.map(({ name, Icon, about, note, clashes, isLocked, result }, i) => (
+      <li key={name}>
+        <button aria-pressed={i === picked} className={isLocked ? 'pol-fixed' : undefined} onClick={() => onPick(i)}>
+          {isOrdered && (
+            <span className="pol-no">
+              {i + 1}
+              {clashes ? <span className="pol-bad">충돌 {clashes}</span> : isLocked && <Lock size={16} aria-label="고정" />}
+            </span>
+          )}
+          <Icon size={28} strokeWidth={1.6} aria-hidden />
+          <b>{name}</b>
+          <span className="muted">{about}</span>
+          {note && <span className="pol-diff">{note}</span>}
+          {result && <span className={`pol-result ${result.tone}`}>{result.text}</span>}
+        </button>
+        {isOrdered && i < cards.length - 1 && <ArrowRight size={24} aria-hidden />}
+      </li>
+    ))}
+  </ol>
+)
+
 type Draft = Pick<PolicyBody, 'name' | 'team_id' | 'is_first'>
 type FrameProps = {
   policy: SavedPolicy
@@ -256,29 +281,21 @@ export function PolicyFrame({ policy, policies, teams, draft, saved, changes, wa
         </div>
         <Failure error={error || copyError} />
       </section>
-      <ol className={`pol-flow co-steps-${steps.length}`} aria-label="지나가는 순서">
-        {steps.map(({ name, Icon, about, diffs, clashes, isLocked, result }, i) => (
-          <li key={name}>
-            <button aria-pressed={i === picked} className={isLocked ? 'pol-fixed' : undefined} onClick={() => onPick(i)}>
-              <span className="pol-no">
-                {i + 1}
-                {clashes ? <span className="pol-bad">충돌 {clashes}</span> : isLocked && <Lock size={16} aria-label="고정" />}
-              </span>
-              <Icon size={28} strokeWidth={1.6} aria-hidden />
-              <b>{name}</b>
-              <span className="muted">{about}</span>
-              {diffs.length > 0 && (
-                <span className="pol-diff">
-                  <b>기본 정책과 다름</b>
-                  {diffs.map(([what]) => what).join(', ')}
-                </span>
-              )}
-              {result && <span className={`pol-result ${result.tone}`}>{result.text}</span>}
-            </button>
-            {i < steps.length - 1 && <ArrowRight size={24} aria-hidden />}
-          </li>
-        ))}
-      </ol>
+      <Cards
+        isOrdered
+        label="지나가는 순서"
+        cards={steps.map((one) => ({
+          ...one,
+          note: one.diffs.length > 0 && (
+            <>
+              <b>기본 정책과 다름</b>
+              {one.diffs.map(([what]) => what).join(', ')}
+            </>
+          ),
+        }))}
+        picked={picked}
+        onPick={onPick}
+      />
       <div className={trial ? 'pol-two' : undefined}>
         <section className="card pol-panel" aria-label="블록 설정">
           <h2>{step.name} 설정</h2>
