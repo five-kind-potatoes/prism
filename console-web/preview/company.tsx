@@ -4,7 +4,7 @@ import { ApplyDialog } from '../src/PolicyDialogs'
 import { type Column, SortTable } from '../src/SortTable'
 import { Dialog } from '../src/GuardDialogs'
 import { answerOf, ConsentForm } from './consent'
-import { type Company, type Gap, gapsOf, PEOPLE, type State, storeKey } from './data'
+import { type Company, type Gap, gapsOf, guardNames, GUARDS, MODELS, PEOPLE, SERVERS, toolKey, type State, storeKey } from './data'
 import type { Page } from './main'
 
 type Option = { value: string; name: string; about: string }
@@ -31,6 +31,15 @@ const Flow = ({ steps }: { steps: ReactNode[] }) => (
     ))}
   </ol>
 )
+/** 새로 막은 모델이나 도구를 지금 쓰는 팀 정책 */
+const blockedFor = (state: State, before: Company, draft: Company) => {
+  const off = (key: 'models' | 'tools') => before[key].filter((v) => !draft[key].includes(v))
+  const hit = (all: { name: string; isOn: boolean }[], uses: (i: number) => string[] | null, gone: string[]) => all.filter((p, i) => p.isOn && uses(i)?.some((v) => gone.includes(v))).map((p) => p.name)
+  const models = hit(state.llm, (i) => state.llm[i].models, off('models'))
+  const tools = hit(state.mcp, (i) => state.mcp[i].tools, off('tools'))
+  return [...(models.length ? [`막은 모델을 쓰는 정책: ${models.join(', ')}`] : []), ...(tools.length ? [`막은 도구를 쓰는 정책: ${tools.join(', ')}`] : [])]
+}
+const differ = (a: string[], b: string[]) => a.length !== b.length || a.some((v) => !b.includes(v))
 const DAYS = { rewritten: [30, 90, 365], raw: [1, 3, 7] }
 
 export const GAP_COLUMNS: Column<Gap>[] = [
@@ -42,6 +51,29 @@ export const GAP_COLUMNS: Column<Gap>[] = [
   { name: '변경', size: 'c-who', value: (g) => g.edit.by, show: (g) => `${g.edit.by}, ${g.edit.at}` },
   { name: '사유', size: 'c-why', value: (g) => g.edit.why, show: (g) => <span className="two-lines">{g.edit.why}</span> },
 ]
+
+function Rule({ title, about, list, picked, names, onPick }: { title: string; about: string; list: [id: string, name: string, note: string][]; picked: string[]; names: [on: string, off: string]; onPick: (ids: string[]) => void }) {
+  return (
+    <div role="group" aria-label={title}>
+      <h3>{title}</h3>
+      <p className="muted">{about}</p>
+      <ul className="pol-rows" tabIndex={0}>
+        {list.map(([id, name, note]) => (
+          <li key={id}>
+            <span>
+              {name}
+              <span className="muted">{note}</span>
+            </span>
+            <select aria-label={`${name} ${title} 기준`} value={picked.includes(id) ? 'on' : 'off'} onChange={(event) => onPick(event.target.value === 'on' ? [...picked, id] : picked.filter((v) => v !== id))}>
+              <option value="on">{names[0]}</option>
+              <option value="off">{names[1]}</option>
+            </select>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function CompanyPage({ state, update, toast }: Page) {
   const [draft, setDraft] = useState(state.company)
@@ -56,6 +88,9 @@ export function CompanyPage({ state, update, toast }: Page) {
     (draft.prompt !== before.prompt || (draft.prompt === 'rewritten' && draft.rewrittenDays !== before.rewrittenDays) || (draft.prompt === 'raw' && draft.rawDays !== before.rawDays) || (draft.prompt !== 'none' && draft.training !== before.training)) && '프롬프트 저장',
     draft.budget !== before.budget && '예산 수정',
     draft.org !== before.org && '조직 수정',
+    differ(draft.guards, before.guards) && '가드레일 기준',
+    differ(draft.models, before.models) && '허용 모델',
+    differ(draft.tools, before.tools) && '허용 도구',
   ].filter((text) => text !== false)
   const locks = (kind: 'budget' | 'org', name: Gap['kind']) => draft[kind] === 'lock' && before[kind] === 'edit' && gaps.some((g) => g.kind === name)
   const restore = (gap: Gap, why: string) => {
@@ -105,6 +140,14 @@ export function CompanyPage({ state, update, toast }: Page) {
               적용하기
             </button>
           </div>
+        </div>
+      </section>
+      <section className="card" aria-label="회사 기준">
+        <h2>회사 기준</h2>
+        <div className="co-rules">
+          <Rule title="가드레일" about="모든 팀이 항상 검사, 팀은 더하기만" list={GUARDS.map((g) => [g.id, g.name, g.items.map((i) => i.name).join(', ')])} picked={draft.guards} names={['항상 검사', '팀에서 선택']} onPick={(guards) => change({ guards })} />
+          <Rule title="AI 모델" about="허용한 모델 안에서 팀이 선택" list={MODELS.map((m) => [m.alias, m.alias, m.model])} picked={draft.models} names={['허용', '막기']} onPick={(models) => change({ models })} />
+          <Rule title="MCP 도구" about="허용한 도구 안에서 팀이 선택" list={SERVERS.flatMap((s) => s.tools.map((t): [string, string, string] => [toolKey(s.id, t.name), `${s.name} ${t.about}`, t.isWrite ? '쓰기' : '읽기']))} picked={draft.tools} names={['허용', '막기']} onPick={(tools) => change({ tools })} />
         </div>
       </section>
       <div className="pol-two co-top">
@@ -253,6 +296,9 @@ export function CompanyPage({ state, update, toast }: Page) {
           policy="전사 정책"
           changes={changes}
           warnings={[
+            ...before.guards.filter((id) => !draft.guards.includes(id)).map((id) => `${guardNames([id])}: 직접 더한 팀만 검사`),
+            ...draft.guards.filter((id) => !before.guards.includes(id)).map((id) => `${guardNames([id])}: 모든 팀에서 검사`),
+            ...blockedFor(state, before, draft),
             ...(draft.approval === 'off' && before.approval === 'on' ? ['진행 중인 결재 3건은 원래 결재경로대로 진행'] : []),
             ...(draft.prompt !== 'none' && storeKey(draft) !== storeKey(before) ? ['직원이 다음에 로그인할 때 동의창 표시, 동의한 직원의 질문만 저장'] : []),
             ...(draft.prompt === 'none' && before.prompt !== 'none' ? ['저장된 질문 모두 삭제'] : []),

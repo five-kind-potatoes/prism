@@ -1,12 +1,12 @@
 import { ArrowRight, Bot, ChevronLeft, Database, FileText, History, Lock, type LucideIcon, Route as RouteIcon, Search, Server, ShieldCheck, Wrench } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ApplyDialog, TargetButton } from '../src/PolicyDialogs'
-import { ACT, ALL_TOOLS, type Checked, check, decides, type Edit, GUARDS, guardNames, LEVELS, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, type Route, routeText, SERVERS, TEAMS, toolKey, usd } from './data'
+import { ACT, ALL_TOOLS, type Checked, check, decides, type Edit, type Exception, exceptionsOf, GUARDS, guardNames, LEVELS, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, type Route, routeText, SERVERS, TEAMS, toolKey, usd } from './data'
 import type { Page } from './main'
 
 type Diff = [name: string, mine: string, theirs: string]
 type Result = { text: string; tone: 'bad' | 'good' | 'plain' }
-type Step = { name: string; Icon: LucideIcon; about: string; diffs?: Diff[]; /** 예산처럼 연동 값과 견주는 것 */ versus?: string; edit?: Edit; clash?: ReactNode; isLocked?: boolean; result?: Result; show: ReactNode }
+type Step = { name: string; Icon: LucideIcon; about: string; diffs?: Diff[]; /** 다른 점의 제목과 견준 대상. 없으면 기본 정책과 견준다 */ label?: string; against?: string; /** 예산처럼 연동 값과 견주는 것 */ versus?: string; edit?: Edit; clash?: ReactNode; isLocked?: boolean; result?: Result; show: ReactNode }
 const toggle = (list: string[], value: string, isOn: boolean) => (isOn ? [...list.filter((v) => v !== value), value] : list.filter((v) => v !== value))
 const same = (a: string[] | null, b: string[] | null) => JSON.stringify(a && [...a].sort()) === JSON.stringify(b && [...b].sort())
 
@@ -32,29 +32,44 @@ const follow = (isBase: boolean | undefined, text: string): [string, string][] =
 const OF: Record<Checked['result'], Result> = { block: { text: '막음', tone: 'bad' }, mask: { text: '가림', tone: 'plain' }, log: { text: '기록', tone: 'plain' }, pass: { text: '통과', tone: 'good' } }
 const SKIPPED: Result = { text: '건너뜀', tone: 'plain' }
 
-/** 검사할 가드레일을 고르는 줄. null이면 상위 정책을 따른다 */
-function GuardRows({ isBase, value, upper, onPick }: { isBase?: boolean; value: string[] | null; upper: { name: string; ids: string[] }; onPick: (ids: string[] | null) => void }) {
+const Fixed = ({ children }: { children: ReactNode }) => (
+  <b className="co-fixed">
+    <Lock size={16} aria-hidden /> {children}
+  </b>
+)
+/** 회사 기준은 잠긴 채로 보여 주고, 팀은 나머지 가드레일을 더하기만 한다. null이면 상위 정책을 따른다 */
+function GuardRows({ company, excepted = [], isBase, value, upper, onPick }: { company: string[]; excepted?: Exception[]; isBase?: boolean; value: string[] | null; upper: { name: string; ids: string[] }; onPick: (ids: string[] | null) => void }) {
   const ids = value ?? upper.ids
-  const all = GUARDS.map(({ id }) => id)
   return (
     <ul className="pol-rows">
-      <Row name="검사할 가드레일">
-        <Select
-          label="검사할 가드레일"
-          value={value === null ? 'follow' : value.length === all.length ? 'all' : 'chosen'}
-          options={[...follow(isBase, upper.name), ['all', '전체'], ['chosen', '직접 선택']]}
-          onPick={(mode) => onPick(mode === 'follow' ? null : mode === 'all' ? all : ids.length === all.length ? ids.slice(0, -1) : ids)}
-        />
+      {GUARDS.filter((g) => company.includes(g.id)).map((g) => {
+        const e = excepted.find((x) => x.guard === g.id)
+        return (
+          <Row key={g.id} name={g.name} note={g.items.map((i) => `${i.name} ${ACT[i.act]}`).join(', ')}>
+            {e ? <b className="co-now">예외, {e.until}까지</b> : <Fixed>회사 기준</Fixed>}
+          </Row>
+        )
+      })}
+      <Row name="더할 가드레일">
+        <Select label="더할 가드레일" value={value === null ? 'follow' : 'chosen'} options={[...follow(isBase, upper.name), ['chosen', '직접 선택']]} onPick={(mode) => onPick(mode === 'follow' ? null : ids)} />
       </Row>
-      {GUARDS.map((g) => (
+      {GUARDS.filter((g) => !company.includes(g.id)).map((g) => (
         <Row key={g.id} name={g.name} note={g.items.map((i) => `${i.name} ${ACT[i.act]}`).join(', ')}>
-          <Select label={`${g.name} 검사`} value={ids.includes(g.id) ? 'on' : 'off'} options={[['on', '검사'], ['off', '끄기']]} onPick={(v) => onPick(toggle(ids, g.id, v === 'on'))} />
+          <Select label={`${g.name} 검사`} value={ids.includes(g.id) ? 'on' : 'off'} options={[['on', '더하기'], ['off', '안 함']]} onPick={(v) => onPick(toggle(ids, g.id, v === 'on'))} />
         </Row>
       ))}
     </ul>
   )
 }
-const guardDiffs = (ids: string[] | null, base: string[]): Diff[] => (ids ? GUARDS.filter((g) => ids.includes(g.id) !== base.includes(g.id)).map((g) => [g.name, ids.includes(g.id) ? '검사' : '끄기', base.includes(g.id) ? '검사' : '끄기']) : [])
+/** 회사 기준과 견준 것. 예외가 있으면 그것부터 보인다 */
+const guardStep = (company: string[], excepted: Exception[], added: string[]): Pick<Step, 'diffs' | 'label' | 'against'> => ({
+  label: excepted.length ? '회사 기준과 다름' : '회사 기준에 더함',
+  against: '회사 기준',
+  diffs: [
+    ...excepted.map((e): Diff => [`${guardNames([e.guard])} 예외`, `안 함, ${e.until}까지`, '검사']),
+    ...GUARDS.filter((g) => added.includes(g.id) && !company.includes(g.id)).map((g): Diff => [g.name, '검사', '없음']),
+  ],
+})
 
 type FrameProps = { policy: Llm | Mcp; back: string; changes: string[]; warnings?: string[]; draft: { name: string; team: number | null; isFirst?: boolean }; onChange: (more: { name?: string; team?: number | null; isFirst?: boolean }) => void; onReset: () => void; onApply: (why: string) => void; onSwitch: (why: string) => void; steps: Step[]; trial: ReactNode; start: number }
 function Frame({ policy, back, changes, warnings = [], draft, onChange, onReset, onApply, onSwitch, steps, trial, start }: FrameProps) {
@@ -105,7 +120,7 @@ function Frame({ policy, back, changes, warnings = [], draft, onChange, onReset,
         </div>
       </section>
       <ol className={`pol-flow co-steps-${steps.length}`} aria-label="지나가는 순서">
-        {steps.map(({ name, Icon, about, diffs = [], versus, clash, isLocked, result }, i) => (
+        {steps.map(({ name, Icon, about, diffs = [], label, versus, clash, isLocked, result }, i) => (
           <li key={name}>
             <button aria-pressed={i === picked} className={isLocked ? 'pol-fixed' : undefined} onClick={() => setPicked(i)}>
               <span className="pol-no">
@@ -117,7 +132,7 @@ function Frame({ policy, back, changes, warnings = [], draft, onChange, onReset,
               <span className="muted">{about}</span>
               {(versus || diffs.length > 0) && (
                 <span className="pol-diff">
-                  <b>{versus ? '연동 값과 다름' : '기본 정책과 다름'}</b>
+                  <b>{versus ? '연동 값과 다름' : (label ?? '기본 정책과 다름')}</b>
                   {versus ?? diffs.map(([what]) => what).join(', ')}
                 </span>
               )}
@@ -134,7 +149,7 @@ function Frame({ policy, back, changes, warnings = [], draft, onChange, onReset,
             {step.clash && <div className="pol-clash">{step.clash}</div>}
             {(step.diffs?.length || step.versus) && (
               <div className="pol-diffs">
-                <b>{step.versus ? '연동 값과 다름' : '기본 정책과 다름'}</b>
+                <b>{step.versus ? '연동 값과 다름' : (step.label ?? '기본 정책과 다름')}</b>
                 {step.diffs?.map(([name, mine, theirs]) => (
                   <div key={name}>
                     <b>{name}</b>
@@ -142,7 +157,7 @@ function Frame({ policy, back, changes, warnings = [], draft, onChange, onReset,
                       {step.versus ? '지금' : '이 정책'}: {mine}
                     </span>
                     <span>
-                      {step.versus ? '연동' : '기본 정책'}: {theirs}
+                      {step.versus ? '연동' : (step.against ?? '기본 정책')}: {theirs}
                     </span>
                   </div>
                 ))}
@@ -214,9 +229,13 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
   const line = lineOf(state.llm.filter((p) => p.id !== policy.id && (p.isBase || p.team !== draft.team)), draft.team).filter((p) => p.id !== policy.id)
   const rest = line.length ? line : [base]
   const up = { guards: decides(rest, 'guards'), route: decides(rest, 'route'), models: decides(rest, 'models') }
-  const guards = draft.guards ?? up.guards.guards!
+  const { guards: rule, models: allowed } = state.company
+  const added = draft.guards ?? up.guards.guards!
+  const excepted = exceptionsOf(state, draft.team)
+  // 실제로 검사하는 것: 회사 기준에서 승인된 예외를 빼고, 팀이 더한 것을 넣는다
+  const guards = [...rule.filter((id) => !excepted.some((e) => e.guard === id)), ...added.filter((id) => !rule.includes(id))]
   const route = draft.route ?? up.route.route!
-  const models = draft.models ?? up.models.models!
+  const models = (draft.models ?? up.models.models!).filter((m) => allowed.includes(m))
   const teamId = draft.team ?? 1
   const saved = state.budgets[teamId]
   const isLocked = state.company.budget === 'lock'
@@ -237,8 +256,7 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
   const wordResult = result && OF[result.result === 'log' ? 'pass' : result.result]
   const after = (r: Result) => (result ? (stopped ? SKIPPED : r) : undefined)
   const setRoute = (more: Partial<Route>) => change({ route: { ...route, ...more } })
-  const aliasText = (names: string[]) => (names.length === MODELS.length ? '전체' : `${names.length}개 허용`)
-  const wordGuards = GUARDS.filter((g) => g.id !== 'secret')
+  const aliasText = (names: string[]) => (names.length === allowed.length ? '허용된 모델 전체' : `${names.length}개 허용`)
   const samples: [string, string][] = [...GUARDS.filter((g) => guards.includes(g.id)).flatMap((g) => g.items.map((i): [string, string] => [i.name, i.sample])), ['일반 질문', '연차 신청은 어떻게 해?'], ['어려운 일', '지난 분기 고객 이탈 원인을 분석해줘']]
   const steps: Step[] = [
     {
@@ -274,11 +292,11 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
     {
       name: '가드레일',
       Icon: ShieldCheck,
-      about: guardNames(guards),
-      diffs: policy.isBase ? [] : guardDiffs(draft.guards, base.guards!),
-      edit: same(draft.guards, policy.guards) ? policy.edit : undefined,
+      about: `${GUARDS.length}개 중 ${guards.length}개 검사`,
+      ...guardStep(rule, excepted, added),
+      edit: excepted[0]?.edit ?? (draft.guards && same(draft.guards, policy.guards) ? policy.edit : undefined),
       result: wordResult ?? undefined,
-      show: <GuardRows isBase={policy.isBase} value={draft.guards} upper={{ name: up.guards.name, ids: up.guards.guards! }} onPick={(ids) => change({ guards: ids })} />,
+      show: <GuardRows company={rule} excepted={excepted} isBase={policy.isBase} value={draft.guards} upper={{ name: up.guards.name, ids: up.guards.guards! }} onPick={(ids) => change({ guards: ids })} />,
     },
     {
       name: '기밀 판단',
@@ -287,8 +305,14 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
       result: after(guards.includes('secret') ? (secret ? { text: '기밀 83점', tone: 'plain' } : { text: '기밀 아님', tone: 'good' }) : { text: '판단 안 함', tone: 'plain' }),
       show: (
         <ul className="pol-rows">
-          <Row name="기밀 판단" note="회사 기밀 가드레일과 같은 값">
-            <Select label="기밀 판단" value={guards.includes('secret') ? 'on' : 'off'} options={[['on', '함'], ['off', '안 함']]} onPick={(v) => change({ guards: toggle(guards, 'secret', v === 'on') })} />
+          <Row name="기밀 판단" note="가드레일의 회사 기밀과 같은 값">
+            {excepted.some((e) => e.guard === 'secret') ? (
+              <b className="co-now">예외, {excepted.find((e) => e.guard === 'secret')!.until}까지</b>
+            ) : rule.includes('secret') ? (
+              <Fixed>회사 기준</Fixed>
+            ) : (
+              <Select label="기밀 판단" value={guards.includes('secret') ? 'on' : 'off'} options={[['on', '함'], ['off', '안 함']]} onPick={(v) => change({ guards: toggle(added, 'secret', v === 'on') })} />
+            )}
           </Row>
           <Row name="기밀로 보면">
             <b>기록</b>
@@ -332,25 +356,29 @@ export function LlmEditor({ policy, state, update, toast }: Page & { policy: Llm
       name: 'AI 부르기',
       Icon: Bot,
       about: aliasText(models),
-      diffs: !policy.isBase && draft.models ? MODELS.filter((m) => models.includes(m.alias) !== base.models!.includes(m.alias)).map((m) => [m.alias, models.includes(m.alias) ? '허용' : '막기', base.models!.includes(m.alias) ? '허용' : '막기']) : [],
+      diffs: !policy.isBase && draft.models ? MODELS.filter((m) => models.includes(m.alias) !== base.models!.filter((x) => allowed.includes(x)).includes(m.alias)).map((m) => [m.alias, models.includes(m.alias) ? '허용' : '막기', base.models!.includes(m.alias) ? '허용' : '막기']) : [],
       edit: same(draft.models, policy.models) ? policy.edit : undefined,
       clash: blocked && (
         <>
-          <span>{needs.includes(blocked) ? '라우팅에 쓸' : '한도 80%부터 전환할'} 모델({blocked})을 이 정책이 막음</span>
-          <button type="button" onClick={() => change({ models: toggle(models, blocked, true) })}>
-            {blocked} 허용
-          </button>
+          <span>{needs.includes(blocked) ? '라우팅에 쓸' : '한도 80%부터 전환할'} 모델({blocked})을 {allowed.includes(blocked) ? '이 정책이' : '회사 기준이'} 막음</span>
+          {allowed.includes(blocked) ? (
+            <button type="button" onClick={() => change({ models: toggle(models, blocked, true) })}>
+              {blocked} 허용
+            </button>
+          ) : (
+            <a href="#company">회사 기준 보기</a>
+          )}
         </>
       ),
       result: after({ text: models.includes(tier) ? tier : '막힌 모델', tone: models.includes(tier) ? 'good' : 'bad' }),
       show: (
         <ul className="pol-rows">
           <Row name="사용 모델">
-            <Select label="사용 모델" value={draft.models === null ? 'follow' : models.length === MODELS.length ? 'all' : 'chosen'} options={[...follow(policy.isBase, up.models.name), ['all', '전체'], ['chosen', '직접 선택']]} onPick={(v) => change({ models: v === 'follow' ? null : v === 'all' ? MODELS.map((m) => m.alias) : models.slice(0, 2) })} />
+            <Select label="사용 모델" value={draft.models === null ? 'follow' : models.length === allowed.length ? 'all' : 'chosen'} options={[...follow(policy.isBase, up.models.name), ['all', '허용된 모델 전체'], ['chosen', '직접 선택']]} onPick={(v) => change({ models: v === 'follow' ? null : v === 'all' ? allowed : models })} />
           </Row>
           {MODELS.map((m) => (
             <Row key={m.alias} name={m.alias} note={m.backup ? `${m.model}, 예비 ${m.backup}` : m.model}>
-              <Select label={`${m.alias} 허용`} value={models.includes(m.alias) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ models: toggle(models, m.alias, v === 'on') })} />
+              {!allowed.includes(m.alias) ? <Fixed>회사에서 막음</Fixed> : <Select label={`${m.alias} 허용`} value={models.includes(m.alias) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ models: toggle(models, m.alias, v === 'on') })} />}
             </Row>
           ))}
         </ul>
@@ -439,15 +467,20 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
   const line = lineOf(state.mcp.filter((p) => p.id !== policy.id && (p.isBase || p.team !== draft.team)), draft.team)
   const rest = line.length ? line : [base]
   const up = { tools: decides(rest, 'tools'), input: decides(rest, 'input'), output: decides(rest, 'output') }
-  const tools = draft.tools ?? up.tools.tools!
-  const input = draft.input ?? up.input.input!
-  const output = draft.output ?? up.output.output!
+  const { guards: rule, tools: allowed } = state.company
+  const tools = (draft.tools ?? up.tools.tools!).filter((k) => allowed.includes(k))
+  const addedIn = draft.input ?? up.input.input!
+  const addedOut = draft.output ?? up.output.output!
+  const input = [...new Set([...rule, ...addedIn])]
+  const output = [...new Set([...rule, ...addedOut])]
+  const readable = READ_TOOLS.filter((k) => allowed.includes(k))
+  const baseTools = base.tools!.filter((k) => allowed.includes(k))
   const keysOf = (server: string) => ALL_TOOLS.filter((k) => k.startsWith(`${server}/`))
   const open = SERVERS.filter((s) => keysOf(s.id).some((k) => tools.includes(k)))
-  const mode = draft.tools === null ? 'follow' : same(tools, ALL_TOOLS) ? 'all' : same(tools, READ_TOOLS) ? 'read' : 'chosen'
-  const toolsText = same(tools, ALL_TOOLS) ? '전체' : same(tools, READ_TOOLS) ? '읽기만' : `${tools.length}/${ALL_TOOLS.length}개 허용`
+  const mode = draft.tools === null ? 'follow' : same(tools, allowed) ? 'all' : same(tools, readable) ? 'read' : 'chosen'
+  const toolsText = same(tools, allowed) ? '허용된 도구 전체' : same(tools, readable) ? '읽기만' : `${tools.length}/${ALL_TOOLS.length}개 허용`
   const changes = [draft.name !== policy.name && '이름', draft.team !== policy.team && '적용 대상', !!draft.isFirst !== !!policy.isFirst && '우선권', !same(draft.tools, policy.tools) && '서버와 도구', !same(draft.input, policy.input) && '입력 검사', !same(draft.output, policy.output) && '결과 검사'].filter((t) => t !== false)
-  const baseOpen = SERVERS.filter((s) => keysOf(s.id).some((k) => base.tools!.includes(k)))
+  const baseOpen = SERVERS.filter((s) => keysOf(s.id).some((k) => baseTools.includes(k)))
   const key = JSON.stringify([pick, text, tools, input, output])
   const isTried = tried === key
   const serverId = pick.split('/')[0]
@@ -468,7 +501,7 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
         <ul className="pol-rows">
           {SERVERS.map((s) => (
             <Row key={s.id} name={s.name} note={`도구 ${keysOf(s.id).filter((k) => tools.includes(k)).length}/${s.tools.length}개`}>
-              <Select label={`${s.name} 허용`} value={open.includes(s) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ tools: [...tools.filter((k) => !k.startsWith(`${s.id}/`)), ...(v === 'on' ? READ_TOOLS.filter((k) => k.startsWith(`${s.id}/`)) : [])] })} />
+              {!keysOf(s.id).some((k) => allowed.includes(k)) ? <Fixed>회사에서 막음</Fixed> : <Select label={`${s.name} 허용`} value={open.includes(s) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ tools: [...tools.filter((k) => !k.startsWith(`${s.id}/`)), ...(v === 'on' ? readable.filter((k) => k.startsWith(`${s.id}/`)) : [])] })} />}
             </Row>
           ))}
         </ul>
@@ -478,20 +511,20 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
       name: '도구',
       Icon: Wrench,
       about: toolsText,
-      diffs: policy.isBase || !draft.tools ? [] : SERVERS.flatMap((s) => s.tools.filter((t) => tools.includes(toolKey(s.id, t.name)) !== base.tools!.includes(toolKey(s.id, t.name))).map((t): Diff => [t.about, tools.includes(toolKey(s.id, t.name)) ? '허용' : '막기', base.tools!.includes(toolKey(s.id, t.name)) ? '허용' : '막기'])),
+      diffs: policy.isBase || !draft.tools ? [] : SERVERS.flatMap((s) => s.tools.filter((t) => tools.includes(toolKey(s.id, t.name)) !== baseTools.includes(toolKey(s.id, t.name))).map((t): Diff => [t.about, tools.includes(toolKey(s.id, t.name)) ? '허용' : '막기', baseTools.includes(toolKey(s.id, t.name)) ? '허용' : '막기'])),
       edit: toolEdit,
       result: isTried ? (!hasServer ? SKIPPED : hasTool ? { text: '허용', tone: 'good' } : { text: '막음', tone: 'bad' }) : undefined,
       show: (
         <ul className="pol-rows">
           <Row name="쓸 수 있는 도구">
-            <Select label="쓸 수 있는 도구" value={mode} options={[...follow(policy.isBase, up.tools.name), ['all', '전체'], ['read', '읽기만'], ['chosen', '직접 선택']]} onPick={(v) => change({ tools: v === 'follow' ? null : v === 'all' ? ALL_TOOLS : v === 'read' ? READ_TOOLS : tools.slice(0, -1) })} />
+            <Select label="쓸 수 있는 도구" value={mode} options={[...follow(policy.isBase, up.tools.name), ['all', '허용된 도구 전체'], ['read', '읽기만'], ['chosen', '직접 선택']]} onPick={(v) => change({ tools: v === 'follow' ? null : v === 'all' ? allowed : v === 'read' ? readable : tools })} />
           </Row>
           {SERVERS.flatMap((s) =>
             s.tools.map((t) => {
               const k = toolKey(s.id, t.name)
               return (
                 <Row key={k} name={<>{s.name} {t.about} {t.isWrite && <span className="co-kind">쓰기</span>}</>} note={t.name}>
-                  <Select label={`${s.name} ${t.about} 허용`} value={tools.includes(k) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ tools: toggle(tools, k, v === 'on') })} />
+                  {!allowed.includes(k) ? <Fixed>회사에서 막음</Fixed> : <Select label={`${s.name} ${t.about} 허용`} value={tools.includes(k) ? 'on' : 'off'} options={[['on', '허용'], ['off', '막기']]} onPick={(v) => change({ tools: toggle(tools, k, v === 'on') })} />}
                 </Row>
               )
             }),
@@ -502,20 +535,20 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
     {
       name: '입력 검사',
       Icon: ShieldCheck,
-      about: guardNames(input),
-      diffs: policy.isBase ? [] : guardDiffs(draft.input, base.input!),
-      edit: same(draft.input, policy.input) ? policy.edit : undefined,
+      about: `${GUARDS.length}개 중 ${input.length}개 검사`,
+      ...guardStep(rule, [], addedIn),
+      edit: draft.input && same(draft.input, policy.input) ? policy.edit : undefined,
       result: isTried ? (sent ? OF[sent.result] : SKIPPED) : undefined,
-      show: <GuardRows isBase={policy.isBase} value={draft.input} upper={{ name: up.input.name, ids: up.input.input! }} onPick={(ids) => change({ input: ids })} />,
+      show: <GuardRows company={rule} isBase={policy.isBase} value={draft.input} upper={{ name: up.input.name, ids: up.input.input! }} onPick={(ids) => change({ input: ids })} />,
     },
     {
       name: '결과 검사',
       Icon: Search,
-      about: guardNames(output),
-      diffs: policy.isBase ? [] : guardDiffs(draft.output, base.output!),
-      edit: same(draft.output, policy.output) ? policy.edit : undefined,
+      about: `${GUARDS.length}개 중 ${output.length}개 검사`,
+      ...guardStep(rule, [], addedOut),
+      edit: draft.output && same(draft.output, policy.output) ? policy.edit : undefined,
       result: isTried ? (came ? OF[came.result] : SKIPPED) : undefined,
-      show: <GuardRows isBase={policy.isBase} value={draft.output} upper={{ name: up.output.name, ids: up.output.output! }} onPick={(ids) => change({ output: ids })} />,
+      show: <GuardRows company={rule} isBase={policy.isBase} value={draft.output} upper={{ name: up.output.name, ids: up.output.output! }} onPick={(ids) => change({ output: ids })} />,
     },
     {
       name: '기록',
@@ -585,7 +618,7 @@ export function McpEditor({ policy, state, update, toast }: Page & { policy: Mcp
             </button>
           </form>
           <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
-            {isTried && !hasTool && <p className="co-warn">{hasServer ? '이 정책에서 막은 도구' : '이 정책에서 막은 서버'}</p>}
+            {isTried && !hasTool && <p className="co-warn">{hasServer ? allowed.includes(pick) ? '이 정책에서 막은 도구' : '회사에서 막은 도구' : '이 정책에서 막은 서버'}</p>}
             {sent && <Found title={sent.result === 'block' ? '도구를 부르지 않음' : '도구에 보낼 값'} checked={sent} />}
             {came && <Found title={came.result === 'block' ? '결과를 돌려주지 않음' : '돌려줄 결과 (예시)'} checked={came} />}
           </div>

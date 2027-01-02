@@ -11,7 +11,7 @@ import { type Column, SortTable } from '../src/SortTable'
 import { type PickedTeam, TeamButton } from '../src/TeamPicker'
 import { CompanyPage, GAP_COLUMNS } from './company'
 import { ConsentPage, Employee } from './consent'
-import { ALL_TOOLS, decides, type Edit, gapsOf, guardNames, LEAVES, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, routeText, START, type State, TEAMS, usd } from './data'
+import { addedText, ALL_TOOLS, decides, type Edit, exceptionsOf, gapsOf, guardNames, LEAVES, lineOf, type Llm, type Mcp, MODELS, nameOf, READ_TOOLS, routeText, START, type State, TEAMS, usd } from './data'
 import { LlmEditor, McpEditor } from './editor'
 
 export type Page = { state: State; update: (change: (s: State) => State, log: { what: string; text: string; why: string }) => void; toast: (message: string) => void }
@@ -23,8 +23,8 @@ const TABS: Record<string, string> = { company: '전사 정책', llm: 'LLM 정�
 const ICONS = [House, User, Wallet, Building2, Cpu, Route, FileClock, ShieldCheck, Scale, ChartColumn]
 const toolText = (tools: string[]) => (tools.length === ALL_TOOLS.length ? '전체' : tools.length === READ_TOOLS.length && tools.every((k) => READ_TOOLS.includes(k)) ? '읽기만' : `${tools.length}개`)
 
-const llmText = (p: Llm) => [p.guards && `가드레일 ${guardNames(p.guards)}`, p.route && `라우팅 ${routeText(p.route)}`, p.models && `모델 ${p.models.length === MODELS.length ? '전체' : p.models.join(', ')}`].filter(Boolean).join(', ') || '없음'
-const mcpText = (p: Mcp) => [p.tools && `도구 ${toolText(p.tools)}`, p.input && `입력 검사 ${guardNames(p.input)}`, p.output && `결과 검사 ${guardNames(p.output)}`].filter(Boolean).join(', ') || '없음'
+const llmText = (p: Llm) => [p.guards?.length && `가드레일 ${guardNames(p.guards)} 더함`, p.route && `라우팅 ${routeText(p.route)}`, p.models && (p.models.length === MODELS.length ? '허용된 모델 전체' : `모델 ${p.models.join(', ')}`)].filter(Boolean).join(', ') || '없음'
+const mcpText = (p: Mcp) => [p.tools && `도구 ${toolText(p.tools)}`, p.input?.length && `입력 검사 ${guardNames(p.input)} 더함`, p.output?.length && `결과 검사 ${guardNames(p.output)} 더함`].filter(Boolean).join(', ') || '없음'
 
 function List({ kind, state, update, toast }: Page & { kind: 'llm' | 'mcp' }) {
   const [team, setTeam] = useState<PickedTeam | null>(null)
@@ -82,7 +82,7 @@ function List({ kind, state, update, toast }: Page & { kind: 'llm' | 'mcp' }) {
                       <span className="pol-about">{about(p)}</span>
                       {(mine.length > 0 || money) && (
                         <span className="co-now">
-                          {[...mine.map((g) => `기본 정책과 다름: ${g.what.replace(/^(LLM|MCP) /, '')} ${g.now}`), ...(money ? [`예산 연동 값과 다름`] : [])].join(', ')}
+                          {[...mine.map((g) => `${g.base} ${g.now}`), ...(money ? [`예산 연동 값과 다름`] : [])].join(', ')}
                         </span>
                       )}
                     </span>
@@ -141,7 +141,7 @@ function Home({ state }: Page) {
   const shown = gaps.filter((g) => (!team || team.names.includes(g.team)) && (!kind || g.kind === kind) && [g.team, g.what, g.now, g.edit.by, g.edit.why].some((t) => t.toLowerCase().includes(query.trim().toLowerCase())))
   const rows = LEAVES.map(({ id, name }): TeamRow => {
     const [l, m] = [lineOf(state.llm, id), lineOf(state.mcp, id)]
-    return { id, team: name, llm: l.map((p) => p.name).join(' → '), guard: guardNames(decides(l, 'guards').guards!), route: routeText(decides(l, 'route').route!), money: state.budgets[id].now, mcp: m.map((p) => p.name).join(' → '), tools: toolText(decides(m, 'tools').tools!) }
+    return { id, team: name, llm: l.map((p) => p.name).join(' → '), guard: [addedText(c, decides(l, 'guards').guards!), ...exceptionsOf(state, id).map((e) => `${guardNames([e.guard])} 예외`)].join(', '), route: routeText(decides(l, 'route').route!), money: state.budgets[id].now, mcp: m.map((p) => p.name).join(' → '), tools: toolText(decides(m, 'tools').tools!.filter((k) => c.tools.includes(k))) }
   })
   const facts = [
     ['전자결재', c.approval === 'on' ? '사용' : '사용 안 함'],
@@ -164,7 +164,7 @@ function Home({ state }: Page) {
       <section className="card">
         <div className="card-head">
           <h2>
-            연동 값·기본 정책과 다른 곳 <span className="muted">{gaps.length}</span>
+            연동 값·회사 기준과 다른 곳 <span className="muted">{gaps.length}</span>
           </h2>
         </div>
         <div className="action-filters" role="search">

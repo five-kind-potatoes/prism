@@ -10,7 +10,9 @@ export const nameOf = (id: number | null) => TEAMS.find((t) => t.id === id)?.nam
 export type Edit = { by: string; at: string; why: string }
 export type Budget = { synced: number; now: number; used: number; onLimit: 'block' | 'downgrade' | 'notify'; low: string; edit?: Edit }
 export type OrgDiff = { id: number; what: string; synced: string; now: string; edit: Edit }
-export type Company = { approval: 'on' | 'off'; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean }
+export type Company = { approval: 'on' | 'off'; budget: 'lock' | 'edit'; org: 'lock' | 'edit'; prompt: 'none' | 'rewritten' | 'raw'; rewrittenDays: number; rawDays: number; /** 학습과 평가에도 쓸지. 쓰면 따로 동의를 받는다 */ training: boolean
+  /** 회사 기준. 가드레일은 모든 팀이 항상 검사하고, 모델과 도구는 여기서 허용한 것만 팀이 고른다 */
+  guards: string[]; models: string[]; tools: string[] }
 /** 직원 한 명의 답. of는 동의할 때의 저장 방식 */
 export type Consent = { of: string; safety: boolean; training: boolean; at: string }
 /** 이 값이 바뀌면 동의를 다시 받는다 */
@@ -39,6 +41,16 @@ export const GUARDS: { id: string; name: string; items: { name: string; act: Act
     id: 'secret',
     name: '회사 기밀',
     items: [{ name: '기밀 질문', act: 'log', find: /발표 전|미공개|인수합병/g, sample: '발표 전인데 3분기 매출이 줄어든 이유를 정리해줘' }],
+  },
+  {
+    id: 'hr',
+    name: '인사 정보',
+    items: [{ name: '연봉', act: 'mask', find: /연봉 ?[\d,]+만? ?원/g, sample: '연봉 5,200만 원 기준으로 인상률을 계산해줘' }],
+  },
+  {
+    id: 'project',
+    name: '프로젝트 이름',
+    items: [{ name: '프로젝트 이름', act: 'mask', find: /오로라/g, sample: '오로라 출시 일정으로 고객 안내문을 써줘' }],
   },
 ]
 export const MODELS = [
@@ -80,19 +92,20 @@ export const toolKey = (server: string, tool: string) => `${server}/${tool}`
 export const ALL_TOOLS = SERVERS.flatMap((s) => s.tools.map((t) => toolKey(s.id, t.name)))
 export const READ_TOOLS = SERVERS.flatMap((s) => s.tools.filter((t) => !t.isWrite).map((t) => toolKey(s.id, t.name)))
 
-/** null이면 상위 정책을 따른다 */
+/** null이면 상위 정책을 따른다. 가드레일(guards, input, output)은 회사 기준에 더하는 것만 담는다 */
 type Common = { id: string; name: string; team: number | null; isBase?: boolean; isFirst?: boolean; isOn: boolean; edit: Edit }
 export type Route = { mode: 'auto' | 'prism-fast' | 'prism-smart'; level: number }
 export type Llm = Common & { guards: string[] | null; route: Route | null; models: string[] | null }
 export type Mcp = Common & { tools: string[] | null; input: string[] | null; output: string[] | null }
 
-const ALL_GUARDS = GUARDS.map(({ id }) => id)
 const admin = (at: string, why: string): Edit => ({ by: '박서준', at, why })
 const safety = (at: string, why: string): Edit => ({ by: '이도윤', at, why })
-export type State = { company: Company; consent?: Consent; budgets: Record<number, Budget>; orgs: OrgDiff[]; llm: Llm[]; mcp: Mcp[]; changes: (Edit & { id: number; what: string; text: string })[] }
+/** 승인된 보안 예외. 그 기간에는 회사 기준의 검사를 하지 않는다 */
+export type Exception = { team: number; guard: string; until: string; edit: Edit }
+export type State = { exceptions: Exception[]; company: Company; consent?: Consent; budgets: Record<number, Budget>; orgs: OrgDiff[]; llm: Llm[]; mcp: Mcp[]; changes: (Edit & { id: number; what: string; text: string })[] }
 const budget = (synced: number, used: number, more: Partial<Budget> = {}): Budget => ({ synced, now: synced, used, onLimit: 'block', low: '', ...more })
 export const START: State = {
-  company: { approval: 'on', budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true },
+  company: { approval: 'on', budget: 'edit', org: 'edit', prompt: 'none', rewrittenDays: 90, rawDays: 3, training: true, guards: ['person', 'key', 'secret'], models: MODELS.map(({ alias }) => alias), tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page') },
   budgets: {
     1: budget(5000, 1240),
     2: budget(900, 388),
@@ -105,16 +118,17 @@ export const START: State = {
     9: budget(800, 156),
   },
   orgs: [{ id: 9, what: '고객지원팀 위 조직', synced: '경영지원본부', now: '사업본부', edit: admin('12. 29. 09:30', '인사 발령 먼저 반영') }],
+  exceptions: [{ team: 3, guard: 'secret', until: '1. 31.', edit: safety('1. 2. 10:20', '인사 평가 문서 작업') }],
   llm: [
     { id: 'saving', name: '전사 비용 절감', team: null, isOn: false, guards: null, route: { mode: 'prism-fast', level: 2 }, models: null, edit: admin('12. 28. 11:00', '연말 비용 점검') },
-    { id: 'base', name: '기본 정책', team: null, isBase: true, isOn: true, guards: ALL_GUARDS, route: { mode: 'auto', level: 2 }, models: MODELS.map(({ alias }) => alias), edit: admin('12. 27. 18:20', '처음 설정') },
-    { id: 'hr', name: '인사팀 정책', team: 3, isOn: true, guards: ['person', 'key'], route: null, models: null, edit: safety('1. 2. 10:20', '인사 평가 문서 작업') },
+    { id: 'base', name: '기본 정책', team: null, isBase: true, isOn: true, guards: [], route: { mode: 'auto', level: 2 }, models: MODELS.map(({ alias }) => alias), edit: admin('12. 27. 18:20', '처음 설정') },
+    { id: 'hr', name: '인사팀 정책', team: 3, isOn: true, guards: ['hr'], route: null, models: null, edit: safety('1. 2. 10:05', '연봉 질문 보호') },
     { id: 'legal', name: '법무·보안팀 정책', team: 4, isOn: true, guards: null, route: { mode: 'prism-smart', level: 1 }, models: ['prism-smart', 'prism-local'], edit: safety('12. 30. 14:05', '계약서 검토 품질') },
-    { id: 'biz', name: '사업본부 정책', team: 6, isOn: true, guards: null, route: { mode: 'auto', level: 3 }, models: null, edit: admin('12. 29. 17:10', '사업본부 비용 절감') },
+    { id: 'biz', name: '사업본부 정책', team: 6, isOn: true, guards: ['project'], route: { mode: 'auto', level: 3 }, models: null, edit: admin('12. 29. 17:10', '사업본부 비용 절감') },
   ],
   mcp: [
-    { id: 'base', name: '기본 정책', team: null, isBase: true, isOn: true, tools: READ_TOOLS, input: ALL_GUARDS, output: ALL_GUARDS, edit: admin('1. 1. 13:30', '처음 설정') },
-    { id: 'it', name: 'IT·총무팀 정책', team: 5, isOn: true, tools: ALL_TOOLS, input: null, output: ['person', 'secret'], edit: safety('1. 2. 09:15', '배포 자동화 시험') },
+    { id: 'base', name: '기본 정책', team: null, isBase: true, isOn: true, tools: READ_TOOLS, input: [], output: [], edit: admin('1. 1. 13:30', '처음 설정') },
+    { id: 'it', name: 'IT·총무팀 정책', team: 5, isOn: true, tools: ALL_TOOLS.filter((k) => k !== 'notion/delete_page'), input: ['project'], output: null, edit: safety('1. 2. 09:15', '배포 자동화 시험') },
     { id: 'cs', name: '고객지원팀 정책', team: 9, isOn: true, tools: ['notion/search', 'slack/read_channel', 'slack/send_message'], input: null, output: null, edit: admin('1. 1. 15:02', '문의 답변 전달') },
   ],
   changes: [],
@@ -133,26 +147,21 @@ export function lineOf<T extends Common>(all: T[], team: number | null): T[] {
 }
 /** 차례대로 보아 그 설정을 처음으로 정한 정책 */
 export const decides = <T extends Common, K extends keyof T>(line: T[], key: K) => line.find((p) => p[key] !== null)!
-export const guardNames = (ids: string[]) => (ids.length === GUARDS.length ? '전체' : ids.length ? GUARDS.filter(({ id }) => ids.includes(id)).map(({ name }) => name).join(', ') : '안 함')
+export const guardNames = (ids: string[]) => GUARDS.filter(({ id }) => ids.includes(id)).map(({ name }) => name).join(', ')
+/** 회사 기준에 팀이 더한 것. 예: 회사 기준 + 인사 정보 */
+export const addedText = (c: Company, ids: string[]) => ['회사 기준', guardNames(ids.filter((id) => !c.guards.includes(id)))].filter(Boolean).join(' + ')
+export const exceptionsOf = ({ exceptions, company }: State, team: number | null) => exceptions.filter((e) => e.team === team && company.guards.includes(e.guard))
 export const routeText = (r: Route) => (r.mode === 'auto' ? `난이도별 · ${LEVELS[r.level]}` : r.mode === 'prism-fast' ? '저비용만' : '고성능만')
 export const usd = (n: number) => `$${n.toLocaleString('en-US')}`
 
 export type Gap = { key: string; kind: '예산' | '조직' | '보안'; team: string; teamIds: number[]; what: string; base: string; now: string; edit: Edit; to: string }
-/** 연동 값이나 기본 정책과 다른 곳 */
-export function gapsOf({ budgets, orgs, llm, mcp }: State): Gap[] {
+/** 연동 값이나 회사 기준과 다른 곳 */
+export function gapsOf(state: State): Gap[] {
+  const { budgets, orgs, llm } = state
   const money = Object.entries(budgets).flatMap(([id, b]): Gap[] => (b.edit && b.now !== b.synced ? [{ key: `b${id}`, kind: '예산', team: nameOf(Number(id)), teamIds: [Number(id)], what: '월 예산', base: `연동 ${usd(b.synced)}`, now: usd(b.now), edit: b.edit, to: '#company' }] : []))
   const org = orgs.map((o): Gap => ({ key: `o${o.id}`, kind: '조직', team: nameOf(o.id), teamIds: [o.id], what: '위 조직', base: `연동 ${o.synced}`, now: o.now, edit: o.edit, to: '#company' }))
-  const miss = (kind: 'llm' | 'mcp', p: Common, label: string, mine: string[] | null, base: string[]): Gap[] => {
-    const off = mine && base.filter((id) => !mine.includes(id))
-    return p.isOn && !p.isBase && off?.length ? [{ key: `${kind}${p.id}${label}`, kind: '보안', team: nameOf(p.team), teamIds: p.team === null ? [] : [p.team], what: label, base: '기본 검사', now: `${guardNames(off)} 안 함`, edit: p.edit, to: `#${kind}-${p.id}` }] : []
-  }
-  const [lb, mb] = [llm.find((p) => p.isBase)!, mcp.find((p) => p.isBase)!]
-  return [
-    ...money,
-    ...llm.flatMap((p) => miss('llm', p, 'LLM 질문 검사', p.guards, lb.guards!)),
-    ...mcp.flatMap((p) => [...miss('mcp', p, 'MCP 입력 검사', p.input, mb.input!), ...miss('mcp', p, 'MCP 결과 검사', p.output, mb.output!)]),
-    ...org,
-  ]
+  const safe = LEAVES.flatMap(({ id, name }) => exceptionsOf(state, id).map((e): Gap => ({ key: `e${id}${e.guard}`, kind: '보안', team: name, teamIds: [id], what: '질문 검사', base: `${guardNames([e.guard])} 검사`, now: `${e.until}까지 예외`, edit: e.edit, to: `#llm-${llm.find((p) => p.isOn && p.team === id)?.id ?? 'base'}` })))
+  return [...money, ...safe, ...org]
 }
 
 export type Checked = { result: Act | 'pass'; found: { name: string; act: Act }[]; sent: string }
