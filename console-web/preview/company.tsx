@@ -1,5 +1,5 @@
-import { ArrowRight, Plus, Trash2, Undo2 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { Plus, Trash2, Undo2 } from 'lucide-react'
+import { useState } from 'react'
 import { ApplyDialog } from '../src/PolicyDialogs'
 import { type Column, SortTable } from '../src/SortTable'
 import { Dialog } from '../src/GuardDialogs'
@@ -18,16 +18,6 @@ const Pick = ({ name, value, options, onPick }: { name: string; value: string; o
       </label>
     ))}
   </div>
-)
-const Flow = ({ steps }: { steps: ReactNode[] }) => (
-  <ol className="co-flow">
-    {steps.map((step, i) => (
-      <li key={i}>
-        {i > 0 && <ArrowRight size={16} aria-hidden />}
-        <span>{step}</span>
-      </li>
-    ))}
-  </ol>
 )
 /** 새로 막은 모델이나 도구를 지금 쓰는 팀 정책 */
 const blockedFor = (state: State, before: Company, draft: Company) => {
@@ -156,7 +146,7 @@ export function CompanyPage({ state, update, toast }: Page) {
               { value: 'off', name: '사용 안 함' },
             ]}
           />
-          {draft.approval === 'on' ? (
+          {draft.approval === 'on' && (
             <div className="co-request">
               <div className="row">
                 <h3>결재할 신청</h3>
@@ -183,11 +173,6 @@ export function CompanyPage({ state, update, toast }: Page) {
                   </li>
                 ))}
               </ul>
-              <Flow steps={['신청', '결재경로', '관리자 승인', '적용']} />
-            </div>
-          ) : (
-            <div className="co-request">
-              <Flow steps={['신청', '관리자 승인', '적용']} />
             </div>
           )}
         </section>

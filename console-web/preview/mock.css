@@ -10,18 +10,13 @@
 .co-pick label:has(:checked) { border-color: var(--navy); background: var(--navy-soft); }
 .co-pick input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--navy); }
 .co-pick label > span > * { display: block; }
-.co-top > .card { min-height: 372px; }
-.co-flow { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; list-style: none; }
-.co-flow li { display: flex; align-items: center; gap: 8px; }
-.co-flow li > span { padding: 6px 14px; border-radius: 8px; background: var(--ground); font-weight: var(--strong); }
-.co-flow svg { color: var(--muted); }
+.co-top > .card { min-height: 316px; }
 .co-request { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .co-request h3 { margin: 0; }
 .co-request .row { display: flex; align-items: center; justify-content: space-between; }
 .co-request .row button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
 .co-request .pol-rows { margin-top: 12px; }
 .co-pick label > b { white-space: nowrap; }
-.co-request .co-flow { margin-top: 12px; }
 .pol .pol-fields > h2 { margin: 0; line-height: 40px; }
 .co-facts { margin-top: 20px; }
 .co-facts > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; border-top: 1px solid var(--line); }
