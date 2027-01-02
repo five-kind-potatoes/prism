@@ -1268,6 +1268,7 @@ input[aria-invalid='true'] { border-color: var(--red); }
 .pol-panel form { display: grid; gap: 8px; }
 .pol-samples { display: flex; flex-wrap: wrap; gap: 8px; max-height: 88px; overflow-y: auto; }
 .pol-samples button { height: 36px; border-radius: 18px; font-weight: 400; }
+.pol-samples button[aria-pressed='true'] { border-color: var(--navy); background: var(--navy-soft); color: var(--navy); }
 .pol-panel textarea { width: 100%; height: 88px; resize: none; }
 .pol-panel form > .primary { justify-self: end; height: 40px; padding-inline: 20px; }
 .pol-trial { margin-top: 12px; }

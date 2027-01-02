@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronLeft, Lock, type LucideIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { type AppliedPolicy, type CompanyPolicy, consoleApi, type PolicyBody, type PolicyMode, type SavedGuardrail, type SavedPolicy, type Team } from './consoleApi'
 import { DeleteDialog, type Trial, TrialView } from './GuardDialogs'
 import { ACTS, type Item, type Member, sampleOf } from './guardExample'
@@ -141,41 +141,51 @@ export function nextPolicy(policy: SavedPolicy, teamId: number | null, setting: 
   return line.flatMap((id) => policies.filter((p) => p.id === id)).find((p) => p.id !== policy.id && p[setting] !== 'follow' && (p.is_base || p.team_id !== teamId)) ?? policies.find((p) => p.is_base)!
 }
 
-/** 눌러서 넣는 예시. 검사 항목마다 걸릴 만한 것 하나와 걸리지 않는 질문 하나다 */
+/** 눌러서 더하는 예시. 검사 항목마다 걸릴 만한 것 하나와 걸리지 않는 질문 하나다 */
 export const askSamples = (members: Member[]): [string, string][] => [...members.map((m): [string, string] => [m.name, sampleOf([m])]).filter(([, value]) => value), ['일반 질문', '연차 신청은 어떻게 해?']]
 /** 질문 하나를 게이트웨이의 실제 검사로 시험하는 칸 */
-export const AskTrial = ({ samples, text, trial, isSending, disabled, error = '', onText, onTest }: { samples: [name: string, text: string][]; text: string; trial?: Trial; isSending: boolean; disabled: boolean; error?: string; onText: (text: string) => void; onTest: () => void }) => (
-  <section className="card pol-panel" aria-label="시험 질문">
-    <h2>시험 질문</h2>
-    <form
-      onSubmit={(event) => {
-        event.preventDefault()
-        onTest()
-      }}
-    >
-      <div className="pol-samples">
-        {samples.map(([name, value]) => (
-          <button key={name} type="button" onClick={() => onText(value)}>
-            {name}
-          </button>
-        ))}
+export function AskTrial({ samples, text, trial, isSending, disabled, error = '', onText, onTest }: { samples: [name: string, text: string][]; text: string; trial?: Trial; isSending: boolean; disabled: boolean; error?: string; onText: (text: string) => void; onTest: () => void }) {
+  const box = useRef<HTMLTextAreaElement>(null)
+  const lines = text.split('\n')
+  /** 예시를 맨 아래 줄에 더한다. 이미 있으면 그 줄을 뺀다 */
+  const toggleLine = (value: string) => {
+    onText((lines.includes(value) ? lines.filter((line) => line !== value) : [...lines, value]).filter(Boolean).join('\n'))
+    // 더한 줄이 보이게 내린다
+    requestAnimationFrame(() => box.current?.scrollTo(0, box.current.scrollHeight))
+  }
+  return (
+    <section className="card pol-panel" aria-label="시험 질문">
+      <h2>시험 질문</h2>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          onTest()
+        }}
+      >
+        <div className="pol-samples">
+          {samples.map(([name, value]) => (
+            <button key={name} type="button" aria-pressed={lines.includes(value)} disabled={!lines.includes(value) && text.length + value.length >= 2000} onClick={() => toggleLine(value)}>
+              {name}
+            </button>
+          ))}
+        </div>
+        <label htmlFor="policy-try">질문</label>
+        <textarea ref={box} id="policy-try" rows={3} maxLength={2000} value={text} onChange={(event) => onText(event.target.value)} />
+        <button className="primary" disabled={isSending || !text.trim() || disabled}>
+          {isSending ? '시험 중' : '시험하기'}
+        </button>
+      </form>
+      <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
+        <Failure error={error} />
+        {trial && (
+          <section className="rail-result">
+            <TrialView {...trial} />
+          </section>
+        )}
       </div>
-      <label htmlFor="policy-try">질문</label>
-      <textarea id="policy-try" rows={3} maxLength={2000} value={text} onChange={(event) => onText(event.target.value)} />
-      <button className="primary" disabled={isSending || !text.trim() || disabled}>
-        {isSending ? '시험 중' : '시험하기'}
-      </button>
-    </form>
-    <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
-      <Failure error={error} />
-      {trial && (
-        <section className="rail-result">
-          <TrialView {...trial} />
-        </section>
-      )}
-    </div>
-  </section>
-)
+    </section>
+  )
+}
 
 type Card = Omit<Step, 'diffs' | 'show'> & { /** 눈에 띄게 보일 것 */ note?: ReactNode }
 /** 위에 한 줄로 두는 블록. 누르면 아래에 그 설정이 나온다 */
