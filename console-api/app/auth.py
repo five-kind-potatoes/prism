@@ -168,6 +168,7 @@ NEEDED: dict[tuple[str, str], str] = {
     ("GET", "/policies/changes"): "policy.view",
     ("GET", "/policies/guardrails"): "policy.view",
     ("POST", "/policies"): "policy.edit",
+    ("POST", "/policies/ask"): "policy.edit",
     ("PUT", "/policies/order"): "policy.edit",
     ("PUT", "/policies/{policy_id}"): "policy.edit",
     ("PUT", "/policies/{policy_id}/switch"): "policy.edit",
@@ -232,6 +233,7 @@ FILTERED = {
 # 설정을 바꾸지 않아 작업 기록에 남기지 않는 주소. 시험 문장에는 개인정보가 있을 수 있다
 NOT_RECORDED = {
     ("POST", "/guardrails/try"),
+    ("POST", "/policies/ask"),
     ("POST", "/budgets/import/preview"),
     ("POST", "/router/test"),
 }

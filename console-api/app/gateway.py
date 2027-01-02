@@ -27,6 +27,11 @@ def need_pii() -> None:
 
 
 def ask_gateway(path: str, body: dict, timeout: float) -> dict:
+    return call_gateway(path, body, timeout)[0]
+
+
+def call_gateway(path: str, body: dict, timeout: float) -> tuple[dict, httpx2.Headers]:
+    """답과 응답 헤더. 헤더에는 라우터가 고른 모델이 있다"""
     if not GATEWAY_URL or not PRISM_KEY:
         raise HTTPException(503, "콘솔용 Prism 키 설정 필요")
     try:
@@ -40,7 +45,7 @@ def ask_gateway(path: str, body: dict, timeout: float) -> dict:
     except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as error:
         raise HTTPException(503, "게이트웨이 연결 실패. 잠시 후 다시 시도") from error
     if response.status_code == 200 and isinstance(data, dict):
-        return data
+        return data, response.headers
     error = data.get("error") if isinstance(data, dict) else None
     message = error.get("message") if isinstance(error, dict) else None
     if response.status_code == 401:

@@ -7,6 +7,7 @@ import { can } from './login'
 import { MCP_PAGE } from './McpPage'
 import { pageLink } from './menu'
 import { Failure } from './PolicyDialogs'
+import { PickRow, SampleRow, type Samples } from './PolicyFrame'
 
 /** 정책 화면의 목록은 모두 이 모양이다. 제목 옆에 추가, 줄마다 연필과 쓰레기통을 둔다 */
 export const ListHead = ({ name, label = name, isPanel, full, onAdd }: { name: string; /** 추가 단추를 읽어 줄 이름 */ label?: string; /** 설정 칸 전체의 제목 */ isPanel?: boolean; /** 더 추가할 수 없는 까닭 */ full?: string | false; /** 없으면 보기만 한다 */ onAdd?: () => void }) => (
@@ -223,11 +224,12 @@ export type RequestKey = (typeof REQUESTS)[number][0]
 export const toolsOf = (server: CompanyServer, allowed: string[] | null) => (allowed === null ? server.tools : server.tools.filter((t) => allowed.includes(t.name)))
 
 /** MCP 서버 하나를 고르고 그 서버에서 허용할 권한을 정한다. 이미 추가한 서버를 열면 권한만 고친다 */
-export function ServerForm({ servers, server, allowed, onClose, onSave }: { servers: CompanyServer[]; server?: CompanyServer; allowed: string[] | null; onClose: () => void; onSave: (server: CompanyServer, tools: string[] | null) => void }) {
+export function ServerForm({ servers, server, usable, allowed, onClose, onSave }: { /** 접근 권한에서 막은 도구를 뺀 서버 */ usable: CompanyServer[]; servers: CompanyServer[]; server?: CompanyServer; allowed: string[] | null; onClose: () => void; onSave: (server: CompanyServer, tools: string[] | null) => void }) {
   const [now, setNow] = useState(server ?? servers[0])
   const [tools, setTools] = useState(server ? toolsOf(server, allowed).map((t) => t.name) : [])
   const [error, setError] = useState('')
   const isAll = tools.length === now.tools.length
+  const isBlocked = (name: string) => usable.find((s) => s.id === now.id)?.allowed?.includes(name) === false
   const save = () => {
     if (now.tools.length && !tools.length) return setError('허용할 권한 선택 필요')
     // 도구를 아직 받지 못한 서버는 고를 것이 없고, 제한하지 않던 서버는 그대로 둔다
@@ -267,6 +269,7 @@ export function ServerForm({ servers, server, allowed, onClose, onSave }: { serv
                   <input type="checkbox" checked={tools.includes(t.name)} onChange={(event) => setTools(event.target.checked ? [...tools, t.name] : tools.filter((n) => n !== t.name))} />
                   <span>{t.name}</span>
                 </label>
+                {isBlocked(t.name) && <b className="muted">접근 권한에서 막음</b>}
               </li>
             ))}
           </ul>
@@ -281,15 +284,15 @@ export function ServerForm({ servers, server, allowed, onClose, onSave }: { serv
 }
 
 /** 회사 기준 가운데 고른 것 하나의 설정. 고친 것은 위의 적용하기를 눌러야 적용된다 */
-export function Rules({ show, company, draft, canEdit, change }: { show: 'items' | 'models' | 'servers'; company: CompanyPolicy; draft: CompanyBody; canEdit: boolean; change: (more: Partial<CompanyBody>) => void }) {
+export function Rules({ show, company, usable, draft, canEdit, change, trial, sampleOf, model, onModel }: { /** 시험 질문. 줄을 누르면 예시가 들어간다 */ trial: Samples; sampleOf: (itemId: number) => string[]; /** 시험할 모델 */ model: string | undefined; onModel: (alias: string) => void; show: 'items' | 'models' | 'servers'; company: CompanyPolicy; /** 접근 권한에서 막은 도구를 뺀 서버 */ usable: CompanyServer[]; draft: CompanyBody; canEdit: boolean; change: (more: Partial<CompanyBody>) => void }) {
   const [adding, setAdding] = useState<'items' | 'models' | 'server' | null>(null)
   const [item, setItem] = useState<CompanyItem | null>(null)
-  const [model, setModel] = useState<string | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const [server, setServer] = useState<CompanyServer | null>(null)
   const close = () => {
     setAdding(null)
     setItem(null)
-    setModel(null)
+    setEditing(null)
     setServer(null)
   }
   const save = (more: Partial<CompanyBody>) => {
@@ -313,11 +316,9 @@ export function Rules({ show, company, draft, canEdit, change }: { show: 'items'
         <ul className="pol-rows" tabIndex={0} aria-label="검사 항목">
           {items.length === 0 && <li className="muted">검사 항목 없음</li>}
           {items.map((i) => (
-            <li key={i.id}>
-              <Name item={i} />
-              <b className={draft.items[i.id] === 'always' ? 'co-on' : 'muted'}>{MODE[draft.items[i.id] as keyof typeof MODE]}</b>
+            <SampleRow key={i.id} name={i.name} note={ACTS[i.action]} trial={trial} samples={sampleOf(i.id)} state={<b className={draft.items[i.id] === 'always' ? 'co-on' : 'muted'}>{MODE[draft.items[i.id] as keyof typeof MODE]}</b>}>
               {canEdit && <RowButtons name={i.name} onEdit={() => setItem(i)} onRemove={() => setMode(i.id, 'out')} />}
-            </li>
+            </SampleRow>
           ))}
         </ul>
         </>
@@ -328,11 +329,9 @@ export function Rules({ show, company, draft, canEdit, change }: { show: 'items'
         <ul className="pol-rows" tabIndex={0} aria-label="AI 모델">
           {models.length === 0 && <li className="muted">{aliases.length ? '허용한 모델 없음' : '등록된 모델 없음'}</li>}
           {models.map((alias) => (
-            <li key={alias}>
-              <span>{alias}</span>
-              <b className="co-on">허용</b>
-              {canEdit && <RowButtons name={alias} locked={models.length === 1 && LAST_MODEL} onEdit={() => setModel(alias)} onRemove={() => block(alias)} />}
-            </li>
+            <PickRow key={alias} name={alias} isOn={alias === model} title="이 모델로 시험" onPick={() => onModel(alias)} state={<b className="co-on">허용</b>}>
+              {canEdit && <RowButtons name={alias} locked={models.length === 1 && LAST_MODEL} onEdit={() => setEditing(alias)} onRemove={() => block(alias)} />}
+            </PickRow>
           ))}
         </ul>
         </>
@@ -343,14 +342,15 @@ export function Rules({ show, company, draft, canEdit, change }: { show: 'items'
         <ul className="pol-rows" tabIndex={0} aria-label="MCP 서버">
           {servers.length === 0 && <li>{company.servers.length ? <span className="muted">허용한 서버 없음</span> : <NoServer />}</li>}
           {servers.map((s) => {
-            const on = toolsOf(s, draft.servers[s.id])
+            const free = usable.find(({ id }) => id === s.id)!.allowed
+            const on = toolsOf(s, draft.servers[s.id]).filter((t) => free === null || free.includes(t.name))
             return (
               <li key={s.id}>
                 <span>
                   {s.name}
-                  <span className="muted co-tools">{on.map((t) => t.name).join(', ') || '받은 권한 목록 없음'}</span>
+                  <span className="muted co-tools">{on.map((t) => t.name).join(', ') || (s.tools.length ? 'MCP 게이트웨이 접근 권한 없음' : '받은 권한 목록 없음')}</span>
                 </span>
-                <b className="co-on">{draft.servers[s.id] === null ? '전체' : `${on.length}/${s.tools.length}`}</b>
+                <b className="co-on">{draft.servers[s.id] === null && on.length === s.tools.length ? '전체' : `${on.length}/${s.tools.length}`}</b>
                 {canEdit && <RowButtons name={s.name} onEdit={() => setServer(s)} onRemove={() => allow(s, [])} />}
               </li>
             )
@@ -360,10 +360,10 @@ export function Rules({ show, company, draft, canEdit, change }: { show: 'items'
       )}
       {adding === 'items' && <ItemPick items={company.items} modes={draft.items} onClose={close} onSave={(next) => save({ items: next })} />}
       {adding === 'models' && <PickForm title="AI 모델 추가" rows={aliases.map((alias) => ({ id: alias, name: alias }))} picked={models} needed={LAST_MODEL} onClose={close} onSave={(on) => save({ blocked_aliases: aliases.filter((alias) => !on.includes(alias)) })} />}
-      {adding === 'server' && <ServerForm servers={company.servers.filter(isOut)} allowed={null} onClose={close} onSave={allow} />}
+      {adding === 'server' && <ServerForm servers={company.servers.filter(isOut)} usable={usable} allowed={null} onClose={close} onSave={allow} />}
       {item && <ItemEdit item={item} mode={draft.items[item.id]} onClose={close} onSave={(mode) => setMode(item.id, mode)} />}
-      {model && <ModelEdit alias={model} isLast={models.length === 1} onClose={close} onSave={(isOff) => (isOff ? block(model) : close())} />}
-      {server && <ServerForm servers={[]} server={server} allowed={draft.servers[server.id]} onClose={close} onSave={allow} />}
+      {editing && <ModelEdit alias={editing} isLast={models.length === 1} onClose={close} onSave={(isOff) => (isOff ? block(editing) : close())} />}
+      {server && <ServerForm servers={[]} server={server} usable={usable} allowed={draft.servers[server.id]} onClose={close} onSave={allow} />}
     </>
   )
 }

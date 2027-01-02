@@ -1,5 +1,6 @@
-import type { AppliedPolicy, CompanyPolicy, CompanyServer, SavedPolicy, SyncedEdit, Team } from './consoleApi'
+import type { AppliedPolicy, CompanyPolicy, CompanyServer, McpPermission, SavedPolicy, SyncedEdit, Team } from './consoleApi'
 import { dollars } from './format'
+import { can } from './login'
 import { tierOf } from './RouteLogPage'
 
 export const POLICY_HOME = '정책/정책총괄'
@@ -30,6 +31,23 @@ export function openTools({ tool_mode, tools }: Tools, server: CompanyServer): s
   if (tool_mode === 'all') return names
   const mine = names.filter((name) => tools[server.id]?.includes(name))
   return mine.length ? mine : null
+}
+/** MCP 게이트웨이의 접근 권한에서 막은 도구까지 뺀 서버. 실제로 쓸 수 있는 도구를 셀 때 쓴다.
+ *
+ * 게이트웨이처럼 팀의 권한이 있으면 그것을, 없으면 전 직원의 권한을 쓴다. 둘 다 없는 위 조직은 아래 팀의 권한을 모두 더한다.
+ * 접근 권한을 볼 수 없는 관리자에게는 그대로 보인다. */
+export function usableServers(servers: CompanyServer[], teamId: number | null, permissions: McpPermission[], teams: Team[]): CompanyServer[] {
+  if (!can('model.view')) return servers
+  const isUnder = (id: number | null): boolean => id !== null && (id === teamId || isUnder(teams.find((t) => t.id === id)?.parent_id ?? null))
+  const opens = (p: McpPermission, name: string) => p.enabled && !p.denied_tools.some((d) => d === name || d === '*') && (!p.allowed_tools.length || p.allowed_tools.some((a) => a === name || a === '*'))
+  return servers.map((s) => {
+    // 키마다 따로 정한 권한은 부서의 것이 아니라 세지 않는다
+    const mine = permissions.filter((p) => p.server_id === s.id && p.api_key_id === null)
+    const own = mine.find((p) => p.team_id === teamId) ?? mine.find((p) => p.team_id === null)
+    const used = own ? [own] : mine.filter((p) => teamId === null || isUnder(p.team_id))
+    const names = s.tools.map(({ name }) => name).filter((name) => (s.allowed === null || s.allowed.includes(name)) && used.some((p) => opens(p, name)))
+    return s.tools.length ? { ...s, allowed: names } : s
+  })
 }
 /** 예: 허용된 도구 전체, 3개, 사용 안 함 */
 export function toolText(p: Tools, servers: CompanyServer[]): string {

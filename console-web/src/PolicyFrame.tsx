@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronLeft, Lock, type LucideIcon } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type AppliedPolicy, type CompanyPolicy, consoleApi, type PolicyBody, type PolicyMode, type SavedGuardrail, type SavedPolicy, type Team } from './consoleApi'
 import { DeleteDialog, type Trial, TrialView } from './GuardDialogs'
 import { ACTS, type Item, type Member, sampleOf } from './guardExample'
@@ -45,7 +45,7 @@ export const Row = ({ name, note, children }: { name: string; note?: string; chi
 )
 
 /** 회사 기준은 잠긴 채로 보여 주고, 팀은 나머지 가드레일을 더하기만 한다 */
-export function GuardRows({ data: { guards, company }, label, isBase, upper, mode, checks, onPick }: { data: PolicyData; label: string; isBase: boolean; upper: string; mode: PolicyMode; checks: (id: number) => boolean; onPick: (mode: PolicyMode, ids: number[]) => void }) {
+export function GuardRows({ data: { guards, company }, label, isBase, upper, mode, checks, trial, members, onPick }: { data: PolicyData; /** 줄을 누르면 그 안에서 실제로 검사하는 항목의 예시를 시험 질문에 더한다 */ trial: Samples; members: Member[]; label: string; isBase: boolean; upper: string; mode: PolicyMode; checks: (id: number) => boolean; onPick: (mode: PolicyMode, ids: number[]) => void }) {
   const canEdit = can('policy.edit')
   const seesGuards = can('guardrail.edit')
   const [isAdding, setIsAdding] = useState(false)
@@ -54,6 +54,7 @@ export function GuardRows({ data: { guards, company }, label, isBase, upper, mod
   const set = (ids: number[]) => onPick(isBase && !ids.length ? 'all' : 'chosen', ids)
   const counts = (g: SavedGuardrail) => (seesGuards ? STRENGTH.flatMap((act) => (g.items.some((i) => i.action === act) ? [`${ACTS[act]} ${g.items.filter((i) => i.action === act).length}`] : [])).join(' · ') || '검사 대상 없음' : undefined)
   const noteOf = (g: SavedGuardrail) => company.items.filter((i) => i.mode === 'team' && i.guardrails.includes(g.name)).map((i) => i.name).join(', ')
+  const samples = (g: SavedGuardrail) => samplesOf(members.filter((m) => g.items.some(({ id }) => id === m.id)))
   return (
     <>
       <ul className="pol-rows">
@@ -76,25 +77,31 @@ export function GuardRows({ data: { guards, company }, label, isBase, upper, mod
         {guards
           .filter((g) => !choices.includes(g))
           .map((g) => (
-            <Row key={g.id} name={g.name} note={counts(g)}>
-              <b className={isCompanyGuard(company, g.name) ? 'co-fixed' : 'muted'}>
-                {isCompanyGuard(company, g.name) ? (
-                  <>
-                    <Lock size={14} aria-hidden /> {COMPANY}
-                  </>
-                ) : (
-                  '회사 기준에서 뺌'
-                )}
-              </b>
-            </Row>
+            <SampleRow
+              key={g.id}
+              name={g.name}
+              note={counts(g)}
+              trial={trial}
+              samples={samples(g)}
+              state={
+                <b className={isCompanyGuard(company, g.name) ? 'co-fixed' : 'muted'}>
+                  {isCompanyGuard(company, g.name) ? (
+                    <>
+                      <Lock size={14} aria-hidden /> {COMPANY}
+                    </>
+                  ) : (
+                    '회사 기준에서 뺌'
+                  )}
+                </b>
+              }
+            />
           ))}
         {choices
           .filter(({ id }) => checks(id))
           .map((g) => (
-            <Row key={g.id} name={g.name} note={noteOf(g)}>
-              <b className="co-on">더함</b>
+            <SampleRow key={g.id} name={g.name} note={noteOf(g)} trial={trial} samples={samples(g)} state={<b className="co-on">더함</b>}>
               {canEdit && <RowButtons name={g.name} onRemove={() => set(used.filter((id) => id !== g.id))} />}
-            </Row>
+            </SampleRow>
           ))}
         {seesGuards && (
           <li className="pol-more">
@@ -141,18 +148,41 @@ export function nextPolicy(policy: SavedPolicy, teamId: number | null, setting: 
   return line.flatMap((id) => policies.filter((p) => p.id === id)).find((p) => p.id !== policy.id && p[setting] !== 'follow' && (p.is_base || p.team_id !== teamId)) ?? policies.find((p) => p.is_base)!
 }
 
-/** 눌러서 더하는 예시. 검사 항목마다 걸릴 만한 것 하나와 걸리지 않는 질문 하나다 */
-export const askSamples = (members: Member[]): [string, string][] => [...members.map((m): [string, string] => [m.name, sampleOf([m])]).filter(([, value]) => value), ['일반 질문', '연차 신청은 어떻게 해?']]
-/** 질문 하나를 게이트웨이의 실제 검사로 시험하는 칸 */
-export function AskTrial({ samples, text, trial, isSending, disabled, error = '', onText, onTest }: { samples: [name: string, text: string][]; text: string; trial?: Trial; isSending: boolean; disabled: boolean; error?: string; onText: (text: string) => void; onTest: () => void }) {
-  const box = useRef<HTMLTextAreaElement>(null)
+/** 왼쪽 줄을 누르면 시험 질문에 더하는 예시. 검사 항목마다 걸릴 만한 것 하나다 */
+export const samplesOf = (members: Member[]) => members.map((m) => sampleOf([m])).filter(Boolean)
+export type Samples = { text: string; onText: (text: string) => void }
+/** 예시를 맨 아래 줄에 더한다. 모두 있으면 그 줄을 뺀다 */
+function useSamples({ text, onText }: Samples, samples: string[]) {
   const lines = text.split('\n')
-  /** 예시를 맨 아래 줄에 더한다. 이미 있으면 그 줄을 뺀다 */
-  const toggleLine = (value: string) => {
-    onText((lines.includes(value) ? lines.filter((line) => line !== value) : [...lines, value]).filter(Boolean).join('\n'))
-    // 더한 줄이 보이게 내린다
-    requestAnimationFrame(() => box.current?.scrollTo(0, box.current.scrollHeight))
-  }
+  const isOn = samples.length > 0 && samples.every((sample) => lines.includes(sample))
+  const next = (isOn ? lines.filter((line) => !samples.includes(line)) : [...lines, ...samples.filter((sample) => !lines.includes(sample))]).filter(Boolean).join('\n')
+  return { isOn, disabled: !samples.length || next.length > 2000, toggle: () => onText(next) }
+}
+/** 누르면 시험 질문에 들어가는 줄. 연필과 쓰레기통은 줄과 따로 눌린다 */
+export const PickRow = ({ name, note, state, isOn, disabled, title, onPick, children }: { name: string; note?: string; state?: ReactNode; isOn: boolean; disabled?: boolean; title: string; onPick: () => void; children?: ReactNode }) => (
+  <li className={isOn ? 'co-row is-on' : 'co-row'}>
+    <button type="button" aria-pressed={isOn} disabled={disabled} title={disabled ? undefined : title} onClick={onPick}>
+      <span>
+        {name}
+        {note && <span className="muted">{note}</span>}
+      </span>
+      {state}
+    </button>
+    {children}
+  </li>
+)
+export function SampleRow({ trial, samples, ...row }: { trial: Samples; samples: string[]; name: string; note?: string; state?: ReactNode; children?: ReactNode }) {
+  const { isOn, disabled, toggle } = useSamples(trial, samples)
+  return <PickRow {...row} isOn={isOn} disabled={disabled} title={isOn ? '시험 질문에서 예시 빼기' : '시험 질문에 예시 추가'} onPick={toggle} />
+}
+
+/** 질문 하나를 게이트웨이의 실제 검사로 시험하는 칸 */
+export function AskTrial({ hint, text, trial, isSending, disabled, error = '', onText, onTest }: { /** 빈 칸에 보일 글 */ hint: string; text: string; trial?: Trial; isSending: boolean; disabled: boolean; error?: string; onText: (text: string) => void; onTest: () => void }) {
+  const box = useRef<HTMLTextAreaElement>(null)
+  // 왼쪽에서 더한 줄이 보이게 내린다. 직접 적는 동안에는 움직이지 않는다
+  useEffect(() => {
+    if (document.activeElement !== box.current) box.current?.scrollTo(0, box.current.scrollHeight)
+  }, [text])
   return (
     <section className="card pol-panel" aria-label="시험 질문">
       <h2>시험 질문</h2>
@@ -162,15 +192,8 @@ export function AskTrial({ samples, text, trial, isSending, disabled, error = ''
           onTest()
         }}
       >
-        <div className="pol-samples">
-          {samples.map(([name, value]) => (
-            <button key={name} type="button" aria-pressed={lines.includes(value)} disabled={!lines.includes(value) && text.length + value.length >= 2000} onClick={() => toggleLine(value)}>
-              {name}
-            </button>
-          ))}
-        </div>
         <label htmlFor="policy-try">질문</label>
-        <textarea ref={box} id="policy-try" rows={3} maxLength={2000} value={text} onChange={(event) => onText(event.target.value)} />
+        <textarea ref={box} id="policy-try" rows={3} maxLength={2000} placeholder={hint} value={text} onChange={(event) => onText(event.target.value)} />
         <button className="primary" disabled={isSending || !text.trim() || disabled}>
           {isSending ? '시험 중' : '시험하기'}
         </button>

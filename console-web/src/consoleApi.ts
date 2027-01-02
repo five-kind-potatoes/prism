@@ -647,6 +647,8 @@ type GuardAction = { action: 'block' | 'mask' | 'log' }
 export type GuardrailMember = GuardAction & { id: number }
 export type SavedGuardrail = { id: number; name: string; version: number; items: GuardrailMember[] }
 /** 문장 시험의 결과. parts를 이으면 시험한 문장이고, item은 걸린 항목의 순서다 */
+/** 모델에 물어본 결과. 검사에서 막으면 모델을 부르지 않아 answer가 없다 */
+export type ModelAnswer = { guard: TrialResult; model: string | null; answer: string | null; is_cut: boolean }
 export type TrialResult = { result: 'block' | 'mask' | 'pass'; parts: { text: string; item: number | null }[]; sent: string; message: string; confidential: number | null }
 /** guardrail_id가 비어 있으면 가드레일이 아니라 검사 대상을 바꾼 기록이다 */
 export type GuardrailRecord = { id: number; guardrail_id: number | null; guardrail: string; summary: string; reason: string | null; employee_no: string | null; name: string; team: string | null; created_at: string }
@@ -869,6 +871,7 @@ export const consoleApi = {
   setRouterSettings: (settings: RouterSettings) => call<RouterSettings>('PUT', '/router/settings', settings),
   routerSavings: () => call<RouterSavings>('GET', '/router/savings'),
   routeLogs: (search: RouteSearch) => call<RoutePage>('GET', `/router/logs?${paramsOf(search)}`),
+  askModel: (model: string, text: string, items: (GuardrailItem & GuardAction)[]) => call<ModelAnswer>('POST', '/policies/ask', { model, text, items }),
   testRoute: (query: string) => call<RouteChoice>('POST', '/router/test', { query }),
 
   teams: () => call<Team[]>('GET', '/teams'),

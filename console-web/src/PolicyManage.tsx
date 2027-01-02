@@ -10,7 +10,7 @@ import { pageLink } from './menu'
 import { AddDialog, SwitchDialog } from './PolicyDialogs'
 import { CompanyPage } from './CompanyPage'
 import { PolicyEditor } from './PolicyEditor'
-import { budgetText, EVERYONE, POLICY_PAGE, settingsOf, shown, targetOf } from './policyText'
+import { budgetText, EVERYONE, POLICY_PAGE, settingsOf, shown, targetOf, usableServers } from './policyText'
 import { Choice } from './RecordFilters'
 import { useToast } from './SecurityDialog'
 import { type PickedTeam, TeamButton } from './TeamPicker'
@@ -154,7 +154,7 @@ function Grip({ label, drag, index, onMove, onDrop }: { label: string; /** 함�
 }
 
 function List({ kind, data, onDone }: { kind: PolicyKind; data: PolicyData; onDone: (message: string) => void }) {
-  const { teams, company } = data
+  const { teams, company, permissions } = data
   const policies = kind === 'mcp' ? data.mcp : data.policies
   const [team, setTeam] = useState<PickedTeam | null>(null)
   const [state, setState] = useState('')
@@ -168,7 +168,7 @@ function List({ kind, data, onDone }: { kind: PolicyKind; data: PolicyData; onDo
   const canEdit = can('policy.edit')
   const word = query.trim().toLowerCase()
   const isAll = !team && !state && !word
-  const isShown = (p: SavedPolicy) => (!team || (p.team !== null && team.names.includes(p.team))) && (!state || p.is_on === (state === STATES[0])) && [p.name, targetOf(p), ...settingsOf(p, company.servers)].some((text) => text.toLowerCase().includes(word))
+  const isShown = (p: SavedPolicy) => (!team || (p.team !== null && team.names.includes(p.team))) && (!state || p.is_on === (state === STATES[0])) && [p.name, targetOf(p), ...settingsOf(p, usableServers(company.servers, p.team_id, permissions, teams))].some((text) => text.toLowerCase().includes(word))
   const groups = sortGroups(dragged ?? groupsOf(policies.filter(isShown)), sort)
   // 일부만 보일 때 끌면 안 보이는 정책의 순서를 알 수 없다
   const canDrag = canEdit && isAll && sort === SORTS[0]
@@ -196,7 +196,7 @@ function List({ kind, data, onDone }: { kind: PolicyKind; data: PolicyData; onDo
       },
     )
   }
-  const about = (p: SavedPolicy) => [...settingsOf(p, company.servers), ...(kind === 'llm' && p.team_id !== null && can('budget.view') ? [`월 예산 ${budgetText(p, teams)}`] : [])].join(', ') || '없음'
+  const about = (p: SavedPolicy) => [...settingsOf(p, usableServers(company.servers, p.team_id, permissions, teams)), ...(kind === 'llm' && p.team_id !== null && can('budget.view') ? [`월 예산 ${budgetText(p, teams)}`] : [])].join(', ') || '없음'
   return (
     <div className="pol">
       <div className="action-filters" role="search">

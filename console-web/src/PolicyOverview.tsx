@@ -3,9 +3,9 @@ import { useState } from 'react'
 import { type AppliedPolicy, consoleApi, type SavedPolicy, type Team } from './consoleApi'
 import { dollars, shortTime } from './format'
 import { useLoad, Waiting } from './load'
-import { can } from './login'
+import { can, ifCan } from './login'
 import { pageLink } from './menu'
-import { aliasText, budgetOfTeam, guardText, POLICY_HOME, POLICY_PAGE, problemsOf, shown as lastTab, toolText } from './policyText'
+import { aliasText, budgetOfTeam, guardText, POLICY_HOME, POLICY_PAGE, problemsOf, shown as lastTab, toolText, usableServers } from './policyText'
 import { Nothing } from './RecordCells'
 import { Choice, useRowsThatFit } from './RecordFilters'
 import { Title } from './SecurityKeys'
@@ -25,12 +25,12 @@ const COLUMNS: Column<Row>[] = [
 const BUDGET: Column<Row> = { name: '월 예산', size: 'c-budget', value: (row) => (row.budget ? budgetOfTeam(row.budget) : null), show: (row) => (row.budget ? dollars(budgetOfTeam(row.budget)) : <Nothing />) }
 
 const load = async () => {
-  const [llm, applied, mcp, mcpApplied, changes, teams, company] = await Promise.all([consoleApi.policies(), consoleApi.appliedPolicies(), consoleApi.policies('mcp'), consoleApi.appliedPolicies('mcp'), consoleApi.recentPolicyChanges(), consoleApi.teams(), consoleApi.companyPolicy()])
+  const [llm, applied, mcp, mcpApplied, changes, teams, company, permissions] = await Promise.all([consoleApi.policies(), consoleApi.appliedPolicies(), consoleApi.policies('mcp'), consoleApi.appliedPolicies('mcp'), consoleApi.recentPolicyChanges(), consoleApi.teams(), consoleApi.companyPolicy(), ifCan('model.view', consoleApi.mcpPermissions, [])])
   const policies = [...llm, ...mcp]
   const find = (id: number | null) => policies.find((p) => p.id === id)
   const toolsFor = (teamId: number) => {
     const policy = find(mcpApplied.find((a) => a.team_id === teamId)?.tool_policy_id ?? null)
-    return policy ? toolText(policy, company.servers) : ''
+    return policy ? toolText(policy, usableServers(company.servers, teamId, permissions, teams)) : ''
   }
   const rows = applied.flatMap((a): Row[] => {
     const [policy, guard, alias] = [a.policy_ids[0], a.guard_policy_id, a.alias_policy_id].map(find)

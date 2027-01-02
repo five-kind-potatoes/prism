@@ -7,7 +7,7 @@ import { useSend } from './KeyPage'
 import { can } from './login'
 import { bodyOf, type Diff, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
 import type { PolicyData } from './PolicyManage'
-import { canAdd, COMPANY, FOLLOW, openTools, type Tools, toolText } from './policyText'
+import { canAdd, COMPANY, FOLLOW, openTools, type Tools, toolText, usableServers } from './policyText'
 
 const RESULTS: Record<TrialResult['result'], Result> = { block: { text: '막음', tone: 'bad' }, mask: { text: '가림', tone: 'plain' }, pass: { text: '통과', tone: 'good' } }
 const SKIPPED: Result = { text: '건너뜀', tone: 'plain' }
@@ -67,6 +67,9 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
   // 서버와 도구. 회사에서 허용한 것만 고른다
   const now: Tools = draft.tool_mode === 'follow' ? nextTool : draft
   const open = (server: CompanyServer, tools = now) => openTools(tools, server)
+  // 보이는 수에서는 MCP 게이트웨이의 접근 권한에서 막은 도구도 뺀다. 고른 것을 저장할 때는 빼지 않는다
+  const usable = usableServers(servers, draft.team_id, permissions, teams)
+  const usableIn = (server: CompanyServer, tools = now) => openTools(tools, usable.find((s) => s.id === server.id)!) ?? []
   const isOut = (s: CompanyServer) => s.allowed?.length === 0
   const opened = servers.filter((s) => open(s))
   // 회사에서 막은 도구는 고를 수 없다
@@ -79,7 +82,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
   const setTools = (tool_mode: PolicyMode) => change({ tool_mode, tools: tool_mode === 'chosen' ? Object.fromEntries(servers.flatMap((s) => (open(s)?.length ? [[s.id, open(s)!]] : []))) : {} })
   const isFollowing = policy.is_base || draft.tool_mode === 'follow'
   const word = (isOn: boolean) => (isOn ? '허용' : '막기')
-  const count = (s: CompanyServer, tools = now) => `${open(s, tools)?.length ?? 0}/${s.tools.length}`
+  const count = (s: CompanyServer, tools = now) => `${usableIn(s, tools).length}/${s.tools.length}`
 
   // 검사. 회사 기준은 언제나 검사하고 정책은 더하기만 한다
   const choices = guards.filter(({ name }) => canAdd(company, name))
@@ -90,6 +93,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
       side === 'guard' ? ([draft.guard_mode, draft.guardrail_ids, nextInput, guardOf(base.guard_mode, base.guardrails.map(({ id }) => id), true)] as const) : ([draft.result_mode, draft.result_guardrail_ids, nextResult, guardOf(base.result_mode, base.result_guardrails.map(({ id }) => id), true)] as const)
     const checks = checksOf(mode, ids, policy.is_base, upper, side)
     const added = choices.filter(({ id }) => checks(id)).length
+    const members = membersOf(guards, checks, items, company)
     const step: Step = {
       name,
       Icon,
@@ -103,11 +107,13 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
           upper={upper.name}
           mode={mode}
           checks={checks}
+          trial={side === 'guard' ? { text: sentText, onText: setSent } : { text: cameText, onText: setCame }}
+          members={members}
           onPick={(next, chosen) => change(side === 'guard' ? { guard_mode: next, guardrail_ids: chosen } : { result_mode: next, result_guardrail_ids: chosen })}
         />
       ),
     }
-    return { step, members: membersOf(guards, checks, items, company) }
+    return { step, members }
   }
   const [input, result] = [checkStep('입력 검사', 'guard', ShieldCheck), checkStep('결과 검사', 'result', Search)]
 
@@ -142,7 +148,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
   const [trial, setTrial] = useState<{ key: string; input: TrialResult | null; result: TrialResult | null } | null>(null)
   const tried = trial?.key === allOf ? trial : null
   const hasServer = !target || open(target) !== null
-  const hasTool = !target || (open(target)?.includes(toolName) ?? false)
+  const hasTool = !target || usableIn(target).includes(toolName)
   const test = () =>
     void send(async () => {
       const look = (text: string, members: Member[]) => (text.trim() && members.length ? consoleApi.tryGuardrail(text, members.map((m) => ({ ...itemBody(m), action: m.act }))) : Promise.resolve(null))
@@ -200,7 +206,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
     {
       name: '도구',
       Icon: Wrench,
-      about: servers.length ? toolText(now, servers) : '등록된 서버 없음',
+      about: servers.length ? toolText(now, usable) : '등록된 서버 없음',
       diffs: isFollowing ? [] : servers.filter((s) => !same(open(s) ?? [], open(s, base) ?? [])).map((s): Diff => [s.name, count(s), count(s, base)]),
       result: tried && target ? (!hasServer ? SKIPPED : hasTool ? PASSED : STOPPED) : undefined,
       show: () =>
@@ -219,7 +225,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
                 </select>
               </Row>
             </ul>
-            {rows((s) => open(s)?.join(', ') ?? '')}
+            {rows((s) => usableIn(s).join(', '))}
           </>
         ) : (
           <NoServer />
@@ -304,7 +310,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
                 </button>
               </form>
               <div className="pol-scroll pol-trial" role="region" aria-label="시험 결과" aria-live="polite" tabIndex={0}>
-                {tried && !hasTool && <p className="co-no">{target && openTools({ tool_mode: 'all', tools: {} }, target)?.includes(toolName) ? '이 정책에서 막은 도구' : '회사에서 막은 도구'}</p>}
+                {tried && !hasTool && <p className="co-no">{target && open(target)?.includes(toolName) ? '접근 권한에서 막은 도구' : target && openTools({ tool_mode: 'all', tools: {} }, target)?.includes(toolName) ? '이 정책에서 막은 도구' : '회사에서 막은 도구'}</p>}
                 {tried?.input && <Checked title="도구에 보낼 값" items={input.members} trial={tried.input} />}
                 {tried?.result && <Checked title="AI에 돌려줄 결과" items={result.members} trial={tried.result} />}
               </div>
@@ -316,6 +322,7 @@ export function McpPolicyEditor({ policy, data, onDone }: { policy: SavedPolicy;
         <ServerForm
           servers={rest}
           server={editing ? allowedOnly(editing) : undefined}
+          usable={usable}
           allowed={editing && (open(editing) ?? [])}
           onClose={closeForm}
           onSave={(server, names) => {

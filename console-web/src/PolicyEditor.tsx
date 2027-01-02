@@ -12,9 +12,10 @@ import { ListHead, PickForm, RowButtons } from './CompanyRules'
 import { useSend } from './KeyPage'
 import { PolicyLock } from './PolicyLock'
 import { useLoad } from './load'
+import { ModelTrial } from './ModelTrial'
 import { can, ifCan } from './login'
 import { pageLink } from './menu'
-import { AskTrial, askSamples, bodyOf, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
+import { AskTrial, bodyOf, guardDiffs, guardOf, GuardRows, membersOf, nextPolicy, PickRow, PolicyFrame, type Result, Row, same, type Step } from './PolicyFrame'
 import type { PolicyData } from './PolicyManage'
 import { canAdd, COMPANY, FAST, FOLLOW, modelText, SMART } from './policyText'
 import { tierOf } from './RouteLogPage'
@@ -34,6 +35,8 @@ const money = (usd: string | null) => (usd === null ? '' : String(Number(usd)))
 
 /** 기밀 점수가 이것을 넘으면 기밀로 센다. 게이트웨이의 confidentialLine과 같다 */
 const SECRET_LINE = 0.7
+/** 모델을 골라 실제 답변을 보는 'AI 부르기' 블록의 차례 */
+const CALL = 4
 /** 라우터가 꺼져 있을 때 */
 const UNKNOWN = '난이도 모름'
 
@@ -66,6 +69,8 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
   const usedGuards = choices.filter(({ id }) => checks(id))
   const usedAliases = aliases.map(({ alias }) => alias).filter(allows)
   const members = membersOf(guards, checks, items, company)
+  const [model, setModel] = useState<string>()
+  const asked = usedAliases.find((alias) => alias === model) ?? usedAliases[0]
   const confidential = members.find(({ built }) => built === 'confidential')
   const setAliases = (names: string[]) => change({ alias_mode: 'chosen', aliases: names })
   const answer = draft.alias_mode !== 'chosen' ? draft.alias_mode : draft.aliases.length === 1 && [FAST, SMART].includes(draft.aliases[0]) ? draft.aliases[0] : 'chosen'
@@ -227,6 +232,8 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
           upper={nextGuard.name}
           mode={draft.guard_mode}
           checks={checks}
+          trial={{ text, onText: setText }}
+          members={members}
           onPick={(guard_mode, guardrail_ids) => change({ guard_mode, guardrail_ids })}
         />
       ),
@@ -314,9 +321,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
             {aliases
               .filter(({ alias }) => allows(alias))
               .map(({ alias, model }) => (
-                <Row key={alias} name={alias} note={model}>
-                  <b>{!can('model.view') ? '조회 권한 없음' : backups.error ? '불러오기 실패' : !backups.data ? '불러오는 중' : modelsOf(alias).length ? `예비: ${modelsOf(alias).map((m) => m.model).join(' → ')}` : '예비 없음'}</b>
-                </Row>
+                <PickRow key={alias} name={alias} note={model} isOn={canEdit && alias === asked} disabled={!canEdit} title="이 모델로 시험" onPick={() => setModel(alias)} state={<b>{!can('model.view') ? '조회 권한 없음' : backups.error ? '불러오기 실패' : !backups.data ? '불러오는 중' : modelsOf(alias).length ? `예비: ${modelsOf(alias).map((m) => m.model).join(' → ')}` : '예비 없음'}</b>} />
               ))}
             {can('model.view') && (
               <li className="pol-more">
@@ -348,7 +353,6 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
       ),
     },
   ]
-  const samples: [string, string][] = [...askSamples(members), ['어려운 일', '지난 분기 매출이 줄어든 원인을 비용, 가격, 고객 이탈로 나눠 분석하고 대응 방안을 비교해 줘']]
   return (
     <>
       <PolicyFrame
@@ -376,7 +380,7 @@ export function PolicyEditor({ policy, data, onDone }: { policy: SavedPolicy; da
         onApply={(reason) => consoleApi.savePolicy(policy, { ...draft, name: draft.name.trim() }, hasBudget ? budget : undefined, reason)}
         onDone={onDone}
         trial={
-          seesGuards && <AskTrial samples={samples} text={text} onText={setText} isSending={isSending} disabled={!members.length} trial={now?.guard} onTest={test} />
+          picked === CALL && canEdit ? <ModelTrial alias={asked} members={members} allows={allows} /> : seesGuards && <AskTrial hint={picked === 2 ? '왼쪽 가드레일 선택 또는 직접 입력' : '질문 입력'} text={text} onText={setText} isSending={isSending} disabled={!members.length} trial={now?.guard} onTest={test} />
         }
       />
       {isAdding && (

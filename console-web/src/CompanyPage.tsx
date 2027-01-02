@@ -4,13 +4,14 @@ import { type CompanyBody, type CompanyPolicy, consoleApi, type MoveScope, type 
 import { ListHead, PickForm, REQUESTS, type RequestKey, RowButtons, Rules } from './CompanyRules'
 import { dollars, shortTime } from './format'
 import type { Trial } from './GuardDialogs'
-import { itemBody } from './guardExample'
+import { itemBody, type Member } from './guardExample'
 import { useSend } from './KeyPage'
 import { can, isAdmin } from './login'
 import { ApplyDialog } from './PolicyDialogs'
-import { AskTrial, askSamples, Cards, membersOf } from './PolicyFrame'
+import { ModelTrial } from './ModelTrial'
+import { AskTrial, Cards, membersOf, type Samples, samplesOf } from './PolicyFrame'
 import type { PolicyData } from './PolicyManage'
-import { shown, syncedText } from './policyText'
+import { shown, syncedText, usableServers } from './policyText'
 import { type Column, SortTable } from './SortTable'
 
 const Pick = ({ name, isOn, labels, disabled, onPick }: { name: string; isOn: boolean; labels: [on: string, off: string]; disabled: boolean; onPick: (isOn: boolean) => void }) => (
@@ -169,9 +170,7 @@ function Synced({ kind, company, draft, change, onUndo }: { kind: Kind; company:
 }
 
 /** 회사 기준으로 시험하는 칸. 적용하지 않은 변경도 넣어서 본다 */
-function CompanyTrial({ data: { guards, items, company }, modes }: { data: PolicyData; modes: CompanyBody['items'] }) {
-  const members = membersOf(guards, () => false, items, { ...company, items: company.items.map((i) => ({ ...i, mode: modes[i.id] })) })
-  const [text, setText] = useState('')
+function CompanyTrial({ members, text, onText }: Samples & { members: Member[] }) {
   const [trial, setTrial] = useState<{ key: string; trial: Trial } | null>(null)
   const { isSending, error, setError, send } = useSend()
   const body = members.map((m) => ({ ...itemBody(m), action: m.act }))
@@ -179,7 +178,7 @@ function CompanyTrial({ data: { guards, items, company }, modes }: { data: Polic
   const key = JSON.stringify([text, body])
   return (
     <AskTrial
-      samples={askSamples(members)}
+      hint="왼쪽 검사 항목 선택 또는 직접 입력"
       text={text}
       isSending={isSending}
       disabled={!members.length}
@@ -187,7 +186,7 @@ function CompanyTrial({ data: { guards, items, company }, modes }: { data: Polic
       trial={trial?.key === key ? trial.trial : undefined}
       onText={(next) => {
         setError('')
-        setText(next)
+        onText(next)
       }}
       onTest={() => void send(async () => setTrial({ key, trial: { items: members, result: await consoleApi.tryGuardrail(text, body) } }))}
     />
@@ -211,8 +210,13 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
     shown.card = card
     setPicked(card)
   }
-  // 회사 기준을 정하는 블록 옆에 둔다
-  const hasTrial = picked < 3 && can('guardrail.edit')
+  const [text, setText] = useState('')
+  const [model, setModel] = useState<string>()
+  // 적용하지 않은 변경도 넣어서 시험한다
+  const members = membersOf(data.guards, () => false, data.items, { ...company, items: company.items.map((i) => ({ ...i, mode: draft.items[i.id] })) })
+  const models = company.aliases.filter(({ alias }) => !draft.blocked_aliases.includes(alias))
+  const asked = models.find(({ alias }) => alias === model) ?? models[0]
+  const hasTrial = (picked === 0 && can('guardrail.edit')) || (picked === 1 && canEdit)
   const modes = Object.values(draft.items)
   const count = (mode: string) => modes.filter((one) => one === mode).length
   const inUse = company.servers.filter((s) => draft.servers[s.id]?.length !== 0).length
@@ -266,7 +270,7 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
       <Cards isOrdered={false} label="전사 정책 설정" cards={cards} picked={picked} onPick={pick} />
       <div className={hasTrial ? 'pol-two' : undefined}>
         <section className="card pol-panel co-panel" aria-label={`${cards[picked].name} 설정`} key={picked}>
-          {picked < 3 && <Rules show={(['items', 'models', 'servers'] as const)[picked]} company={company} draft={draft} canEdit={canEdit} change={change} />}
+          {picked < 3 && <Rules show={(['items', 'models', 'servers'] as const)[picked]} company={company} usable={usableServers(company.servers.map((s) => ({ ...s, allowed: null })), null, data.permissions, data.teams)} draft={draft} canEdit={canEdit} change={change} trial={{ text, onText: setText }} sampleOf={(id) => samplesOf(members.filter((m) => m.id === id))} model={canEdit ? asked?.alias : undefined} onModel={setModel} />}
           {picked === 3 && (
             <>
               <div className="co-head">
@@ -288,7 +292,8 @@ export function CompanyPage({ data, onDone }: { data: PolicyData; onDone: (messa
           {picked === 4 && <Synced kind="budget" {...synced} />}
           {picked === 5 && <Synced kind="org" {...synced} />}
         </section>
-        {hasTrial && <CompanyTrial data={data} modes={draft.items} />}
+        {hasTrial && picked === 0 && <CompanyTrial members={members} text={text} onText={setText} />}
+        {hasTrial && picked === 1 && <ModelTrial alias={asked?.alias} members={members} allows={(alias) => models.some((m) => m.alias === alias)} wait={asked && !asked.is_allowed && '허용을 적용한 뒤 시험 가능'} />}
       </div>
       {isAdding && (
         <PickForm
