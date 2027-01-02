@@ -66,7 +66,8 @@ KEYS = SQL(
         FROM api_keys k
         JOIN teams t ON t.id = k.team_id
         LEFT JOIN used ON used.api_key_id = k.id
-        WHERE k.tool IS NULL AND k.revoked_at IS NULL
+        -- 꺼 둔 키는 이미 막혀 있어 확인할 것이 없다
+        WHERE k.tool IS NULL AND k.revoked_at IS NULL AND k.disabled_at IS NULL
     )
     SELECT id, name, team, employee, expires_at, last_used_at, array_remove(ARRAY[
         CASE WHEN NOT is_expired AND is_suspended THEN '중지된 직원' END,
@@ -88,7 +89,7 @@ KEYS = SQL(
 
 COUNTS = SQL(
     """
-    SELECT count(*) FILTER (WHERE revoked_at IS NULL
+    SELECT count(*) FILTER (WHERE revoked_at IS NULL AND disabled_at IS NULL
                AND (expires_at IS NULL OR expires_at > now())
                -- 중지된 직원의 키는 게이트웨이가 막는다
                AND NOT EXISTS (SELECT 1 FROM login_accounts

@@ -40,6 +40,7 @@ def team():
         ("POST", "/teams/1/keys"),
         ("POST", "/teams/1/keys/1/revoke"),
         ("POST", "/teams/1/keys/1/rotate"),
+        ("PATCH", "/teams/1/keys/1/enabled"),
     ],
 )
 def test_관리자_토큰이_없으면_거부한다(method, path, header):
@@ -172,6 +173,43 @@ def test_교체해도_이전_키의_만료일은_늘어나지_않는다(team):
     assert client.post(path, json={"overlap_hours": 168}).status_code == 201
     listed = client.get(f"/teams/{team['id']}/keys").json()
     assert days_left(listed[0]) == pytest.approx(1, abs=0.1)
+
+
+def switch(team, key, is_enabled):
+    path = f"/teams/{team['id']}/keys/{key['id']}/enabled"
+    return client.patch(path, json={"is_enabled": is_enabled})
+
+
+def test_키를_끄고_다시_켠다(team):
+    key = issue(team)
+    for is_enabled, status in [(False, "꺼짐"), (False, "꺼짐"), (True, "사용 중")]:
+        response = switch(team, key, is_enabled)
+        assert (response.status_code, response.json()["status"]) == (200, status)
+        listed = next(k for k in client.get("/keys").json() if k["id"] == key["id"])
+        assert (listed["disabled_at"] is None) == is_enabled
+    # 끈 키의 이름은 그대로 쓰는 중이다. 켰을 때 이름이 겹치면 안 된다
+    switch(team, key, False)
+    again = client.post(f"/teams/{team['id']}/keys", json={"name": key["name"]})
+    assert again.status_code == 409
+    assert switch(team, key, None).status_code == 422
+    assert switch({"id": team["id"] + 1}, key, True).status_code == 404
+
+
+def test_폐기하거나_만료된_키는_켤_수_없다(team):
+    key = issue(team)
+    switch(team, key, False)
+    client.post(f"/teams/{team['id']}/keys/{key['id']}/revoke")
+    assert switch(team, key, True).status_code == 409
+    assert statuses(team) == ["폐기됨"]
+
+
+def test_꺼_둔_키를_교체하면_이전_키는_바로_만료된다(team):
+    key = issue(team)
+    switch(team, key, False)
+    path = f"/teams/{team['id']}/keys/{key['id']}/rotate"
+    assert client.post(path, json={"overlap_hours": 168}).status_code == 201
+    assert statuses(team) == ["만료됨", "사용 중"]
+    assert switch(team, key, True).status_code == 409
 
 
 def test_다른_팀의_키는_바꿀_수_없다(team):

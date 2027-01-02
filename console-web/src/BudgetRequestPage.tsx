@@ -64,6 +64,7 @@ export function BudgetRequestPage({ inbox }: { inbox: Loading<Inbox> }) {
           key={tab}
           hasMyKind={false}
           hasReviewer
+          exportAs={{ page: '예산 신청', state: TABS.find(([value]) => value === tab)![1] }}
           onBulkDone={tab === 'review' && can('budget.edit') ? refresh : undefined}
           rows={requests.map((r) => {
             const person = data.people.get(r.account_id)

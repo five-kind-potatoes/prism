@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, Copy, Maximize2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { consoleApi, ConsoleError, type Privacy, type RequestLog, type RequestSearch, type TeamKey } from './consoleApi'
+import { ExportButton, filterFacts } from './ExportDialog'
 import { addDays, daysSince, exactTime, timeLabel, today } from './format'
 import { type Loading, useLoad, Waiting } from './load'
 import { can, ifCan } from './login'
@@ -9,7 +10,7 @@ import { KEY_PAGE } from './KeyPage'
 import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { HitList } from './SecurityHits'
-import { type Column, PagedTable, type Sort } from './SortTable'
+import { type Column, PagedTable, type Sort, tableOf } from './SortTable'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const REQUEST_PAGE = '감사/AI 사용 기록'
@@ -265,6 +266,7 @@ const COLUMNS: (Column<RequestLog> & { sort: RequestSearch['sort'] })[] = [
     size: 'c-model',
     sort: 'model',
     value: (r) => r.provider_model,
+    file: (r) => r.provider_model && r.provider_model + (r.requested_alias ? ' (자동 선택)' : ''),
     show: (r) =>
       r.provider_model ? (
         <span className="two-lines">
@@ -275,7 +277,7 @@ const COLUMNS: (Column<RequestLog> & { sort: RequestSearch['sort'] })[] = [
         <Nothing />
       ),
   },
-  { name: '요청 ID', size: 'c-id', sort: 'id', value: (r) => r.id, show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
+  { name: '요청 ID', size: 'c-id', sort: 'id', value: (r) => r.id, file: (r) => r.id.slice(0, 8), show: (r) => <span className="small muted request-id">{r.id.slice(0, 8)}</span> },
   { name: '결과', size: 'c-result', sort: 'kind', value: (r) => result(r).label, show: (r) => <Result request={r} /> },
   { ...timeColumn<RequestLog>((r) => r.created_at), sort: 'at' },
 ]
@@ -312,7 +314,23 @@ function RequestListPage({ privacy }: { privacy?: Privacy }) {
   return (
     <section className="card">
       <h2 className="hidden-text">AI 사용 기록</h2>
-      <RecordFilters name="AI 사용 기록" hint="직원, 서비스, 모델, 요청 ID" query={query} onQuery={setQuery} period={period} onPeriod={(next) => change({ period: next })}>
+      <RecordFilters
+        name="AI 사용 기록"
+        hint="직원, 서비스, 모델, 요청 ID"
+        query={query}
+        onQuery={setQuery}
+        period={period}
+        onPeriod={(next) => change({ period: next })}
+        action={
+          <ExportButton
+            page="AI 사용 기록"
+            facts={filterFacts(period, place, ['결과', kind], ['검색', state.query.trim()])}
+            total={data?.total ?? 0}
+            hasPeople
+            make={async (limit) => ({ parts: [tableOf('AI 사용 기록', COLUMNS, (await consoleApi.searchRequests({ ...search, limit, offset: 0 })).requests)] })}
+          />
+        }
+      >
         <TeamButton picked={place} onPick={(next) => change({ place: next })} />
         <Choice name="결과" value={kind} options={KINDS} onPick={(next) => change({ kind: next })} />
       </RecordFilters>

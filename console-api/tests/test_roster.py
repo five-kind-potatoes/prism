@@ -180,6 +180,12 @@ def test_퇴사_처리하면_그_직원의_키를_폐기한다(mark):
                 " SELECT id, %s, 'p', sha256(%s), %s FROM teams WHERE name = %s",
                 (uuid.uuid4().hex, uuid.uuid4().bytes, owner, f"{mark} 가"),
             )
+        # 꺼 둔 키도 함께 폐기해야 한다. 남겨 두면 다시 켤 수 있다
+        conn.execute(
+            "UPDATE api_keys SET disabled_at = now() WHERE id ="
+            " (SELECT min(id) FROM api_keys WHERE account_id = %s)",
+            (ids["2"],),
+        )
     try:
         found = send(rows[:1], "/preview").json()[1:]
         assert [r["keys"] for r in found] == [2, 1]

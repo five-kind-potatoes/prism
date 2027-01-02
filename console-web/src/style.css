@@ -778,6 +778,8 @@ dialog label.model-long { display: flex; align-items: center; gap: 8px; }
 .key-label { display: none; }
 .key-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .key-close { grid-template-columns: 1fr; }
+.key-state { min-width: 96px; }
+.key-state .policy-switch { flex-direction: row; height: 32px; margin: -4px 0; padding: 0; font-size: inherit; font-weight: var(--strong); white-space: nowrap; }
 .key-secret { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .key-secret .request-id { word-break: break-all; user-select: all; }
 @media (max-width: 1000px) {
@@ -996,7 +998,7 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-filters { flex-wrap: wrap; }
   .action-filters > :is(select, .team-button) { flex: 1; }
   .action-search { flex-basis: 100%; }
-  .action-filters:has(> .primary) .action-search { flex-basis: 50%; }
+  .action-search:has(+ button) { flex-basis: 50%; }
   .period { flex: 1 0 100%; }
   .period-field input { flex: 1; }
   .period-panel { right: auto; left: 0; flex-direction: column; }
@@ -1029,19 +1031,19 @@ dialog.issued { width: min(680px, calc(100vw - 32px)); }
   .action-list .table-pages { margin-top: auto; }
 }
 /* 탐지 내역과 라우팅 기록은 드롭다운이 많아 일찍 두 줄이 된다 */
-@media (min-width: 1276px) {
-  .card:has(> .by-hit) .action-filters > :is(select, .team-button) { width: clamp(112px, 100vw - 1168px, 128px); }
+@media (min-width: 1381px) {
+  .card:has(> .by-hit) .action-filters > :is(select, .team-button) { width: clamp(112px, 25vw - 233px, 128px); }
 }
-@media (min-width: 761px) and (max-width: 1275px) {
+@media (min-width: 761px) and (max-width: 1380px) {
   .card:has(> :is(.by-hit, .by-route)) .action-filters > :is(select, .team-button) { flex: 1 1 96px; width: 96px; }
   .card:has(> :is(.by-hit, .by-route)) .action-filters { flex-wrap: wrap; }
-  .card:has(> :is(.by-hit, .by-route)) .action-search { flex-basis: 100%; }
-  .by-hit { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
+  .card:has(> :is(.by-hit, .by-route)) .action-search { flex-basis: 50%; }
+  :is(.by-hit, .by-route) { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
 }
-@media (min-width: 761px) and (max-width: 1160px) {
+@media (min-width: 761px) and (max-width: 1220px) {
   .action-filters { flex-wrap: wrap; }
   .action-search { flex-basis: 100%; }
-  .action-filters:has(> .primary) .action-search { flex-basis: 50%; }
+  .action-search:has(+ button) { flex-basis: 50%; }
   .action-list { height: max(312px, calc(100dvh - 322px - var(--tabs, 0px))); }
 }
 @media (min-width: 761px) and (max-width: 910px) {
@@ -1227,6 +1229,15 @@ input[aria-invalid='true'] { border-color: var(--red); }
   .guard-example { max-width: 240px; }
   .guard-table .guard-users { max-width: 180px; }
   .policy-table > div { margin-top: 0; }
+}
+
+/* 탭이나 팀을 바꿔도 카드와 칸의 크기가 그대로다. 밑단은 왼쪽 메뉴에 맞추고, 키가 많으면 표 안에서 스크롤한다 */
+@media (min-width: 1161px) {
+  .key-card { display: flex; flex-direction: column; height: max(480px, calc(100dvh - 136px)); } /* 위의 머리 120px, 아래 16px */
+  .content:has(.key-card) { padding-bottom: 16px; }
+  .key-card > * { flex: none; }
+  .key-card > .key-table { flex: 1; align-content: start; min-height: 0; margin-inline: -12px; padding-inline: 12px; overflow-y: auto; scrollbar-gutter: stable; grid-template-columns: minmax(0, 2fr) 96px minmax(0, 1.2fr) 116px 76px 76px 100px 116px; }
+  .key-table > div { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 }
 
 /* 화면에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
@@ -1767,3 +1778,17 @@ nav button.star[aria-pressed='true'] svg { color: var(--amber-fill); fill: var(-
 @media (hover: none) { nav button.star { opacity: 1; } }
 .favorites { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .favorites > .small { padding: 0 12px 4px; }
+
+/* 내보내기 */
+.export-button { white-space: nowrap; }
+.filters .export-button { border-color: var(--field); }
+.filters > :has(+ .export-button) { margin-left: auto; }
+.export-formats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; border: 0; }
+.export-formats label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.export-formats label:has(:checked) { border-color: var(--blue); }
+.export-formats label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 1px; }
+.export-formats input { margin: 0; }
+.export-formats span { margin-left: auto; }
+.export-mask { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+.export-mask input { margin: 0; }
+@media (max-width: 560px) { .export-formats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

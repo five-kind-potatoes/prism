@@ -1,8 +1,27 @@
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import type { Cell, Table } from './exportFile'
 
 /** value는 정렬할 때 견주는 값이다. null은 늘 맨 뒤로 간다. */
-export type Column<T> = { name: string; /** 너비를 정하는 style.css의 클래스 */ size?: string; value: (row: T) => string | number | null; show: (row: T) => ReactNode }
+export type Column<T> = {
+  name: string
+  /** 너비를 정하는 style.css의 클래스 */
+  size?: string
+  value: (row: T) => string | number | null
+  show: (row: T) => ReactNode
+  /** 내보낸 파일에 적을 값. 없으면 value를 적는다 */
+  file?: (row: T) => Cell
+  /** 직원 이름이나 사번이 든 칸. 내보낼 때 가릴 수 있다 */
+  isPerson?: boolean
+}
+
+/** 내보낼 표. 화면이 좁아서 숨은 칸도 모두 넣는다 */
+export const tableOf = <T,>(title: string, columns: Column<T>[], rows: T[]): Table => ({
+  type: 'table',
+  title,
+  columns: columns.map(({ name, isPerson }) => ({ name, isPerson })),
+  rows: rows.map((row) => columns.map(({ value, file = value }) => file(row))),
+})
 
 /** 보일 쪽 번호. 많으면 건너뛴 곳을 null로 둔다. 늘 7칸이라 넘겨도 단추가 움직이지 않는다. 예: 1 … 4 5 6 … 12 */
 function pagesAround(now: number, last: number): (number | null)[] {
@@ -13,27 +32,33 @@ function pagesAround(now: number, last: number): (number | null)[] {
 }
 
 export type Sort = { name: string; isDown: boolean }
+
+/** 고른 칸으로 정렬한다. 고른 칸이 없으면 rows의 순서 그대로다 */
+export function sortRows<T>(rows: T[], columns: Column<T>[], sort: Sort | null): T[] {
+  const value = columns.find(({ name }) => name === sort?.name)?.value
+  if (!sort || !value) return rows
+  return rows.toSorted((a, b) => {
+    const [x, y] = [value(a), value(b)]
+    if (x === null || y === null) return Number(x === null) - Number(y === null)
+    const order = typeof x === 'number' ? x - Number(y) : x.localeCompare(String(y), 'ko', { numeric: true })
+    return sort.isDown ? -order : order
+  })
+}
 type Props<T> = { rows: T[]; columns: Column<T>[]; keyOf: (row: T) => string; /** 주면 줄을 눌러 자세히 볼 수 있다 */ onPick?: (row: T) => void; canPick?: (row: T) => boolean; check?: Check<T> }
 /** 맨 앞에 두는 체크 칸. 체크한 줄은 keyOf의 값으로 기억한다 */
 type Check<T> = { checked: ReadonlySet<string>; canCheck: (row: T) => boolean; labelOf: (row: T) => string; onCheck: (keys: string[], isOn: boolean) => void }
 
 /** 칸 이름을 눌러 정렬하는 표. 글자는 가나다순부터, 숫자는 큰 것부터 보인다 */
-export function SortTable<T>({ rows, first, pageSize = Infinity, search = '', ...rest }: Props<T> & { /** 처음에 정렬할 칸. 없으면 rows의 순서대로 보인다 */ first?: string; /** 주면 이만큼씩 쪽을 나눈다 */ pageSize?: number; /** 찾는 조건. 바뀌면 첫 쪽으로 간다 */ search?: string }) {
-  const [sort, setSort] = useState<Sort | null>(first === undefined ? null : { name: first, isDown: true })
+export function SortTable<T>({ rows, first, sorting, pageSize = Infinity, search = '', ...rest }: Props<T> & { /** 처음에 정렬할 칸. 없으면 rows의 순서대로 보인다 */ first?: string; /** 화면이 지금 정렬을 알아야 하면 useState를 넘긴다. 이때 first는 쓰지 않는다 */ sorting?: readonly [Sort | null, (sort: Sort) => void]; /** 주면 이만큼씩 쪽을 나눈다 */ pageSize?: number; /** 찾는 조건. 바뀌면 첫 쪽으로 간다 */ search?: string }) {
+  const own = useState<Sort | null>(first === undefined ? null : { name: first, isDown: true })
+  const [sort, setSort] = sorting ?? own
   const [page, setPage] = useState(0)
   const [before, setBefore] = useState(search)
   if (search !== before) {
     setBefore(search)
     setPage(0)
   }
-  const value = rest.columns.find(({ name }) => name === sort?.name)?.value
-  const shown = rows.toSorted((a, b) => {
-    if (!sort || !value) return 0
-    const [x, y] = [value(a), value(b)]
-    if (x === null || y === null) return Number(x === null) - Number(y === null)
-    const order = typeof x === 'number' ? x - Number(y) : x.localeCompare(String(y), 'ko', { numeric: true })
-    return sort.isDown ? -order : order
-  })
+  const shown = sortRows(rows, rest.columns, sort)
   const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
   const now = Math.min(page, last) // 다시 읽어서 줄이 줄었을 수 있다
   return (

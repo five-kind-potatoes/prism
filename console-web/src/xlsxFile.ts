@@ -1,4 +1,7 @@
 // 엑셀(.xlsx) 파일을 글자 표로 읽고, 서식의 드롭다운 목록을 채운다. xlsx는 XML 파일 여러 개를 묶은 ZIP이라, 라이브러리 없이 브라우저 기능만으로 푼다.
+import { zip } from './zipFile'
+
+export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 /** ZIP 안의 파일 이름과 내용. 크기는 파일 앞이 아니라 맨 끝의 목록에 적힌 것이 맞다 */
 async function unzip(bytes: Uint8Array<ArrayBuffer>) {
@@ -74,47 +77,6 @@ export async function readXlsx(bytes: Uint8Array<ArrayBuffer>): Promise<Sheet[]>
   }
 }
 
-function crc32(bytes: Uint8Array) {
-  let sum = -1
-  for (const byte of bytes) {
-    sum ^= byte
-    for (let bit = 0; bit < 8; bit++) sum = (sum >>> 1) ^ (sum & 1 ? 0xedb88320 : 0)
-  }
-  return ~sum >>> 0
-}
-
-/** 파일들을 압축하지 않은 ZIP으로 묶는다 */
-function zip(files: [name: string, text: string][]) {
-  const encode = (text: string) => new TextEncoder().encode(text)
-  const bodies: Uint8Array<ArrayBuffer>[] = []
-  const list: Uint8Array<ArrayBuffer>[] = []
-  const sizeOf = (parts: Uint8Array[]) => parts.reduce((sum, part) => sum + part.length, 0)
-  for (const [title, text] of files) {
-    const name = encode(title)
-    const body = encode(text)
-    // 버전 20, 압축 안 함(0), 날짜는 1980-01-01. 앞머리와 목록이 같은 값을 쓴다
-    const common = new DataView(new ArrayBuffer(26))
-    common.setUint16(0, 20, true)
-    common.setUint16(8, 0x21, true)
-    common.setUint32(10, crc32(body), true)
-    common.setUint32(14, body.length, true)
-    common.setUint32(18, body.length, true)
-    common.setUint16(22, name.length, true)
-    const place = new DataView(new ArrayBuffer(14))
-    place.setUint32(10, sizeOf(bodies), true)
-    const shared = new Uint8Array(common.buffer)
-    bodies.push(new Uint8Array([0x50, 0x4b, 3, 4]), shared, name, body)
-    list.push(new Uint8Array([0x50, 0x4b, 1, 2, 20, 0]), shared, new Uint8Array(place.buffer), name)
-  }
-  const end = new DataView(new ArrayBuffer(22))
-  end.setUint32(0, 0x06054b50, true)
-  end.setUint16(8, files.length, true)
-  end.setUint16(10, files.length, true)
-  end.setUint32(12, sizeOf(list), true)
-  end.setUint32(16, sizeOf(bodies), true)
-  return new Blob([...bodies, ...list, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-}
-
 const LISTS = '목록'
 /**
  * 서식의 드롭다운을 채운다. 드롭다운의 자리 이름(예: @CATEGORY)을 숨긴 시트의 칸 범위로 바꾸고, 비어 있는 그 시트에 목록을 한 열씩 적는다.
@@ -132,5 +94,5 @@ export async function fillXlsx(form: string, lists: Record<string, string[]>) {
     Object.entries(lists)
       .reduce((now, [mark, list], i) => now.replaceAll(mark, () => `'${LISTS}'!$${'ABCDEF'[i]}$1:$${'ABCDEF'[i]}$${Math.max(list.length, 1)}`), text)
       .replace(/<sheetData\s*\/>|<sheetData><\/sheetData>/, () => `<sheetData>${rows.join('')}</sheetData>`)
-  return zip(await Promise.all([...files].map(async ([name, read]): Promise<[string, string]> => [name, fill(await read())])))
+  return zip(await Promise.all([...files].map(async ([name, read]): Promise<[string, string]> => [name, fill(await read())])), XLSX)
 }

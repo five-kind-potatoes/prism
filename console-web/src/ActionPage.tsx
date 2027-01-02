@@ -1,6 +1,7 @@
-import { Building2, Cpu, FileClock, KeyRound, LogIn, type LucideIcon, Plug, Scale, ShieldCheck, Wallet } from 'lucide-react'
+import { Building2, Cpu, Download, FileClock, KeyRound, LogIn, type LucideIcon, Plug, Scale, ShieldCheck, Wallet } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { type AdminAction, consoleApi, type GuardrailRecord, type PolicyRecord, type SecurityReview } from './consoleApi'
+import { ExportButton, filterFacts } from './ExportDialog'
 import { dayLabel, dayOf, exactTime } from './format'
 import { useSend } from './KeyPage'
 import { useLoad, Waiting } from './load'
@@ -9,7 +10,7 @@ import { pageLink } from './menu'
 import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
 import { Frame, Hits, useToast, whereLabel } from './SecurityDialog'
-import { type Column, SortTable } from './SortTable'
+import { type Column, type Sort, sortRows, SortTable, tableOf } from './SortTable'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const ACTION_PAGE = '감사/작업 기록'
@@ -26,6 +27,7 @@ const KINDS: [string, LucideIcon][] = [
   ['MCP', Plug],
   ['보안', ShieldCheck],
   ['정책', Scale],
+  ['내보내기', Download],
   ['기타', FileClock],
 ]
 const ICONS = Object.fromEntries(KINDS)
@@ -184,6 +186,7 @@ const COLUMNS: Column<Row>[] = [
     name: '결과',
     size: 'c-result',
     value: (row) => row.result,
+    file: (row) => (row.failure ? `${row.result} · ${row.failure}` : row.result),
     show: (row) => (
       <State tone={row.failure ? 'bad' : row.result === '완료' ? 'plain' : 'warn'} note={row.failure}>
         {row.result}
@@ -192,6 +195,9 @@ const COLUMNS: Column<Row>[] = [
   },
   timeColumn((row) => row.at),
 ]
+
+/** 대상과 내용에 나오는 직원 이름과 사번. 내보낼 때 가린다 */
+const peopleOf = (row: Row) => [row.no, row.targetKind === '직원' ? row.target : null, row.review?.task.person ?? null, ...row.facts.map(([name, value]) => (name === '사번' || name === '직원' ? value : null))].filter((name) => name !== null)
 
 const WHOLE_PERIOD = { start: '', end: '' }
 
@@ -203,6 +209,7 @@ export function ActionPage({ first }: { first: string }) {
   const [team, setTeam] = useState<PickedTeam | null>(null)
   const [query, setQuery] = useState('')
   const [period, setPeriod] = useState(WHOLE_PERIOD)
+  const sorting = useState<Sort | null>({ name: '시각', isDown: true })
   const [open, setOpen] = useState<Row | null>(null)
   const [toast, setMessage] = useToast()
   const { data } = loaded
@@ -218,7 +225,26 @@ export function ActionPage({ first }: { first: string }) {
   return (
     <section className="card">
       <h2 className="hidden-text">작업 기록</h2>
-      <RecordFilters name="작업 기록" hint="작업, 대상, 작업자" query={query} onQuery={setQuery} period={period} onPeriod={setPeriod}>
+      <RecordFilters
+        name="작업 기록"
+        hint="작업, 대상, 작업자"
+        query={query}
+        onQuery={setQuery}
+        period={period}
+        onPeriod={setPeriod}
+        action={
+          <ExportButton
+            page="작업 기록"
+            facts={filterFacts(period, team, ['분류', kind], ['검색', query.trim()])}
+            total={shown?.length ?? 0}
+            hasPeople
+            make={(limit) => {
+              const rows = sortRows(shown!, COLUMNS, sorting[0]).slice(0, limit)
+              return { parts: [tableOf('작업 기록', COLUMNS, rows)], people: rows.flatMap(peopleOf) }
+            }}
+          />
+        }
+      >
         <TeamButton picked={team} onPick={setTeam} />
         {can('action.view') && <Choice name="분류" value={kind} options={kinds} onPick={setKind} />}
       </RecordFilters>
@@ -226,7 +252,7 @@ export function ActionPage({ first }: { first: string }) {
       {shown && (
         <div ref={listRef} className="action-list by-action">
           {shown.length > 0 ? (
-            <SortTable search={[kind, team?.name, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} first="시각" pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
+            <SortTable search={[kind, team?.name, query, period.start, period.end].join('|')} rows={shown} columns={COLUMNS} sorting={sorting} pageSize={rowCount} keyOf={(row) => row.key} onPick={setOpen} />
           ) : (
             <p className="muted home-empty">기록 없음</p>
           )}

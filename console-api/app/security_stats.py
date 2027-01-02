@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from app import gateway
 from app.auth import require_admin
 from app.db import connect
+from app.exports import MAX_ROWS
 from app.guard_logs import GUARD_LOGS, Source
 from app.guardrails import LOG_NAMES, NEED_PII
 from app.stats import count_days
@@ -235,6 +236,7 @@ def list_hits(
     kind: Annotated[str | None, Query(max_length=100)] = None,
     team: Annotated[list[str] | None, Query(max_length=1000)] = None,  # 부서 이름들
     source: Source | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_ROWS)] = MAX_HITS,
 ) -> GuardHits:
     """보안통계의 숫자를 이루는 질문과 MCP 호출. 세는 방법이 같아 total이 통계의 숫자와 맞는다.
 
@@ -274,7 +276,7 @@ def list_hits(
                 "kind": kind,
                 "teams": team,
                 "source": source,
-                "limit": MAX_HITS,
+                "limit": limit,
             },
         )
         rows = cur.fetchall()

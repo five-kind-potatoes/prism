@@ -11,6 +11,7 @@ from app import (
     budget_requests,
     company_login,
     employee_limits,
+    exports,
     guardrails,
     limits,
     login,
@@ -66,6 +67,7 @@ app.include_router(security_exceptions.router)
 app.include_router(requests.router)
 app.include_router(stats.router)
 app.include_router(security_stats.router)
+app.include_router(exports.router)
 
 
 @app.exception_handler(psycopg.OperationalError)

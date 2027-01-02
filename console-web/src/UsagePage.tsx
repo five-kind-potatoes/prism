@@ -1,5 +1,7 @@
 import { type ReactNode, useState } from 'react'
 import { consoleApi, type DaySum, type NamedSum, type Stats, type Sum } from './consoleApi'
+import { ExportButton } from './ExportDialog'
+import { type Cell, type FileColumn, type Part, percentCell, periodText, shortDay, usdCell } from './exportFile'
 import { addDays, dayLabel, dollars, shortNumber, today } from './format'
 import { useLoad, Waiting } from './load'
 import { tickStep } from './UsageCards'
@@ -65,6 +67,16 @@ export function UsagePage() {
             </option>
           ))}
         </select>
+        <ExportButton
+          page="통계총괄"
+          facts={[
+            ['조회 기간', periodText({ start: PERIODS[period](), end: today() })],
+            ['팀', teams.data?.find(({ id }) => id === teamId)?.name ?? '모든 팀'],
+          ]}
+          total={data && data.total.requests > 0 ? undefined : 0}
+          hasPeople
+          make={() => ({ parts: statsParts(data!, !teamId) })}
+        />
       </div>
       {teams.error && <Waiting {...teams} />}
       {(!data || loaded.error) && <Waiting {...loaded} />}
@@ -285,4 +297,31 @@ function Breakdown({ stats, hasTeams }: { stats: Stats; hasTeams: boolean }) {
       {group === '직원' && <p className="small muted usage-note">직원 ID는 서비스가 보낸 값이고, 본인인지 확인한 것은 아니에요. 이름과 소속 팀은 사용자관리에 등록된 정보예요.</p>}
     </section>
   )
+}
+
+const SUM_COLUMNS: FileColumn[] = ['요청 수', '실패율', '입력 토큰', '출력 토큰', '비용'].map((name) => ({ name }))
+const sumCells = (s: Sum): Cell[] => [s.requests, percentCell(s.failed, s.requests), s.input_tokens, s.output_tokens, usdCell(s.cost_usd)]
+
+/** 내보낼 내용. 화면에서는 하나씩 골라 보는 표와 그래프를 모두 넣는다 */
+function statsParts(stats: Stats, hasTeams: boolean): Part[] {
+  const { total, days } = stats
+  const labels = days.map(({ day }) => shortDay(day))
+  const chart = (metric: Metric): Part => {
+    const { label, of, tick, least } = METRICS[metric]
+    return { type: 'chart', title: `일별 ${label}`, labels, parts: [{ name: label, color: '#2470d8', values: days.map(of) }], show: tick, least }
+  }
+  const group = (name: Group): Part => {
+    const { list, empty } = GROUPS[name]
+    const isPeople = name === '직원'
+    const names = (s: NamedSum): Cell[] => (isPeople ? [s.employee ?? s.name ?? empty, s.employee ? (s.employee_team ?? '팀 없음') : '명단에 없음', s.team] : name === '서비스' ? [s.name, s.team] : [s.name ?? empty])
+    const columns: FileColumn[] = isPeople ? [{ name, isPerson: true }, { name: '부서' }, { name: '비용을 낸 팀' }] : name === '서비스' ? [{ name }, { name: '팀' }] : [{ name }]
+    return { type: 'table', title: `${name}별 사용량`, columns: [...columns, ...SUM_COLUMNS, { name: '비용 비중' }], rows: stats[list].map((s) => [...names(s), ...sumCells(s), percentCell(cost(s), cost(total))]) }
+  }
+  return [
+    { type: 'table', title: '합계', columns: [...SUM_COLUMNS, { name: '평균 응답 시간' }], rows: [[...sumCells(total), seconds(total.average_latency_ms)]] },
+    chart('cost'),
+    chart('requests'),
+    { type: 'table', title: '일별 사용량', columns: [{ name: '날짜' }, ...SUM_COLUMNS], rows: days.map((d) => [d.day, ...sumCells(d)]) },
+    ...(Object.keys(GROUPS) as Group[]).filter((name) => name !== '팀' || hasTeams).map(group),
+  ]
 }
