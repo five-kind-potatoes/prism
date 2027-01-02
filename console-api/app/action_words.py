@@ -52,6 +52,7 @@ KINDS = {
     "aliases": "별칭",
     "providers": "AI 회사",
     "models": "모델",
+    "export": "화면",
 }
 SOCIAL_PATH = re.compile(r"/login-settings/socials/(google|microsoft)")
 SOCIAL_NAMES = {"google": "구글", "microsoft": "마이크로소프트"}
@@ -85,6 +86,7 @@ CATEGORIES = [
         (r"/(models|aliases|providers|router)(/|$)", "AI 모델"),
         (r"/teams/\d+/keys(/|$)", "Prism 키"),
         (r"/(teams|accounts|positions)(/|$)", "조직"),
+        (r"/exports$", "내보내기"),
     ]
 ]
 # 회사 전체에 적용되는 설정
@@ -157,6 +159,7 @@ SWITCHES = {
     "is_password_on": ("비밀번호 로그인", "켜기", "끄기"),
     "is_company_on": ("회사 로그인", "켜기", "끄기"),
     "is_personal_allowed": ("개인 Gmail", "허용", "차단"),
+    "is_masked": ("이름·사번·연락처", "가림", "가리지 않음"),
 }
 NUMBERS = {
     "requests_per_minute": ("분당 요청", "회"),
@@ -167,8 +170,20 @@ NUMBERS = {
     "keep_turns": ("긴 대화에서 남길 질문", "개"),
     "level": ("단계", ""),
     "days": ("기간", "일"),
+    "count": ("건수", "건"),
 }
 CHOICES = {
+    "file": (
+        "형식",
+        {
+            "hwpx": "한글",
+            "xlsx": "엑셀",
+            "pdf": "PDF",
+            "docx": "워드",
+            "csv": "CSV",
+            "print": "인쇄",
+        },
+    ),
     "sends_to": ("보낼 곳", {"internal": "사내 AI", "external": "외부 AI"}),
     "role": (
         "역할",
@@ -208,6 +223,7 @@ TEXTS = {
     "url": "주소",
     "comment": "사유",
     "reason": "사유",
+    "conditions": "조회 조건",
 }
 COUNTS = {
     "rows": ("명단", "줄"),
@@ -315,6 +331,9 @@ SHORT = {
     "requests_per_minute": "분당 {}",
     "tokens_per_minute": "분당 {}",
     "low_cost_alias": "초과 시 {} 전환",
+    "file": "{}",
+    "count": "{}",
+    "conditions": "{}",
 }
 
 FAILURES = {
@@ -451,6 +470,8 @@ class Words:
             )
         if "task_id" in sent:
             return "task", self.names.get(("task", str(sent["task_id"])), "")
+        if path == "/exports":
+            return "export", str(sent.get("page", ""))
         if path == "/models":
             return "models", f"{sent.get('provider')}/{sent.get('model')}"
         for field, kind in (("accounts", "account"), ("items", "item")):

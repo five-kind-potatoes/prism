@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import AllowedTeams, require_admin
 from app.db import connect
+from app.exports import MAX_ROWS
 
 router = APIRouter(
     prefix="/router", dependencies=[Depends(require_admin)], tags=["모델 라우팅"]
@@ -293,7 +294,7 @@ def list_logs(
         "at", "service", "place", "person", "alias", "kind", "score", "took"
     ] = "at",
     is_down: bool = True,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    limit: Annotated[int, Query(ge=1, le=MAX_ROWS)] = 20,
     offset: Annotated[int, Query(ge=0, lt=2**31)] = 0,
 ) -> RoutePage:
     """start와 end는 한국 시각이고 비우면 그쪽으로 끝이 없다."""

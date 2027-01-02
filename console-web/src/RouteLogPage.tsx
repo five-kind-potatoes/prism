@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { consoleApi, type RouteFactors, type RouteKind, type RouteLog, type RouteSearch } from './consoleApi'
+import { ExportButton, filterFacts } from './ExportDialog'
+import { msCell } from './exportFile'
 import { addDays, today } from './format'
 import { useLoad, Waiting } from './load'
 import { pageLink } from './menu'
 import { REQUEST_PAGE } from './RecentRequests'
 import { Nothing, personColumn, State, teamColumn, timeColumn } from './RecordCells'
 import { Choice, RecordFilters, useRowsThatFit } from './RecordFilters'
-import { type Column, PagedTable, type Sort } from './SortTable'
+import { type Column, PagedTable, type Sort, tableOf } from './SortTable'
 import { type PickedTeam, TeamButton } from './TeamPicker'
 
 export const ROUTE_LOG_PAGE = '모델 라우팅/라우팅 기록'
@@ -77,6 +79,7 @@ const COLUMNS: (Column<RouteLog> & { sort: RouteSearch['sort'] })[] = [
     name: '서비스',
     sort: 'service',
     value: (r) => r.service,
+    file: (r) => [r.service, r.task_name].filter(Boolean).join(' · '),
     show: (r) => (
       <span className="two-lines">
         <b>{r.service}</b>
@@ -89,6 +92,7 @@ const COLUMNS: (Column<RouteLog> & { sort: RouteSearch['sort'] })[] = [
     size: 'c-alias',
     sort: 'alias',
     value: (r) => r.alias,
+    file: (r) => tierOf(r.alias) + (r.picked_alias && r.picked_alias !== r.alias ? ` (라우터 선택: ${tierOf(r.picked_alias)})` : ''),
     show: (r) => (
       <>
         {tierOf(r.alias)}
@@ -101,6 +105,7 @@ const COLUMNS: (Column<RouteLog> & { sort: RouteSearch['sort'] })[] = [
     size: 'c-judge',
     sort: 'kind',
     value: (r) => r.kind,
+    file: (r) => (r.kind === 'unsure' ? '애매함' : routeReason(r.reason)),
     show: (r) => (
       <>
         {r.kind === 'failed' ? <State tone="bad">{routeReason(r.reason)}</State> : r.kind === 'unsure' ? <State tone="warn">애매함</State> : routeReason(r.reason)}
@@ -109,8 +114,8 @@ const COLUMNS: (Column<RouteLog> & { sort: RouteSearch['sort'] })[] = [
     ),
   },
   // 규칙으로 보낸 요청의 점수는 결과에 쓰이지 않았으므로 보이지 않는다
-  { name: '점수', size: 'c-score', sort: 'score', value: (r) => r.score, show: (r) => (r.kind === 'clear' || r.kind === 'unsure' ? <ScoreBar score={r.score} threshold={r.threshold} /> : null) ?? <Nothing /> },
-  { name: '판단 시간', size: 'c-took', sort: 'took', value: (r) => r.took_ms, show: (r) => (r.took_ms === null ? <Nothing /> : `${r.took_ms}ms`) },
+  { name: '점수', size: 'c-score', sort: 'score', value: (r) => r.score, file: (r) => (r.score !== null && (r.kind === 'clear' || r.kind === 'unsure') ? Number(r.score.toFixed(2)) : null), show: (r) => (r.kind === 'clear' || r.kind === 'unsure' ? <ScoreBar score={r.score} threshold={r.threshold} /> : null) ?? <Nothing /> },
+  { name: '판단 시간', size: 'c-took', sort: 'took', value: (r) => r.took_ms, file: (r) => msCell(r.took_ms), show: (r) => (r.took_ms === null ? <Nothing /> : `${r.took_ms}ms`) },
   { ...timeColumn<RouteLog>((r) => r.at), sort: 'at' },
 ]
 const NEWEST: Sort = { name: '시각', isDown: true }
@@ -186,7 +191,23 @@ export function RouteLogPage() {
           </div>
         </dl>
       )}
-      <RecordFilters name="라우팅 기록" hint="서비스, 직원, 업무, 모델, 요청 ID" query={query} onQuery={setQuery} period={period} onPeriod={(next) => change({ period: next })}>
+      <RecordFilters
+        name="라우팅 기록"
+        hint="서비스, 직원, 업무, 모델, 요청 ID"
+        query={query}
+        onQuery={setQuery}
+        period={period}
+        onPeriod={(next) => change({ period: next })}
+        action={
+          <ExportButton
+            page="라우팅 기록"
+            facts={filterFacts(period, place, ['보낸 곳', tier], ['판단', kind], ['검색', state.query.trim()])}
+            total={data?.total ?? 0}
+            hasPeople
+            make={async (limit) => ({ parts: [tableOf('라우팅 기록', COLUMNS, (await consoleApi.routeLogs({ ...search, limit, offset: 0 })).logs)] })}
+          />
+        }
+      >
         <TeamButton picked={place} onPick={(next) => change({ place: next })} />
         <Choice name="보낸 곳" value={tier} options={TIERS.map(({ name }) => name)} onPick={(next) => change({ tier: next })} />
         <Choice name="판단" value={kind} options={Object.values(KINDS)} onPick={(next) => change({ kind: next })} />

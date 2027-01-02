@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.auth import AllowedTeams, require_admin
 from app.db import connect
+from app.exports import MAX_ROWS
 
 router = APIRouter(
     prefix="/requests", dependencies=[Depends(require_admin)], tags=["요청 기록"]
@@ -199,7 +200,7 @@ def search_requests(
     end: date | None = None,
     sort: Literal["id", "service", "place", "person", "model", "kind", "at"] = "at",
     is_down: bool = True,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    limit: Annotated[int, Query(ge=1, le=MAX_ROWS)] = 20,
     offset: Annotated[int, Query(ge=0, lt=2**31)] = 0,
 ) -> RequestPage:
     """남아 있는 모든 요청에서 찾아 한 쪽씩 준다.

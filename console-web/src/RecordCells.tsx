@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { timeCell } from './exportFile'
 import { shortTime } from './format'
 import type { Column } from './SortTable'
 
@@ -17,6 +18,6 @@ export const State = ({ tone, note, children }: { tone: Tone; /** 딱지 아래�
 )
 
 /** 모든 기록 표에 있는 칸. 순서는 분류, 사람, 부서, 내용, 결과, 시각이고 너비는 style.css의 .c-person 등이 정한다 */
-export const personColumn = <T,>(of: (row: T) => string | null, name = '직원'): Column<T> => ({ name, size: 'c-person', value: of, show: (row) => of(row) ?? <Nothing /> })
+export const personColumn = <T,>(of: (row: T) => string | null, name = '직원'): Column<T> => ({ name, size: 'c-person', isPerson: true, value: of, show: (row) => of(row) ?? <Nothing /> })
 export const teamColumn = <T,>(of: (row: T) => string | null): Column<T> => ({ name: '부서', size: 'c-team', value: of, show: (row) => (of(row) === null ? <Nothing /> : <span className="two-lines">{of(row)}</span>) })
-export const timeColumn = <T,>(of: (row: T) => string, name = '시각'): Column<T> => ({ name, size: 'c-time', value: (row) => Date.parse(of(row)), show: (row) => shortTime(of(row)) })
+export const timeColumn = <T,>(of: (row: T) => string, name = '시각'): Column<T> => ({ name, size: 'c-time', value: (row) => Date.parse(of(row)), file: (row) => timeCell(of(row)), show: (row) => shortTime(of(row)) })

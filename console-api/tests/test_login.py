@@ -862,9 +862,9 @@ def test_감사자는_회사_전체를_보기만_한다(make, two_teams):
     assert {team["id"] for team in two_teams} <= ids
     for path in ("/security", "/guardrails", "/keys", "/accounts"):
         assert browser.get(path).status_code == 403, path
-    # 바꾸는 주소는 하나도 쓸 수 없다
+    # 바꾸는 주소는 하나도 쓸 수 없다. 내보내기는 바꾸는 것이 없고 기록만 남긴다
     for method, path in NEEDED:
-        if method != "GET":
+        if method != "GET" and path != "/exports":
             url = path.replace(":path", "").format(
                 **dict.fromkeys(
                     ("team_id", "key_id", "account_id", "service_id"),
