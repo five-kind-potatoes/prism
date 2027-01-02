@@ -8,12 +8,14 @@ import pii.api
 import pii.model
 import router.api
 from router.learned import LearnedRouter
+from router.llm_judge import LLMJudge, load_judge_from_env
 from router.router import DifficultyRouter, load_router_from_env
 
 
 def create_app(
     router_instance: DifficultyRouter | None = None,
     learned: LearnedRouter | None = None,
+    judge: LLMJudge | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -22,6 +24,7 @@ def create_app(
         else:
             app.state.router = load_router_from_env()
         app.state.learned = learned or (LearnedRouter.load() if router_instance is None else None)
+        app.state.judge = judge or (load_judge_from_env() if router_instance is None else None)
         app.state.pii = pii.model.load()
         yield
 
